@@ -41,6 +41,10 @@ export interface RedstoneHookshotState
   conductionMode: RedstoneConductionMode;
   /** 導線上の通電先端距離 (0〜totalLength) */
   conductionDistance: number;
+  /** テザー区間（現在位置→発射地点）の通電距離 (blocks) */
+  tetherConductionDistance: number;
+  /** テザー区間が発射地点に到達し通電完了したかどうか */
+  tetherCompleted: boolean;
   /** 直近の通電効果音再生Tick */
   lastConductionSoundTick?: number;
 }
@@ -59,12 +63,14 @@ export interface RedstoneHookshotDefinition
   maxSegmentDistance: number;
   /** 最大反射回数 */
   maxBounces: number;
-  /** 低速通電速度（Shift押下時・両方押し優先, blocks/tick） */
+  /** 低速通電速度（Shift単体, blocks/tick） */
   conductionSpeed: number;
-  /** 高速通電速度（Jump単体時, blocks/tick） */
+  /** 高速通電速度（Shift + Jump, blocks/tick） */
   conductionBoostSpeed: number;
-  /** 発射地点からの許容半径 (blocks) */
+  /** 飛行中の発射地点からの許容半径 (blocks) */
   originRadiusLimit: number;
+  /** 確定後のテザー最大距離 (blocks) */
+  tetherMaxDistance: number;
   /** 確定前キャンセル／圏外時のクールダウンペナルティ (ticks) */
   cancelPenaltyTicks: number;
   /** TP時に付与する接線方向の初速 (blocks/tick) */

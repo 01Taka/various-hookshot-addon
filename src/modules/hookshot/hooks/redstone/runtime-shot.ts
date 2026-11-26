@@ -193,6 +193,8 @@ export function shotRedstone(
     totalLength: seg0.segmentLength,
     conductionMode: "none",
     conductionDistance: 0,
+    tetherConductionDistance: 0,
+    tetherCompleted: false,
   };
 
   ctx.setActiveState(player, state);

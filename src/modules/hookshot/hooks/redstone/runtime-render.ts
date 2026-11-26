@@ -61,18 +61,53 @@ export function renderRedstoneHookshot(
     baseStyle.stepDistance,
   );
 
-  if (state.phase === "confirmed" && state.conductionMode === "forward") {
-    const chargedSegment = slicePolylineByDistance(
-      state.waypoints,
-      0,
-      state.conductionDistance,
-    );
-
+  if (state.phase === "confirmed") {
+    const playerHead = player.getHeadLocation();
+    const originHead = state.waypoints[0];
     renderPolylineParticles(
       player.dimension,
-      chargedSegment,
-      def.chargedWireStyle.particleId,
-      def.chargedWireStyle.stepDistance,
+      [playerHead, originHead],
+      baseStyle.particleId,
+      baseStyle.stepDistance,
     );
+
+    if (state.conductionMode === "forward") {
+      if (!state.tetherCompleted) {
+        const diff = Vector3Utils.subtract(originHead, playerHead);
+        const tetherLen = Vector3Utils.magnitude(diff);
+        if (tetherLen > EPSILON) {
+          const chargedLen = Math.min(tetherLen, state.tetherConductionDistance);
+          const chargedEnd = Vector3Utils.add(
+            playerHead,
+            Vector3Utils.scale(diff, chargedLen / tetherLen),
+          );
+          renderPolylineParticles(
+            player.dimension,
+            [playerHead, chargedEnd],
+            def.chargedWireStyle.particleId,
+            def.chargedWireStyle.stepDistance,
+          );
+        }
+      } else {
+        renderPolylineParticles(
+          player.dimension,
+          [playerHead, originHead],
+          def.chargedWireStyle.particleId,
+          def.chargedWireStyle.stepDistance,
+        );
+
+        const chargedSegment = slicePolylineByDistance(
+          state.waypoints,
+          0,
+          state.conductionDistance,
+        );
+        renderPolylineParticles(
+          player.dimension,
+          chargedSegment,
+          def.chargedWireStyle.particleId,
+          def.chargedWireStyle.stepDistance,
+        );
+      }
+    }
   }
 }

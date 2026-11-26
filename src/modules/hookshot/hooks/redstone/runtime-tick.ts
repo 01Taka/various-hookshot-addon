@@ -1,5 +1,5 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, system } from "@minecraft/server";
+import { Player, system, Vector3 } from "@minecraft/server";
 import { isInputButtonPressed, isSneakButtonPressed } from "addon-utils";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { HookshotContext } from "../../types";
@@ -75,20 +75,17 @@ function advanceFlyingBullet(
 }
 
 /**
- * 通電完了またはボタン解放時にテレポートを実行し、導線を破棄します。
+ * 指定した目線目標座標と接線方向へテレポートを実行し、導線を破棄します。
  */
-function executeTeleport(
+function performTeleportAt(
   player: Player,
   state: RedstoneHookshotState,
   def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
   ctx: HookshotContext,
+  headPoint: Vector3,
+  tangent: Vector3,
 ): void {
-  const { point, tangent } = getPointAndTangentAtDistance(
-    state.waypoints,
-    state.conductionDistance,
-    false,
-  );
-  const footTarget = computeHeadTargetToFoot(point, state.eyeHeight);
+  const footTarget = computeHeadTargetToFoot(headPoint, state.eyeHeight);
 
   try {
     player.teleport(footTarget, { dimension: player.dimension });
@@ -113,6 +110,41 @@ function executeTeleport(
 }
 
 /**
+ * 通電完了またはボタン解放時にテレポートを実行し、導線を破棄します。
+ */
+function executeTeleport(
+  player: Player,
+  state: RedstoneHookshotState,
+  def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
+  ctx: HookshotContext,
+): void {
+  if (!state.tetherCompleted) {
+    const playerHead = player.getHeadLocation();
+    const originHead = state.waypoints[0];
+    const diff = Vector3Utils.subtract(originHead, playerHead);
+    const tetherLen = Vector3Utils.magnitude(diff);
+    const dir =
+      tetherLen > 0.0001
+        ? Vector3Utils.scale(diff, 1 / tetherLen)
+        : { x: 0, y: 0, z: 1 };
+    const clampedDist = Math.min(tetherLen, state.tetherConductionDistance);
+    const point = Vector3Utils.add(
+      playerHead,
+      Vector3Utils.scale(dir, clampedDist),
+    );
+    performTeleportAt(player, state, def, ctx, point, dir);
+    return;
+  }
+
+  const { point, tangent } = getPointAndTangentAtDistance(
+    state.waypoints,
+    state.conductionDistance,
+    false,
+  );
+  performTeleportAt(player, state, def, ctx, point, tangent);
+}
+
+/**
  * 毎Tickのレッドストーン跳弾フック更新処理。
  */
 export function onRedstoneTick(
@@ -126,11 +158,13 @@ export function onRedstoneTick(
     return false;
   }
 
+  const distLimit =
+    state.phase === "flying" ? def.originRadiusLimit : def.tetherMaxDistance;
   const distFromOrigin = Vector3Utils.distance(
     state.originFoot,
     player.location,
   );
-  if (distFromOrigin > def.originRadiusLimit) {
+  if (distFromOrigin > distLimit) {
     ctx.unhook(player);
     return false;
   }
@@ -158,14 +192,16 @@ export function onRedstoneTick(
     return true;
   }
 
-  // --- confirmed フェーズ: 通電・TP制御（Shiftで低速、Jumpで高速、両方離すか先端到達でTP） ---
+  // --- confirmed フェーズ: 通電・TP制御（Shiftで通電、+Jumpで加速、Shiftを離すか先端到達でTP。Jump単体は通常ジャンプ） ---
   const isJumpActive = jumpPressed && !state.jumpConsumed;
   const isSneakActive = sneakPressed && !state.sneakConsumed;
 
   if (state.conductionMode === "none") {
-    if (isJumpActive || isSneakActive) {
+    if (isSneakActive) {
       state.conductionMode = "forward";
       state.conductionDistance = 0;
+      state.tetherConductionDistance = 0;
+      state.tetherCompleted = false;
     } else {
       ctx.setActiveState(player, state);
       return true;
@@ -173,22 +209,46 @@ export function onRedstoneTick(
   }
 
   if (state.conductionMode === "forward") {
-    if (!isJumpActive && !isSneakActive) {
+    if (!isSneakActive) {
       executeTeleport(player, state, def, ctx);
       return false;
     }
 
-    const isBoosting = !isSneakActive;
+    const isBoosting = isJumpActive;
     const speed = isBoosting
       ? def.conductionBoostSpeed
       : def.conductionSpeed;
-    const prevDist = state.conductionDistance;
-    const nextDist = Math.min(state.totalLength, prevDist + speed);
-    state.conductionDistance = nextDist;
 
-    for (const bDist of state.bounceDistances) {
-      if (prevDist < bDist && bDist <= nextDist) {
-        ctx.playSound(player, def.bounceSoundId, 1.25);
+    if (!state.tetherCompleted) {
+      const playerHead = player.getHeadLocation();
+      const originHead = state.waypoints[0];
+      const tetherLen = Vector3Utils.distance(playerHead, originHead);
+      const nextTetherDist = state.tetherConductionDistance + speed;
+
+      if (nextTetherDist >= tetherLen - 0.0001) {
+        state.tetherCompleted = true;
+        state.tetherConductionDistance = tetherLen;
+        const leftover = Math.max(0, nextTetherDist - tetherLen);
+        state.conductionDistance = Math.min(state.totalLength, leftover);
+
+        ctx.playSound(player, def.bounceSoundId, 1.4);
+        for (const bDist of state.bounceDistances) {
+          if (0 < bDist && bDist <= state.conductionDistance) {
+            ctx.playSound(player, def.bounceSoundId, 1.25);
+          }
+        }
+      } else {
+        state.tetherConductionDistance = nextTetherDist;
+      }
+    } else {
+      const prevDist = state.conductionDistance;
+      const nextDist = Math.min(state.totalLength, prevDist + speed);
+      state.conductionDistance = nextDist;
+
+      for (const bDist of state.bounceDistances) {
+        if (prevDist < bDist && bDist <= nextDist) {
+          ctx.playSound(player, def.bounceSoundId, 1.25);
+        }
       }
     }
 
@@ -205,7 +265,10 @@ export function onRedstoneTick(
       }
     }
 
-    if (state.conductionDistance >= state.totalLength) {
+    if (
+      state.tetherCompleted &&
+      state.conductionDistance >= state.totalLength
+    ) {
       executeTeleport(player, state, def, ctx);
       return false;
     }
@@ -245,16 +308,21 @@ export function formatRedstoneHudText(
   if (state.phase === "flying") {
     return `[跳弾飛行] ${state.displayLength.toFixed(1)}/${state.totalLength.toFixed(1)}m | 反射 ${state.bouncesUsed}/${def.maxBounces}`;
   }
+  const tetherLen = Vector3Utils.distance(
+    player.getHeadLocation(),
+    state.waypoints[0],
+  );
   if (state.conductionMode === "none") {
-    return `[導線確定] ${state.totalLength.toFixed(1)}m (Shift:低速 / Jump:高速)`;
+    return `[導線確定] ${state.totalLength.toFixed(1)}m (テザー ${tetherLen.toFixed(1)}/${def.tetherMaxDistance}m | Shift:通電 / +Jump:加速)`;
   }
   let isBoosting = false;
   try {
-    isBoosting =
-      (isInputButtonPressed(player, "Jump") || player.isJumping) &&
-      !isSneakButtonPressed(player);
+    isBoosting = isInputButtonPressed(player, "Jump") || player.isJumping;
   } catch {
     isBoosting = false;
+  }
+  if (!state.tetherCompleted) {
+    return `[テザー通電${isBoosting ? "⚡" : ""}] ${Math.min(tetherLen, state.tetherConductionDistance).toFixed(1)}/${tetherLen.toFixed(1)}m`;
   }
   return `[通電中${isBoosting ? "⚡" : ""}] ${state.conductionDistance.toFixed(1)}/${state.totalLength.toFixed(1)}m`;
 }
