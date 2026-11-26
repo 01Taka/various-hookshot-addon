@@ -29,6 +29,9 @@
     "magnet_hookshot": {
       "textures": "textures/items/magnet_hookshot"
     },
+    "redstone_hookshot": {
+      "textures": "textures/items/redstone_hookshot"
+    },
     "burst_charge": {
       "textures": "textures/items/burst_charge"
     }

@@ -20,6 +20,7 @@ src/modules/hookshot/
     ├── spring/             # スライムボール（双方向バネ）フックショット
     ├── elastic/            # リード（伸縮ゴム・チャージ射出）フックショット
     ├── magnet/             # マグネット（吸引・反発・吸着）フックショット
+    ├── redstone/           # レッドストーン（跳弾・通電TP）フックショット
     └── zipline/            # ジップライン（支柱レール滑走）フックショット
 ```
 
@@ -72,5 +73,7 @@ src/modules/hookshot/
   - `type.ts`, `config.ts`, `math.ts`, `runtime-tick.ts`, `index.ts` — `runtime-tick.ts` で空中チェイン監視、パチンコ射出ステートマシン、追加チャージ、マイルストーン SE、HUD 整形を管理。
 - **`hooks/magnet/`**（フェーズ分割）
   - `type.ts`, `config.ts`, `math.ts`, `runtime-shot.ts`, `runtime-tick.ts`, `runtime-render.ts`, `index.ts` — 発射磁化（`runtime-shot.ts`）、ブロック破断監視・吸引/反発・吸着固定・HUD 整形（`runtime-tick.ts`）、ガイド点・ブロック枠線・帯電パーティクル描画（`runtime-render.ts`）に分割。
+- **`hooks/redstone/`**（フェーズ分割）
+  - `type.ts`, `config.ts`, `math.ts`, `runtime-shot.ts`, `runtime-tick.ts`, `runtime-render.ts`, `index.ts` — 発射起点・目線記録（`runtime-shot.ts`）、跳弾レイキャスト・3m制限・通電TP・18tick硬直ペナルティ・HUD 整形（`runtime-tick.ts`）、折れ線導線・通電ハイライト描画（`runtime-render.ts`）に分割。
 - **`hooks/zipline/`**（フェーズ分割）
   - `type.ts`, `config.ts`, `math.ts`, `runtime-shot.ts`, `runtime-tick.ts`, `runtime-render.ts`, `index.ts` — 4点接地判定と支柱・レール生成（`runtime-shot.ts`）、レール上1次元移動・支持ブロック破壊検知・落下ダメージ保護・HUD 整形（`runtime-tick.ts`）、レールと鎖の専用描画（`runtime-render.ts`）に分割。

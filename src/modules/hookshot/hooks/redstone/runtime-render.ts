@@ -1,0 +1,74 @@
+import { Vector3Utils } from "@minecraft/math";
+import { Dimension, Player, Vector3 } from "@minecraft/server";
+import { EPSILON } from "../../constants";
+import { slicePolylineByDistance } from "./math";
+import { RedstoneHookshotDefinition, RedstoneHookshotState } from "./type";
+
+/**
+ * 折れ線に沿って等間隔にパーティクルを描画します。
+ */
+function renderPolylineParticles(
+  dimension: Dimension,
+  points: Vector3[],
+  particleId: string,
+  stepDistance: number,
+): void {
+  if (points.length < 2) return;
+
+  for (let i = 0; i < points.length - 1; i++) {
+    const start = points[i];
+    const end = points[i + 1];
+    const diff = Vector3Utils.subtract(end, start);
+    const len = Vector3Utils.magnitude(diff);
+    if (len <= EPSILON) continue;
+
+    const dir = Vector3Utils.scale(diff, 1 / len);
+    const steps = Math.max(1, Math.ceil(len / stepDistance));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const pos = Vector3Utils.add(start, Vector3Utils.scale(dir, len * t));
+      try {
+        dimension.spawnParticle(particleId, pos);
+      } catch {
+        // チャンク未ロード時などのパーティクルエラー抑止
+      }
+    }
+  }
+}
+
+/**
+ * レッドストーン跳弾フックの折れ線導線・通電ハイライトを描画します。
+ */
+export function renderRedstoneHookshot(
+  player: Player,
+  state: RedstoneHookshotState,
+  def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
+): void {
+  const baseStyle =
+    state.phase === "flying" ? def.flyingWireStyle : def.wireStyle;
+
+  renderPolylineParticles(
+    player.dimension,
+    state.waypoints,
+    baseStyle.particleId,
+    baseStyle.stepDistance,
+  );
+
+  if (state.phase === "confirmed" && state.conductionMode !== "none") {
+    const chargedSegment =
+      state.conductionMode === "forward"
+        ? slicePolylineByDistance(state.waypoints, 0, state.conductionDistance)
+        : slicePolylineByDistance(
+            state.waypoints,
+            state.conductionDistance,
+            state.totalLength,
+          );
+
+    renderPolylineParticles(
+      player.dimension,
+      chargedSegment,
+      def.chargedWireStyle.particleId,
+      def.chargedWireStyle.stepDistance,
+    );
+  }
+}

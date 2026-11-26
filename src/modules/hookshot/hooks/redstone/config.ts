@@ -1,0 +1,41 @@
+import {
+  REDSTONE_CHARGED_WIRE_STYLE,
+  REDSTONE_CONFIRMED_WIRE_STYLE,
+  REDSTONE_FLYING_WIRE_STYLE,
+} from "../../../render";
+import { REDSTONE_HOOKSHOT_ID, RedstoneHookshotDefinition } from "./type";
+
+export const REDSTONE_ITEM_ID = "various_hookshot_addon:redstone_hookshot";
+
+/** 壁反射時の法線方向への微小押し出し距離 (blocks) */
+export const REDSTONE_RAY_EPSILON = 0.01;
+
+export const redstoneHookshotConfig: Omit<
+  RedstoneHookshotDefinition,
+  "calculateImpulse"
+> = {
+  id: REDSTONE_HOOKSHOT_ID,
+  itemTypeId: REDSTONE_ITEM_ID,
+  maxDistance: 80,
+  bulletSpeed: 5.0,
+  maxBounces: 2,
+  conductionSpeed: 5.0,
+  originRadiusLimit: 3.0,
+  cancelPenaltyTicks: 18,
+  tpInitialSpeed: 0.75,
+  consumeDurabilityOnDetach: false,
+  cooldownCategory: "redstone_hookshot",
+  wireStyle: REDSTONE_CONFIRMED_WIRE_STYLE,
+  flyingWireStyle: REDSTONE_FLYING_WIRE_STYLE,
+  chargedWireStyle: REDSTONE_CHARGED_WIRE_STYLE,
+  shotSoundId: "crossbow.shoot",
+  bounceSoundId: "hit.amethyst_block",
+  confirmSoundId: "random.click",
+  detachSoundId: "note.bass",
+  tpSoundId: "mob.endermen.portal",
+  penaltySoundId: "random.break",
+  conductionSound: {
+    soundId: "note.hat",
+    intervalTicks: 2,
+  },
+};

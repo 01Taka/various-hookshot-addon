@@ -194,3 +194,33 @@ export const MAGNET_REPEL_OUTLINE_STYLE: BlockOutlineStyle = {
   particleSize: 0.09,
   color: { r: 1.0, g: 0.25, b: 0.25, a: 0.95 },
 };
+
+/**
+ * レッドストーン跳弾フックの飛行中（未確定）導線スタイル
+ */
+export const REDSTONE_FLYING_WIRE_STYLE: WireStyle = {
+  particleId: "various_hookshot_addon:wire_redstone_flying",
+  stepDistance: 0.7,
+  shapeMode: "straight",
+  anchorParticleId: "various_hookshot_addon:wire_redstone_flying",
+};
+
+/**
+ * レッドストーン跳弾フックの確定済み導線スタイル
+ */
+export const REDSTONE_CONFIRMED_WIRE_STYLE: WireStyle = {
+  particleId: "various_hookshot_addon:wire_redstone",
+  stepDistance: 0.55,
+  shapeMode: "straight",
+  anchorParticleId: "various_hookshot_addon:wire_redstone",
+};
+
+/**
+ * レッドストーン跳弾フックの通電中ハイライトスタイル
+ */
+export const REDSTONE_CHARGED_WIRE_STYLE: WireStyle = {
+  particleId: "various_hookshot_addon:wire_redstone_charged",
+  stepDistance: 0.4,
+  shapeMode: "straight",
+  anchorParticleId: "various_hookshot_addon:wire_redstone_charged",
+};

@@ -4,6 +4,7 @@ import {
 } from "./hooks/bamboo";
 import { elasticHookshotDefinition } from "./hooks/elastic";
 import { magnetHookshotDefinition } from "./hooks/magnet";
+import { redstoneHookshotDefinition } from "./hooks/redstone";
 import { rigidHookshotDefinition } from "./hooks/rigid";
 import { rodHookshotDefinition } from "./hooks/rod";
 import { springHookshotDefinition } from "./hooks/spring";
@@ -17,6 +18,7 @@ export * from "./hookshot-system";
 export * from "./hooks/bamboo";
 export * from "./hooks/elastic";
 export * from "./hooks/magnet";
+export * from "./hooks/redstone";
 export * from "./hooks/rigid";
 export * from "./hooks/rod";
 export * from "./hooks/spring";
@@ -33,6 +35,7 @@ export function initHookshotSystem(): void {
   HookshotSystem.register(bambooHookshotDefinition);
   HookshotSystem.register(elasticHookshotDefinition);
   HookshotSystem.register(magnetHookshotDefinition);
+  HookshotSystem.register(redstoneHookshotDefinition);
   HookshotSystem.register(rigidHookshotDefinition);
   HookshotSystem.register(rodHookshotDefinition);
   HookshotSystem.register(springHookshotDefinition);
