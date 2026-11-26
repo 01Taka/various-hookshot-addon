@@ -1,27 +1,17 @@
 import { Vector3Utils } from "@minecraft/math";
-import { BlockRaycastHit, Player, system, Vector3 } from "@minecraft/server";
-import {
-  getDirectionVector,
-  isInputButtonPressed,
-  isSneakButtonPressed,
-} from "addon-utils";
+import { Player, system } from "@minecraft/server";
+import { isInputButtonPressed, isSneakButtonPressed } from "addon-utils";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { HookshotContext } from "../../types";
 import {
-  REDSTONE_MIN_RAY_DISTANCE,
-  REDSTONE_RAY_BACK_OFFSET,
-  REDSTONE_RAY_EPSILON,
-} from "./config";
-import {
-  computeBlockAabbIntersection,
   computeHeadTargetToFoot,
   getPointAndTangentAtDistance,
-  reflectDirection,
 } from "./math";
+import { traceRedstoneSegment } from "./runtime-shot";
 import { RedstoneHookshotDefinition, RedstoneHookshotState } from "./type";
 
 /**
- * 飛行中の弾を1Tick分（bulletSpeed）進め、最大2回の反射および確定判定を行います。
+ * 飛行中の表示長を1Tick分（bulletSpeed）進め、反射点に到達したタイミングで次の60mレイを探索します。
  */
 function advanceFlyingBullet(
   player: Player,
@@ -29,96 +19,44 @@ function advanceFlyingBullet(
   def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
   ctx: HookshotContext,
 ): void {
-  let remainingStep = Math.min(
-    def.bulletSpeed,
-    Math.max(0, def.maxSegmentDistance - state.segmentLength),
-  );
-  let rayOrigin: Vector3 = state.waypoints[state.waypoints.length - 1];
+  let remainingBudget = def.bulletSpeed;
 
-  while (remainingStep > 0.0001 && state.phase === "flying") {
-    // トンネリング防止のため始点を微小量後退させ、remainingStep 境界での取りこぼしを防ぐため +1.0m 以上先まで探索する
-    const rayStartPos = Vector3Utils.subtract(
-      rayOrigin,
-      Vector3Utils.scale(state.currentDirection, REDSTONE_RAY_BACK_OFFSET),
-    );
-    const queryDistance =
-      Math.max(remainingStep + 1.0, REDSTONE_MIN_RAY_DISTANCE) +
-      REDSTONE_RAY_BACK_OFFSET;
-
-    let hit: BlockRaycastHit | undefined;
-    try {
-      hit = player.dimension.getBlockFromRay(
-        rayStartPos,
-        state.currentDirection,
-        {
-          maxDistance: queryDistance,
-          includeLiquidBlocks: false,
-          includePassableBlocks: false,
-        },
-      );
-    } catch {
-      hit = undefined;
-    }
-
-    const aabbHit = hit
-      ? computeBlockAabbIntersection(
-          rayOrigin,
-          state.currentDirection,
-          hit.block.location,
-        )
-      : null;
-
-    if (!hit || !aabbHit || aabbHit.distance > remainingStep + 0.0001) {
-      const nextTip = Vector3Utils.add(
-        rayOrigin,
-        Vector3Utils.scale(state.currentDirection, remainingStep),
-      );
-      state.waypoints[state.waypoints.length - 1] = nextTip;
-      state.segmentLength += remainingStep;
-      state.totalLength += remainingStep;
-      remainingStep = 0;
+  while (remainingBudget > 0.0001 && state.phase === "flying") {
+    const distToEnd = Math.max(0, state.totalLength - state.displayLength);
+    if (remainingBudget < distToEnd - 0.0001) {
+      state.displayLength += remainingBudget;
+      remainingBudget = 0;
       break;
     }
 
-    const segDist = Math.min(remainingStep, aabbHit.distance);
-    const hitPos = Vector3Utils.add(
-      rayOrigin,
-      Vector3Utils.scale(state.currentDirection, segDist),
-    );
+    state.displayLength = state.totalLength;
+    remainingBudget = Math.max(0, remainingBudget - distToEnd);
 
-    state.waypoints[state.waypoints.length - 1] = hitPos;
-    state.segmentLength += segDist;
-    state.totalLength += segDist;
-    remainingStep -= segDist;
-
-    if (state.bouncesUsed < def.maxBounces) {
+    if (state.pendingBounce && state.bouncesUsed < def.maxBounces) {
+      const { origin, direction } = state.pendingBounce;
       state.bouncesUsed += 1;
-      state.segmentLength = 0;
-      const normal = aabbHit.normal ?? getDirectionVector(hit.face);
-      state.currentDirection = reflectDirection(state.currentDirection, normal);
-      const pushedStart = Vector3Utils.add(
-        hitPos,
-        Vector3Utils.scale(normal, REDSTONE_RAY_EPSILON),
-      );
-      state.waypoints.push(pushedStart);
-      rayOrigin = pushedStart;
       ctx.playSound(player, def.bounceSoundId);
+
+      const nextSeg = traceRedstoneSegment(
+        player,
+        origin,
+        direction,
+        state.bouncesUsed,
+        def,
+      );
+      state.waypoints.push(origin, nextSeg.hitPos);
+      state.totalLength += nextSeg.segmentLength;
+      state.pendingBounce = nextSeg.nextBounce;
+      if (nextSeg.visualTip) {
+        state.visualTip = nextSeg.visualTip;
+      }
     } else {
-      // 3回目の壁衝突で即座に導線確定
       state.phase = "confirmed";
-      remainingStep = 0;
+      state.pendingBounce = undefined;
+      remainingBudget = 0;
       ctx.playSound(player, def.confirmSoundId);
       break;
     }
-  }
-
-  if (
-    state.phase === "flying" &&
-    state.segmentLength >= def.maxSegmentDistance - 0.0001
-  ) {
-    state.segmentLength = def.maxSegmentDistance;
-    state.phase = "confirmed";
-    ctx.playSound(player, def.confirmSoundId);
   }
 
   const tip = state.waypoints[state.waypoints.length - 1];
@@ -302,7 +240,7 @@ export function formatRedstoneHudText(
   def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
 ): string {
   if (state.phase === "flying") {
-    return `[跳弾飛行] ${state.totalLength.toFixed(1)}m (${state.segmentLength.toFixed(1)}/${def.maxSegmentDistance}m) | 反射 ${state.bouncesUsed}/${def.maxBounces}`;
+    return `[跳弾飛行] ${state.displayLength.toFixed(1)}/${state.totalLength.toFixed(1)}m | 反射 ${state.bouncesUsed}/${def.maxBounces}`;
   }
   if (state.conductionMode === "none") {
     return `[導線確定] ${state.totalLength.toFixed(1)}m (Jump:先端へ / Shift:手元へ)`;

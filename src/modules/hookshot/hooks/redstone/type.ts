@@ -18,15 +18,20 @@ export interface RedstoneHookshotState
   originFoot: Vector3;
   /** 発射時のプレイヤー目線高さ（TP時に通電点へ目線を合わせるオフセット） */
   eyeHeight: number;
-  /** 折れ線の頂点列（[0]=発射起点、末尾=現在の先端） */
+  /** 事前計算された折れ線の頂点列（[0]=発射起点、末尾=現在探索済み区間の先端） */
   waypoints: Vector3[];
-  /** 弾の現在進行方向（単位ベクトル） */
-  currentDirection: Vector3;
-  /** これまでに反射した回数 (0〜maxBounces) */
+  /** 見た目上の末端座標（地面3回目着弾時にTP末端を手前へ巻き戻しつつパーティクル上は接地させる用） */
+  visualTip?: Vector3;
+  /** 現在の探索済み区間が反射点で終わっている場合の、次区間レイキャスト開始情報 */
+  pendingBounce?: {
+    origin: Vector3;
+    direction: Vector3;
+  };
+  /** 飛行中の現在表示長 (0〜totalLength, blocks) */
+  displayLength: number;
+  /** これまで表示上到達した反射回数 (0〜maxBounces) */
   bouncesUsed: number;
-  /** 現在のセグメント（直近の起点または反射点から先端まで）の長さ (blocks) */
-  segmentLength: number;
-  /** 現在の導線総長 (blocks) */
+  /** 導線の最終総長 (blocks) */
   totalLength: number;
   /** 通電モード（未通電 / 順方向 / 逆方向） */
   conductionMode: RedstoneConductionMode;

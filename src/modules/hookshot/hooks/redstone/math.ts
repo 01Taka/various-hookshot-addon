@@ -180,3 +180,19 @@ export function computeHeadTargetToFoot(
     z: headTarget.z,
   };
 }
+
+/**
+ * 3回目（反射なし）で地面に着弾した際の埋まり防止用巻き戻し距離を算出します。
+ * yの高さが liftY 上昇する距離、または maxRewind の小さい方（かつ segLen 以下）を返します。
+ */
+export function computeGroundStopRewindDistance(
+  dir: Vector3,
+  segmentLength: number,
+  liftY: number,
+  maxRewind: number,
+): number {
+  const downRate = -dir.y;
+  const distForLiftY =
+    downRate > EPSILON ? liftY / downRate : Number.POSITIVE_INFINITY;
+  return Math.max(0, Math.min(maxRewind, distForLiftY, segmentLength));
+}
