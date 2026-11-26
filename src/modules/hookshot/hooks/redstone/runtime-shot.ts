@@ -183,6 +183,13 @@ export function traceRedstoneSegment(
         dir,
         effectiveHit.block.location,
       );
+      try {
+        player.sendMessage(
+          `§d[RedstoneDebug] seg${bounceIndex} 長距離レイ取りこぼしを再捕捉: ${effectiveHit.block.typeId} @(${effectiveHit.block.location.x},${effectiveHit.block.location.y},${effectiveHit.block.location.z}) dist≈${aabbHit.distance.toFixed(2)}m`,
+        );
+      } catch {
+        // ignore
+      }
     }
 
     if (
