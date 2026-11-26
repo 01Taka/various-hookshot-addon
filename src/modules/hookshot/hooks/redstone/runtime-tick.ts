@@ -13,7 +13,7 @@ import {
   REDSTONE_RAY_EPSILON,
 } from "./config";
 import {
-  computeBlockAabbIntersectionDistance,
+  computeBlockAabbIntersection,
   computeHeadTargetToFoot,
   getPointAndTangentAtDistance,
   reflectDirection,
@@ -36,13 +36,13 @@ function advanceFlyingBullet(
   let rayOrigin: Vector3 = state.waypoints[state.waypoints.length - 1];
 
   while (remainingStep > 0.0001 && state.phase === "flying") {
-    // トンネリング防止のため始点を微小量後退させ、DDA丸め誤差対策として最小1.2m以上を探索する
+    // トンネリング防止のため始点を微小量後退させ、remainingStep 境界での取りこぼしを防ぐため +1.0m 以上先まで探索する
     const rayStartPos = Vector3Utils.subtract(
       rayOrigin,
       Vector3Utils.scale(state.currentDirection, REDSTONE_RAY_BACK_OFFSET),
     );
     const queryDistance =
-      Math.max(remainingStep, REDSTONE_MIN_RAY_DISTANCE) +
+      Math.max(remainingStep + 1.0, REDSTONE_MIN_RAY_DISTANCE) +
       REDSTONE_RAY_BACK_OFFSET;
 
     let hit: BlockRaycastHit | undefined;
@@ -60,15 +60,15 @@ function advanceFlyingBullet(
       hit = undefined;
     }
 
-    const hitDistance = hit
-      ? computeBlockAabbIntersectionDistance(
+    const aabbHit = hit
+      ? computeBlockAabbIntersection(
           rayOrigin,
           state.currentDirection,
           hit.block.location,
         )
       : null;
 
-    if (!hit || hitDistance === null || hitDistance > remainingStep + 0.0001) {
+    if (!hit || !aabbHit || aabbHit.distance > remainingStep + 0.0001) {
       const nextTip = Vector3Utils.add(
         rayOrigin,
         Vector3Utils.scale(state.currentDirection, remainingStep),
@@ -80,7 +80,7 @@ function advanceFlyingBullet(
       break;
     }
 
-    const segDist = Math.min(remainingStep, hitDistance);
+    const segDist = Math.min(remainingStep, aabbHit.distance);
     const hitPos = Vector3Utils.add(
       rayOrigin,
       Vector3Utils.scale(state.currentDirection, segDist),
@@ -94,7 +94,7 @@ function advanceFlyingBullet(
     if (state.bouncesUsed < def.maxBounces) {
       state.bouncesUsed += 1;
       state.segmentLength = 0;
-      const normal = getDirectionVector(hit.face);
+      const normal = aabbHit.normal ?? getDirectionVector(hit.face);
       state.currentDirection = reflectDirection(state.currentDirection, normal);
       const pushedStart = Vector3Utils.add(
         hitPos,
