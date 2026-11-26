@@ -41,6 +41,7 @@ export interface ElasticReleaseConfig {
   launchSpeedExponent: number;
   boostedStretchMultiplier?: number;
   upwardBias: number;
+  maxLateralAngleDeg: number;
   minFlightTicks: number;
   stallApproachSpeed: number;
   maxStallTicks: number;

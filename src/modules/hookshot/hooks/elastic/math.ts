@@ -46,6 +46,41 @@ function getChargeStiffnessMultiplier(
   return 1.0;
 }
 
+/**
+ * 横方向入力（A/D）とプレイヤーの向きから、パチンコ射出方向の横曲げオフセットを計算します。
+ */
+function getLateralLaunchOffset(
+  player: Player,
+  toAnchor: Vector3,
+  maxLateralAngleDeg: number,
+): Vector3 {
+  if (maxLateralAngleDeg <= 0) return { x: 0, y: 0, z: 0 };
+
+  const inputX = PlayerDirectionResolver.get(player).input.vector.x;
+  if (Math.abs(inputX) <= INPUT_DEADZONE) return { x: 0, y: 0, z: 0 };
+
+  const clampedX = Math.max(-1, Math.min(1, inputX));
+  const yawRad = (player.getRotation().y * Math.PI) / 180;
+  const playerRightXZ: Vector3 = {
+    x: -Math.cos(yawRad),
+    y: 0,
+    z: -Math.sin(yawRad),
+  };
+
+  // ロープ方向と直交する成分を取り出し、視線が斜めでも純粋な横曲げ成分のみを抽出
+  const dot = Vector3Utils.dot(playerRightXZ, toAnchor);
+  const lateralTangent = Vector3Utils.subtract(
+    playerRightXZ,
+    Vector3Utils.scale(toAnchor, dot),
+  );
+  const tangentLen = Vector3Utils.magnitude(lateralTangent);
+  if (tangentLen <= EPSILON) return { x: 0, y: 0, z: 0 };
+
+  const lateralWeight =
+    clampedX * Math.tan((maxLateralAngleDeg * Math.PI) / 180);
+  return Vector3Utils.scale(lateralTangent, lateralWeight / tangentLen);
+}
+
 export function calculateElasticVelocity(
   player: Player,
   anchor: Vector3,
@@ -88,13 +123,18 @@ export function calculateElasticVelocity(
   const isLaunching = !isCharging && !!isChargeReleasing;
   const stretch = r - effectiveNaturalLength;
 
-  // --- 1. リリース直後の1Tick目: 一撃のパチンコ初速（アンカー方向＋上向きバイアス）を射出 ---
+  // --- 1. リリース直後の1Tick目: 一撃のパチンコ初速（アンカー方向＋上向きバイアス＋横曲げ）を射出 ---
   if (isLaunching && releaseShotPending) {
     const toAnchor = Vector3Utils.scale(normal, -1);
+    const lateralOffset = getLateralLaunchOffset(
+      player,
+      toAnchor,
+      release.maxLateralAngleDeg,
+    );
     const biasedDir = {
-      x: toAnchor.x,
-      y: toAnchor.y + release.upwardBias,
-      z: toAnchor.z,
+      x: toAnchor.x + lateralOffset.x,
+      y: toAnchor.y + release.upwardBias + lateralOffset.y,
+      z: toAnchor.z + lateralOffset.z,
     };
     const launchDir = Vector3Utils.normalize(biasedDir);
     const stretchSpan = Math.max(
