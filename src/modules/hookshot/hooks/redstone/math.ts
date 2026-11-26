@@ -1,54 +1,42 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Direction, Vector3 } from "@minecraft/server";
+import { Vector3 } from "@minecraft/server";
 import { EPSILON } from "../../constants";
 
 /**
- * ブロック座標と衝突面 (Direction) から、レイとの幾何学的交差距離 t を算出します。
- * (MCPE-223452 対策として hit.faceLocation を使用せず面平面から直接計算します)
+ * ブロックの AABB ([x, x+1] x [y, y+1] x [z, z+1]) とレイの交差距離 t を算出します。
+ * (MCPE-223452 の hit.faceLocation ズレや斜め入射時の面判定誤差による貫通を防ぎます)
  */
-export function computeBlockFaceIntersectionDistance(
+export function computeBlockAabbIntersectionDistance(
   rayOrigin: Vector3,
   dir: Vector3,
   blockLocation: Vector3,
-  face: Direction,
-): number | null {
-  let axis: "x" | "y" | "z";
-  let planeCoord: number;
+): number {
+  let tMin = 0;
 
-  switch (face) {
-    case Direction.West:
-      axis = "x";
-      planeCoord = blockLocation.x;
-      break;
-    case Direction.East:
-      axis = "x";
-      planeCoord = blockLocation.x + 1.0;
-      break;
-    case Direction.Down:
-      axis = "y";
-      planeCoord = blockLocation.y;
-      break;
-    case Direction.Up:
-      axis = "y";
-      planeCoord = blockLocation.y + 1.0;
-      break;
-    case Direction.North:
-      axis = "z";
-      planeCoord = blockLocation.z;
-      break;
-    case Direction.South:
-      axis = "z";
-      planeCoord = blockLocation.z + 1.0;
-      break;
+  const axes: Array<"x" | "y" | "z"> = ["x", "y", "z"];
+  for (const axis of axes) {
+    const d = dir[axis];
+    if (Math.abs(d) <= EPSILON) {
+      continue;
+    }
+
+    const minB = blockLocation[axis];
+    const maxB = minB + 1.0;
+    const invD = 1.0 / d;
+    let t1 = (minB - rayOrigin[axis]) * invD;
+    let t2 = (maxB - rayOrigin[axis]) * invD;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+
+    if (t1 > tMin) {
+      tMin = t1;
+    }
   }
 
-  const dirAxis = dir[axis];
-  if (Math.abs(dirAxis) <= EPSILON) {
-    return null;
-  }
-
-  const t = (planeCoord - rayOrigin[axis]) / dirAxis;
-  return Math.max(0, t);
+  return Math.max(0, tMin);
 }
 
 /**

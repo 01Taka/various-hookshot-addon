@@ -13,7 +13,7 @@ import {
   REDSTONE_RAY_EPSILON,
 } from "./config";
 import {
-  computeBlockFaceIntersectionDistance,
+  computeBlockAabbIntersectionDistance,
   computeHeadTargetToFoot,
   getPointAndTangentAtDistance,
   reflectDirection,
@@ -61,15 +61,14 @@ function advanceFlyingBullet(
     }
 
     const hitDistance = hit
-      ? computeBlockFaceIntersectionDistance(
+      ? computeBlockAabbIntersectionDistance(
           rayOrigin,
           state.currentDirection,
           hit.block.location,
-          hit.face,
         )
       : null;
 
-    if (!hit || hitDistance === null || hitDistance > remainingStep) {
+    if (!hit || hitDistance === null || hitDistance > remainingStep + 0.0001) {
       const nextTip = Vector3Utils.add(
         rayOrigin,
         Vector3Utils.scale(state.currentDirection, remainingStep),
