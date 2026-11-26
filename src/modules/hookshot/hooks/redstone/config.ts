@@ -22,7 +22,7 @@ export const redstoneHookshotConfig: Omit<
   maxBounces: 2,
   conductionSpeed: 1.5,
   conductionBoostSpeed: 8.0,
-  originRadiusLimit: 3.0,
+  originVerticalLimit: 5.0,
   tetherMaxDistance: 30.0,
   cancelPenaltyTicks: 10,
   tpInitialSpeed: 0.75,

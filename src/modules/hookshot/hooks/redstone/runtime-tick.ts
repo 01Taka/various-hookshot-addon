@@ -240,13 +240,17 @@ export function onRedstoneTick(
     return false;
   }
 
-  const distLimit =
-    state.phase === "flying" ? def.originRadiusLimit : def.tetherMaxDistance;
   const distFromOrigin = Vector3Utils.distance(
     state.originFoot,
     player.location,
   );
-  if (distFromOrigin > distLimit) {
+  const verticalDiff = Math.abs(player.location.y - state.originFoot.y);
+  const exceedsVertical =
+    state.phase === "flying" &&
+    state.bouncesUsed === 0 &&
+    verticalDiff > def.originVerticalLimit;
+
+  if (distFromOrigin > def.tetherMaxDistance || exceedsVertical) {
     ctx.unhook(player);
     return false;
   }

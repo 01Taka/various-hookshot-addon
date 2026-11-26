@@ -65,9 +65,9 @@ export interface RedstoneHookshotDefinition
   conductionSpeed: number;
   /** 高速通電速度（Shift + Jump, blocks/tick） */
   conductionBoostSpeed: number;
-  /** 飛行中の発射地点からの許容半径 (blocks) */
-  originRadiusLimit: number;
-  /** 確定後のテザー最大距離 (blocks) */
+  /** 飛行中かつ未反射時の発射地点からの縦方向許容距離 (blocks) */
+  originVerticalLimit: number;
+  /** テザー最大距離 (blocks) */
   tetherMaxDistance: number;
   /** 確定前キャンセル／圏外時のクールダウンペナルティ (ticks) */
   cancelPenaltyTicks: number;
