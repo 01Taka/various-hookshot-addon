@@ -247,7 +247,7 @@ export function onRedstoneTick(
   const verticalDiff = Math.abs(player.location.y - state.originFoot.y);
   const exceedsVertical =
     state.phase === "flying" &&
-    state.bouncesUsed === 0 &&
+    !state.hasBounce &&
     verticalDiff > def.originVerticalLimit;
 
   if (distFromOrigin > def.tetherMaxDistance || exceedsVertical) {

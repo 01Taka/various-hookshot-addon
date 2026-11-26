@@ -31,6 +31,8 @@ export interface RedstoneHookshotState
   bounceDistances: number[];
   /** 最終末端がブロックに着弾して終了したかどうか（空中80m途切れと区別するSE用） */
   didHitEndBlock?: boolean;
+  /** 発射時の1本目レイキャストで反射が発生することが確定しているかどうか（縦5m制限の即時解除判定用） */
+  hasBounce: boolean;
   /** これまで表示上到達した反射回数 (0〜maxBounces) */
   bouncesUsed: number;
   /** 導線の最終総長 (blocks) */

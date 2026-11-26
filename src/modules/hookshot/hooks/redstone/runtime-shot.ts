@@ -282,6 +282,7 @@ export function shotRedstone(
     eyeHeight,
     waypoints: [head, seg0.hitPos],
     pendingBounce: seg0.nextBounce,
+    hasBounce: seg0.nextBounce !== undefined,
     displayLength: 0,
     bounceDistances: [],
     didHitEndBlock: seg0.didHitEndBlock,
