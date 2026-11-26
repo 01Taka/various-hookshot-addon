@@ -29,6 +29,10 @@ export interface RedstoneHookshotState
   };
   /** 飛行中の現在表示長 (0〜totalLength, blocks) */
   displayLength: number;
+  /** 通電中にSEを鳴らすための各反射点の累積距離リスト (blocks) */
+  bounceDistances: number[];
+  /** 最終末端がブロックに着弾して終了したかどうか（空中80m途切れと区別するSE用） */
+  didHitEndBlock?: boolean;
   /** これまで表示上到達した反射回数 (0〜maxBounces) */
   bouncesUsed: number;
   /** 導線の最終総長 (blocks) */
@@ -73,6 +77,8 @@ export interface RedstoneHookshotDefinition
   chargedWireStyle: WireStyle;
   /** 壁反射時の効果音ID */
   bounceSoundId?: string;
+  /** 末端ブロック着弾時の効果音ID */
+  endHitSoundId?: string;
   /** 導線確定時の効果音ID */
   confirmSoundId?: string;
   /** TP発動時の効果音ID */

@@ -31,6 +31,7 @@ export interface RedstoneSegmentTraceResult {
     direction: Vector3;
   };
   visualTip?: Vector3;
+  didHitEndBlock: boolean;
 }
 
 /**
@@ -72,6 +73,7 @@ export function traceRedstoneSegment(
         Vector3Utils.scale(dir, def.maxSegmentDistance),
       ),
       segmentLength: def.maxSegmentDistance,
+      didHitEndBlock: false,
     };
   }
 
@@ -92,6 +94,7 @@ export function traceRedstoneSegment(
         origin: pushedStart,
         direction: reflectedDir,
       },
+      didHitEndBlock: false,
     };
   }
 
@@ -112,6 +115,7 @@ export function traceRedstoneSegment(
         hitPos: liftedTip,
         segmentLength: Math.max(0, segDist - rewindDist),
         visualTip: hitPos,
+        didHitEndBlock: true,
       };
     }
   }
@@ -119,6 +123,7 @@ export function traceRedstoneSegment(
   return {
     hitPos,
     segmentLength: segDist,
+    didHitEndBlock: true,
   };
 }
 
@@ -182,6 +187,8 @@ export function shotRedstone(
     visualTip: seg0.visualTip,
     pendingBounce: seg0.nextBounce,
     displayLength: 0,
+    bounceDistances: [],
+    didHitEndBlock: seg0.didHitEndBlock,
     bouncesUsed: 0,
     totalLength: seg0.segmentLength,
     conductionMode: "none",

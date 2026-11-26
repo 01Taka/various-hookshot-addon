@@ -35,6 +35,7 @@ function advanceFlyingBullet(
     if (state.pendingBounce && state.bouncesUsed < def.maxBounces) {
       const { origin, direction } = state.pendingBounce;
       state.bouncesUsed += 1;
+      state.bounceDistances.push(state.totalLength);
       ctx.playSound(player, def.bounceSoundId);
 
       const nextSeg = traceRedstoneSegment(
@@ -47,6 +48,7 @@ function advanceFlyingBullet(
       state.waypoints.push(origin, nextSeg.hitPos);
       state.totalLength += nextSeg.segmentLength;
       state.pendingBounce = nextSeg.nextBounce;
+      state.didHitEndBlock = nextSeg.didHitEndBlock;
       if (nextSeg.visualTip) {
         state.visualTip = nextSeg.visualTip;
       }
@@ -54,6 +56,9 @@ function advanceFlyingBullet(
       state.phase = "confirmed";
       state.pendingBounce = undefined;
       remainingBudget = 0;
+      if (state.didHitEndBlock) {
+        ctx.playSound(player, def.endHitSoundId, 0.85);
+      }
       ctx.playSound(player, def.confirmSoundId);
       break;
     }
@@ -177,10 +182,15 @@ export function onRedstoneTick(
     const speed = isBoosting
       ? def.conductionBoostSpeed
       : def.conductionSpeed;
-    state.conductionDistance = Math.min(
-      state.totalLength,
-      state.conductionDistance + speed,
-    );
+    const prevDist = state.conductionDistance;
+    const nextDist = Math.min(state.totalLength, prevDist + speed);
+    state.conductionDistance = nextDist;
+
+    for (const bDist of state.bounceDistances) {
+      if (prevDist < bDist && bDist <= nextDist) {
+        ctx.playSound(player, def.bounceSoundId, 1.25);
+      }
+    }
 
     if (def.conductionSound) {
       const lastTick =

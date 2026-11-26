@@ -41,6 +41,7 @@ export const redstoneHookshotConfig: Omit<
   chargedWireStyle: REDSTONE_CHARGED_WIRE_STYLE,
   shotSoundId: "crossbow.shoot",
   bounceSoundId: "hit.amethyst_block",
+  endHitSoundId: "place.amethyst_block",
   confirmSoundId: "random.click",
   detachSoundId: "note.bass",
   tpSoundId: "mob.endermen.portal",
