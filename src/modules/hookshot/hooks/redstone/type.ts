@@ -55,9 +55,9 @@ export interface RedstoneHookshotDefinition
   maxSegmentDistance: number;
   /** 最大反射回数 */
   maxBounces: number;
-  /** 通常通電速度（Jump単体, blocks/tick） */
+  /** 低速通電速度（Shift押下時・両方押し優先, blocks/tick） */
   conductionSpeed: number;
-  /** 加速通電速度（Jump + Shift, blocks/tick） */
+  /** 高速通電速度（Jump単体時, blocks/tick） */
   conductionBoostSpeed: number;
   /** 発射地点からの許容半径 (blocks) */
   originRadiusLimit: number;

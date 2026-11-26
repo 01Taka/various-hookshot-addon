@@ -153,9 +153,12 @@ export function onRedstoneTick(
     return true;
   }
 
-  // --- confirmed フェーズ: 通電・TP制御（Jumpで通電、Shiftで加速、離すか先端到達でTP） ---
+  // --- confirmed フェーズ: 通電・TP制御（Shiftで低速、Jumpで高速、両方離すか先端到達でTP） ---
+  const isJumpActive = jumpPressed && !state.jumpConsumed;
+  const isSneakActive = sneakPressed && !state.sneakConsumed;
+
   if (state.conductionMode === "none") {
-    if (jumpPressed && !state.jumpConsumed) {
+    if (isJumpActive || isSneakActive) {
       state.conductionMode = "forward";
       state.conductionDistance = 0;
     } else {
@@ -165,7 +168,15 @@ export function onRedstoneTick(
   }
 
   if (state.conductionMode === "forward") {
-    const speed = sneakPressed ? def.conductionBoostSpeed : def.conductionSpeed;
+    if (!isJumpActive && !isSneakActive) {
+      executeTeleport(player, state, def, ctx);
+      return false;
+    }
+
+    const isBoosting = !isSneakActive;
+    const speed = isBoosting
+      ? def.conductionBoostSpeed
+      : def.conductionSpeed;
     state.conductionDistance = Math.min(
       state.totalLength,
       state.conductionDistance + speed,
@@ -178,13 +189,13 @@ export function onRedstoneTick(
         ctx.playSound(
           player,
           def.conductionSound.soundId,
-          sneakPressed ? 1.6 : 1.2,
+          isBoosting ? 1.6 : 1.2,
         );
         state.lastConductionSoundTick = system.currentTick;
       }
     }
 
-    if (!jumpPressed || state.conductionDistance >= state.totalLength) {
+    if (state.conductionDistance >= state.totalLength) {
       executeTeleport(player, state, def, ctx);
       return false;
     }
@@ -225,11 +236,13 @@ export function formatRedstoneHudText(
     return `[跳弾飛行] ${state.displayLength.toFixed(1)}/${state.totalLength.toFixed(1)}m | 反射 ${state.bouncesUsed}/${def.maxBounces}`;
   }
   if (state.conductionMode === "none") {
-    return `[導線確定] ${state.totalLength.toFixed(1)}m (Jump:通電 / +Shift:加速)`;
+    return `[導線確定] ${state.totalLength.toFixed(1)}m (Shift:低速 / Jump:高速)`;
   }
   let isBoosting = false;
   try {
-    isBoosting = isSneakButtonPressed(player);
+    isBoosting =
+      (isInputButtonPressed(player, "Jump") || player.isJumping) &&
+      !isSneakButtonPressed(player);
   } catch {
     isBoosting = false;
   }
