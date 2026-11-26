@@ -192,7 +192,7 @@ export function onRedstoneTick(
     return true;
   }
 
-  // --- confirmed フェーズ: 通電・TP制御（Shiftで通電、+Jumpで加速、Shiftを離すか先端到達でTP。Jump単体は通常ジャンプ） ---
+  // --- confirmed フェーズ: 通電・TP制御（Shiftで通電開始、開始後はShiftまたはJumpで継続・Jump中は高速、両方離すか先端到達でTP） ---
   const isJumpActive = jumpPressed && !state.jumpConsumed;
   const isSneakActive = sneakPressed && !state.sneakConsumed;
 
@@ -209,7 +209,7 @@ export function onRedstoneTick(
   }
 
   if (state.conductionMode === "forward") {
-    if (!isSneakActive) {
+    if (!isSneakActive && !isJumpActive) {
       executeTeleport(player, state, def, ctx);
       return false;
     }

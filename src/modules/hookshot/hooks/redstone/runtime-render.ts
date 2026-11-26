@@ -1,5 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Dimension, Player, Vector3 } from "@minecraft/server";
+import { LineRenderer } from "../../../render";
 import { EPSILON } from "../../constants";
 import { slicePolylineByDistance } from "./math";
 import { RedstoneHookshotDefinition, RedstoneHookshotState } from "./type";
@@ -62,28 +63,35 @@ export function renderRedstoneHookshot(
   );
 
   if (state.phase === "confirmed") {
-    const playerHead = player.getHeadLocation();
+    const playerHand = LineRenderer.getHandPosition(player);
     const originHead = state.waypoints[0];
     renderPolylineParticles(
       player.dimension,
-      [playerHead, originHead],
+      [playerHand, originHead],
       baseStyle.particleId,
       baseStyle.stepDistance,
     );
 
     if (state.conductionMode === "forward") {
       if (!state.tetherCompleted) {
-        const diff = Vector3Utils.subtract(originHead, playerHead);
-        const tetherLen = Vector3Utils.magnitude(diff);
-        if (tetherLen > EPSILON) {
-          const chargedLen = Math.min(tetherLen, state.tetherConductionDistance);
+        const diff = Vector3Utils.subtract(originHead, playerHand);
+        const visualTetherLen = Vector3Utils.magnitude(diff);
+        const logicTetherLen = Vector3Utils.distance(
+          player.getHeadLocation(),
+          originHead,
+        );
+        if (visualTetherLen > EPSILON && logicTetherLen > EPSILON) {
+          const ratio = Math.min(
+            1,
+            state.tetherConductionDistance / logicTetherLen,
+          );
           const chargedEnd = Vector3Utils.add(
-            playerHead,
-            Vector3Utils.scale(diff, chargedLen / tetherLen),
+            playerHand,
+            Vector3Utils.scale(diff, ratio),
           );
           renderPolylineParticles(
             player.dimension,
-            [playerHead, chargedEnd],
+            [playerHand, chargedEnd],
             def.chargedWireStyle.particleId,
             def.chargedWireStyle.stepDistance,
           );
@@ -91,7 +99,7 @@ export function renderRedstoneHookshot(
       } else {
         renderPolylineParticles(
           player.dimension,
-          [playerHead, originHead],
+          [playerHand, originHead],
           def.chargedWireStyle.particleId,
           def.chargedWireStyle.stepDistance,
         );
