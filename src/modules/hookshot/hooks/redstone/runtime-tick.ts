@@ -4,6 +4,10 @@ import { isInputButtonPressed, isSneakButtonPressed } from "addon-utils";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { HookshotContext } from "../../types";
 import {
+  updateRedstoneDebugSnapshotOnTp,
+  updateRedstoneDebugWaypoints,
+} from "./debug";
+import {
   computeHeadTargetToFoot,
   getPointAndTangentAtDistance,
 } from "./math";
@@ -49,6 +53,7 @@ function advanceFlyingBullet(
       state.totalLength += nextSeg.segmentLength;
       state.pendingBounce = nextSeg.nextBounce;
       state.didHitEndBlock = nextSeg.didHitEndBlock;
+      updateRedstoneDebugWaypoints(player.id, state.waypoints);
     } else {
       state.phase = "confirmed";
       state.pendingBounce = undefined;
@@ -167,6 +172,15 @@ function performTeleportAt(
     player.dimension,
     headPoint,
     state.eyeHeight,
+  );
+  updateRedstoneDebugSnapshotOnTp(
+    player.id,
+    state.waypoints,
+    state.phase === "confirmed"
+      ? [player.getHeadLocation(), state.waypoints[0]]
+      : undefined,
+    headPoint,
+    footTarget,
   );
 
   try {
