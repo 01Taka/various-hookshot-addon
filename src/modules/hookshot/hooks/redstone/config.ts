@@ -8,7 +8,13 @@ import { REDSTONE_HOOKSHOT_ID, RedstoneHookshotDefinition } from "./type";
 export const REDSTONE_ITEM_ID = "various_hookshot_addon:redstone_hookshot";
 
 /** 壁反射時の法線方向への微小押し出し距離 (blocks) */
-export const REDSTONE_RAY_EPSILON = 0.01;
+export const REDSTONE_RAY_EPSILON = 0.02;
+
+/** 境界接触時のトンネリング防止用バックオフセット距離 (blocks) */
+export const REDSTONE_RAY_BACK_OFFSET = 0.015;
+
+/** DDA丸め誤差による短距離不発を防ぐ最小レイキャスト探索距離 (blocks) */
+export const REDSTONE_MIN_RAY_DISTANCE = 1.2;
 
 export const redstoneHookshotConfig: Omit<
   RedstoneHookshotDefinition,

@@ -1,6 +1,55 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Vector3 } from "@minecraft/server";
+import { Direction, Vector3 } from "@minecraft/server";
 import { EPSILON } from "../../constants";
+
+/**
+ * ブロック座標と衝突面 (Direction) から、レイとの幾何学的交差距離 t を算出します。
+ * (MCPE-223452 対策として hit.faceLocation を使用せず面平面から直接計算します)
+ */
+export function computeBlockFaceIntersectionDistance(
+  rayOrigin: Vector3,
+  dir: Vector3,
+  blockLocation: Vector3,
+  face: Direction,
+): number | null {
+  let axis: "x" | "y" | "z";
+  let planeCoord: number;
+
+  switch (face) {
+    case Direction.West:
+      axis = "x";
+      planeCoord = blockLocation.x;
+      break;
+    case Direction.East:
+      axis = "x";
+      planeCoord = blockLocation.x + 1.0;
+      break;
+    case Direction.Down:
+      axis = "y";
+      planeCoord = blockLocation.y;
+      break;
+    case Direction.Up:
+      axis = "y";
+      planeCoord = blockLocation.y + 1.0;
+      break;
+    case Direction.North:
+      axis = "z";
+      planeCoord = blockLocation.z;
+      break;
+    case Direction.South:
+      axis = "z";
+      planeCoord = blockLocation.z + 1.0;
+      break;
+  }
+
+  const dirAxis = dir[axis];
+  if (Math.abs(dirAxis) <= EPSILON) {
+    return null;
+  }
+
+  const t = (planeCoord - rayOrigin[axis]) / dirAxis;
+  return Math.max(0, t);
+}
 
 /**
  * 進行方向ベクトルを面の法線ベクトルで反射します。

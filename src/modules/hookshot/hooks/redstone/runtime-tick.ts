@@ -7,8 +7,13 @@ import {
 } from "addon-utils";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { HookshotContext } from "../../types";
-import { REDSTONE_RAY_EPSILON } from "./config";
 import {
+  REDSTONE_MIN_RAY_DISTANCE,
+  REDSTONE_RAY_BACK_OFFSET,
+  REDSTONE_RAY_EPSILON,
+} from "./config";
+import {
+  computeBlockFaceIntersectionDistance,
   computeHeadTargetToFoot,
   getPointAndTangentAtDistance,
   reflectDirection,
@@ -31,18 +36,40 @@ function advanceFlyingBullet(
   let rayOrigin: Vector3 = state.waypoints[state.waypoints.length - 1];
 
   while (remainingStep > 0.0001 && state.phase === "flying") {
+    // トンネリング防止のため始点を微小量後退させ、DDA丸め誤差対策として最小1.2m以上を探索する
+    const rayStartPos = Vector3Utils.subtract(
+      rayOrigin,
+      Vector3Utils.scale(state.currentDirection, REDSTONE_RAY_BACK_OFFSET),
+    );
+    const queryDistance =
+      Math.max(remainingStep, REDSTONE_MIN_RAY_DISTANCE) +
+      REDSTONE_RAY_BACK_OFFSET;
+
     let hit: BlockRaycastHit | undefined;
     try {
-      hit = player.dimension.getBlockFromRay(rayOrigin, state.currentDirection, {
-        maxDistance: remainingStep,
-        includeLiquidBlocks: false,
-        includePassableBlocks: false,
-      });
+      hit = player.dimension.getBlockFromRay(
+        rayStartPos,
+        state.currentDirection,
+        {
+          maxDistance: queryDistance,
+          includeLiquidBlocks: false,
+          includePassableBlocks: false,
+        },
+      );
     } catch {
       hit = undefined;
     }
 
-    if (!hit) {
+    const hitDistance = hit
+      ? computeBlockFaceIntersectionDistance(
+          rayOrigin,
+          state.currentDirection,
+          hit.block.location,
+          hit.face,
+        )
+      : null;
+
+    if (!hit || hitDistance === null || hitDistance > remainingStep) {
       const nextTip = Vector3Utils.add(
         rayOrigin,
         Vector3Utils.scale(state.currentDirection, remainingStep),
@@ -53,14 +80,10 @@ function advanceFlyingBullet(
       break;
     }
 
-    const hitPos: Vector3 = {
-      x: hit.block.location.x + hit.faceLocation.x,
-      y: hit.block.location.y + hit.faceLocation.y,
-      z: hit.block.location.z + hit.faceLocation.z,
-    };
-    const segDist = Math.min(
-      remainingStep,
-      Math.max(0, Vector3Utils.distance(rayOrigin, hitPos)),
+    const segDist = Math.min(remainingStep, hitDistance);
+    const hitPos = Vector3Utils.add(
+      rayOrigin,
+      Vector3Utils.scale(state.currentDirection, segDist),
     );
 
     state.waypoints[state.waypoints.length - 1] = hitPos;
