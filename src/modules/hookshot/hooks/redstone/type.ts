@@ -24,6 +24,8 @@ export interface RedstoneHookshotState
   currentDirection: Vector3;
   /** これまでに反射した回数 (0〜maxBounces) */
   bouncesUsed: number;
+  /** 現在のセグメント（直近の起点または反射点から先端まで）の長さ (blocks) */
+  segmentLength: number;
   /** 現在の導線総長 (blocks) */
   totalLength: number;
   /** 通電モード（未通電 / 順方向 / 逆方向） */
@@ -44,6 +46,8 @@ export interface RedstoneHookshotDefinition
   > {
   /** 弾速 (blocks/tick) */
   bulletSpeed: number;
+  /** 1セグメント（反射ごと）の最大射程 (blocks) */
+  maxSegmentDistance: number;
   /** 最大反射回数 */
   maxBounces: number;
   /** 通電速度 (blocks/tick) */

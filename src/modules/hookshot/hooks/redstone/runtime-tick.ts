@@ -31,7 +31,7 @@ function advanceFlyingBullet(
 ): void {
   let remainingStep = Math.min(
     def.bulletSpeed,
-    Math.max(0, def.maxDistance - state.totalLength),
+    Math.max(0, def.maxSegmentDistance - state.segmentLength),
   );
   let rayOrigin: Vector3 = state.waypoints[state.waypoints.length - 1];
 
@@ -75,6 +75,7 @@ function advanceFlyingBullet(
         Vector3Utils.scale(state.currentDirection, remainingStep),
       );
       state.waypoints[state.waypoints.length - 1] = nextTip;
+      state.segmentLength += remainingStep;
       state.totalLength += remainingStep;
       remainingStep = 0;
       break;
@@ -87,11 +88,13 @@ function advanceFlyingBullet(
     );
 
     state.waypoints[state.waypoints.length - 1] = hitPos;
+    state.segmentLength += segDist;
     state.totalLength += segDist;
     remainingStep -= segDist;
 
     if (state.bouncesUsed < def.maxBounces) {
       state.bouncesUsed += 1;
+      state.segmentLength = 0;
       const normal = getDirectionVector(hit.face);
       state.currentDirection = reflectDirection(state.currentDirection, normal);
       const pushedStart = Vector3Utils.add(
@@ -112,9 +115,9 @@ function advanceFlyingBullet(
 
   if (
     state.phase === "flying" &&
-    state.totalLength >= def.maxDistance - 0.0001
+    state.segmentLength >= def.maxSegmentDistance - 0.0001
   ) {
-    state.totalLength = def.maxDistance;
+    state.segmentLength = def.maxSegmentDistance;
     state.phase = "confirmed";
     ctx.playSound(player, def.confirmSoundId);
   }
@@ -297,9 +300,10 @@ export function onRedstoneBeforeDetach(
 export function formatRedstoneHudText(
   _player: Player,
   state: RedstoneHookshotState,
+  def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
 ): string {
   if (state.phase === "flying") {
-    return `[跳弾飛行] ${state.totalLength.toFixed(1)}m | 反射 ${state.bouncesUsed}/2`;
+    return `[跳弾飛行] ${state.totalLength.toFixed(1)}m (${state.segmentLength.toFixed(1)}/${def.maxSegmentDistance}m) | 反射 ${state.bouncesUsed}/${def.maxBounces}`;
   }
   if (state.conductionMode === "none") {
     return `[導線確定] ${state.totalLength.toFixed(1)}m (Jump:先端へ / Shift:手元へ)`;

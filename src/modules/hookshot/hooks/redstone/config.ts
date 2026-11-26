@@ -22,7 +22,8 @@ export const redstoneHookshotConfig: Omit<
 > = {
   id: REDSTONE_HOOKSHOT_ID,
   itemTypeId: REDSTONE_ITEM_ID,
-  maxDistance: 80,
+  maxDistance: 180,
+  maxSegmentDistance: 60,
   bulletSpeed: 5.0,
   maxBounces: 2,
   conductionSpeed: 5.0,

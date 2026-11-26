@@ -65,6 +65,7 @@ export function shotRedstone(
     waypoints: [head, head],
     currentDirection,
     bouncesUsed: 0,
+    segmentLength: 0,
     totalLength: 0,
     conductionMode: "none",
     conductionDistance: 0,

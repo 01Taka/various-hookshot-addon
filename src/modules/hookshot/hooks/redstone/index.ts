@@ -23,5 +23,6 @@ export const redstoneHookshotDefinition: RedstoneHookshotDefinition = {
     onRedstoneTick(player, state, redstoneHookshotConfig, ctx),
   render: (player, state) =>
     renderRedstoneHookshot(player, state, redstoneHookshotConfig),
-  formatHudText: (player, state) => formatRedstoneHudText(player, state),
+  formatHudText: (player, state) =>
+    formatRedstoneHudText(player, state, redstoneHookshotConfig),
 };
