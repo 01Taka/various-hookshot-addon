@@ -78,11 +78,10 @@ function executeTeleport(
   def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
   ctx: HookshotContext,
 ): void {
-  const isReverse = state.conductionMode === "reverse";
   const { point, tangent } = getPointAndTangentAtDistance(
     state.waypoints,
     state.conductionDistance,
-    isReverse,
+    false,
   );
   const footTarget = computeHeadTargetToFoot(point, state.eyeHeight);
 
@@ -154,14 +153,11 @@ export function onRedstoneTick(
     return true;
   }
 
-  // --- confirmed フェーズ: 通電・TP制御 ---
+  // --- confirmed フェーズ: 通電・TP制御（Jumpで通電、Shiftで加速、離すか先端到達でTP） ---
   if (state.conductionMode === "none") {
     if (jumpPressed && !state.jumpConsumed) {
       state.conductionMode = "forward";
       state.conductionDistance = 0;
-    } else if (sneakPressed && !state.sneakConsumed) {
-      state.conductionMode = "reverse";
-      state.conductionDistance = state.totalLength;
     } else {
       ctx.setActiveState(player, state);
       return true;
@@ -169,40 +165,26 @@ export function onRedstoneTick(
   }
 
   if (state.conductionMode === "forward") {
+    const speed = sneakPressed ? def.conductionBoostSpeed : def.conductionSpeed;
     state.conductionDistance = Math.min(
       state.totalLength,
-      state.conductionDistance + def.conductionSpeed,
+      state.conductionDistance + speed,
     );
 
     if (def.conductionSound) {
       const lastTick =
         state.lastConductionSoundTick ?? -def.conductionSound.intervalTicks;
       if (system.currentTick - lastTick >= def.conductionSound.intervalTicks) {
-        ctx.playSound(player, def.conductionSound.soundId, 1.3);
+        ctx.playSound(
+          player,
+          def.conductionSound.soundId,
+          sneakPressed ? 1.6 : 1.2,
+        );
         state.lastConductionSoundTick = system.currentTick;
       }
     }
 
     if (!jumpPressed || state.conductionDistance >= state.totalLength) {
-      executeTeleport(player, state, def, ctx);
-      return false;
-    }
-  } else if (state.conductionMode === "reverse") {
-    state.conductionDistance = Math.max(
-      0,
-      state.conductionDistance - def.conductionSpeed,
-    );
-
-    if (def.conductionSound) {
-      const lastTick =
-        state.lastConductionSoundTick ?? -def.conductionSound.intervalTicks;
-      if (system.currentTick - lastTick >= def.conductionSound.intervalTicks) {
-        ctx.playSound(player, def.conductionSound.soundId, 0.9);
-        state.lastConductionSoundTick = system.currentTick;
-      }
-    }
-
-    if (!sneakPressed || state.conductionDistance <= 0) {
       executeTeleport(player, state, def, ctx);
       return false;
     }
@@ -235,7 +217,7 @@ export function onRedstoneBeforeDetach(
  * アクションバーHUDのテキストを整形します。
  */
 export function formatRedstoneHudText(
-  _player: Player,
+  player: Player,
   state: RedstoneHookshotState,
   def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
 ): string {
@@ -243,8 +225,13 @@ export function formatRedstoneHudText(
     return `[跳弾飛行] ${state.displayLength.toFixed(1)}/${state.totalLength.toFixed(1)}m | 反射 ${state.bouncesUsed}/${def.maxBounces}`;
   }
   if (state.conductionMode === "none") {
-    return `[導線確定] ${state.totalLength.toFixed(1)}m (Jump:先端へ / Shift:手元へ)`;
+    return `[導線確定] ${state.totalLength.toFixed(1)}m (Jump:通電 / +Shift:加速)`;
   }
-  const arrow = state.conductionMode === "forward" ? "→" : "←";
-  return `[通電中 ${arrow}] ${state.conductionDistance.toFixed(1)}/${state.totalLength.toFixed(1)}m`;
+  let isBoosting = false;
+  try {
+    isBoosting = isSneakButtonPressed(player);
+  } catch {
+    isBoosting = false;
+  }
+  return `[通電中${isBoosting ? "⚡" : ""}] ${state.conductionDistance.toFixed(1)}/${state.totalLength.toFixed(1)}m`;
 }

@@ -61,15 +61,12 @@ export function renderRedstoneHookshot(
     baseStyle.stepDistance,
   );
 
-  if (state.phase === "confirmed" && state.conductionMode !== "none") {
-    const chargedSegment =
-      state.conductionMode === "forward"
-        ? slicePolylineByDistance(state.waypoints, 0, state.conductionDistance)
-        : slicePolylineByDistance(
-            state.waypoints,
-            state.conductionDistance,
-            state.totalLength,
-          );
+  if (state.phase === "confirmed" && state.conductionMode === "forward") {
+    const chargedSegment = slicePolylineByDistance(
+      state.waypoints,
+      0,
+      state.conductionDistance,
+    );
 
     renderPolylineParticles(
       player.dimension,

@@ -5,7 +5,7 @@ import { BaseHookshotDefinition, BaseHookshotState } from "../../types";
 export const REDSTONE_HOOKSHOT_ID = "redstone" as const;
 
 export type RedstoneHookshotPhase = "flying" | "confirmed";
-export type RedstoneConductionMode = "none" | "forward" | "reverse";
+export type RedstoneConductionMode = "none" | "forward";
 
 /**
  * レッドストーン跳弾フックのランタイム状態
@@ -55,8 +55,10 @@ export interface RedstoneHookshotDefinition
   maxSegmentDistance: number;
   /** 最大反射回数 */
   maxBounces: number;
-  /** 通電速度 (blocks/tick) */
+  /** 通常通電速度（Jump単体, blocks/tick） */
   conductionSpeed: number;
+  /** 加速通電速度（Jump + Shift, blocks/tick） */
+  conductionBoostSpeed: number;
   /** 発射地点からの許容半径 (blocks) */
   originRadiusLimit: number;
   /** 確定前キャンセル／圏外時のクールダウンペナルティ (ticks) */
