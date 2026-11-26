@@ -41,11 +41,27 @@ export function traceRedstoneSegment(
   bounceIndex: number,
   def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
 ): RedstoneSegmentTraceResult {
-  const rayStartPos = Vector3Utils.subtract(
+  const candidateStart = Vector3Utils.subtract(
     rayOrigin,
     Vector3Utils.scale(dir, REDSTONE_RAY_BACK_OFFSET),
   );
-  const queryDistance = def.maxSegmentDistance + REDSTONE_RAY_BACK_OFFSET;
+  let useBackOffset = true;
+  try {
+    const backBlock = player.dimension.getBlock({
+      x: Math.floor(candidateStart.x),
+      y: Math.floor(candidateStart.y),
+      z: Math.floor(candidateStart.z),
+    });
+    if (backBlock && !backBlock.isAir && !backBlock.isLiquid) {
+      useBackOffset = false;
+    }
+  } catch {
+    useBackOffset = false;
+  }
+
+  const rayStartPos = useBackOffset ? candidateStart : rayOrigin;
+  const queryDistance =
+    def.maxSegmentDistance + (useBackOffset ? REDSTONE_RAY_BACK_OFFSET : 0);
 
   let hit: BlockRaycastHit | undefined;
   try {
