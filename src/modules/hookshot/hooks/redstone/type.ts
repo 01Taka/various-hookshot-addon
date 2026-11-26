@@ -20,8 +20,6 @@ export interface RedstoneHookshotState
   eyeHeight: number;
   /** 事前計算された折れ線の頂点列（[0]=発射起点、末尾=現在探索済み区間の先端） */
   waypoints: Vector3[];
-  /** 見た目上の末端座標（地面3回目着弾時にTP末端を手前へ巻き戻しつつパーティクル上は接地させる用） */
-  visualTip?: Vector3;
   /** 現在の探索済み区間が反射点で終わっている場合の、次区間レイキャスト開始情報 */
   pendingBounce?: {
     origin: Vector3;

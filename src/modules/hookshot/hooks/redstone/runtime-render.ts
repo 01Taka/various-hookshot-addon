@@ -51,9 +51,7 @@ export function renderRedstoneHookshot(
   const visualWaypoints =
     state.phase === "flying"
       ? slicePolylineByDistance(state.waypoints, 0, state.displayLength)
-      : state.visualTip
-        ? [...state.waypoints, state.visualTip]
-        : state.waypoints;
+      : state.waypoints;
 
   renderPolylineParticles(
     player.dimension,

@@ -7,14 +7,11 @@ import {
 } from "addon-utils";
 import { HookshotContext } from "../../types";
 import {
-  REDSTONE_GROUND_STOP_LIFT_Y,
-  REDSTONE_GROUND_STOP_MAX_REWIND,
   REDSTONE_RAY_BACK_OFFSET,
   REDSTONE_RAY_EPSILON,
 } from "./config";
 import {
   computeBlockAabbIntersection,
-  computeGroundStopRewindDistance,
   reflectDirection,
 } from "./math";
 import {
@@ -30,7 +27,6 @@ export interface RedstoneSegmentTraceResult {
     origin: Vector3;
     direction: Vector3;
   };
-  visualTip?: Vector3;
   didHitEndBlock: boolean;
 }
 
@@ -98,28 +94,6 @@ export function traceRedstoneSegment(
     };
   }
 
-  // 3回目の壁衝突（反射しない末端）：地面なら埋まり防止のため手前へ巻き戻す
-  if (hitNormal.y > 0.5) {
-    const rewindDist = computeGroundStopRewindDistance(
-      dir,
-      segDist,
-      REDSTONE_GROUND_STOP_LIFT_Y,
-      REDSTONE_GROUND_STOP_MAX_REWIND,
-    );
-    if (rewindDist > 0.0001) {
-      const liftedTip = Vector3Utils.subtract(
-        hitPos,
-        Vector3Utils.scale(dir, rewindDist),
-      );
-      return {
-        hitPos: liftedTip,
-        segmentLength: Math.max(0, segDist - rewindDist),
-        visualTip: hitPos,
-        didHitEndBlock: true,
-      };
-    }
-  }
-
   return {
     hitPos,
     segmentLength: segDist,
@@ -184,7 +158,6 @@ export function shotRedstone(
     originFoot,
     eyeHeight,
     waypoints: [head, seg0.hitPos],
-    visualTip: seg0.visualTip,
     pendingBounce: seg0.nextBounce,
     displayLength: 0,
     bounceDistances: [],

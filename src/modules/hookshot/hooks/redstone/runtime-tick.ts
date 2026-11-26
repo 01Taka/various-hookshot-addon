@@ -1,5 +1,5 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, system, Vector3 } from "@minecraft/server";
+import { Dimension, Player, system, Vector3 } from "@minecraft/server";
 import { isInputButtonPressed, isSneakButtonPressed } from "addon-utils";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { HookshotContext } from "../../types";
@@ -49,9 +49,6 @@ function advanceFlyingBullet(
       state.totalLength += nextSeg.segmentLength;
       state.pendingBounce = nextSeg.nextBounce;
       state.didHitEndBlock = nextSeg.didHitEndBlock;
-      if (nextSeg.visualTip) {
-        state.visualTip = nextSeg.visualTip;
-      }
     } else {
       state.phase = "confirmed";
       state.pendingBounce = undefined;
@@ -74,6 +71,87 @@ function advanceFlyingBullet(
   state.currentLength = state.totalLength;
 }
 
+const PLAYER_BODY_HEIGHT = 1.8;
+
+function isPassableBlockAt(
+  dimension: Dimension,
+  x: number,
+  y: number,
+  z: number,
+): boolean {
+  try {
+    const block = dimension.getBlock({
+      x: Math.floor(x),
+      y: Math.floor(y),
+      z: Math.floor(z),
+    });
+    return !block || block.isAir || block.isLiquid;
+  } catch {
+    return true;
+  }
+}
+
+function isPlayerBodyClearAt(
+  dimension: Dimension,
+  x: number,
+  footY: number,
+  z: number,
+): boolean {
+  return (
+    isPassableBlockAt(dimension, x, footY + 0.05, z) &&
+    isPassableBlockAt(dimension, x, footY + 0.9, z) &&
+    isPassableBlockAt(dimension, x, footY + 1.75, z)
+  );
+}
+
+/**
+ * 通電到達点 point がプレイヤーの足元〜頭（約1.8〜2.0m）の範囲に収まる中で、
+ * 最も目線基準位置に近く体全体が埋まらない足元座標を探索します。
+ */
+function resolveDynamicTeleportFootPosition(
+  dimension: Dimension,
+  point: Vector3,
+  eyeHeight: number,
+): Vector3 {
+  const baseFoot = computeHeadTargetToFoot(point, eyeHeight);
+  if (isPlayerBodyClearAt(dimension, point.x, baseFoot.y, point.z)) {
+    return baseFoot;
+  }
+
+  const minFootY = point.y - PLAYER_BODY_HEIGHT;
+  const maxFootY = point.y + 0.05;
+  const candidates: number[] = [];
+
+  // 地面直上に足元を揃える候補（床面着弾時にちょうど上に立つ）
+  const ceilFootY = Math.ceil(baseFoot.y);
+  if (ceilFootY >= minFootY && ceilFootY <= maxFootY) {
+    candidates.push(ceilFootY);
+  }
+  const snapPointY = Math.ceil(point.y);
+  if (snapPointY >= minFootY && snapPointY <= maxFootY) {
+    candidates.push(snapPointY);
+  }
+
+  for (let offset = 0.25; offset <= PLAYER_BODY_HEIGHT; offset += 0.25) {
+    const upY = baseFoot.y + offset;
+    if (upY <= maxFootY) candidates.push(upY);
+    const downY = baseFoot.y - offset;
+    if (downY >= minFootY) candidates.push(downY);
+  }
+
+  candidates.sort(
+    (a, b) => Math.abs(a - baseFoot.y) - Math.abs(b - baseFoot.y),
+  );
+
+  for (const candY of candidates) {
+    if (isPlayerBodyClearAt(dimension, point.x, candY, point.z)) {
+      return { x: point.x, y: candY, z: point.z };
+    }
+  }
+
+  return baseFoot;
+}
+
 /**
  * 指定した目線目標座標と接線方向へテレポートを実行し、導線を破棄します。
  */
@@ -85,7 +163,11 @@ function performTeleportAt(
   headPoint: Vector3,
   tangent: Vector3,
 ): void {
-  const footTarget = computeHeadTargetToFoot(headPoint, state.eyeHeight);
+  const footTarget = resolveDynamicTeleportFootPosition(
+    player.dimension,
+    headPoint,
+    state.eyeHeight,
+  );
 
   try {
     player.teleport(footTarget, { dimension: player.dimension });

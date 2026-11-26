@@ -13,12 +13,6 @@ export const REDSTONE_RAY_EPSILON = 0.025;
 /** 境界接触時のトンネリング防止用バックオフセット距離 (blocks, EPSILONより小さくして反射壁への再突入を防ぐ) */
 export const REDSTONE_RAY_BACK_OFFSET = 0.02;
 
-/** 3回目地面着弾時の埋まり防止リフト高さ (blocks) */
-export const REDSTONE_GROUND_STOP_LIFT_Y = 1.65;
-
-/** 3回目地面着弾時の埋まり防止最大巻き戻し距離 (blocks) */
-export const REDSTONE_GROUND_STOP_MAX_REWIND = 2.0;
-
 export const redstoneHookshotConfig: Omit<
   RedstoneHookshotDefinition,
   "calculateImpulse"
