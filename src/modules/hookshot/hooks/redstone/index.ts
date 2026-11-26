@@ -11,7 +11,6 @@ import { RedstoneHookshotDefinition } from "./type";
 export * from "./type";
 export * from "./config";
 export * from "./math";
-export * from "./debug";
 
 export const redstoneHookshotDefinition: RedstoneHookshotDefinition = {
   ...redstoneHookshotConfig,

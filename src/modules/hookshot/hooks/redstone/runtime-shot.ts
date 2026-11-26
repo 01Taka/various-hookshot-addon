@@ -8,11 +8,6 @@ import {
 import { HookshotContext } from "../../types";
 import { REDSTONE_RAY_EPSILON } from "./config";
 import {
-  appendRedstoneDebugSegmentLog,
-  saveRedstoneDebugSnapshot,
-  updateRedstoneDebugWaypoints,
-} from "./debug";
-import {
   computeBlockAabbIntersection,
   reflectDirection,
 } from "./math";
@@ -183,13 +178,6 @@ export function traceRedstoneSegment(
         dir,
         effectiveHit.block.location,
       );
-      try {
-        player.sendMessage(
-          `§d[RedstoneDebug] seg${bounceIndex} 長距離レイ取りこぼしを再捕捉: ${effectiveHit.block.typeId} @(${effectiveHit.block.location.x},${effectiveHit.block.location.y},${effectiveHit.block.location.z}) dist≈${aabbHit.distance.toFixed(2)}m`,
-        );
-      } catch {
-        // ignore
-      }
     }
 
     if (
@@ -197,10 +185,6 @@ export function traceRedstoneSegment(
       !aabbHit ||
       aabbHit.distance > def.maxSegmentDistance
     ) {
-      appendRedstoneDebugSegmentLog(
-        player.id,
-        `seg${bounceIndex}: AIR (${scan.safeDist.toFixed(2)}m)`,
-      );
       return {
         hitPos: Vector3Utils.add(
           rayOrigin,
@@ -215,10 +199,6 @@ export function traceRedstoneSegment(
   const segDist = Math.min(def.maxSegmentDistance, aabbHit.distance);
   const hitPos = Vector3Utils.add(rayOrigin, Vector3Utils.scale(dir, segDist));
   const hitNormal = aabbHit.normal ?? getDirectionVector(effectiveHit.face);
-  appendRedstoneDebugSegmentLog(
-    player.id,
-    `seg${bounceIndex}: ${effectiveHit.block.typeId} @(${effectiveHit.block.location.x},${effectiveHit.block.location.y},${effectiveHit.block.location.z}) face=${effectiveHit.face} dist=${segDist.toFixed(2)} hit=(${hitPos.x.toFixed(2)},${hitPos.y.toFixed(2)},${hitPos.z.toFixed(2)})`,
-  );
 
   if (bounceIndex < def.maxBounces) {
     const reflectedDir = reflectDirection(dir, hitNormal);
@@ -273,12 +253,6 @@ export function shotRedstone(
       ? Vector3Utils.scale(viewDir, 1 / dirLen)
       : { x: 0, y: 0, z: 1 };
 
-  saveRedstoneDebugSnapshot(player.id, {
-    dimensionId: player.dimension.id,
-    waypoints: [head],
-    segmentLogs: [],
-  });
-
   const seg0 = traceRedstoneSegment(player, head, initialDir, 0, def);
 
   let jumpConsumed = false;
@@ -320,7 +294,6 @@ export function shotRedstone(
   };
 
   ctx.setActiveState(player, state);
-  updateRedstoneDebugWaypoints(player.id, state.waypoints);
   ctx.playSound(player, def.shotSoundId);
   return true;
 }
