@@ -14,7 +14,7 @@ export const REDSTONE_RAY_EPSILON = 0.025;
 export const REDSTONE_RAY_BACK_OFFSET = 0.02;
 
 /** 3回目地面着弾時の埋まり防止リフト高さ (blocks) */
-export const REDSTONE_GROUND_STOP_LIFT_Y = 1.0;
+export const REDSTONE_GROUND_STOP_LIFT_Y = 1.65;
 
 /** 3回目地面着弾時の埋まり防止最大巻き戻し距離 (blocks) */
 export const REDSTONE_GROUND_STOP_MAX_REWIND = 2.0;
@@ -25,13 +25,13 @@ export const redstoneHookshotConfig: Omit<
 > = {
   id: REDSTONE_HOOKSHOT_ID,
   itemTypeId: REDSTONE_ITEM_ID,
-  maxDistance: 180,
-  maxSegmentDistance: 60,
+  maxDistance: 240,
+  maxSegmentDistance: 80,
   bulletSpeed: 5.0,
   maxBounces: 2,
   conductionSpeed: 5.0,
   originRadiusLimit: 3.0,
-  cancelPenaltyTicks: 18,
+  cancelPenaltyTicks: 10,
   tpInitialSpeed: 0.75,
   consumeDurabilityOnDetach: false,
   cooldownCategory: "redstone_hookshot",
