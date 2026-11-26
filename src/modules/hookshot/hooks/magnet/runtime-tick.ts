@@ -44,8 +44,8 @@ function resolveDesiredMagnetMode(player: Player): MagnetForceMode {
   }
 
   if (jumpPressed && sneakPressed) return "none";
-  if (sneakPressed) return "attract";
-  if (jumpPressed) return "repel";
+  if (jumpPressed) return "attract";
+  if (sneakPressed) return "repel";
   return "none";
 }
 
@@ -271,13 +271,13 @@ export function formatMagnetHudText(
     state.activeMode === "attract"
       ? state.isStuck
         ? state.stuckPhase === "damping"
-          ? "吸着S1:減速(Shift)"
+          ? "吸着S1:減速(Jump)"
           : state.stuckPhase === "aligning"
-            ? "吸着S2:面寄せ(Shift)"
-            : "吸着S3:固定(Shift)"
-        : "吸引(Shift)"
+            ? "吸着S2:面寄せ(Jump)"
+            : "吸着S3:固定(Jump)"
+        : "吸引(Jump)"
       : state.activeMode === "repel"
-        ? "反発(Jump)"
+        ? "反発(Shift)"
         : effectRatio <= 0
           ? "待機ゾーン"
           : "待機";
