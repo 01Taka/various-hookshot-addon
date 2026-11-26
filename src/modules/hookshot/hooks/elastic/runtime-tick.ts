@@ -1,9 +1,14 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, system, world } from "@minecraft/server";
 import { PlayerStateManager } from "addon-utils";
+import { HookRenderManager } from "../../../render";
 import { EPSILON } from "../../constants";
 import { HookshotContext, ReelMode, UnhookOptions } from "../../types";
-import { ELASTIC_AIR_CHAIN_KEY, elasticHookshotConfig } from "./config";
+import {
+  ELASTIC_AIR_CHAIN_KEY,
+  ELASTIC_CHARGE_COLORS,
+  elasticHookshotConfig,
+} from "./config";
 import { ElasticAirChainState, ElasticHookshotState } from "./type";
 
 let isElasticTrackingInitialized = false;
@@ -350,6 +355,36 @@ function updateElasticChargeMilestoneSound(
   if (dirty) {
     ctx.setActiveState(player, state);
   }
+}
+
+export function renderElasticWire(
+  player: Player,
+  state: ElasticHookshotState,
+): void {
+  const distance = Vector3Utils.distance(player.location, state.anchor);
+  const stretch =
+    Math.max(0, distance - state.currentLength) + (state.extraCharge ?? 0);
+  const stepSpan = Math.max(
+    EPSILON,
+    elasticHookshotConfig.chargeMilestoneSound.step,
+  );
+  const stepIndex = Math.min(
+    ELASTIC_CHARGE_COLORS.length - 1,
+    Math.floor(stretch / stepSpan),
+  );
+  const color = ELASTIC_CHARGE_COLORS[stepIndex];
+
+  HookRenderManager.renderHookshot(
+    player,
+    state.anchor,
+    state.hookshotId,
+    elasticHookshotConfig.wireStyle,
+    state.currentLength,
+    state.normal,
+    state.extraCharge,
+    undefined,
+    color,
+  );
 }
 
 export function formatElasticHudText(

@@ -19,19 +19,6 @@ export const ELASTIC_WIRE_STYLE: WireStyle = {
   baseParticleSize: 0.2,
   minParticleSize: 0.07,
   maxParticleSize: 0.28,
-  // chargeMilestoneSound (step: 15, maxStretch: 90) と同期した7段階カラー（通常 -> 15m..90m）
-  elasticColorSteps: {
-    step: 15,
-    colors: [
-      { r: 1.0, g: 0.68, b: 0.15, a: 1.0 }, // 0〜15m: 通常（黄褐色）
-      { r: 1.0, g: 0.58, b: 0.13, a: 1.0 }, // 15〜30m: 第1音
-      { r: 1.0, g: 0.47, b: 0.11, a: 1.0 }, // 30〜45m: 第2音
-      { r: 1.0, g: 0.36, b: 0.09, a: 1.0 }, // 45〜60m: 第3音
-      { r: 1.0, g: 0.25, b: 0.08, a: 1.0 }, // 60〜75m: 第4音
-      { r: 1.0, g: 0.15, b: 0.07, a: 1.0 }, // 75〜90m: 第5音
-      { r: 1.0, g: 0.06, b: 0.06, a: 1.0 }, // 90m〜: 第6音（断線警告・赤）
-    ],
-  },
 };
 
 /**

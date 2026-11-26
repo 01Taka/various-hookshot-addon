@@ -1,6 +1,6 @@
 import { Player, Vector3 } from "@minecraft/server";
 import { LineRenderer } from "./line-renderer";
-import { WireStyle } from "./types";
+import { WireColor, WireStyle } from "./types";
 import { RIGID_WIRE_STYLE } from "./wire-styles";
 
 export class HookRenderManager {
@@ -15,6 +15,7 @@ export class HookRenderManager {
     normal?: Vector3,
     extraCharge?: number,
     fixedThicknessScore?: number,
+    color?: WireColor,
   ): number {
     if (!player.isValid) return 0;
 
@@ -27,6 +28,7 @@ export class HookRenderManager {
       currentLength,
       extraCharge,
       fixedThicknessScore,
+      color,
       style,
     });
   }
@@ -43,6 +45,7 @@ export class HookRenderManager {
     normal?: Vector3,
     extraCharge?: number,
     fixedThicknessScore?: number,
+    color?: WireColor,
   ): number {
     return this.render(
       player,
@@ -52,6 +55,7 @@ export class HookRenderManager {
       normal,
       extraCharge,
       fixedThicknessScore,
+      color,
     );
   }
 }

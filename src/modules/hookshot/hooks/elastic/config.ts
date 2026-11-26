@@ -1,8 +1,19 @@
-import { ELASTIC_WIRE_STYLE } from "../../../render";
+import { ELASTIC_WIRE_STYLE, WireColor } from "../../../render";
 import { ELASTIC_HOOKSHOT_ID, ElasticHookshotDefinition } from "./type";
 
 export const ELASTIC_ITEM_ID = "various_hookshot_addon:elastic_hookshot";
 export const ELASTIC_AIR_CHAIN_KEY = "elasticAirChainState";
+
+/** chargeMilestoneSound の各段階に同期したゴム色（通常 -> 第1音..第6音） */
+export const ELASTIC_CHARGE_COLORS: ReadonlyArray<WireColor> = [
+  { r: 1.0, g: 0.68, b: 0.15, a: 1.0 }, // 0〜15m: 通常（黄褐色）
+  { r: 1.0, g: 0.58, b: 0.13, a: 1.0 }, // 15〜30m: 第1音
+  { r: 1.0, g: 0.47, b: 0.11, a: 1.0 }, // 30〜45m: 第2音
+  { r: 1.0, g: 0.36, b: 0.09, a: 1.0 }, // 45〜60m: 第3音
+  { r: 1.0, g: 0.25, b: 0.08, a: 1.0 }, // 60〜75m: 第4音
+  { r: 1.0, g: 0.15, b: 0.07, a: 1.0 }, // 75〜90m: 第5音
+  { r: 1.0, g: 0.06, b: 0.06, a: 1.0 }, // 90m〜: 第6音（断線警告・赤）
+];
 
 export const elasticHookshotConfig: Omit<
   ElasticHookshotDefinition,
