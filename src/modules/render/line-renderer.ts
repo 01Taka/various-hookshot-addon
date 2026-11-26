@@ -227,6 +227,26 @@ export class LineRenderer {
       wireMolangVars.setFloat("variable.wire_size", wireSize);
     }
 
+    if (
+      style.elasticColorSteps &&
+      style.elasticColorSteps.colors.length > 0 &&
+      currentLength !== undefined &&
+      currentLength > 0.001
+    ) {
+      const stretch = Math.max(0, dist - currentLength) + extraCharge;
+      const stepSpan = Math.max(0.001, style.elasticColorSteps.step);
+      const stepIndex = Math.min(
+        style.elasticColorSteps.colors.length - 1,
+        Math.floor(stretch / stepSpan),
+      );
+      const c = style.elasticColorSteps.colors[stepIndex];
+      wireMolangVars ??= new MolangVariableMap();
+      wireMolangVars.setFloat("variable.color_r", c.r);
+      wireMolangVars.setFloat("variable.color_g", c.g);
+      wireMolangVars.setFloat("variable.color_b", c.b);
+      wireMolangVars.setFloat("variable.color_a", c.a);
+    }
+
     const particlesPerSlice = isRingMode ? Math.max(1, ringCount) : 1;
     const endpointCenterCount = isRingMode && particlesPerSlice > 1 ? 2 : 0;
     const maxSlices = Math.max(

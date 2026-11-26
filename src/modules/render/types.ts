@@ -27,6 +27,13 @@ export interface WireStyle {
   minParticleSize?: number;
   /** たるみ時の最大パーティクルサイズ */
   maxParticleSize?: number;
+  /** 伸縮量に応じた段階的カラー変化設定 (Molang: variable.color_r/g/b/a) */
+  elasticColorSteps?: {
+    /** 段階が切り替わる伸び幅のステップ (blocks) */
+    step: number;
+    /** 各段階のRGBAカラー (index 0: 0〜step未満, index 1: step〜2*step未満, ...) */
+    colors: ReadonlyArray<{ r: number; g: number; b: number; a: number }>;
+  };
   /** パーティクル間隔の最大上限 (blocks, 間が空きすぎないように制限) */
   maxStepDistance?: number;
   /** パーティクル間隔の最小下限 (blocks, 詰まりすぎ防止) */
