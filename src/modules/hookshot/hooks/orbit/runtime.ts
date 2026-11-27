@@ -215,20 +215,16 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
 }
 
 /**
- * 4.1 手動解除（解除ラグ開始）
+ * 4.1 手動解除（即時解除）
  */
 export function onOrbitToggleWhileActive(
   player: Player,
   state: OrbitHookshotState,
   ctx: HookshotContext,
 ): boolean {
-  if (state.pendingDetachTicks === undefined) {
-    state.pendingDetachTicks = orbitHookshotConfig.physics.manualDetachLagTicks;
-    state.detachReason = "manual";
-    ctx.setActiveState(player, state);
-    ctx.playSound(player, orbitHookshotConfig.sounds.lagStartSoundId, 1.3);
-  }
-  return true;
+  state.detachReason = "manual";
+  ctx.setActiveState(player, state);
+  return false;
 }
 
 export function isOrbitReelBlocked(
@@ -297,17 +293,6 @@ export function onOrbitTick(
         state.transitionVelDir = Vector3Utils.scale(state.transitionVelDir, -1);
       }
       ctx.playSound(player, sounds.collisionBounceSoundId, 1.1);
-    }
-  }
-
-  // 手動解除ラグのカウントダウン
-  if (state.pendingDetachTicks !== undefined) {
-    state.pendingDetachTicks -= 1;
-    if (state.pendingDetachTicks <= 0) {
-      state.detachReason = "manual";
-      ctx.setActiveState(player, state);
-      ctx.unhook(player);
-      return false;
     }
   }
 
@@ -452,23 +437,38 @@ export function onOrbitDetach(
   state: OrbitHookshotState,
   _ctx: HookshotContext,
 ): void {
+  if (state.detachReason === "sag") return;
+
+  const { physics } = orbitHookshotConfig;
+  const frame = evaluateOrbitFrame(
+    player.location,
+    state.anchor,
+    state.orbitNormal,
+    state.lastPlaneRadialDir,
+    state.currentLength,
+    state.orbitSpeed,
+    physics.detachCentrifugalThreshold,
+  );
+
+  const releaseDir =
+    state.transitionRemainingTicks > 0 && state.transitionVelDir
+      ? state.transitionVelDir
+      : frame.tangentDir;
+
   // 遠心力過多による強制解除時は、接線方向への綺麗な射出速度を保証する
   if (state.detachReason === "centrifugal") {
-    const frame = evaluateOrbitFrame(
-      player.location,
-      state.anchor,
-      state.orbitNormal,
-      state.lastPlaneRadialDir,
-      state.currentLength,
-      state.orbitSpeed,
-      orbitHookshotConfig.physics.detachCentrifugalThreshold,
-    );
-    const tangentVel = Vector3Utils.scale(frame.tangentDir, state.orbitSpeed);
+    const tangentVel = Vector3Utils.scale(releaseDir, state.orbitSpeed);
     const currentVel = player.getVelocity();
     const diff = Vector3Utils.subtract(tangentVel, currentVel);
     if (Vector3Utils.magnitude(diff) > EPSILON) {
       player.applyImpulse(diff);
     }
+  }
+
+  // 解除時の接線方向への追加ブーストインパルス
+  if (state.detachReason === "manual" || state.detachReason === "centrifugal") {
+    const boost = Vector3Utils.scale(releaseDir, physics.manualDetachBoostSpeed);
+    player.applyImpulse(boost);
   }
 }
 
@@ -562,9 +562,6 @@ export function formatOrbitHudText(
   const speedBps = (state.orbitSpeed * 20).toFixed(1);
   const pct = Math.min(999, Math.round(frame.centrifugalRatio * 100));
 
-  if (state.pendingDetachTicks !== undefined) {
-    return `§bR:${radiusStr}m §f| §e${speedBps}m/s §f| §c切り離し中(${state.pendingDetachTicks}t)`;
-  }
   if (state.transitionRemainingTicks > 0) {
     return `§bR:${radiusStr}m §f| §e${speedBps}m/s §f| §b突入カーブ(${state.transitionRemainingTicks}t)`;
   }

@@ -53,7 +53,7 @@ export const orbitHookshotConfig: Omit<
     autoExpandTicks: 6,
     maxAutoExpandSpeedPerTick: 0.85,
     maxSagDistance: 4.0,
-    manualDetachLagTicks: 4,
+    manualDetachBoostSpeed: 0.45,
     momentumExponent: 0.9,
     lowCentrifugalThreshold: 0.02,
     restorationCentrifugalThreshold: 0.04,

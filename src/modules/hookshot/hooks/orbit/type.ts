@@ -33,7 +33,7 @@ export interface OrbitPhysicsConfig {
   autoExpandTicks: number;
   maxAutoExpandSpeedPerTick: number;
   maxSagDistance: number;
-  manualDetachLagTicks: number;
+  manualDetachBoostSpeed: number;
   momentumExponent: number;
   lowCentrifugalThreshold: number;
   restorationCentrifugalThreshold: number;
@@ -91,8 +91,6 @@ export interface OrbitHookshotState
   transitionRemainingTicks: number;
   /** 突入カーブ中の現在の進行方向単位ベクトル */
   transitionVelDir?: Vector3;
-  /** 手動解除入力後の残りラグTick数 */
-  pendingDetachTicks?: number;
   /** 強制／手動解除の理由 */
   detachReason?: OrbitDetachReason;
 }
