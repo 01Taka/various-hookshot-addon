@@ -22,6 +22,7 @@ import {
   calculateAutoExpandParams,
   calculateCentrifugalAccel,
   calculateOrbitTargetVelocity,
+  computeEntryEllipse,
   decomposeEntryVelocity,
   evaluateOrbitFrame,
   resolveOrbitPlaneAndTangent,
@@ -257,7 +258,20 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     physics,
   );
 
-  const cosAngle = Math.max(-1, Math.min(1, Vector3Utils.dot(velDir, tangentDir)));
+  const ellipse = computeEntryEllipse(
+    radialDir,
+    tangentDir,
+    orbitNormal,
+    initialRadius,
+    radialSpeed,
+    tangentialSpeed,
+    physics,
+  );
+
+  const cosAngle = Math.max(
+    -1,
+    Math.min(1, Vector3Utils.dot(velDir, ellipse.ellipseTangentDir)),
+  );
   const entryAngle = Math.acos(cosAngle);
   const needsTransition = entryAngle > physics.transitionMinAngleRad;
 
@@ -270,7 +284,7 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
   let orbitSpeed = baseSpeed;
   if (consumeLaunchBonusIfAvailable(player)) {
     const maxBonusSpeed = Math.sqrt(
-      Math.max(0, physics.launchBonusMaxCentrifugal * initialRadius),
+      Math.max(0, physics.launchBonusMaxCentrifugal * ellipse.meanRadius),
     );
     const boostedSpeed = Math.min(
       orbitSpeed + physics.launchBonusSpeed,
@@ -278,7 +292,7 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     );
     const appliedBonus = boostedSpeed - orbitSpeed;
     if (appliedBonus > EPSILON) {
-      const bonusDir = needsTransition ? velDir : tangentDir;
+      const bonusDir = needsTransition ? velDir : ellipse.ellipseTangentDir;
       player.applyImpulse(Vector3Utils.scale(bonusDir, appliedBonus));
       orbitSpeed = boostedSpeed;
     }
@@ -296,11 +310,14 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     );
     transitionVelDir = velDir;
   } else {
-    // ほぼ接線方向での突入時は微小な動径成分を即時打ち消して公転へ接続
     if (absRadial > EPSILON) {
       player.applyImpulse(Vector3Utils.scale(radialDir, -radialSpeed));
     }
-    autoExpand = calculateAutoExpandParams(orbitSpeed, initialRadius, physics);
+    autoExpand = calculateAutoExpandParams(
+      orbitSpeed,
+      ellipse.meanRadius,
+      physics,
+    );
   }
 
   const state: OrbitHookshotState = {
@@ -308,8 +325,12 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     slotIndex: player.selectedSlotIndex,
     anchor,
     normal: faceNormal,
-    currentLength: initialRadius,
+    currentLength: ellipse.meanRadius,
     orbitNormal,
+    ellipseAxisA: ellipse.axisA,
+    ellipseAxisB: ellipse.axisB,
+    semiMajorAxis: ellipse.semiMajorAxis,
+    semiMinorAxis: ellipse.semiMinorAxis,
     lastPlaneRadialDir: radialDir,
     orbitSpeed,
     autoExpandRemainingTicks: autoExpand.remainingTicks,
@@ -348,6 +369,17 @@ export function isOrbitReelBlocked(
   return mode === "shorten" && state.autoExpandRemainingTicks > 0;
 }
 
+function scaleEllipseRadii(
+  state: OrbitHookshotState,
+  prevRadius: number,
+  nextRadius: number,
+): void {
+  const ratio = prevRadius > EPSILON ? nextRadius / prevRadius : 1;
+  state.currentLength = nextRadius;
+  state.semiMajorAxis *= ratio;
+  state.semiMinorAxis *= ratio;
+}
+
 export function customApplyOrbitLengthDelta(
   _player: Player,
   state: OrbitHookshotState,
@@ -366,7 +398,7 @@ export function customApplyOrbitLengthDelta(
     return false;
   }
 
-  state.currentLength = nextRadius;
+  scaleEllipseRadii(state, prevRadius, nextRadius);
   state.orbitSpeed = scaleSpeedForRadiusChange(
     state.orbitSpeed,
     prevRadius,
@@ -398,6 +430,7 @@ export function onOrbitTick(
     const actualSpeed = Vector3Utils.magnitude(player.getVelocity());
     if (actualSpeed < state.orbitSpeed * physics.collisionSpeedDropRatio) {
       state.orbitNormal = Vector3Utils.scale(state.orbitNormal, -1);
+      state.ellipseAxisB = Vector3Utils.scale(state.ellipseAxisB, -1);
       state.orbitSpeed = state.orbitSpeed * physics.collisionBounceRestitution;
       state.collisionCooldownTicks = physics.collisionCooldownTicks;
       if (state.transitionVelDir) {
@@ -415,7 +448,7 @@ export function onOrbitTick(
       prevRadius + state.autoExpandSpeedPerTick,
     );
     if (nextRadius !== prevRadius) {
-      state.currentLength = nextRadius;
+      scaleEllipseRadii(state, prevRadius, nextRadius);
       state.orbitSpeed = scaleSpeedForRadiusChange(
         state.orbitSpeed,
         prevRadius,
@@ -447,8 +480,11 @@ export function onOrbitTick(
     player.location,
     state.anchor,
     state.orbitNormal,
+    state.ellipseAxisA,
+    state.ellipseAxisB,
+    state.semiMajorAxis,
+    state.semiMinorAxis,
     state.lastPlaneRadialDir,
-    state.currentLength,
     state.orbitSpeed,
     physics.detachCentrifugalThreshold,
   );
@@ -464,7 +500,10 @@ export function onOrbitTick(
       return false;
     }
 
-    state.currentLength = Math.max(physics.minRadius, rawDist);
+    const prevRadius = state.currentLength;
+    const nextRadius = Math.max(physics.minRadius, rawDist);
+    scaleEllipseRadii(state, prevRadius, nextRadius);
+
     const slerpT = 1 / state.transitionRemainingTicks;
     state.transitionVelDir = slerpUnitVectors(
       state.transitionVelDir,
@@ -535,8 +574,11 @@ export function calculateOrbitImpulse(
     player.getVelocity(),
     state.anchor,
     state.orbitNormal,
+    state.ellipseAxisA,
+    state.ellipseAxisB,
+    state.semiMajorAxis,
+    state.semiMinorAxis,
     state.lastPlaneRadialDir,
-    state.currentLength,
     state.orbitSpeed,
     orbitHookshotConfig.physics,
   );
@@ -555,8 +597,11 @@ export function onOrbitDetach(
     player.location,
     state.anchor,
     state.orbitNormal,
+    state.ellipseAxisA,
+    state.ellipseAxisB,
+    state.semiMajorAxis,
+    state.semiMinorAxis,
     state.lastPlaneRadialDir,
-    state.currentLength,
     state.orbitSpeed,
     physics.detachCentrifugalThreshold,
   );
@@ -568,7 +613,7 @@ export function onOrbitDetach(
 
   // 遠心力過多による強制解除時は、接線方向への綺麗な射出速度を保証する
   if (state.detachReason === "centrifugal") {
-    const tangentVel = Vector3Utils.scale(releaseDir, state.orbitSpeed);
+    const tangentVel = Vector3Utils.scale(releaseDir, frame.localSpeed);
     const currentVel = player.getVelocity();
     const diff = Vector3Utils.subtract(tangentVel, currentVel);
     if (Vector3Utils.magnitude(diff) > EPSILON) {
@@ -621,8 +666,9 @@ export function shouldOrbitDetach(
  */
 export function renderOrbitRing(player: Player, state: OrbitHookshotState): void {
   const { orbitRender, physics } = orbitHookshotConfig;
-  const radius = state.currentLength;
-  const circumference = 2 * Math.PI * radius;
+  const a = state.semiMajorAxis;
+  const b = state.semiMinorAxis;
+  const circumference = 2 * Math.PI * ((a + b) * 0.5);
   const numPoints = Math.max(
     orbitRender.minRingPoints,
     Math.min(
@@ -635,14 +681,17 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
     player.location,
     state.anchor,
     state.orbitNormal,
+    state.ellipseAxisA,
+    state.ellipseAxisB,
+    a,
+    b,
     state.lastPlaneRadialDir,
-    radius,
     state.orbitSpeed,
     physics.detachCentrifugalThreshold,
   );
 
-  const u = frame.radialDir;
-  const v = frame.tangentDir;
+  const u = state.ellipseAxisA;
+  const v = state.ellipseAxisB;
   const dim = player.dimension;
 
   const isDanger = frame.centrifugalRatio >= orbitRender.dangerCentrifugalRatio;
@@ -650,8 +699,9 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
     !isDanger && frame.centrifugalRatio >= orbitRender.warnCentrifugalRatio;
 
   for (let i = 0; i < numPoints; i++) {
-    const theta = (i / numPoints) * 2 * Math.PI;
-    const isAhead = theta > 0 && theta <= orbitRender.aheadArcRadians;
+    const relTheta = (i / numPoints) * 2 * Math.PI;
+    const phi = frame.phaseAngle + relTheta;
+    const isAhead = relTheta > 0 && relTheta <= orbitRender.aheadArcRadians;
 
     let particleId = orbitRender.ringParticleId;
     if (isDanger) {
@@ -664,12 +714,12 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
       particleId = orbitRender.aheadParticleId;
     }
 
-    const cosT = Math.cos(theta);
-    const sinT = Math.sin(theta);
+    const cosP = Math.cos(phi);
+    const sinP = Math.sin(phi);
     const pos: Vector3 = {
-      x: state.anchor.x + (u.x * cosT + v.x * sinT) * radius,
-      y: state.anchor.y + (u.y * cosT + v.y * sinT) * radius,
-      z: state.anchor.z + (u.z * cosT + v.z * sinT) * radius,
+      x: state.anchor.x + u.x * a * cosP + v.x * b * sinP,
+      y: state.anchor.y + u.y * a * cosP + v.y * b * sinP,
+      z: state.anchor.z + u.z * a * cosP + v.z * b * sinP,
     };
 
     try {
@@ -688,14 +738,17 @@ export function formatOrbitHudText(
     player.location,
     state.anchor,
     state.orbitNormal,
+    state.ellipseAxisA,
+    state.ellipseAxisB,
+    state.semiMajorAxis,
+    state.semiMinorAxis,
     state.lastPlaneRadialDir,
-    state.currentLength,
     state.orbitSpeed,
     physics.detachCentrifugalThreshold,
   );
 
-  const radiusStr = state.currentLength.toFixed(1);
-  const speedBps = (state.orbitSpeed * 20).toFixed(1);
+  const radiusStr = frame.idealRadius.toFixed(1);
+  const speedBps = (frame.localSpeed * 20).toFixed(1);
   const pct = Math.min(999, Math.round(frame.centrifugalRatio * 100));
 
   if (state.transitionRemainingTicks > 0) {

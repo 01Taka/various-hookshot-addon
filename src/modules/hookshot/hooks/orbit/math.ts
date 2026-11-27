@@ -15,9 +15,21 @@ export interface OrbitFrame {
   radialDir: Vector3;
   tangentDir: Vector3;
   idealPos: Vector3;
+  idealRadius: number;
+  phaseAngle: number;
+  localSpeed: number;
   sagDistance: number;
   centrifugalAccel: number;
   centrifugalRatio: number;
+}
+
+export interface EllipseSetup {
+  axisA: Vector3;
+  axisB: Vector3;
+  semiMajorAxis: number;
+  semiMinorAxis: number;
+  meanRadius: number;
+  ellipseTangentDir: Vector3;
 }
 
 /**
@@ -262,40 +274,141 @@ export function calculateAutoExpandParams(
 }
 
 /**
- * 現在のプレイヤー位置・アンカー・軌道法線から、3D軌道上の現在フレーム（動径・接線・理想点・垂れ下がり・遠心力）を計算します。
+ * 突入時の動径・接線速度から、アンカーを重心（中心）とする楕円軌道の軸と長短半径を算出します。
+ * 突入位置 P0 が厳密に楕円上を通るように軸の向きを合わせます。
+ */
+export function computeEntryEllipse(
+  radialDir: Vector3,
+  tangentDir: Vector3,
+  orbitNormal: Vector3,
+  initialDistance: number,
+  radialSpeed: number,
+  tangentialSpeed: number,
+  physics: OrbitPhysicsConfig,
+): EllipseSetup {
+  const absRadial = Math.abs(radialSpeed);
+  const radialRatio =
+    absRadial / Math.max(absRadial + Math.abs(tangentialSpeed), EPSILON);
+  const e = Math.min(
+    physics.maxEllipticity,
+    radialRatio * physics.ellipticityScale,
+  );
+
+  if (e <= 0.03) {
+    return {
+      axisA: radialDir,
+      axisB: tangentDir,
+      semiMajorAxis: initialDistance,
+      semiMinorAxis: initialDistance,
+      meanRadius: initialDistance,
+      ellipseTangentDir: tangentDir,
+    };
+  }
+
+  // phi0 = ±pi/4 に配置し、r(phi0) = initialDistance となるよう meanRadius を逆算
+  const phi0 = radialSpeed >= 0 ? -Math.PI / 4 : Math.PI / 4;
+  const meanRadius = Math.max(
+    physics.minRadius,
+    initialDistance / Math.sqrt(1 + e * e),
+  );
+  const a = Math.max(physics.minRadius, meanRadius * (1 + e));
+  const b = Math.max(physics.minRadius * 0.75, meanRadius * (1 - e));
+
+  const qA = a * Math.cos(phi0);
+  const qB = b * Math.sin(phi0);
+  const alpha0 = Math.atan2(qB, qA);
+  const cosA = Math.cos(alpha0);
+  const sinA = Math.sin(alpha0);
+
+  // (cosA * axisA + sinA * axisB) = radialDir となるよう逆回転
+  const axisA = Vector3Utils.normalize({
+    x: cosA * radialDir.x - sinA * tangentDir.x,
+    y: cosA * radialDir.y - sinA * tangentDir.y,
+    z: cosA * radialDir.z - sinA * tangentDir.z,
+  });
+  const axisB = Vector3Utils.normalize(Vector3Utils.cross(orbitNormal, axisA));
+
+  // 楕円上の phi0 における接線方向 (-a sin(phi0) u_a + b cos(phi0) u_b)
+  const rawTau = {
+    x: -a * Math.sin(phi0) * axisA.x + b * Math.cos(phi0) * axisB.x,
+    y: -a * Math.sin(phi0) * axisA.y + b * Math.cos(phi0) * axisB.y,
+    z: -a * Math.sin(phi0) * axisA.z + b * Math.cos(phi0) * axisB.z,
+  };
+  const tauMag = Vector3Utils.magnitude(rawTau);
+  const ellipseTangentDir =
+    tauMag > EPSILON ? Vector3Utils.scale(rawTau, 1 / tauMag) : tangentDir;
+
+  return {
+    axisA,
+    axisB,
+    semiMajorAxis: a,
+    semiMinorAxis: b,
+    meanRadius: (a + b) * 0.5,
+    ellipseTangentDir,
+  };
+}
+
+/**
+ * 現在のプレイヤー位置・アンカー・楕円パラメータから、3D楕円軌道上の現在フレームを計算します。
  */
 export function evaluateOrbitFrame(
   playerPos: Vector3,
   anchor: Vector3,
   orbitNormal: Vector3,
+  axisA: Vector3,
+  axisB: Vector3,
+  semiMajorAxis: number,
+  semiMinorAxis: number,
   lastPlaneRadialDir: Vector3,
-  radius: number,
   orbitSpeed: number,
   detachCentrifugalThreshold: number,
 ): OrbitFrame {
   const rel = Vector3Utils.subtract(playerPos, anchor);
-  const normalOffset = Vector3Utils.dot(rel, orbitNormal);
-  const planeRel = Vector3Utils.subtract(
-    rel,
-    Vector3Utils.scale(orbitNormal, normalOffset),
-  );
-  const planeDist = Vector3Utils.magnitude(planeRel);
+  const a = Math.max(EPSILON, semiMajorAxis);
+  const b = Math.max(EPSILON, semiMinorAxis);
+  const meanRadius = Math.max(EPSILON, (a + b) * 0.5);
 
+  const xa = Vector3Utils.dot(rel, axisA);
+  const xb = Vector3Utils.dot(rel, axisB);
+  const phaseAngle =
+    Math.abs(xa) > EPSILON || Math.abs(xb) > EPSILON
+      ? Math.atan2(xb / b, xa / a)
+      : Math.atan2(
+          Vector3Utils.dot(lastPlaneRadialDir, axisB) / b,
+          Vector3Utils.dot(lastPlaneRadialDir, axisA) / a,
+        );
+
+  const cosP = Math.cos(phaseAngle);
+  const sinP = Math.sin(phaseAngle);
+
+  const idealOffset = {
+    x: a * cosP * axisA.x + b * sinP * axisB.x,
+    y: a * cosP * axisA.y + b * sinP * axisB.y,
+    z: a * cosP * axisA.z + b * sinP * axisB.z,
+  };
+  const idealRadius = Vector3Utils.magnitude(idealOffset);
   const radialDir =
-    planeDist > EPSILON
-      ? Vector3Utils.scale(planeRel, 1 / planeDist)
+    idealRadius > EPSILON
+      ? Vector3Utils.scale(idealOffset, 1 / idealRadius)
       : Vector3Utils.normalize(lastPlaneRadialDir);
 
-  const rawTangent = Vector3Utils.cross(orbitNormal, radialDir);
-  const tangentMag = Vector3Utils.magnitude(rawTangent);
+  const rawTau = {
+    x: -a * sinP * axisA.x + b * cosP * axisB.x,
+    y: -a * sinP * axisA.y + b * cosP * axisB.y,
+    z: -a * sinP * axisA.z + b * cosP * axisB.z,
+  };
+  const tauMag = Vector3Utils.magnitude(rawTau);
   const tangentDir =
-    tangentMag > EPSILON
-      ? Vector3Utils.scale(rawTangent, 1 / tangentMag)
-      : { x: 0, y: 0, z: 0 };
+    tauMag > EPSILON
+      ? Vector3Utils.scale(rawTau, 1 / tauMag)
+      : Vector3Utils.normalize(Vector3Utils.cross(orbitNormal, radialDir));
 
-  const idealPos = Vector3Utils.add(anchor, Vector3Utils.scale(radialDir, radius));
+  // 重心型楕円の調和振動子速度: v(phi) = orbitSpeed * |tau| / meanRadius
+  const localSpeed = orbitSpeed * (tauMag / meanRadius);
+
+  const idealPos = Vector3Utils.add(anchor, idealOffset);
   const sagDistance = idealPos.y - playerPos.y;
-  const centrifugalAccel = calculateCentrifugalAccel(orbitSpeed, radius);
+  const centrifugalAccel = calculateCentrifugalAccel(localSpeed, idealRadius);
   const centrifugalRatio =
     detachCentrifugalThreshold > EPSILON
       ? centrifugalAccel / detachCentrifugalThreshold
@@ -305,6 +418,9 @@ export function evaluateOrbitFrame(
     radialDir,
     tangentDir,
     idealPos,
+    idealRadius,
+    phaseAngle,
+    localSpeed,
     sagDistance,
     centrifugalAccel,
     centrifugalRatio,
@@ -319,8 +435,11 @@ export function calculateOrbitTargetVelocity(
   currentVel: Vector3,
   anchor: Vector3,
   orbitNormal: Vector3,
+  axisA: Vector3,
+  axisB: Vector3,
+  semiMajorAxis: number,
+  semiMinorAxis: number,
   lastPlaneRadialDir: Vector3,
-  radius: number,
   orbitSpeed: number,
   physics: OrbitPhysicsConfig,
 ): Vector3 {
@@ -328,8 +447,11 @@ export function calculateOrbitTargetVelocity(
     playerPos,
     anchor,
     orbitNormal,
+    axisA,
+    axisB,
+    semiMajorAxis,
+    semiMinorAxis,
     lastPlaneRadialDir,
-    radius,
     orbitSpeed,
     physics.detachCentrifugalThreshold,
   );
@@ -352,14 +474,16 @@ export function calculateOrbitTargetVelocity(
 
   const rel = Vector3Utils.subtract(playerPos, anchor);
   const currentRadialDist = Vector3Utils.dot(rel, frame.radialDir);
-  const targetRadialDist = radius + outwardOffset;
+  const targetRadialDist = frame.idealRadius + outwardOffset;
   const radialSpeedCorrection =
     (targetRadialDist - currentRadialDist) * physics.radialSpringGain;
 
   const orbitVelX =
-    frame.tangentDir.x * orbitSpeed + frame.radialDir.x * radialSpeedCorrection;
+    frame.tangentDir.x * frame.localSpeed +
+    frame.radialDir.x * radialSpeedCorrection;
   const orbitVelZ =
-    frame.tangentDir.z * orbitSpeed + frame.radialDir.z * radialSpeedCorrection;
+    frame.tangentDir.z * frame.localSpeed +
+    frame.radialDir.z * radialSpeedCorrection;
 
   // Y軸: 適正〜高速域は重力100%打ち消し + 軌道高さへの復元力（負の重力）
   // 低速域は重力打ち消し率が減衰し、重力で本来の軌道より下へ垂れ下がる
@@ -373,7 +497,7 @@ export function calculateOrbitTargetVelocity(
   }
 
   const idealOrbitVelY =
-    frame.tangentDir.y * orbitSpeed +
+    frame.tangentDir.y * frame.localSpeed +
     frame.radialDir.y * radialSpeedCorrection +
     restoreY;
   const freefallVelY = currentVel.y - MINECRAFT_GRAVITY;

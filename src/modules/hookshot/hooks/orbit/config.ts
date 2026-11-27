@@ -52,6 +52,8 @@ export const orbitHookshotConfig: Omit<
     radialConversionEfficiency: 0.85,
     verticalDominanceRatio: 1.5,
     verticalAnchorThreshold: 0.85,
+    maxEllipticity: 0.28,
+    ellipticityScale: 0.4,
     launchBonusSpeed: 0.75,
     launchBonusMaxCentrifugal: 0.25,
     detachCentrifugalThreshold: 0.53,

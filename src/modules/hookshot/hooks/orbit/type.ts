@@ -36,6 +36,8 @@ export interface OrbitPhysicsConfig {
   radialConversionEfficiency: number;
   verticalDominanceRatio: number;
   verticalAnchorThreshold: number;
+  maxEllipticity: number;
+  ellipticityScale: number;
   launchBonusSpeed: number;
   launchBonusMaxCentrifugal: number;
   detachCentrifugalThreshold: number;
@@ -87,9 +89,17 @@ export interface OrbitHookshotState
     ContinuousReelState {
   /** 3D公転軌道面の単位法線ベクトル（回転方向はこの法線と動径の外積で固定） */
   orbitNormal: Vector3;
+  /** 楕円軌道の長軸方向単位ベクトル */
+  ellipseAxisA: Vector3;
+  /** 楕円軌道の短軸方向単位ベクトル（orbitNormal × ellipseAxisA） */
+  ellipseAxisB: Vector3;
+  /** 楕円の長半径 a (blocks) */
+  semiMajorAxis: number;
+  /** 楕円の短半径 b (blocks) */
+  semiMinorAxis: number;
   /** 軌道面上の直近の単位動径ベクトル */
   lastPlaneRadialDir: Vector3;
-  /** 現在の接線周回速度 (blocks/tick) */
+  /** 平均半径 (a+b)/2 における基準周回速度 (blocks/tick) */
   orbitSpeed: number;
   /** 過遠心力緩衝（6 ticks 自動拡張）の残りTick数 */
   autoExpandRemainingTicks: number;
