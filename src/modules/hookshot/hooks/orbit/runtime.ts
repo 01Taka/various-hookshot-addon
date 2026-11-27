@@ -668,12 +668,17 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
   const { orbitRender, physics } = orbitHookshotConfig;
   const a = state.semiMajorAxis;
   const b = state.semiMinorAxis;
-  const circumference = 2 * Math.PI * ((a + b) * 0.5);
+  const meanRadius = (a + b) * 0.5;
+  const circumference = 2 * Math.PI * meanRadius;
+  const effectiveSpacing = Math.min(
+    orbitRender.maxPointSpacing,
+    orbitRender.pointSpacing + meanRadius * orbitRender.spacingRadiusFactor,
+  );
   const numPoints = Math.max(
     orbitRender.minRingPoints,
     Math.min(
       orbitRender.maxRingPoints,
-      Math.round(circumference / orbitRender.pointSpacing),
+      Math.round(circumference / effectiveSpacing),
     ),
   );
 

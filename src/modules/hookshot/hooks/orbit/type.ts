@@ -71,6 +71,8 @@ export interface OrbitRenderConfig {
   minRingPoints: number;
   maxRingPoints: number;
   pointSpacing: number;
+  maxPointSpacing: number;
+  spacingRadiusFactor: number;
   aheadArcRadians: number;
 }
 
