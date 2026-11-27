@@ -275,12 +275,12 @@ export function calculateAutoExpandParams(
 
 /**
  * 突入時の動径・接線速度から、アンカーを重心（中心）とする楕円軌道の軸と長短半径を算出します。
- * 突入位置 P0 が厳密に楕円上を通るように軸の向きを合わせます。
+ * 常に長軸を突入時の動径方向 (radialDir) に固定し、長半径 a = initialDistance として短半径 b を縮めます。
  */
 export function computeEntryEllipse(
   radialDir: Vector3,
   tangentDir: Vector3,
-  orbitNormal: Vector3,
+  _orbitNormal: Vector3,
   initialDistance: number,
   radialSpeed: number,
   tangentialSpeed: number,
@@ -294,57 +294,22 @@ export function computeEntryEllipse(
     radialRatio * physics.ellipticityScale,
   );
 
-  if (e <= 0.03) {
-    return {
-      axisA: radialDir,
-      axisB: tangentDir,
-      semiMajorAxis: initialDistance,
-      semiMinorAxis: initialDistance,
-      meanRadius: initialDistance,
-      ellipseTangentDir: tangentDir,
-    };
-  }
-
-  // phi0 = ±pi/4 に配置し、r(phi0) = initialDistance となるよう meanRadius を逆算
-  const phi0 = radialSpeed >= 0 ? -Math.PI / 4 : Math.PI / 4;
-  const meanRadius = Math.max(
-    physics.minRadius,
-    initialDistance / Math.sqrt(1 + e * e),
-  );
-  const a = Math.max(physics.minRadius, meanRadius * (1 + e));
-  const b = Math.max(physics.minRadius * 0.75, meanRadius * (1 - e));
-
-  const qA = a * Math.cos(phi0);
-  const qB = b * Math.sin(phi0);
-  const alpha0 = Math.atan2(qB, qA);
-  const cosA = Math.cos(alpha0);
-  const sinA = Math.sin(alpha0);
-
-  // (cosA * axisA + sinA * axisB) = radialDir となるよう逆回転
-  const axisA = Vector3Utils.normalize({
-    x: cosA * radialDir.x - sinA * tangentDir.x,
-    y: cosA * radialDir.y - sinA * tangentDir.y,
-    z: cosA * radialDir.z - sinA * tangentDir.z,
-  });
-  const axisB = Vector3Utils.normalize(Vector3Utils.cross(orbitNormal, axisA));
-
-  // 楕円上の phi0 における接線方向 (-a sin(phi0) u_a + b cos(phi0) u_b)
-  const rawTau = {
-    x: -a * Math.sin(phi0) * axisA.x + b * Math.cos(phi0) * axisB.x,
-    y: -a * Math.sin(phi0) * axisA.y + b * Math.cos(phi0) * axisB.y,
-    z: -a * Math.sin(phi0) * axisA.z + b * Math.cos(phi0) * axisB.z,
-  };
-  const tauMag = Vector3Utils.magnitude(rawTau);
-  const ellipseTangentDir =
-    tauMag > EPSILON ? Vector3Utils.scale(rawTau, 1 / tauMag) : tangentDir;
+  const a = initialDistance;
+  const b =
+    e <= 0.03
+      ? initialDistance
+      : Math.max(
+          physics.minRadius * 0.75,
+          initialDistance * ((1 - e) / (1 + e)),
+        );
 
   return {
-    axisA,
-    axisB,
+    axisA: radialDir,
+    axisB: tangentDir,
     semiMajorAxis: a,
     semiMinorAxis: b,
     meanRadius: (a + b) * 0.5,
-    ellipseTangentDir,
+    ellipseTangentDir: tangentDir,
   };
 }
 
