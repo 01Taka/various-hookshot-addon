@@ -18,8 +18,13 @@ export interface OrbitLaunchBonusState {
 export interface OrbitPhysicsConfig {
   minRadius: number;
   maxOrbitRadius: number;
+  entrySpeedDeadzone: number;
   tangentDeadzone: number;
   maxRadialCancel: number;
+  maxTransitionTicks: number;
+  maxTransitionAnglePerTick: number;
+  transitionMinAngleRad: number;
+  radialConversionEfficiency: number;
   launchBonusSpeed: number;
   launchBonusMaxCentrifugal: number;
   detachCentrifugalThreshold: number;
@@ -76,6 +81,10 @@ export interface OrbitHookshotState
   autoExpandSpeedPerTick: number;
   /** 接続後の経過Tick数 */
   ticksActive: number;
+  /** 突入カーブ（Slerp移行フェーズ）の残りTick数 */
+  transitionRemainingTicks: number;
+  /** 突入カーブ中の現在の進行方向単位ベクトル */
+  transitionVelDir?: Vector3;
   /** 手動解除入力後の残りラグTick数 */
   pendingDetachTicks?: number;
   /** 強制／手動解除の理由 */

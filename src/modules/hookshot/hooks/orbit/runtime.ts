@@ -13,7 +13,9 @@ import {
   computeOrbitPlaneNormal,
   decomposeEntryVelocity,
   evaluateOrbitFrame,
+  resolveEntryTangentDir,
   scaleSpeedForRadiusChange,
+  slerpUnitVectors,
 } from "./math";
 import {
   ORBIT_HOOKSHOT_ID,
@@ -107,16 +109,18 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
   );
 
   const velocity = player.getVelocity();
-  const { radialDir, radialSpeed, tangentialVel, tangentialSpeed } =
-    decomposeEntryVelocity(velocity, player.location, anchor, faceNormal);
+  const totalSpeed = Vector3Utils.magnitude(velocity);
 
-  // 2.1 接線成分不足（不発: 耐久も初回ボーナスも消費しない）
-  if (tangentialSpeed <= physics.tangentDeadzone) {
+  // 2.1 総速度がデッドゾーン以下の場合のみ不発（耐久・初回ボーナス非消費）
+  if (totalSpeed <= physics.entrySpeedDeadzone) {
     ctx.playSound(player, sounds.missSoundId, 0.8);
     return false;
   }
 
-  // 2.2 動径成分過多（衝撃吸収＆即解除: 耐久・初回ボーナスともに消費）
+  const { radialDir, radialSpeed, tangentialVel, tangentialSpeed } =
+    decomposeEntryVelocity(velocity, player.location, anchor, faceNormal);
+
+  // 2.2 動径成分が極端な安全上限を超える場合は衝撃吸収＆即解除（耐久・初回ボーナス消費）
   const absRadial = Math.abs(radialSpeed);
   if (absRadial > physics.maxRadialCancel) {
     const cancelSign = radialSpeed > 0 ? -1 : 1;
@@ -131,17 +135,28 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     return false;
   }
 
-  // 残りの動径速度を打ち消して公転へスムーズに接続
-  if (absRadial > EPSILON) {
-    player.applyImpulse(Vector3Utils.scale(radialDir, -radialSpeed));
-  }
-
   const rawDistance = Vector3Utils.distance(player.location, anchor);
   const initialRadius = Math.max(physics.minRadius, rawDistance);
-  const tangentDir = Vector3Utils.scale(tangentialVel, 1 / tangentialSpeed);
+  const velDir = Vector3Utils.scale(velocity, 1 / totalSpeed);
+  const tangentDir = resolveEntryTangentDir(
+    radialDir,
+    tangentialVel,
+    tangentialSpeed,
+    physics.tangentDeadzone,
+    viewDir,
+  );
+
+  const cosAngle = Math.max(-1, Math.min(1, Vector3Utils.dot(velDir, tangentDir)));
+  const entryAngle = Math.acos(cosAngle);
+  const needsTransition = entryAngle > physics.transitionMinAngleRad;
 
   // 2.3 立ち上げボーナス（着地後初回のみ）
-  let orbitSpeed = tangentialSpeed;
+  const baseSpeed = needsTransition
+    ? totalSpeed *
+      (1 - (1 - physics.radialConversionEfficiency) * (entryAngle / Math.PI))
+    : tangentialSpeed;
+
+  let orbitSpeed = baseSpeed;
   if (consumeLaunchBonusIfAvailable(player)) {
     const maxBonusSpeed = Math.sqrt(
       Math.max(0, physics.launchBonusMaxCentrifugal * initialRadius),
@@ -152,18 +167,32 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     );
     const appliedBonus = boostedSpeed - orbitSpeed;
     if (appliedBonus > EPSILON) {
-      player.applyImpulse(Vector3Utils.scale(tangentDir, appliedBonus));
+      const bonusDir = needsTransition ? velDir : tangentDir;
+      player.applyImpulse(Vector3Utils.scale(bonusDir, appliedBonus));
       orbitSpeed = boostedSpeed;
     }
   }
 
-  // 2.4 公転の開始と過遠心力緩衝（6 ticks 自動拡張）
+  // 2.4 公転面の確定と移行フェーズ／過遠心力緩衝の開始
   const orbitNormal = computeOrbitPlaneNormal(radialDir, tangentDir);
-  const autoExpand = calculateAutoExpandParams(
-    orbitSpeed,
-    initialRadius,
-    physics,
-  );
+
+  let transitionRemainingTicks = 0;
+  let transitionVelDir: Vector3 | undefined;
+  let autoExpand = { remainingTicks: 0, speedPerTick: 0 };
+
+  if (needsTransition) {
+    transitionRemainingTicks = Math.min(
+      physics.maxTransitionTicks,
+      Math.max(2, Math.ceil(entryAngle / physics.maxTransitionAnglePerTick)),
+    );
+    transitionVelDir = velDir;
+  } else {
+    // ほぼ接線方向での突入時は微小な動径成分を即時打ち消して公転へ接続
+    if (absRadial > EPSILON) {
+      player.applyImpulse(Vector3Utils.scale(radialDir, -radialSpeed));
+    }
+    autoExpand = calculateAutoExpandParams(orbitSpeed, initialRadius, physics);
+  }
 
   const state: OrbitHookshotState = {
     hookshotId: ORBIT_HOOKSHOT_ID,
@@ -177,6 +206,8 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     autoExpandRemainingTicks: autoExpand.remainingTicks,
     autoExpandSpeedPerTick: autoExpand.speedPerTick,
     ticksActive: 0,
+    transitionRemainingTicks,
+    transitionVelDir,
   };
 
   ctx.setActiveState(player, state);
@@ -207,7 +238,8 @@ export function isOrbitReelBlocked(
   state: OrbitHookshotState,
   mode: ReelMode,
 ): boolean {
-  // 2.4: 6 ticks 自動拡張中は Jump（半径縮小）入力をロック
+  // 移行フェーズ中は半径変更をロック、6 ticks 自動拡張中は Jump（半径縮小）入力をロック
+  if (state.transitionRemainingTicks > 0) return true;
   return mode === "shorten" && state.autoExpandRemainingTicks > 0;
 }
 
@@ -321,6 +353,40 @@ export function onOrbitTick(
   );
   state.lastPlaneRadialDir = frame.radialDir;
 
+  // 突入カーブ（Slerp 移行フェーズ）の更新
+  if (state.transitionRemainingTicks > 0 && state.transitionVelDir) {
+    const rawDist = Vector3Utils.distance(player.location, state.anchor);
+    if (rawDist > physics.maxOrbitRadius) {
+      state.detachReason = "centrifugal";
+      ctx.setActiveState(player, state);
+      ctx.unhook(player, { overrideSoundId: sounds.centrifugalDetachSoundId });
+      return false;
+    }
+
+    state.currentLength = Math.max(physics.minRadius, rawDist);
+    const slerpT = 1 / state.transitionRemainingTicks;
+    state.transitionVelDir = slerpUnitVectors(
+      state.transitionVelDir,
+      frame.tangentDir,
+      slerpT,
+    );
+    state.transitionRemainingTicks -= 1;
+
+    if (state.transitionRemainingTicks === 0) {
+      state.transitionVelDir = undefined;
+      const autoExpand = calculateAutoExpandParams(
+        state.orbitSpeed,
+        state.currentLength,
+        physics,
+      );
+      state.autoExpandRemainingTicks = autoExpand.remainingTicks;
+      state.autoExpandSpeedPerTick = autoExpand.speedPerTick;
+    }
+
+    ctx.setActiveState(player, state);
+    return;
+  }
+
   // 強制解除判定（高速側: 遠心力超過 / 低速側: 約4m垂れ下がり）
   if (
     state.autoExpandRemainingTicks === 0 &&
@@ -346,6 +412,23 @@ export function calculateOrbitImpulse(
   player: Player,
   state: OrbitHookshotState,
 ): Vector3 {
+  if (state.transitionRemainingTicks > 0 && state.transitionVelDir) {
+    const { physics } = orbitHookshotConfig;
+    const dist = Vector3Utils.distance(player.location, state.anchor);
+    const targetVel = Vector3Utils.scale(
+      state.transitionVelDir,
+      state.orbitSpeed,
+    );
+    // アンカー中心付近（minRadius 未満）での特異点通過を防ぐため外向き押し戻しを加える
+    if (dist < physics.minRadius) {
+      const pushOut = (physics.minRadius - dist) * physics.radialSpringGain;
+      targetVel.x += state.lastPlaneRadialDir.x * pushOut;
+      targetVel.y += state.lastPlaneRadialDir.y * pushOut;
+      targetVel.z += state.lastPlaneRadialDir.z * pushOut;
+    }
+    return convertTargetVelocityToImpulse(player, targetVel);
+  }
+
   const targetVel = calculateOrbitTargetVelocity(
     player.location,
     player.getVelocity(),
@@ -476,6 +559,9 @@ export function formatOrbitHudText(
 
   if (state.pendingDetachTicks !== undefined) {
     return `§bR:${radiusStr}m §f| §e${speedBps}m/s §f| §c切り離し中(${state.pendingDetachTicks}t)`;
+  }
+  if (state.transitionRemainingTicks > 0) {
+    return `§bR:${radiusStr}m §f| §e${speedBps}m/s §f| §b突入カーブ(${state.transitionRemainingTicks}t)`;
   }
   if (state.autoExpandRemainingTicks > 0) {
     return `§bR:${radiusStr}m §f| §e${speedBps}m/s §f| §6自動拡張(${state.autoExpandRemainingTicks}t)`;

@@ -68,6 +68,82 @@ export function computeOrbitPlaneNormal(
 }
 
 /**
+ * 2つの単位ベクトル間を球面線形補間 (Slerp) します。
+ */
+export function slerpUnitVectors(
+  from: Vector3,
+  to: Vector3,
+  t: number,
+): Vector3 {
+  const clampedT = Math.max(0, Math.min(1, t));
+  const dot = Math.max(-1, Math.min(1, Vector3Utils.dot(from, to)));
+  if (dot > 0.9995) {
+    const lerped = {
+      x: from.x + (to.x - from.x) * clampedT,
+      y: from.y + (to.y - from.y) * clampedT,
+      z: from.z + (to.z - from.z) * clampedT,
+    };
+    const mag = Vector3Utils.magnitude(lerped);
+    return mag > EPSILON ? Vector3Utils.scale(lerped, 1 / mag) : to;
+  }
+
+  // 反平行（180度反対）の場合は外積で直交軸を作る
+  if (dot < -0.9995) {
+    const ortho =
+      Math.abs(from.y) < 0.9
+        ? Vector3Utils.cross(from, { x: 0, y: 1, z: 0 })
+        : Vector3Utils.cross(from, { x: 1, y: 0, z: 0 });
+    const orthoNorm = Vector3Utils.normalize(ortho);
+    const theta = Math.PI * clampedT;
+    return Vector3Utils.normalize({
+      x: from.x * Math.cos(theta) + orthoNorm.x * Math.sin(theta),
+      y: from.y * Math.cos(theta) + orthoNorm.y * Math.sin(theta),
+      z: from.z * Math.cos(theta) + orthoNorm.z * Math.sin(theta),
+    });
+  }
+
+  const theta = Math.acos(dot);
+  const sinTheta = Math.sin(theta);
+  const wFrom = Math.sin((1 - clampedT) * theta) / sinTheta;
+  const wTo = Math.sin(clampedT * theta) / sinTheta;
+
+  return Vector3Utils.normalize({
+    x: from.x * wFrom + to.x * wTo,
+    y: from.y * wFrom + to.y * wTo,
+    z: from.z * wFrom + to.z * wTo,
+  });
+}
+
+/**
+ * 突入時の接線速度が微小な場合に、プレイヤーの視線方向からフォールバックの接線方向を決定します。
+ */
+export function resolveEntryTangentDir(
+  radialDir: Vector3,
+  tangentialVel: Vector3,
+  tangentialSpeed: number,
+  tangentDeadzone: number,
+  viewDir: Vector3,
+): Vector3 {
+  if (tangentialSpeed > tangentDeadzone) {
+    return Vector3Utils.scale(tangentialVel, 1 / tangentialSpeed);
+  }
+
+  const radialProj = Vector3Utils.dot(viewDir, radialDir);
+  const viewPerp = Vector3Utils.subtract(
+    viewDir,
+    Vector3Utils.scale(radialDir, radialProj),
+  );
+  const viewPerpMag = Vector3Utils.magnitude(viewPerp);
+  if (viewPerpMag > EPSILON) {
+    return Vector3Utils.scale(viewPerp, 1 / viewPerpMag);
+  }
+
+  const fallbackAxis =
+    Math.abs(radialDir.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+  return Vector3Utils.normalize(Vector3Utils.cross(radialDir, fallbackAxis));
+}
+
+/**
  * 遠心力加速度 (v^2 / R) を計算します。
  */
 export function calculateCentrifugalAccel(

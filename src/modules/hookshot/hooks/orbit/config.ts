@@ -18,7 +18,7 @@ export const orbitHookshotConfig: Omit<
 > = {
   id: ORBIT_HOOKSHOT_ID,
   itemTypeId: "various_hookshot_addon:orbit_hookshot",
-  maxDistance: 40,
+  maxDistance: 60,
   // プレイヤー〜アンカー間のワイヤーは描画せず、独自renderで円周軌道パーティクルのみ描画する
   wireStyle: ROD_WIRE_STYLE,
   shotSoundId: "mob.breeze.shoot",
@@ -38,8 +38,13 @@ export const orbitHookshotConfig: Omit<
   physics: {
     minRadius: 2.0,
     maxOrbitRadius: 100.0,
+    entrySpeedDeadzone: 0.04,
     tangentDeadzone: 0.03,
-    maxRadialCancel: 1.4,
+    maxRadialCancel: 2.5,
+    maxTransitionTicks: 6,
+    maxTransitionAnglePerTick: Math.PI / 8,
+    transitionMinAngleRad: 0.15,
+    radialConversionEfficiency: 0.85,
     launchBonusSpeed: 0.75,
     launchBonusMaxCentrifugal: 0.25,
     detachCentrifugalThreshold: 0.66,
