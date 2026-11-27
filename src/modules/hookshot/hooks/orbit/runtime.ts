@@ -1,11 +1,19 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, system, Vector3, world } from "@minecraft/server";
-import { getDirectionVector, PlayerStateManager } from "addon-utils";
+import {
+  getDirectionVector,
+  MINECRAFT_GRAVITY,
+  PlayerStateManager,
+} from "addon-utils";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { HookshotContext, ReelMode, UnhookOptions } from "../../types";
-import { ORBIT_LAUNCH_BONUS_KEY, orbitHookshotConfig } from "./config";
+import {
+  ORBIT_LAUNCH_BONUS_KEY,
+  ORBIT_POST_DETACH_GRAVITY_KEY,
+  orbitHookshotConfig,
+} from "./config";
 import {
   calculateAutoExpandParams,
   calculateCentrifugalAccel,
@@ -20,6 +28,7 @@ import {
   ORBIT_HOOKSHOT_ID,
   OrbitHookshotState,
   OrbitLaunchBonusState,
+  OrbitPostDetachGravityState,
 } from "./type";
 
 let isOrbitTrackingInitialized = false;
@@ -40,23 +49,66 @@ export function initOrbitHookshotTracking(): void {
         ORBIT_LAUNCH_BONUS_KEY,
         null,
       );
-      if (!bonusState) continue;
+      if (bonusState) {
+        const isGrounded =
+          player.isOnGround || player.isInWater || player.isClimbing;
 
-      const isGrounded =
-        player.isOnGround || player.isInWater || player.isClimbing;
+        if (!isGrounded) {
+          if (!bonusState.hasBeenAirborne) {
+            bonusState.hasBeenAirborne = true;
+            PlayerStateManager.set(player.id, ORBIT_LAUNCH_BONUS_KEY, bonusState);
+          }
+        } else {
+          // 地上からの初回発射直後など、まだ空中に浮いていない間は消さない
+          if (!bonusState.hasBeenAirborne) {
+            const active = HookshotSystem.getActiveState(player);
+            if (active?.hookshotId === ORBIT_HOOKSHOT_ID) continue;
+          }
+          PlayerStateManager.delete(player.id, ORBIT_LAUNCH_BONUS_KEY);
+        }
+      }
 
-      if (!isGrounded) {
-        if (!bonusState.hasBeenAirborne) {
-          bonusState.hasBeenAirborne = true;
-          PlayerStateManager.set(player.id, ORBIT_LAUNCH_BONUS_KEY, bonusState);
+      const postGravity =
+        PlayerStateManager.get<OrbitPostDetachGravityState | null>(
+          player.id,
+          ORBIT_POST_DETACH_GRAVITY_KEY,
+          null,
+        );
+      if (postGravity) {
+        const active = HookshotSystem.getActiveState(player);
+        if (
+          active !== null ||
+          player.isOnGround ||
+          player.isInWater ||
+          player.isClimbing ||
+          player.isGliding ||
+          player.isFlying
+        ) {
+          PlayerStateManager.delete(player.id, ORBIT_POST_DETACH_GRAVITY_KEY);
+          continue;
         }
-      } else {
-        // 地上からの初回発射直後など、まだ空中に浮いていない間は消さない
-        if (!bonusState.hasBeenAirborne) {
-          const active = HookshotSystem.getActiveState(player);
-          if (active?.hookshotId === ORBIT_HOOKSHOT_ID) continue;
+
+        const factor =
+          postGravity.initialCancelFactor *
+          (postGravity.remainingTicks / postGravity.totalTicks);
+        if (factor > EPSILON) {
+          player.applyImpulse({
+            x: 0,
+            y: factor * MINECRAFT_GRAVITY,
+            z: 0,
+          });
         }
-        PlayerStateManager.delete(player.id, ORBIT_LAUNCH_BONUS_KEY);
+
+        postGravity.remainingTicks -= 1;
+        if (postGravity.remainingTicks <= 0) {
+          PlayerStateManager.delete(player.id, ORBIT_POST_DETACH_GRAVITY_KEY);
+        } else {
+          PlayerStateManager.set(
+            player.id,
+            ORBIT_POST_DETACH_GRAVITY_KEY,
+            postGravity,
+          );
+        }
       }
     }
   });
@@ -469,6 +521,27 @@ export function onOrbitDetach(
   if (state.detachReason === "manual" || state.detachReason === "centrifugal") {
     const boost = Vector3Utils.scale(releaseDir, physics.manualDetachBoostSpeed);
     player.applyImpulse(boost);
+  }
+
+  // 解除後もしばらくの間、線形に減衰する重力打ち消し効果を残す
+  if (physics.postDetachGravityTicks > 0) {
+    const gravCancel =
+      state.transitionRemainingTicks > 0 ||
+      frame.centrifugalAccel >= physics.lowCentrifugalThreshold
+        ? 1.0
+        : Math.pow(
+            Math.max(0, frame.centrifugalAccel) /
+              Math.max(physics.lowCentrifugalThreshold, EPSILON),
+            2,
+          );
+
+    if (gravCancel > EPSILON) {
+      PlayerStateManager.set(player.id, ORBIT_POST_DETACH_GRAVITY_KEY, {
+        remainingTicks: physics.postDetachGravityTicks,
+        totalTicks: physics.postDetachGravityTicks,
+        initialCancelFactor: gravCancel,
+      } satisfies OrbitPostDetachGravityState);
+    }
   }
 }
 

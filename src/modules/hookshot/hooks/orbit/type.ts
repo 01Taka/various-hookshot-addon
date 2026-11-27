@@ -15,6 +15,12 @@ export interface OrbitLaunchBonusState {
   hasBeenAirborne: boolean;
 }
 
+export interface OrbitPostDetachGravityState {
+  remainingTicks: number;
+  totalTicks: number;
+  initialCancelFactor: number;
+}
+
 export interface OrbitPhysicsConfig {
   minRadius: number;
   maxOrbitRadius: number;
@@ -34,6 +40,7 @@ export interface OrbitPhysicsConfig {
   maxAutoExpandSpeedPerTick: number;
   maxSagDistance: number;
   manualDetachBoostSpeed: number;
+  postDetachGravityTicks: number;
   momentumExponent: number;
   lowCentrifugalThreshold: number;
   restorationCentrifugalThreshold: number;

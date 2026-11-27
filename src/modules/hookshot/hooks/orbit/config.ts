@@ -2,6 +2,7 @@ import { ROD_WIRE_STYLE } from "../../../render";
 import { ORBIT_HOOKSHOT_ID, OrbitHookshotDefinition } from "./type";
 
 export const ORBIT_LAUNCH_BONUS_KEY = "orbitHookshotLaunchBonus";
+export const ORBIT_POST_DETACH_GRAVITY_KEY = "orbitHookshotPostDetachGravity";
 
 export const orbitHookshotConfig: Omit<
   OrbitHookshotDefinition,
@@ -54,6 +55,7 @@ export const orbitHookshotConfig: Omit<
     maxAutoExpandSpeedPerTick: 0.85,
     maxSagDistance: 4.0,
     manualDetachBoostSpeed: 0.45,
+    postDetachGravityTicks: 20,
     momentumExponent: 0.9,
     lowCentrifugalThreshold: 0.02,
     restorationCentrifugalThreshold: 0.04,
