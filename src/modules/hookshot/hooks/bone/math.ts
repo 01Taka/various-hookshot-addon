@@ -531,9 +531,9 @@ function computePlaneFromThreePoints(
 }
 
 function restoreFromWallToAir(
-  playerPos: Vector3,
-  anchorPos: Vector3,
-  joints: BoneJoints,
+  _playerPos: Vector3,
+  _anchorPos: Vector3,
+  _joints: BoneJoints,
   candidatePlane: Vector3,
   state: BoneHookshotState,
 ): void {
@@ -541,14 +541,7 @@ function restoreFromWallToAir(
   state.j1Direction = undefined;
   state.j2Direction = undefined;
   state.bendPlaneNormal = candidatePlane;
-
-  const zigzagDot = computeZigzagDot(playerPos, anchorPos, joints);
-  if (zigzagDot < BONE_PHYSICS_CONFIG.zigzagRestoreThreshold) {
-    state.mode = "z";
-    state.storedEnergy = 0;
-  } else {
-    state.mode = "u";
-  }
+  state.mode = "u";
 }
 
 /**

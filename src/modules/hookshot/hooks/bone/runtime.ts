@@ -14,8 +14,6 @@ import {
   BoneInputState,
   computeBoneJoints,
   computeUPlaneNormal,
-  computeZPlaneNormal,
-  determineBoneMode,
   getPlayerChestPosition,
   updateRodStackStage,
   updateUBendSign,
@@ -57,11 +55,8 @@ export function handleBoneCustomShot(
   const totalLength = Math.max(BONE_MIN_TOTAL_LEN, distance);
   const normal = getDirectionVector(hit.face);
   const velocity = player.getVelocity();
-  const mode = determineBoneMode(velocity, toAnchor);
-  const bendPlaneNormal =
-    mode === "z"
-      ? computeZPlaneNormal(player, toAnchor)
-      : computeUPlaneNormal(toAnchor, velocity);
+  const mode = "u" as const;
+  const bendPlaneNormal = computeUPlaneNormal(toAnchor, velocity);
 
   const state: BoneHookshotState = {
     hookshotId: BONE_HOOKSHOT_ID,
@@ -108,27 +103,23 @@ export function handleBoneTick(
 
   const isTaut = distance >= state.totalLength - 0.05;
   if (state.wasTaut && !isTaut) {
-    const nextMode = determineBoneMode(velocity, toAnchor);
-    state.mode = nextMode;
+    state.mode = "u";
     state.rodStage = 0;
     state.j1Direction = undefined;
     state.j2Direction = undefined;
     state.storedEnergy = 0;
-    state.bendPlaneNormal =
-      nextMode === "z"
-        ? computeZPlaneNormal(player, toAnchor)
-        : computeUPlaneNormal(toAnchor, velocity, state.bendPlaneNormal);
+    state.bendPlaneNormal = computeUPlaneNormal(
+      toAnchor,
+      velocity,
+      state.bendPlaneNormal,
+    );
   }
   state.wasTaut = isTaut;
 
-  if (state.mode === "z") {
-    state.bendPlaneNormal = computeZPlaneNormal(player, toAnchor);
-  } else {
-    if (state.rodStage === 0) {
-      updateUBendSign(velocity, toAnchor, state);
-    }
-    updateRodStackStage(chest, state.anchor, state);
+  if (state.rodStage === 0) {
+    updateUBendSign(velocity, toAnchor, state);
   }
+  updateRodStackStage(chest, state.anchor, state);
 
   ctx.setActiveState(player, state);
   return true;
