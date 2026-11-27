@@ -8,7 +8,7 @@ import {
 
 export const ORBIT_HOOKSHOT_ID = "orbit";
 
-export type OrbitDetachReason = "manual" | "centrifugal" | "sag";
+export type OrbitDetachReason = "manual" | "centrifugal" | "sag" | "collision";
 
 export interface OrbitLaunchBonusState {
   hasUsedSinceGrounded: boolean;
@@ -34,6 +34,8 @@ export interface OrbitPhysicsConfig {
   maxRestorationAccel: number;
   radialSpringGain: number;
   maxOutwardVisualOffset: number;
+  collisionMinOrbitSpeed: number;
+  collisionSpeedDropRatio: number;
 }
 
 export interface OrbitRenderConfig {
@@ -56,6 +58,7 @@ export interface OrbitSoundConfig {
   lagStartSoundId: string;
   centrifugalDetachSoundId: string;
   sagDetachSoundId: string;
+  collisionDetachSoundId: string;
 }
 
 export interface OrbitHookshotState
@@ -71,6 +74,8 @@ export interface OrbitHookshotState
   autoExpandRemainingTicks: number;
   /** 自動拡張の 1 tick あたり半径増加量 (blocks/tick) */
   autoExpandSpeedPerTick: number;
+  /** 接続後の経過Tick数 */
+  ticksActive: number;
   /** 手動解除入力後の残りラグTick数 */
   pendingDetachTicks?: number;
   /** 強制／手動解除の理由 */

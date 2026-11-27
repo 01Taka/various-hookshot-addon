@@ -176,6 +176,7 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     orbitSpeed,
     autoExpandRemainingTicks: autoExpand.remainingTicks,
     autoExpandSpeedPerTick: autoExpand.speedPerTick,
+    ticksActive: 0,
   };
 
   ctx.setActiveState(player, state);
@@ -245,6 +246,22 @@ export function onOrbitTick(
   ctx: HookshotContext,
 ): boolean | void {
   const { physics, sounds } = orbitHookshotConfig;
+
+  state.ticksActive += 1;
+
+  // ブロック衝突等による急激な速度低下を検知して自動解除
+  if (
+    state.ticksActive >= 2 &&
+    state.orbitSpeed >= physics.collisionMinOrbitSpeed
+  ) {
+    const actualSpeed = Vector3Utils.magnitude(player.getVelocity());
+    if (actualSpeed < state.orbitSpeed * physics.collisionSpeedDropRatio) {
+      state.detachReason = "collision";
+      ctx.setActiveState(player, state);
+      ctx.unhook(player, { overrideSoundId: sounds.collisionDetachSoundId });
+      return false;
+    }
+  }
 
   // 手動解除ラグのカウントダウン
   if (state.pendingDetachTicks !== undefined) {

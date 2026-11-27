@@ -18,7 +18,7 @@ export const orbitHookshotConfig: Omit<
 > = {
   id: ORBIT_HOOKSHOT_ID,
   itemTypeId: "various_hookshot_addon:orbit_hookshot",
-  maxDistance: 16,
+  maxDistance: 40,
   // プレイヤー〜アンカー間のワイヤーは描画せず、独自renderで円周軌道パーティクルのみ描画する
   wireStyle: ROD_WIRE_STYLE,
   shotSoundId: "mob.breeze.shoot",
@@ -38,11 +38,11 @@ export const orbitHookshotConfig: Omit<
   physics: {
     minRadius: 2.0,
     maxOrbitRadius: 100.0,
-    tangentDeadzone: 0.08,
-    maxRadialCancel: 0.9,
-    launchBonusSpeed: 0.35,
-    launchBonusMaxCentrifugal: 0.14,
-    detachCentrifugalThreshold: 0.22,
+    tangentDeadzone: 0.03,
+    maxRadialCancel: 1.4,
+    launchBonusSpeed: 0.75,
+    launchBonusMaxCentrifugal: 0.25,
+    detachCentrifugalThreshold: 0.66,
     autoExpandTicks: 6,
     maxAutoExpandSpeedPerTick: 0.85,
     maxSagDistance: 4.0,
@@ -54,6 +54,8 @@ export const orbitHookshotConfig: Omit<
     maxRestorationAccel: 0.16,
     radialSpringGain: 0.25,
     maxOutwardVisualOffset: 1.5,
+    collisionMinOrbitSpeed: 0.25,
+    collisionSpeedDropRatio: 0.45,
   },
   orbitRender: {
     ringParticleId: "various_hookshot_addon:orbit_ring",
@@ -74,5 +76,6 @@ export const orbitHookshotConfig: Omit<
     lagStartSoundId: "mob.breeze.inhale",
     centrifugalDetachSoundId: "wind_charge.burst",
     sagDetachSoundId: "mob.breeze.land",
+    collisionDetachSoundId: "mob.breeze.hurt",
   },
 };
