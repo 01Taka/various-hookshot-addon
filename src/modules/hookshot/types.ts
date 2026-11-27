@@ -271,13 +271,13 @@ export interface BaseHookshotDefinition<
     info: { initialDirection: Vector3; distance: number },
     ctx: HookshotContext,
   ) => void;
-  /** 解除処理の開始直前（耐久消費や格納アニメーション前）のフック */
+  /** 解除処理の開始直前（耐久消費や格納アニメーション前）のフック。false を返すと解除を中断する */
   onBeforeDetach?: (
     player: Player,
     state: TState,
     options: UnhookOptions | undefined,
     ctx: HookshotContext,
-  ) => void;
+  ) => boolean | void;
   /** 解除時のクリーンアップフック */
   onDetach?: (player: Player, state: TState, ctx: HookshotContext) => void;
   /** 標準の入力伸縮処理を許可するかどうかの判定 */

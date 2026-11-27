@@ -32,6 +32,9 @@
     "redstone_hookshot": {
       "textures": "textures/items/redstone_hookshot"
     },
+    "bone_hookshot": {
+      "textures": "textures/items/bone_hookshot"
+    },
     "burst_charge": {
       "textures": "textures/items/burst_charge"
     }

@@ -2,6 +2,7 @@ import {
   bambooHookshotDefinition,
   initBambooHookshotTracking,
 } from "./hooks/bamboo";
+import { boneHookshotDefinition } from "./hooks/bone";
 import { elasticHookshotDefinition } from "./hooks/elastic";
 import { magnetHookshotDefinition } from "./hooks/magnet";
 import { redstoneHookshotDefinition } from "./hooks/redstone";
@@ -16,6 +17,7 @@ export * from "./types";
 export * from "./hookshot-system";
 
 export * from "./hooks/bamboo";
+export * from "./hooks/bone";
 export * from "./hooks/elastic";
 export * from "./hooks/magnet";
 export * from "./hooks/redstone";
@@ -33,6 +35,7 @@ export * from "./math/physics-utils";
 export function initHookshotSystem(): void {
   initBambooHookshotTracking();
   HookshotSystem.register(bambooHookshotDefinition);
+  HookshotSystem.register(boneHookshotDefinition);
   HookshotSystem.register(elasticHookshotDefinition);
   HookshotSystem.register(magnetHookshotDefinition);
   HookshotSystem.register(redstoneHookshotDefinition);

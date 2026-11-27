@@ -45,6 +45,16 @@ export const ROD_WIRE_STYLE: WireStyle = {
 };
 
 /**
+ * 骨のフックショット（3節剛体リンク）のワイヤースタイル
+ */
+export const BONE_WIRE_STYLE: WireStyle = {
+  particleId: "various_hookshot_addon:wire_bone",
+  stepDistance: 0.55,
+  shapeMode: "straight",
+  anchorParticleId: "various_hookshot_addon:wire_bone",
+};
+
+/**
  * ばね（スライムボール）のワイヤースタイル
  * カメラ正面を向く半透明スライム粒子を1スライス4個のリング状に並べてチューブを表現し、
  * 自然長に対する伸縮比率に応じてリング半径・粒サイズ・スライス間隔を変化させる

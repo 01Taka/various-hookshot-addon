@@ -144,7 +144,9 @@ export class HookshotSystem {
 
     const def = this.definitionsById.get(state.hookshotId);
 
-    def?.onBeforeDetach?.(player, state, options, this.context);
+    if (def?.onBeforeDetach?.(player, state, options, this.context) === false) {
+      return;
+    }
     def?.onDetach?.(player, state, this.context);
 
     const isAnchored = this.isStateAnchored(state);
@@ -1194,7 +1196,9 @@ export class HookshotSystem {
 
         if (this.hasSwitchedItem(player, def.itemTypeId, state.slotIndex)) {
           this.unhook(player);
-          continue;
+          if (!this.getActiveState(player) || this.isStateRetracting(state)) {
+            continue;
+          }
         }
 
         const wasReelingIn = !!state.isReelingIn;
