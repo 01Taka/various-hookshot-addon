@@ -4,9 +4,9 @@ import { BONE_HOOKSHOT_ID, BoneHookshotDefinition } from "./type";
 export const BONE_ITEM_ID = "various_hookshot_addon:bone_hookshot";
 
 /** 3節の固定長 (m) */
-export const BONE_SEG1_LEN = 20;
-export const BONE_SEG2_LEN = 40;
-export const BONE_SEG3_LEN = 20;
+export const BONE_SEG1_LEN = 10;
+export const BONE_SEG2_LEN = 20;
+export const BONE_SEG3_LEN = 10;
 export const BONE_TOTAL_LEN = BONE_SEG1_LEN + BONE_SEG2_LEN + BONE_SEG3_LEN;
 
 /** 段階展開・回収のTick数 (0〜8 ticks = 9 ticks, 3 ticksごとに1本) */
