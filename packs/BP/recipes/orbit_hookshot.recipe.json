@@ -1,0 +1,30 @@
+{
+  "format_version": "1.20.80",
+  "minecraft:recipe_shaped": {
+    "description": {
+      "identifier": "various_hookshot_addon:orbit_hookshot"
+    },
+    "tags": ["crafting_table"],
+    "pattern": [
+      " W ",
+      "WCW",
+      " W "
+    ],
+    "key": {
+      "W": {
+        "item": "minecraft:wind_charge"
+      },
+      "C": {
+        "item": "minecraft:campfire"
+      }
+    },
+    "unlock": [
+      {
+        "item": "minecraft:wind_charge"
+      }
+    ],
+    "result": {
+      "item": "various_hookshot_addon:orbit_hookshot"
+    }
+  }
+}

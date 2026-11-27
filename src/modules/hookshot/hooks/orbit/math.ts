@@ -1,0 +1,255 @@
+import { Vector3Utils } from "@minecraft/math";
+import { Vector3 } from "@minecraft/server";
+import { MINECRAFT_GRAVITY } from "addon-utils";
+import { EPSILON } from "../../constants";
+import { OrbitPhysicsConfig } from "./type";
+
+export interface VelocityDecomposition {
+  radialDir: Vector3;
+  radialSpeed: number;
+  tangentialVel: Vector3;
+  tangentialSpeed: number;
+}
+
+export interface OrbitFrame {
+  radialDir: Vector3;
+  tangentDir: Vector3;
+  idealPos: Vector3;
+  sagDistance: number;
+  centrifugalAccel: number;
+  centrifugalRatio: number;
+}
+
+/**
+ * プレイヤー速度をアンカー方向（動径成分 v_r）と垂直成分（接線成分 v_t）に分解します。
+ */
+export function decomposeEntryVelocity(
+  velocity: Vector3,
+  playerPos: Vector3,
+  anchor: Vector3,
+  fallbackNormal?: Vector3,
+): VelocityDecomposition {
+  const diff = Vector3Utils.subtract(playerPos, anchor);
+  const dist = Vector3Utils.magnitude(diff);
+  const radialDir =
+    dist > EPSILON
+      ? Vector3Utils.scale(diff, 1 / dist)
+      : Vector3Utils.normalize(fallbackNormal ?? { x: 0, y: 1, z: 0 });
+
+  const radialSpeed = Vector3Utils.dot(velocity, radialDir);
+  const tangentialVel = Vector3Utils.subtract(
+    velocity,
+    Vector3Utils.scale(radialDir, radialSpeed),
+  );
+  const tangentialSpeed = Vector3Utils.magnitude(tangentialVel);
+
+  return {
+    radialDir,
+    radialSpeed,
+    tangentialVel,
+    tangentialSpeed,
+  };
+}
+
+/**
+ * 突入時の動径方向・接線方向ベクトルから、3D公転軌道面の法線ベクトルを確定します。
+ * (orbitNormal × radialDir = tangentDir となる右手系)
+ */
+export function computeOrbitPlaneNormal(
+  radialDir: Vector3,
+  tangentDir: Vector3,
+): Vector3 {
+  const cross = Vector3Utils.cross(radialDir, tangentDir);
+  const mag = Vector3Utils.magnitude(cross);
+  if (mag > EPSILON) {
+    return Vector3Utils.scale(cross, 1 / mag);
+  }
+  return { x: 0, y: 1, z: 0 };
+}
+
+/**
+ * 遠心力加速度 (v^2 / R) を計算します。
+ */
+export function calculateCentrifugalAccel(
+  orbitSpeed: number,
+  radius: number,
+): number {
+  return (orbitSpeed * orbitSpeed) / Math.max(radius, EPSILON);
+}
+
+/**
+ * 半径変更時の角運動量保存則に基づく周回速度の更新値を計算します。
+ */
+export function scaleSpeedForRadiusChange(
+  prevSpeed: number,
+  prevRadius: number,
+  nextRadius: number,
+  exponent: number,
+): number {
+  if (prevRadius <= EPSILON || nextRadius <= EPSILON) return prevSpeed;
+  return prevSpeed * Math.pow(prevRadius / nextRadius, exponent);
+}
+
+/**
+ * 突入時点で遠心力が解除閾値を超えている場合、6 ticks 後の目標半径と毎Tick拡張速度を算出します。
+ */
+export function calculateAutoExpandParams(
+  orbitSpeed: number,
+  currentRadius: number,
+  physics: OrbitPhysicsConfig,
+): { remainingTicks: number; speedPerTick: number } {
+  const initialCentrifugal = calculateCentrifugalAccel(orbitSpeed, currentRadius);
+  if (initialCentrifugal <= physics.detachCentrifugalThreshold) {
+    return { remainingTicks: 0, speedPerTick: 0 };
+  }
+
+  // 角運動量保存 (v * R^e = const) を考慮して遠心力が閾値に収まる目標半径を求める:
+  // v(R)^2 / R = v0^2 * (R0/R)^(2e) / R = threshold => R^(2e+1) = v0^2 * R0^(2e) / threshold
+  const power = 2 * physics.momentumExponent + 1;
+  const targetRadius = Math.min(
+    physics.maxOrbitRadius,
+    Math.pow(
+      (orbitSpeed *
+        orbitSpeed *
+        Math.pow(currentRadius, 2 * physics.momentumExponent)) /
+        physics.detachCentrifugalThreshold,
+      1 / power,
+    ),
+  );
+
+  const requiredDelta = Math.max(0, targetRadius - currentRadius);
+  const speedPerTick = Math.min(
+    physics.maxAutoExpandSpeedPerTick,
+    requiredDelta / physics.autoExpandTicks,
+  );
+
+  return {
+    remainingTicks: physics.autoExpandTicks,
+    speedPerTick,
+  };
+}
+
+/**
+ * 現在のプレイヤー位置・アンカー・軌道法線から、3D軌道上の現在フレーム（動径・接線・理想点・垂れ下がり・遠心力）を計算します。
+ */
+export function evaluateOrbitFrame(
+  playerPos: Vector3,
+  anchor: Vector3,
+  orbitNormal: Vector3,
+  lastPlaneRadialDir: Vector3,
+  radius: number,
+  orbitSpeed: number,
+  detachCentrifugalThreshold: number,
+): OrbitFrame {
+  const rel = Vector3Utils.subtract(playerPos, anchor);
+  const normalOffset = Vector3Utils.dot(rel, orbitNormal);
+  const planeRel = Vector3Utils.subtract(
+    rel,
+    Vector3Utils.scale(orbitNormal, normalOffset),
+  );
+  const planeDist = Vector3Utils.magnitude(planeRel);
+
+  const radialDir =
+    planeDist > EPSILON
+      ? Vector3Utils.scale(planeRel, 1 / planeDist)
+      : Vector3Utils.normalize(lastPlaneRadialDir);
+
+  const rawTangent = Vector3Utils.cross(orbitNormal, radialDir);
+  const tangentMag = Vector3Utils.magnitude(rawTangent);
+  const tangentDir =
+    tangentMag > EPSILON
+      ? Vector3Utils.scale(rawTangent, 1 / tangentMag)
+      : { x: 0, y: 0, z: 0 };
+
+  const idealPos = Vector3Utils.add(anchor, Vector3Utils.scale(radialDir, radius));
+  const sagDistance = idealPos.y - playerPos.y;
+  const centrifugalAccel = calculateCentrifugalAccel(orbitSpeed, radius);
+  const centrifugalRatio =
+    detachCentrifugalThreshold > EPSILON
+      ? centrifugalAccel / detachCentrifugalThreshold
+      : 0;
+
+  return {
+    radialDir,
+    tangentDir,
+    idealPos,
+    sagDistance,
+    centrifugalAccel,
+    centrifugalRatio,
+  };
+}
+
+/**
+ * 周回中の目標速度ベクトルを計算します。
+ */
+export function calculateOrbitTargetVelocity(
+  playerPos: Vector3,
+  currentVel: Vector3,
+  anchor: Vector3,
+  orbitNormal: Vector3,
+  lastPlaneRadialDir: Vector3,
+  radius: number,
+  orbitSpeed: number,
+  physics: OrbitPhysicsConfig,
+): Vector3 {
+  const frame = evaluateOrbitFrame(
+    playerPos,
+    anchor,
+    orbitNormal,
+    lastPlaneRadialDir,
+    radius,
+    orbitSpeed,
+    physics.detachCentrifugalThreshold,
+  );
+
+  // 高速側: 遠心力が解除閾値に近づくほど外側へオフセットして危険度を視認させる
+  const clampedRatio = Math.min(1, Math.max(0, frame.centrifugalRatio));
+  const gravCancel =
+    orbitSpeed >= physics.lowSpeedThreshold
+      ? 1.0
+      : Math.pow(
+          Math.max(0, orbitSpeed) / Math.max(physics.lowSpeedThreshold, EPSILON),
+          2,
+        );
+
+  const outwardOffset =
+    gravCancel >= 1.0
+      ? physics.maxOutwardVisualOffset * clampedRatio * clampedRatio
+      : 0;
+
+  const rel = Vector3Utils.subtract(playerPos, anchor);
+  const currentRadialDist = Vector3Utils.dot(rel, frame.radialDir);
+  const targetRadialDist = radius + outwardOffset;
+  const radialSpeedCorrection =
+    (targetRadialDist - currentRadialDist) * physics.radialSpringGain;
+
+  const orbitVelX =
+    frame.tangentDir.x * orbitSpeed + frame.radialDir.x * radialSpeedCorrection;
+  const orbitVelZ =
+    frame.tangentDir.z * orbitSpeed + frame.radialDir.z * radialSpeedCorrection;
+
+  // Y軸: 適正〜高速域は重力100%打ち消し + 軌道高さへの復元力（負の重力）
+  // 低速域は重力打ち消し率が減衰し、重力で本来の軌道より下へ垂れ下がる
+  let restoreY = 0;
+  if (orbitSpeed > physics.restorationSpeedThreshold) {
+    const heightError = frame.idealPos.y - playerPos.y;
+    restoreY = Math.max(
+      -physics.maxRestorationAccel,
+      Math.min(physics.maxRestorationAccel, heightError * physics.restorationGain),
+    );
+  }
+
+  const idealOrbitVelY =
+    frame.tangentDir.y * orbitSpeed +
+    frame.radialDir.y * radialSpeedCorrection +
+    restoreY;
+  const freefallVelY = currentVel.y - MINECRAFT_GRAVITY;
+  const orbitVelY =
+    gravCancel * idealOrbitVelY + (1 - gravCancel) * freefallVelY;
+
+  return {
+    x: orbitVelX,
+    y: orbitVelY,
+    z: orbitVelZ,
+  };
+}

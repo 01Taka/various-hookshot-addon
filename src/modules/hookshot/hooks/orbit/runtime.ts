@@ -1,0 +1,473 @@
+import { Vector3Utils } from "@minecraft/math";
+import { Player, system, Vector3, world } from "@minecraft/server";
+import { getDirectionVector, PlayerStateManager } from "addon-utils";
+import { EPSILON } from "../../constants";
+import { HookshotSystem } from "../../hookshot-system";
+import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
+import { HookshotContext, ReelMode, UnhookOptions } from "../../types";
+import { ORBIT_LAUNCH_BONUS_KEY, orbitHookshotConfig } from "./config";
+import {
+  calculateAutoExpandParams,
+  calculateCentrifugalAccel,
+  calculateOrbitTargetVelocity,
+  computeOrbitPlaneNormal,
+  decomposeEntryVelocity,
+  evaluateOrbitFrame,
+  scaleSpeedForRadiusChange,
+} from "./math";
+import {
+  ORBIT_HOOKSHOT_ID,
+  OrbitHookshotState,
+  OrbitLaunchBonusState,
+} from "./type";
+
+let isOrbitTrackingInitialized = false;
+
+/**
+ * 立ち上げボーナス用の接地（または水中・梯子）リセット監視を初期化します。
+ */
+export function initOrbitHookshotTracking(): void {
+  if (isOrbitTrackingInitialized) return;
+  isOrbitTrackingInitialized = true;
+
+  system.runInterval(() => {
+    for (const player of world.getAllPlayers()) {
+      if (!player.isValid) continue;
+
+      const bonusState = PlayerStateManager.get<OrbitLaunchBonusState | null>(
+        player.id,
+        ORBIT_LAUNCH_BONUS_KEY,
+        null,
+      );
+      if (!bonusState) continue;
+
+      const isGrounded =
+        player.isOnGround || player.isInWater || player.isClimbing;
+
+      if (!isGrounded) {
+        if (!bonusState.hasBeenAirborne) {
+          bonusState.hasBeenAirborne = true;
+          PlayerStateManager.set(player.id, ORBIT_LAUNCH_BONUS_KEY, bonusState);
+        }
+      } else {
+        // 地上からの初回発射直後など、まだ空中に浮いていない間は消さない
+        if (!bonusState.hasBeenAirborne) {
+          const active = HookshotSystem.getActiveState(player);
+          if (active?.hookshotId === ORBIT_HOOKSHOT_ID) continue;
+        }
+        PlayerStateManager.delete(player.id, ORBIT_LAUNCH_BONUS_KEY);
+      }
+    }
+  });
+}
+
+function consumeLaunchBonusIfAvailable(player: Player): boolean {
+  const existing = PlayerStateManager.get<OrbitLaunchBonusState | null>(
+    player.id,
+    ORBIT_LAUNCH_BONUS_KEY,
+    null,
+  );
+  if (existing?.hasUsedSinceGrounded) {
+    return false;
+  }
+
+  const isGrounded = player.isOnGround || player.isInWater || player.isClimbing;
+  PlayerStateManager.set(player.id, ORBIT_LAUNCH_BONUS_KEY, {
+    hasUsedSinceGrounded: true,
+    hasBeenAirborne: !isGrounded,
+  } satisfies OrbitLaunchBonusState);
+  return true;
+}
+
+/**
+ * 2. 発射・突入仕様（着弾時の判定フロー）
+ */
+export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
+  const { maxDistance, physics, sounds, itemTypeId, shotSoundId } =
+    orbitHookshotConfig;
+
+  const hit = player.getBlockFromViewDirection({
+    maxDistance,
+    includeLiquidBlocks: false,
+    includePassableBlocks: false,
+  });
+  if (!hit) {
+    return false;
+  }
+
+  const origin = player.getHeadLocation();
+  const viewDir = player.getViewDirection();
+  const faceNormal = getDirectionVector(hit.face);
+  const anchor = HookshotSystem.calculateAnchorPosition(
+    player.dimension.id,
+    origin,
+    viewDir,
+    hit,
+    faceNormal,
+  );
+
+  const velocity = player.getVelocity();
+  const { radialDir, radialSpeed, tangentialVel, tangentialSpeed } =
+    decomposeEntryVelocity(velocity, player.location, anchor, faceNormal);
+
+  // 2.1 接線成分不足（不発: 耐久も初回ボーナスも消費しない）
+  if (tangentialSpeed <= physics.tangentDeadzone) {
+    ctx.playSound(player, sounds.missSoundId, 0.8);
+    return false;
+  }
+
+  // 2.2 動径成分過多（衝撃吸収＆即解除: 耐久・初回ボーナスともに消費）
+  const absRadial = Math.abs(radialSpeed);
+  if (absRadial > physics.maxRadialCancel) {
+    const cancelSign = radialSpeed > 0 ? -1 : 1;
+    const cancelImpulse = Vector3Utils.scale(
+      radialDir,
+      cancelSign * physics.maxRadialCancel,
+    );
+    player.applyImpulse(cancelImpulse);
+    consumeLaunchBonusIfAvailable(player);
+    ctx.consumeDurability(player, itemTypeId, player.selectedSlotIndex);
+    ctx.playSound(player, sounds.snapSoundId, 1.15);
+    return false;
+  }
+
+  // 残りの動径速度を打ち消して公転へスムーズに接続
+  if (absRadial > EPSILON) {
+    player.applyImpulse(Vector3Utils.scale(radialDir, -radialSpeed));
+  }
+
+  const rawDistance = Vector3Utils.distance(player.location, anchor);
+  const initialRadius = Math.max(physics.minRadius, rawDistance);
+  const tangentDir = Vector3Utils.scale(tangentialVel, 1 / tangentialSpeed);
+
+  // 2.3 立ち上げボーナス（着地後初回のみ）
+  let orbitSpeed = tangentialSpeed;
+  if (consumeLaunchBonusIfAvailable(player)) {
+    const maxBonusSpeed = Math.sqrt(
+      Math.max(0, physics.launchBonusMaxCentrifugal * initialRadius),
+    );
+    const boostedSpeed = Math.min(
+      orbitSpeed + physics.launchBonusSpeed,
+      Math.max(orbitSpeed, maxBonusSpeed),
+    );
+    const appliedBonus = boostedSpeed - orbitSpeed;
+    if (appliedBonus > EPSILON) {
+      player.applyImpulse(Vector3Utils.scale(tangentDir, appliedBonus));
+      orbitSpeed = boostedSpeed;
+    }
+  }
+
+  // 2.4 公転の開始と過遠心力緩衝（6 ticks 自動拡張）
+  const orbitNormal = computeOrbitPlaneNormal(radialDir, tangentDir);
+  const autoExpand = calculateAutoExpandParams(
+    orbitSpeed,
+    initialRadius,
+    physics,
+  );
+
+  const state: OrbitHookshotState = {
+    hookshotId: ORBIT_HOOKSHOT_ID,
+    slotIndex: player.selectedSlotIndex,
+    anchor,
+    normal: faceNormal,
+    currentLength: initialRadius,
+    orbitNormal,
+    lastPlaneRadialDir: radialDir,
+    orbitSpeed,
+    autoExpandRemainingTicks: autoExpand.remainingTicks,
+    autoExpandSpeedPerTick: autoExpand.speedPerTick,
+  };
+
+  ctx.setActiveState(player, state);
+  ctx.playSound(player, shotSoundId, 1.1);
+  ctx.playSound(player, sounds.hitSoundId, 1.2);
+  return true;
+}
+
+/**
+ * 4.1 手動解除（解除ラグ開始）
+ */
+export function onOrbitToggleWhileActive(
+  player: Player,
+  state: OrbitHookshotState,
+  ctx: HookshotContext,
+): boolean {
+  if (state.pendingDetachTicks === undefined) {
+    state.pendingDetachTicks = orbitHookshotConfig.physics.manualDetachLagTicks;
+    state.detachReason = "manual";
+    ctx.setActiveState(player, state);
+    ctx.playSound(player, orbitHookshotConfig.sounds.lagStartSoundId, 1.3);
+  }
+  return true;
+}
+
+export function isOrbitReelBlocked(
+  _player: Player,
+  state: OrbitHookshotState,
+  mode: ReelMode,
+): boolean {
+  // 2.4: 6 ticks 自動拡張中は Jump（半径縮小）入力をロック
+  return mode === "shorten" && state.autoExpandRemainingTicks > 0;
+}
+
+export function customApplyOrbitLengthDelta(
+  _player: Player,
+  state: OrbitHookshotState,
+  mode: ReelMode,
+  delta: number,
+): boolean {
+  const { minRadius, maxOrbitRadius, momentumExponent } =
+    orbitHookshotConfig.physics;
+  const prevRadius = state.currentLength;
+  const nextRadius =
+    mode === "extend"
+      ? Math.min(prevRadius + delta, maxOrbitRadius)
+      : Math.max(prevRadius - delta, minRadius);
+
+  if (Math.abs(nextRadius - prevRadius) <= EPSILON) {
+    return false;
+  }
+
+  state.currentLength = nextRadius;
+  state.orbitSpeed = scaleSpeedForRadiusChange(
+    state.orbitSpeed,
+    prevRadius,
+    nextRadius,
+    momentumExponent,
+  );
+  return true;
+}
+
+export function onOrbitTick(
+  player: Player,
+  state: OrbitHookshotState,
+  _info: { activeReelMode: ReelMode | null; wasReelingIn: boolean },
+  ctx: HookshotContext,
+): boolean | void {
+  const { physics, sounds } = orbitHookshotConfig;
+
+  // 手動解除ラグのカウントダウン
+  if (state.pendingDetachTicks !== undefined) {
+    state.pendingDetachTicks -= 1;
+    if (state.pendingDetachTicks <= 0) {
+      state.detachReason = "manual";
+      ctx.setActiveState(player, state);
+      ctx.unhook(player);
+      return false;
+    }
+  }
+
+  // 2.4 過遠心力緩衝（6 ticks 自動拡張）
+  if (state.autoExpandRemainingTicks > 0) {
+    const prevRadius = state.currentLength;
+    const nextRadius = Math.min(
+      physics.maxOrbitRadius,
+      prevRadius + state.autoExpandSpeedPerTick,
+    );
+    if (nextRadius !== prevRadius) {
+      state.currentLength = nextRadius;
+      state.orbitSpeed = scaleSpeedForRadiusChange(
+        state.orbitSpeed,
+        prevRadius,
+        nextRadius,
+        physics.momentumExponent,
+      );
+    }
+    state.autoExpandRemainingTicks -= 1;
+
+    // 6 ticks 経過して自動拡張が止まった時点でまだ閾値を超えていれば強制解除
+    if (state.autoExpandRemainingTicks === 0) {
+      const centrifugal = calculateCentrifugalAccel(
+        state.orbitSpeed,
+        state.currentLength,
+      );
+      if (centrifugal > physics.detachCentrifugalThreshold) {
+        state.detachReason = "centrifugal";
+        ctx.setActiveState(player, state);
+        ctx.unhook(player, {
+          overrideSoundId: sounds.centrifugalDetachSoundId,
+        });
+        return false;
+      }
+    }
+  }
+
+  // 現在の軌道面上の動径方向を更新
+  const frame = evaluateOrbitFrame(
+    player.location,
+    state.anchor,
+    state.orbitNormal,
+    state.lastPlaneRadialDir,
+    state.currentLength,
+    state.orbitSpeed,
+    physics.detachCentrifugalThreshold,
+  );
+  state.lastPlaneRadialDir = frame.radialDir;
+
+  // 強制解除判定（高速側: 遠心力超過 / 低速側: 約4m垂れ下がり）
+  if (
+    state.autoExpandRemainingTicks === 0 &&
+    frame.centrifugalAccel > physics.detachCentrifugalThreshold
+  ) {
+    state.detachReason = "centrifugal";
+    ctx.setActiveState(player, state);
+    ctx.unhook(player, { overrideSoundId: sounds.centrifugalDetachSoundId });
+    return false;
+  }
+
+  if (frame.sagDistance >= physics.maxSagDistance) {
+    state.detachReason = "sag";
+    ctx.setActiveState(player, state);
+    ctx.unhook(player, { overrideSoundId: sounds.sagDetachSoundId });
+    return false;
+  }
+
+  ctx.setActiveState(player, state);
+}
+
+export function calculateOrbitImpulse(
+  player: Player,
+  state: OrbitHookshotState,
+): Vector3 {
+  const targetVel = calculateOrbitTargetVelocity(
+    player.location,
+    player.getVelocity(),
+    state.anchor,
+    state.orbitNormal,
+    state.lastPlaneRadialDir,
+    state.currentLength,
+    state.orbitSpeed,
+    orbitHookshotConfig.physics,
+  );
+  return convertTargetVelocityToImpulse(player, targetVel);
+}
+
+export function onOrbitDetach(
+  player: Player,
+  state: OrbitHookshotState,
+  _ctx: HookshotContext,
+): void {
+  // 遠心力過多による強制解除時は、接線方向への綺麗な射出速度を保証する
+  if (state.detachReason === "centrifugal") {
+    const frame = evaluateOrbitFrame(
+      player.location,
+      state.anchor,
+      state.orbitNormal,
+      state.lastPlaneRadialDir,
+      state.currentLength,
+      state.orbitSpeed,
+      orbitHookshotConfig.physics.detachCentrifugalThreshold,
+    );
+    const tangentVel = Vector3Utils.scale(frame.tangentDir, state.orbitSpeed);
+    const currentVel = player.getVelocity();
+    const diff = Vector3Utils.subtract(tangentVel, currentVel);
+    if (Vector3Utils.magnitude(diff) > EPSILON) {
+      player.applyImpulse(diff);
+    }
+  }
+}
+
+export function shouldOrbitDetach(
+  _player: Player,
+  _state: OrbitHookshotState,
+  _distance: number,
+): { detach: true; options?: UnhookOptions } | { detach: false } {
+  return { detach: false };
+}
+
+/**
+ * 5. UI・ビジュアル仕様: 空間軌道パーティクル描画（ワイヤーは描画しない）
+ */
+export function renderOrbitRing(player: Player, state: OrbitHookshotState): void {
+  const { orbitRender, physics } = orbitHookshotConfig;
+  const radius = state.currentLength;
+  const circumference = 2 * Math.PI * radius;
+  const numPoints = Math.max(
+    orbitRender.minRingPoints,
+    Math.min(
+      orbitRender.maxRingPoints,
+      Math.round(circumference / orbitRender.pointSpacing),
+    ),
+  );
+
+  const frame = evaluateOrbitFrame(
+    player.location,
+    state.anchor,
+    state.orbitNormal,
+    state.lastPlaneRadialDir,
+    radius,
+    state.orbitSpeed,
+    physics.detachCentrifugalThreshold,
+  );
+
+  const u = frame.radialDir;
+  const v = frame.tangentDir;
+  const dim = player.dimension;
+
+  const isDanger = frame.centrifugalRatio >= orbitRender.dangerCentrifugalRatio;
+  const isWarn =
+    !isDanger && frame.centrifugalRatio >= orbitRender.warnCentrifugalRatio;
+
+  for (let i = 0; i < numPoints; i++) {
+    const theta = (i / numPoints) * 2 * Math.PI;
+    const isAhead = theta > 0 && theta <= orbitRender.aheadArcRadians;
+
+    let particleId = orbitRender.ringParticleId;
+    if (isDanger) {
+      particleId = orbitRender.dangerParticleId;
+    } else if (isWarn) {
+      particleId = isAhead
+        ? orbitRender.dangerParticleId
+        : orbitRender.warnParticleId;
+    } else if (isAhead) {
+      particleId = orbitRender.aheadParticleId;
+    }
+
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
+    const pos: Vector3 = {
+      x: state.anchor.x + (u.x * cosT + v.x * sinT) * radius,
+      y: state.anchor.y + (u.y * cosT + v.y * sinT) * radius,
+      z: state.anchor.z + (u.z * cosT + v.z * sinT) * radius,
+    };
+
+    try {
+      dim.spawnParticle(particleId, pos);
+    } catch {}
+  }
+}
+
+export function formatOrbitHudText(
+  player: Player,
+  state: OrbitHookshotState,
+  _distance: number,
+): string {
+  const { physics } = orbitHookshotConfig;
+  const frame = evaluateOrbitFrame(
+    player.location,
+    state.anchor,
+    state.orbitNormal,
+    state.lastPlaneRadialDir,
+    state.currentLength,
+    state.orbitSpeed,
+    physics.detachCentrifugalThreshold,
+  );
+
+  const radiusStr = state.currentLength.toFixed(1);
+  const speedBps = (state.orbitSpeed * 20).toFixed(1);
+  const pct = Math.min(999, Math.round(frame.centrifugalRatio * 100));
+
+  if (state.pendingDetachTicks !== undefined) {
+    return `§bR:${radiusStr}m §f| §e${speedBps}m/s §f| §c切り離し中(${state.pendingDetachTicks}t)`;
+  }
+  if (state.autoExpandRemainingTicks > 0) {
+    return `§bR:${radiusStr}m §f| §e${speedBps}m/s §f| §6自動拡張(${state.autoExpandRemainingTicks}t)`;
+  }
+  if (frame.sagDistance > 0.5) {
+    const sagStr = frame.sagDistance.toFixed(1);
+    return `§bR:${radiusStr}m §f| §7${speedBps}m/s §f| §c垂れ:${sagStr}/${physics.maxSagDistance.toFixed(1)}m`;
+  }
+
+  const color = pct >= 90 ? "§c" : pct >= 72 ? "§6" : "§a";
+  return `§bR:${radiusStr}m §f| §e${speedBps}m/s §f| 遠心力:${color}${pct}%`;
+}

@@ -1,0 +1,86 @@
+import { Vector3 } from "@minecraft/server";
+import {
+  BaseHookshotDefinition,
+  BaseHookshotState,
+  ContinuousReelState,
+  ReelCapable,
+} from "../../types";
+
+export const ORBIT_HOOKSHOT_ID = "orbit";
+
+export type OrbitDetachReason = "manual" | "centrifugal" | "sag";
+
+export interface OrbitLaunchBonusState {
+  hasUsedSinceGrounded: boolean;
+  hasBeenAirborne: boolean;
+}
+
+export interface OrbitPhysicsConfig {
+  minRadius: number;
+  maxOrbitRadius: number;
+  tangentDeadzone: number;
+  maxRadialCancel: number;
+  launchBonusSpeed: number;
+  launchBonusMaxCentrifugal: number;
+  detachCentrifugalThreshold: number;
+  autoExpandTicks: number;
+  maxAutoExpandSpeedPerTick: number;
+  maxSagDistance: number;
+  manualDetachLagTicks: number;
+  momentumExponent: number;
+  lowSpeedThreshold: number;
+  restorationSpeedThreshold: number;
+  restorationGain: number;
+  maxRestorationAccel: number;
+  radialSpringGain: number;
+  maxOutwardVisualOffset: number;
+}
+
+export interface OrbitRenderConfig {
+  ringParticleId: string;
+  aheadParticleId: string;
+  warnParticleId: string;
+  dangerParticleId: string;
+  warnCentrifugalRatio: number;
+  dangerCentrifugalRatio: number;
+  minRingPoints: number;
+  maxRingPoints: number;
+  pointSpacing: number;
+  aheadArcRadians: number;
+}
+
+export interface OrbitSoundConfig {
+  hitSoundId: string;
+  missSoundId: string;
+  snapSoundId: string;
+  lagStartSoundId: string;
+  centrifugalDetachSoundId: string;
+  sagDetachSoundId: string;
+}
+
+export interface OrbitHookshotState
+  extends BaseHookshotState<typeof ORBIT_HOOKSHOT_ID>,
+    ContinuousReelState {
+  /** 3D公転軌道面の単位法線ベクトル（回転方向はこの法線と動径の外積で固定） */
+  orbitNormal: Vector3;
+  /** 軌道面上の直近の単位動径ベクトル */
+  lastPlaneRadialDir: Vector3;
+  /** 現在の接線周回速度 (blocks/tick) */
+  orbitSpeed: number;
+  /** 過遠心力緩衝（6 ticks 自動拡張）の残りTick数 */
+  autoExpandRemainingTicks: number;
+  /** 自動拡張の 1 tick あたり半径増加量 (blocks/tick) */
+  autoExpandSpeedPerTick: number;
+  /** 手動解除入力後の残りラグTick数 */
+  pendingDetachTicks?: number;
+  /** 強制／手動解除の理由 */
+  detachReason?: OrbitDetachReason;
+}
+
+export interface OrbitHookshotDefinition
+  extends BaseHookshotDefinition<typeof ORBIT_HOOKSHOT_ID, OrbitHookshotState>,
+    ReelCapable {
+  physics: OrbitPhysicsConfig;
+  orbitRender: OrbitRenderConfig;
+  sounds: OrbitSoundConfig;
+}

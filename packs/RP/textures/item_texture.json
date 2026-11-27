@@ -35,6 +35,9 @@
     "bone_hookshot": {
       "textures": "textures/items/bone_hookshot"
     },
+    "orbit_hookshot": {
+      "textures": "textures/items/orbit_hookshot"
+    },
     "burst_charge": {
       "textures": "textures/items/burst_charge"
     }

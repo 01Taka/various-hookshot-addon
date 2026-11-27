@@ -1,0 +1,78 @@
+import { ROD_WIRE_STYLE } from "../../../render";
+import { ORBIT_HOOKSHOT_ID, OrbitHookshotDefinition } from "./type";
+
+export const ORBIT_LAUNCH_BONUS_KEY = "orbitHookshotLaunchBonus";
+
+export const orbitHookshotConfig: Omit<
+  OrbitHookshotDefinition,
+  | "calculateImpulse"
+  | "customShot"
+  | "onToggleWhileActive"
+  | "onDetach"
+  | "isReelBlocked"
+  | "customApplyLengthDelta"
+  | "onTick"
+  | "shouldDetach"
+  | "render"
+  | "formatHudText"
+> = {
+  id: ORBIT_HOOKSHOT_ID,
+  itemTypeId: "various_hookshot_addon:orbit_hookshot",
+  maxDistance: 16,
+  // プレイヤー〜アンカー間のワイヤーは描画せず、独自renderで円周軌道パーティクルのみ描画する
+  wireStyle: ROD_WIRE_STYLE,
+  shotSoundId: "mob.breeze.shoot",
+  detachSoundId: "mob.breeze.slide",
+  consumeDurabilityOnDetach: true,
+  reelMode: "shorten",
+  minRopeLength: 2.0,
+  reel: {
+    mode: "continuous",
+    speed: {
+      shorten: 0.35,
+      extend: 0.45,
+    },
+    soundId: "mob.breeze.whirl",
+    soundIntervalTicks: 6,
+  },
+  physics: {
+    minRadius: 2.0,
+    maxOrbitRadius: 100.0,
+    tangentDeadzone: 0.08,
+    maxRadialCancel: 0.9,
+    launchBonusSpeed: 0.35,
+    launchBonusMaxCentrifugal: 0.14,
+    detachCentrifugalThreshold: 0.22,
+    autoExpandTicks: 6,
+    maxAutoExpandSpeedPerTick: 0.85,
+    maxSagDistance: 4.0,
+    manualDetachLagTicks: 4,
+    momentumExponent: 0.9,
+    lowSpeedThreshold: 0.45,
+    restorationSpeedThreshold: 0.65,
+    restorationGain: 0.18,
+    maxRestorationAccel: 0.16,
+    radialSpringGain: 0.25,
+    maxOutwardVisualOffset: 1.5,
+  },
+  orbitRender: {
+    ringParticleId: "various_hookshot_addon:orbit_ring",
+    aheadParticleId: "various_hookshot_addon:orbit_ring_ahead",
+    warnParticleId: "various_hookshot_addon:orbit_ring_warn",
+    dangerParticleId: "various_hookshot_addon:orbit_ring_danger",
+    warnCentrifugalRatio: 0.72,
+    dangerCentrifugalRatio: 0.9,
+    minRingPoints: 18,
+    maxRingPoints: 64,
+    pointSpacing: 0.9,
+    aheadArcRadians: Math.PI * 0.45,
+  },
+  sounds: {
+    hitSoundId: "mob.breeze.jump",
+    missSoundId: "mob.breeze.deflect",
+    snapSoundId: "wind_charge.burst",
+    lagStartSoundId: "mob.breeze.inhale",
+    centrifugalDetachSoundId: "wind_charge.burst",
+    sagDetachSoundId: "mob.breeze.land",
+  },
+};
