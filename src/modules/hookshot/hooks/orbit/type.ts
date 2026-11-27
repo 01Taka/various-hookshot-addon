@@ -25,6 +25,8 @@ export interface OrbitPhysicsConfig {
   maxTransitionAnglePerTick: number;
   transitionMinAngleRad: number;
   radialConversionEfficiency: number;
+  verticalDominanceRatio: number;
+  verticalAnchorThreshold: number;
   launchBonusSpeed: number;
   launchBonusMaxCentrifugal: number;
   detachCentrifugalThreshold: number;

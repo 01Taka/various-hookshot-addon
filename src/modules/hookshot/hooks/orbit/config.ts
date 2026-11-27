@@ -45,6 +45,8 @@ export const orbitHookshotConfig: Omit<
     maxTransitionAnglePerTick: Math.PI / 8,
     transitionMinAngleRad: 0.15,
     radialConversionEfficiency: 0.85,
+    verticalDominanceRatio: 1.5,
+    verticalAnchorThreshold: 0.85,
     launchBonusSpeed: 0.75,
     launchBonusMaxCentrifugal: 0.25,
     detachCentrifugalThreshold: 0.66,

@@ -144,6 +144,62 @@ export function resolveEntryTangentDir(
 }
 
 /**
+ * 案A: 水平成分を優先し、縦速度支配時・真上/真下アンカー時のみ斜め/縦の3D軌道を許可して
+ * 軌道面法線と目標接線方向を決定します。
+ */
+export function resolveOrbitPlaneAndTangent(
+  radialDir: Vector3,
+  velocity: Vector3,
+  tangentialVel: Vector3,
+  tangentialSpeed: number,
+  viewDir: Vector3,
+  physics: OrbitPhysicsConfig,
+): { orbitNormal: Vector3; tangentDir: Vector3 } {
+  const horizontalSpeed = Math.hypot(velocity.x, velocity.z);
+  const verticalSpeed = Math.abs(velocity.y);
+  const isVerticalDominant =
+    horizontalSpeed <= physics.tangentDeadzone ||
+    verticalSpeed > horizontalSpeed * physics.verticalDominanceRatio;
+  const isNearVerticalAnchor =
+    Math.abs(radialDir.y) > physics.verticalAnchorThreshold;
+
+  if (!isVerticalDominant && !isNearVerticalAnchor) {
+    // 水平優先: プレイヤーとアンカーを結ぶ動径ベクトルを含みつつ最も水平な平面の法線を作る
+    // cross(r, v).y = r.z * v.x - r.x * v.z で回転の向き（上向き/下向き法線）を決定
+    let crossY = radialDir.z * velocity.x - radialDir.x * velocity.z;
+    if (Math.abs(crossY) <= EPSILON) {
+      crossY = radialDir.z * viewDir.x - radialDir.x * viewDir.z;
+    }
+    const signY = crossY >= 0 ? 1 : -1;
+    const up = { x: 0, y: signY, z: 0 };
+    const dotUpR = Vector3Utils.dot(up, radialDir);
+    const flatNormal = Vector3Utils.subtract(
+      up,
+      Vector3Utils.scale(radialDir, dotUpR),
+    );
+    const flatMag = Vector3Utils.magnitude(flatNormal);
+    if (flatMag > EPSILON) {
+      const orbitNormal = Vector3Utils.scale(flatNormal, 1 / flatMag);
+      const tangentDir = Vector3Utils.normalize(
+        Vector3Utils.cross(orbitNormal, radialDir),
+      );
+      return { orbitNormal, tangentDir };
+    }
+  }
+
+  // 必然のケース（急降下/急上昇・真上/真下アンカー）のみ 3D 軌道面を使用
+  const tangentDir = resolveEntryTangentDir(
+    radialDir,
+    tangentialVel,
+    tangentialSpeed,
+    physics.tangentDeadzone,
+    viewDir,
+  );
+  const orbitNormal = computeOrbitPlaneNormal(radialDir, tangentDir);
+  return { orbitNormal, tangentDir };
+}
+
+/**
  * 遠心力加速度 (v^2 / R) を計算します。
  */
 export function calculateCentrifugalAccel(

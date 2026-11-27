@@ -10,10 +10,9 @@ import {
   calculateAutoExpandParams,
   calculateCentrifugalAccel,
   calculateOrbitTargetVelocity,
-  computeOrbitPlaneNormal,
   decomposeEntryVelocity,
   evaluateOrbitFrame,
-  resolveEntryTangentDir,
+  resolveOrbitPlaneAndTangent,
   scaleSpeedForRadiusChange,
   slerpUnitVectors,
 } from "./math";
@@ -138,12 +137,13 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
   const rawDistance = Vector3Utils.distance(player.location, anchor);
   const initialRadius = Math.max(physics.minRadius, rawDistance);
   const velDir = Vector3Utils.scale(velocity, 1 / totalSpeed);
-  const tangentDir = resolveEntryTangentDir(
+  const { orbitNormal, tangentDir } = resolveOrbitPlaneAndTangent(
     radialDir,
+    velocity,
     tangentialVel,
     tangentialSpeed,
-    physics.tangentDeadzone,
     viewDir,
+    physics,
   );
 
   const cosAngle = Math.max(-1, Math.min(1, Vector3Utils.dot(velDir, tangentDir)));
@@ -173,9 +173,7 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     }
   }
 
-  // 2.4 公転面の確定と移行フェーズ／過遠心力緩衝の開始
-  const orbitNormal = computeOrbitPlaneNormal(radialDir, tangentDir);
-
+  // 2.4 移行フェーズ／過遠心力緩衝の開始
   let transitionRemainingTicks = 0;
   let transitionVelDir: Vector3 | undefined;
   let autoExpand = { remainingTicks: 0, speedPerTick: 0 };
