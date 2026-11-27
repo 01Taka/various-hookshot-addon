@@ -728,6 +728,52 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
   }
 }
 
+function gcd(x: number, y: number): number {
+  let a = Math.abs(x);
+  let b = Math.abs(y);
+  while (b !== 0) {
+    const t = b;
+    b = a % b;
+    a = t;
+  }
+  return a;
+}
+
+/**
+ * 楕円の長短軸比 a:b を 1桁:1桁（または x:1 / 1:x）の近似比文字列に整形します。
+ */
+function formatEllipseRatio(a: number, b: number): string {
+  if (a <= EPSILON || b <= EPSILON) return "1:1";
+  const swapped = b > a;
+  const major = swapped ? b : a;
+  const minor = swapped ? a : b;
+  const ratio = major / minor;
+
+  if (ratio < 1.05) return "1:1";
+  if (ratio >= 9.5) {
+    const rounded = Math.round(ratio);
+    return swapped ? `1:${rounded}` : `${rounded}:1`;
+  }
+
+  let bestP = 1;
+  let bestQ = 1;
+  let bestScore = Infinity;
+
+  for (let q = 1; q <= 9; q++) {
+    for (let p = q; p <= 9; p++) {
+      if (gcd(p, q) !== 1) continue;
+      const err = Math.abs(ratio - p / q) + q * 0.002;
+      if (err < bestScore) {
+        bestScore = err;
+        bestP = p;
+        bestQ = q;
+      }
+    }
+  }
+
+  return swapped ? `${bestQ}:${bestP}` : `${bestP}:${bestQ}`;
+}
+
 export function formatOrbitHudText(
   player: Player,
   state: OrbitHookshotState,
@@ -748,20 +794,24 @@ export function formatOrbitHudText(
   );
 
   const radiusStr = frame.idealRadius.toFixed(1);
+  const ratioStr = formatEllipseRatio(
+    state.semiMajorAxis,
+    state.semiMinorAxis,
+  );
   const speedBps = (frame.localSpeed * 20).toFixed(1);
   const pct = Math.min(999, Math.round(frame.centrifugalRatio * 100));
 
   if (state.transitionRemainingTicks > 0) {
-    return `§bR:${radiusStr}m §f| §e${speedBps}m/s §f| §b突入カーブ(${state.transitionRemainingTicks}t)`;
+    return `§bR:${radiusStr}m §f| §d${ratioStr} §f| §e${speedBps}m/s §f| §b突入カーブ(${state.transitionRemainingTicks}t)`;
   }
   if (state.autoExpandRemainingTicks > 0) {
-    return `§bR:${radiusStr}m §f| §e${speedBps}m/s §f| §6自動拡張(${state.autoExpandRemainingTicks}t)`;
+    return `§bR:${radiusStr}m §f| §d${ratioStr} §f| §e${speedBps}m/s §f| §6自動拡張(${state.autoExpandRemainingTicks}t)`;
   }
   if (frame.sagDistance > 0.5) {
     const sagStr = frame.sagDistance.toFixed(1);
-    return `§bR:${radiusStr}m §f| §7${speedBps}m/s §f| §c垂れ:${sagStr}/${physics.maxSagDistance.toFixed(1)}m`;
+    return `§bR:${radiusStr}m §f| §d${ratioStr} §f| §7${speedBps}m/s §f| §c垂れ:${sagStr}/${physics.maxSagDistance.toFixed(1)}m`;
   }
 
   const color = pct >= 90 ? "§c" : pct >= 72 ? "§6" : "§a";
-  return `§bR:${radiusStr}m §f| §e${speedBps}m/s §f| 遠心力:${color}${pct}%`;
+  return `§bR:${radiusStr}m §f| §d${ratioStr} §f| §e${speedBps}m/s §f| 遠心力:${color}${pct}%`;
 }
