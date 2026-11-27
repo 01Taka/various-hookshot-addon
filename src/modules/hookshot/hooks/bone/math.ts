@@ -8,13 +8,18 @@ import {
   predictTickPhysics,
 } from "../../math/physics-utils";
 import {
+  BONE_MIN_TOTAL_LEN,
   BONE_PHYSICS_CONFIG,
-  BONE_SEG1_LEN,
-  BONE_SEG2_LEN,
-  BONE_SEG3_LEN,
-  BONE_TOTAL_LEN,
+  BONE_SEG1_RATIO,
+  BONE_SEG2_RATIO,
+  BONE_SEG3_RATIO,
 } from "./config";
-import { BoneHookshotState, BoneJoints, BoneMode } from "./type";
+import {
+  BoneHookshotState,
+  BoneJoints,
+  BoneMode,
+  BoneSegmentLengths,
+} from "./type";
 
 export interface BoneInputState {
   jumpPressed: boolean;
@@ -29,6 +34,19 @@ function safeNormalize(v: Vector3, fallback: Vector3): Vector3 {
   const len = Vector3Utils.magnitude(v);
   if (len < EPSILON) return fallback;
   return Vector3Utils.scale(v, 1 / len);
+}
+
+/**
+ * 全長から 1:2:1 の各節長を算出します。
+ */
+export function getBoneSegmentLengths(totalLength: number): BoneSegmentLengths {
+  const total = Math.max(BONE_MIN_TOTAL_LEN, totalLength);
+  return {
+    total,
+    seg1: total * BONE_SEG1_RATIO,
+    seg2: total * BONE_SEG2_RATIO,
+    seg3: total * BONE_SEG3_RATIO,
+  };
 }
 
 /**
@@ -191,8 +209,15 @@ export function computeBoneJoints(
   anchorPos: Vector3,
   state: BoneHookshotState,
 ): BoneJoints {
+  const segs = getBoneSegmentLengths(state.totalLength);
+
   if (state.mode === "z") {
-    return computeStage0ZJoints(playerPos, anchorPos, state.bendPlaneNormal);
+    return computeStage0ZJoints(
+      playerPos,
+      anchorPos,
+      state.bendPlaneNormal,
+      segs,
+    );
   }
 
   if (state.rodStage === 0) {
@@ -201,20 +226,22 @@ export function computeBoneJoints(
       anchorPos,
       state.bendPlaneNormal,
       state.uBendSign,
+      segs,
     );
   }
 
   if (state.rodStage === 1) {
-    return computeStage1Joints(playerPos, anchorPos, state);
+    return computeStage1Joints(playerPos, anchorPos, state, segs);
   }
 
-  return computeStage2Or3Joints(playerPos, anchorPos, state);
+  return computeStage2Or3Joints(playerPos, anchorPos, state, segs);
 }
 
 function computeStage0ZJoints(
   playerPos: Vector3,
   anchorPos: Vector3,
   planeNormal: Vector3,
+  segs: BoneSegmentLengths,
 ): BoneJoints {
   const { dir: toPlayer, distance } = getDirectionAndDistance(
     anchorPos,
@@ -223,22 +250,22 @@ function computeStage0ZJoints(
   const axis = distance > EPSILON ? toPlayer : { x: 0, y: 1, z: 0 };
   const perp = getPlanePerpDirection(axis, planeNormal);
 
-  const cosTheta = clamp(distance / BONE_TOTAL_LEN, 0, 1);
+  const cosTheta = clamp(distance / segs.total, 0, 1);
   const sinTheta = Math.sqrt(Math.max(0, 1 - cosTheta * cosTheta));
 
   const j1 = Vector3Utils.add(
     anchorPos,
     Vector3Utils.add(
-      Vector3Utils.scale(axis, BONE_SEG1_LEN * cosTheta),
-      Vector3Utils.scale(perp, BONE_SEG1_LEN * sinTheta),
+      Vector3Utils.scale(axis, segs.seg1 * cosTheta),
+      Vector3Utils.scale(perp, segs.seg1 * sinTheta),
     ),
   );
 
   const j2 = Vector3Utils.add(
     j1,
     Vector3Utils.add(
-      Vector3Utils.scale(axis, BONE_SEG2_LEN * cosTheta),
-      Vector3Utils.scale(perp, -BONE_SEG2_LEN * sinTheta),
+      Vector3Utils.scale(axis, segs.seg2 * cosTheta),
+      Vector3Utils.scale(perp, -segs.seg2 * sinTheta),
     ),
   );
 
@@ -250,6 +277,7 @@ function computeStage0UJoints(
   anchorPos: Vector3,
   planeNormal: Vector3,
   bendSign: 1 | -1,
+  segs: BoneSegmentLengths,
 ): BoneJoints {
   const { dir: toPlayer, distance } = getDirectionAndDistance(
     anchorPos,
@@ -258,27 +286,21 @@ function computeStage0UJoints(
   const axis = distance > EPSILON ? toPlayer : { x: 0, y: 1, z: 0 };
   const perp = getPlanePerpDirection(axis, planeNormal);
 
-  const clampedDist = clamp(distance, 0, BONE_TOTAL_LEN);
+  const clampedDist = clamp(distance, 0, segs.total);
   const cosAlpha = clamp(
-    (clampedDist - BONE_SEG2_LEN) / (BONE_SEG1_LEN + BONE_SEG3_LEN),
+    (clampedDist - segs.seg2) / (segs.seg1 + segs.seg3),
     -1,
     1,
   );
   const sinAlpha = Math.sqrt(Math.max(0, 1 - cosAlpha * cosAlpha));
-  const halfDelta = (clampedDist - BONE_SEG2_LEN) * 0.5;
-  const heightOffset = Vector3Utils.scale(
-    perp,
-    bendSign * BONE_SEG1_LEN * sinAlpha,
-  );
+  const halfDelta = (clampedDist - segs.seg2) * 0.5;
+  const heightOffset = Vector3Utils.scale(perp, bendSign * segs.seg1 * sinAlpha);
 
   const j1 = Vector3Utils.add(
     anchorPos,
     Vector3Utils.add(Vector3Utils.scale(axis, halfDelta), heightOffset),
   );
-  const j2 = Vector3Utils.add(
-    j1,
-    Vector3Utils.scale(axis, BONE_SEG2_LEN),
-  );
+  const j2 = Vector3Utils.add(j1, Vector3Utils.scale(axis, segs.seg2));
 
   return { p: playerPos, j2, j1, a: anchorPos };
 }
@@ -287,6 +309,7 @@ function computeStage1Joints(
   playerPos: Vector3,
   anchorPos: Vector3,
   state: BoneHookshotState,
+  segs: BoneSegmentLengths,
 ): BoneJoints {
   const wallNormal = state.normal ?? { x: 0, y: 1, z: 0 };
   const fallbackOnPlane = getFallbackPerpendicular(wallNormal);
@@ -298,42 +321,39 @@ function computeStage1Joints(
       fallbackOnPlane,
     );
 
-  const j1 = Vector3Utils.add(anchorPos, Vector3Utils.scale(u1, BONE_SEG1_LEN));
+  const j1 = Vector3Utils.add(anchorPos, Vector3Utils.scale(u1, segs.seg1));
   const { dir: j1ToP, distance: d1 } = getDirectionAndDistance(j1, playerPos);
   const axis = d1 > EPSILON ? j1ToP : u1;
 
   const clampedD1 = clamp(
     d1,
-    Math.abs(BONE_SEG2_LEN - BONE_SEG3_LEN),
-    BONE_SEG2_LEN + BONE_SEG3_LEN,
+    Math.abs(segs.seg2 - segs.seg3),
+    segs.seg2 + segs.seg3,
   );
   const cosBeta = clamp(
-    (BONE_SEG2_LEN * BONE_SEG2_LEN +
+    (segs.seg2 * segs.seg2 +
       clampedD1 * clampedD1 -
-      BONE_SEG3_LEN * BONE_SEG3_LEN) /
-      (2 * BONE_SEG2_LEN * clampedD1),
+      segs.seg3 * segs.seg3) /
+      (2 * segs.seg2 * clampedD1),
     -1,
     1,
   );
   const sinBeta = Math.sqrt(Math.max(0, 1 - cosBeta * cosBeta));
 
-  // 2・3本目の膨らむ向きは、1本目の向き u1（または既存の平面法線）から決定
   const u1Perp = Vector3Utils.subtract(
     u1,
     Vector3Utils.scale(axis, Vector3Utils.dot(u1, axis)),
   );
-  let bendDir: Vector3;
-  if (Vector3Utils.magnitude(u1Perp) > 0.05) {
-    bendDir = Vector3Utils.normalize(u1Perp);
-  } else {
-    bendDir = getPlanePerpDirection(axis, state.bendPlaneNormal);
-  }
+  const bendDir =
+    Vector3Utils.magnitude(u1Perp) > 0.05
+      ? Vector3Utils.normalize(u1Perp)
+      : getPlanePerpDirection(axis, state.bendPlaneNormal);
 
   const j2 = Vector3Utils.add(
     j1,
     Vector3Utils.add(
-      Vector3Utils.scale(axis, BONE_SEG2_LEN * cosBeta),
-      Vector3Utils.scale(bendDir, BONE_SEG2_LEN * sinBeta),
+      Vector3Utils.scale(axis, segs.seg2 * cosBeta),
+      Vector3Utils.scale(bendDir, segs.seg2 * sinBeta),
     ),
   );
 
@@ -344,6 +364,7 @@ function computeStage2Or3Joints(
   playerPos: Vector3,
   anchorPos: Vector3,
   state: BoneHookshotState,
+  segs: BoneSegmentLengths,
 ): BoneJoints {
   const wallNormal = state.normal ?? { x: 0, y: 1, z: 0 };
   const fallbackOnPlane = getFallbackPerpendicular(wallNormal);
@@ -354,16 +375,12 @@ function computeStage2Or3Joints(
       wallNormal,
       fallbackOnPlane,
     );
-  const j1 = Vector3Utils.add(anchorPos, Vector3Utils.scale(u1, BONE_SEG1_LEN));
+  const j1 = Vector3Utils.add(anchorPos, Vector3Utils.scale(u1, segs.seg1));
 
   const u2 =
     state.j2Direction ??
-    projectOntoPlane(
-      Vector3Utils.subtract(playerPos, j1),
-      wallNormal,
-      u1,
-    );
-  const j2 = Vector3Utils.add(j1, Vector3Utils.scale(u2, BONE_SEG2_LEN));
+    projectOntoPlane(Vector3Utils.subtract(playerPos, j1), wallNormal, u1);
+  const j2 = Vector3Utils.add(j1, Vector3Utils.scale(u2, segs.seg2));
 
   return { p: playerPos, j2, j1, a: anchorPos };
 }
@@ -378,6 +395,7 @@ export function updateRodStackStage(
 ): void {
   if (state.mode !== "u" || !state.normal) return;
 
+  const segs = getBoneSegmentLengths(state.totalLength);
   const wallNormal = state.normal;
   const tol = BONE_PHYSICS_CONFIG.wallPlaneTolerance;
   const fallbackOnPlane = getFallbackPerpendicular(wallNormal);
@@ -388,6 +406,7 @@ export function updateRodStackStage(
       anchorPos,
       state.bendPlaneNormal,
       state.uBendSign,
+      segs,
     );
     const j1Height = Vector3Utils.dot(
       Vector3Utils.subtract(joints.j1, anchorPos),
@@ -405,15 +424,13 @@ export function updateRodStackStage(
   }
 
   if (state.rodStage === 1) {
-    // 1本目の向きを着弾平面上のプレイヤー方向へ追従させる
     state.j1Direction = projectOntoPlane(
       Vector3Utils.subtract(playerPos, anchorPos),
       wallNormal,
       state.j1Direction ?? fallbackOnPlane,
     );
-    const joints = computeStage1Joints(playerPos, anchorPos, state);
+    const joints = computeStage1Joints(playerPos, anchorPos, state, segs);
 
-    // 段階2への遷移チェック（J2が着弾平面にめり込んだか）
     const j2Height = Vector3Utils.dot(
       Vector3Utils.subtract(joints.j2, anchorPos),
       wallNormal,
@@ -428,12 +445,11 @@ export function updateRodStackStage(
       return;
     }
 
-    // 段階0への空中復帰チェック（プレイヤーとJ1の距離が十分大きく、通常の等脚台形が壁を貫通しないか）
     const pHeight = Vector3Utils.dot(
       Vector3Utils.subtract(playerPos, anchorPos),
       wallNormal,
     );
-    if (pHeight > 1.5) {
+    if (pHeight > 1.0) {
       const candidatePlane = computePlaneFromThreePoints(
         anchorPos,
         joints.j1,
@@ -445,6 +461,7 @@ export function updateRodStackStage(
         anchorPos,
         candidatePlane,
         state.uBendSign,
+        segs,
       );
       const testJ1Height = Vector3Utils.dot(
         Vector3Utils.subtract(testJoints.j1, anchorPos),
@@ -460,7 +477,7 @@ export function updateRodStackStage(
   if (state.rodStage === 2) {
     const j1 = Vector3Utils.add(
       anchorPos,
-      Vector3Utils.scale(state.j1Direction ?? fallbackOnPlane, BONE_SEG1_LEN),
+      Vector3Utils.scale(state.j1Direction ?? fallbackOnPlane, segs.seg1),
     );
     state.j2Direction = projectOntoPlane(
       Vector3Utils.subtract(playerPos, j1),
@@ -469,7 +486,7 @@ export function updateRodStackStage(
     );
     const j2 = Vector3Utils.add(
       j1,
-      Vector3Utils.scale(state.j2Direction, BONE_SEG2_LEN),
+      Vector3Utils.scale(state.j2Direction, segs.seg2),
     );
     const pHeight = Vector3Utils.dot(
       Vector3Utils.subtract(playerPos, anchorPos),
@@ -482,14 +499,13 @@ export function updateRodStackStage(
     }
 
     const d2 = Vector3Utils.distance(j2, playerPos);
-    if (pHeight > tol && d2 > BONE_SEG3_LEN + tol) {
+    if (pHeight > tol && d2 > segs.seg3 + tol) {
       state.rodStage = 1;
       state.j2Direction = undefined;
     }
     return;
   }
 
-  // 段階3
   const pHeight = Vector3Utils.dot(
     Vector3Utils.subtract(playerPos, anchorPos),
     wallNormal,
@@ -514,9 +530,6 @@ function computePlaneFromThreePoints(
   return fallback;
 }
 
-/**
- * 段階1（壁沿い3D）から段階0（空中）へ復帰する際のモード判定（コの字 or ジグザグ閾値でZ字）。
- */
 function restoreFromWallToAir(
   playerPos: Vector3,
   anchorPos: Vector3,
@@ -539,7 +552,7 @@ function restoreFromWallToAir(
 }
 
 /**
- * 1本目(A->J1)と3本目(J2->P)の P-A 軸に垂直な張り出し成分の内積（-1: 完全ジグザグZ, +1: 同方向コの字）を算出します。
+ * 1本目(A->J1)と3本目(J2->P)の P-A 軸に垂直な張り出し成分の内積を算出します。
  */
 export function computeZigzagDot(
   playerPos: Vector3,
@@ -559,7 +572,6 @@ export function computeZigzagDot(
     Vector3Utils.scale(axis, Vector3Utils.dot(seg3, axis)),
   );
 
-  // コの字は A->J1 が外向き、J2->P が内向きなので、内積の符号を反転して比較する
   const len1 = Vector3Utils.magnitude(perp1);
   const len3 = Vector3Utils.magnitude(perp3);
   if (len1 < EPSILON || len3 < EPSILON) return 1;
@@ -567,6 +579,21 @@ export function computeZigzagDot(
   const n1 = Vector3Utils.scale(perp1, 1 / len1);
   const n3 = Vector3Utils.scale(perp3, -1 / len3);
   return Vector3Utils.dot(n1, n3);
+}
+
+/**
+ * 比率不足分に応じた急激な反発力（blocks/tick）を算出します。
+ */
+function computeRepulsionPush(
+  ratioDeficit: number,
+  stiffness: number,
+  exponent: number,
+): number {
+  const normalizedDeficit = Math.max(0, ratioDeficit) * 8;
+  return Math.min(
+    BONE_PHYSICS_CONFIG.maxRepulsionSpeed,
+    Math.pow(normalizedDeficit, exponent) * stiffness * 6,
+  );
 }
 
 /**
@@ -585,6 +612,7 @@ export function calculateBoneImpulse(
     anchorPos,
   );
   const predictedVel = predictTickPhysics({ velocity: player.getVelocity() });
+  const segs = getBoneSegmentLengths(state.totalLength);
 
   if (state.mode === "z") {
     return calculateZImpulse(
@@ -592,6 +620,7 @@ export function calculateBoneImpulse(
       predictedVel,
       toAnchor,
       distance,
+      segs.total,
       input,
       baumgarteFactor,
     );
@@ -604,6 +633,7 @@ export function calculateBoneImpulse(
       predictedVel,
       toAnchor,
       distance,
+      segs.total,
       input,
       baumgarteFactor,
     );
@@ -615,6 +645,7 @@ export function calculateBoneImpulse(
     playerPos,
     anchorPos,
     predictedVel,
+    segs,
     input,
     baumgarteFactor,
   );
@@ -625,17 +656,17 @@ function calculateZImpulse(
   predictedVel: Vector3,
   toAnchor: Vector3,
   distance: number,
+  totalLength: number,
   input: BoneInputState,
   baumgarteFactor: number,
 ): Vector3 {
   let targetVel = { ...predictedVel };
   let modified = false;
-  const ratio = distance / BONE_TOTAL_LEN;
+  const ratio = distance / totalLength;
   const fromAnchor = Vector3Utils.scale(toAnchor, -1);
 
-  // 伸び切り剛体スイング拘束 (d >= 80m)
-  if (distance >= BONE_TOTAL_LEN) {
-    const excess = distance - BONE_TOTAL_LEN;
+  if (distance >= totalLength) {
+    const excess = distance - totalLength;
     targetVel = clampOutwardVelocity(
       targetVel,
       fromAnchor,
@@ -644,13 +675,11 @@ function calculateZImpulse(
     modified = true;
   }
 
-  // 反発カーブ計算
   if (input.jumpPressed && ratio < BONE_PHYSICS_CONFIG.zJumpTargetRatio) {
-    const deficit =
-      (BONE_PHYSICS_CONFIG.zJumpTargetRatio - ratio) * BONE_TOTAL_LEN;
-    const push = Math.min(
-      BONE_PHYSICS_CONFIG.maxRepulsionSpeed,
-      Math.pow(deficit / 10, 1.35) * BONE_PHYSICS_CONFIG.zJumpStiffness * 8,
+    const push = computeRepulsionPush(
+      BONE_PHYSICS_CONFIG.zJumpTargetRatio - ratio,
+      BONE_PHYSICS_CONFIG.zJumpStiffness,
+      1.35,
     );
     targetVel = Vector3Utils.add(targetVel, Vector3Utils.scale(fromAnchor, push));
     modified = true;
@@ -658,11 +687,10 @@ function calculateZImpulse(
     !input.sneakPressed &&
     ratio < BONE_PHYSICS_CONFIG.repulsionThresholdRatio
   ) {
-    const deficit =
-      (BONE_PHYSICS_CONFIG.repulsionThresholdRatio - ratio) * BONE_TOTAL_LEN;
-    const push = Math.min(
-      BONE_PHYSICS_CONFIG.maxRepulsionSpeed,
-      Math.pow(deficit / 8, 1.5) * BONE_PHYSICS_CONFIG.reboundStiffness * 8,
+    const push = computeRepulsionPush(
+      BONE_PHYSICS_CONFIG.repulsionThresholdRatio - ratio,
+      BONE_PHYSICS_CONFIG.reboundStiffness,
+      1.5,
     );
     targetVel = Vector3Utils.add(targetVel, Vector3Utils.scale(fromAnchor, push));
     modified = true;
@@ -677,16 +705,17 @@ function calculateUStage0Impulse(
   predictedVel: Vector3,
   toAnchor: Vector3,
   distance: number,
+  totalLength: number,
   input: BoneInputState,
   baumgarteFactor: number,
 ): Vector3 {
   let targetVel = { ...predictedVel };
   let modified = false;
-  const ratio = distance / BONE_TOTAL_LEN;
+  const ratio = distance / totalLength;
   const fromAnchor = Vector3Utils.scale(toAnchor, -1);
 
-  if (distance >= BONE_TOTAL_LEN) {
-    const excess = distance - BONE_TOTAL_LEN;
+  if (distance >= totalLength) {
+    const excess = distance - totalLength;
     targetVel = clampOutwardVelocity(
       targetVel,
       fromAnchor,
@@ -699,7 +728,6 @@ function calculateUStage0Impulse(
   const swingDir = Vector3Utils.scale(perp, state.uBendSign);
 
   if (input.jumpPressed && state.storedEnergy > 0.01) {
-    // 溜めエネルギーを接線加速＋伸びきり開放へ変換（接続維持）
     const boost = state.storedEnergy * BONE_PHYSICS_CONFIG.uJumpTangentialBoost;
     const openPush = state.storedEnergy * BONE_PHYSICS_CONFIG.uJumpOpenBoost;
     targetVel = Vector3Utils.add(
@@ -712,7 +740,6 @@ function calculateUStage0Impulse(
     state.storedEnergy = 0;
     modified = true;
   } else if (input.sneakPressed) {
-    // 一定の曲げる力＋急激な反発を無効化してエネルギー蓄積
     state.storedEnergy = Math.min(
       BONE_PHYSICS_CONFIG.uMaxStoredEnergy,
       state.storedEnergy + BONE_PHYSICS_CONFIG.uShiftChargeRate,
@@ -720,7 +747,6 @@ function calculateUStage0Impulse(
     targetVel = Vector3Utils.add(targetVel, Vector3Utils.scale(toAnchor, 0.12));
     modified = true;
   } else {
-    // 無入力：不感帯では少しずつ開きエネルギー減、閾値未満では急激な反発
     if (state.storedEnergy > 0) {
       state.storedEnergy = Math.max(
         0,
@@ -733,11 +759,10 @@ function calculateUStage0Impulse(
       modified = true;
     }
     if (ratio < BONE_PHYSICS_CONFIG.repulsionThresholdRatio) {
-      const deficit =
-        (BONE_PHYSICS_CONFIG.repulsionThresholdRatio - ratio) * BONE_TOTAL_LEN;
-      const push = Math.min(
-        BONE_PHYSICS_CONFIG.maxRepulsionSpeed,
-        Math.pow(deficit / 8, 1.5) * BONE_PHYSICS_CONFIG.reboundStiffness * 8,
+      const push = computeRepulsionPush(
+        BONE_PHYSICS_CONFIG.repulsionThresholdRatio - ratio,
+        BONE_PHYSICS_CONFIG.reboundStiffness,
+        1.5,
       );
       targetVel = Vector3Utils.add(
         targetVel,
@@ -756,6 +781,7 @@ function calculateUWallImpulse(
   playerPos: Vector3,
   anchorPos: Vector3,
   predictedVel: Vector3,
+  segs: BoneSegmentLengths,
   input: BoneInputState,
   baumgarteFactor: number,
 ): Vector3 {
@@ -765,16 +791,15 @@ function calculateUWallImpulse(
   const joints = computeBoneJoints(playerPos, anchorPos, state);
   const pivot = state.rodStage === 1 ? joints.j1 : joints.j2;
   const maxPivotDist =
-    state.rodStage === 1 ? BONE_SEG2_LEN + BONE_SEG3_LEN : BONE_SEG3_LEN;
+    state.rodStage === 1 ? segs.seg2 + segs.seg3 : segs.seg3;
   const minPivotDist =
-    state.rodStage === 1 ? Math.abs(BONE_SEG2_LEN - BONE_SEG3_LEN) : BONE_SEG3_LEN;
+    state.rodStage === 1 ? Math.abs(segs.seg2 - segs.seg3) : segs.seg3;
 
   const { dir: pivotToP, distance: pivotDist } = getDirectionAndDistance(
     pivot,
     playerPos,
   );
 
-  // 支点基準の距離拘束
   if (pivotDist >= maxPivotDist) {
     const excess = pivotDist - maxPivotDist;
     targetVel = clampOutwardVelocity(
@@ -793,7 +818,6 @@ function calculateUWallImpulse(
     modified = true;
   }
 
-  // 段階3：壁面へのめり込み防止
   if (state.rodStage === 3 && state.normal) {
     const pHeight = Vector3Utils.dot(
       Vector3Utils.subtract(playerPos, anchorPos),
@@ -809,7 +833,6 @@ function calculateUWallImpulse(
     }
   }
 
-  // ハイブリッド推力：2・3本目（または3本目）の回転力 ＋ ジグザグ度に応じた動径推力ブレンド
   const baseDir =
     state.rodStage === 1
       ? (state.j1Direction ?? { x: 1, y: 0, z: 0 })

@@ -3,15 +3,16 @@ import { BONE_HOOKSHOT_ID, BoneHookshotDefinition } from "./type";
 
 export const BONE_ITEM_ID = "various_hookshot_addon:bone_hookshot";
 
-/** 3節の固定長 (m) */
-export const BONE_SEG1_LEN = 10;
-export const BONE_SEG2_LEN = 20;
-export const BONE_SEG3_LEN = 10;
-export const BONE_TOTAL_LEN = BONE_SEG1_LEN + BONE_SEG2_LEN + BONE_SEG3_LEN;
+/** 最大射程 (m) */
+export const BONE_MAX_DISTANCE = 80;
 
-/** 段階展開・回収のTick数 (0〜8 ticks = 9 ticks, 3 ticksごとに1本) */
-export const BONE_PHASE_TICKS = 9;
-export const BONE_TICKS_PER_SEGMENT = 3;
+/** 着弾時の最小全長ガード (m) */
+export const BONE_MIN_TOTAL_LEN = 1.0;
+
+/** 3節の分割比率 (1 : 2 : 1) */
+export const BONE_SEG1_RATIO = 0.25;
+export const BONE_SEG2_RATIO = 0.5;
+export const BONE_SEG3_RATIO = 0.25;
 
 export const boneHookshotConfig: Omit<
   BoneHookshotDefinition,
@@ -19,7 +20,7 @@ export const boneHookshotConfig: Omit<
 > = {
   id: BONE_HOOKSHOT_ID,
   itemTypeId: BONE_ITEM_ID,
-  maxDistance: BONE_TOTAL_LEN,
+  maxDistance: BONE_MAX_DISTANCE,
   baumgarteFactor: 0.2,
   wireStyle: BONE_WIRE_STYLE,
   shotSoundId: "block.bone_block.place",
@@ -28,9 +29,9 @@ export const boneHookshotConfig: Omit<
 };
 
 export const BONE_PHYSICS_CONFIG = {
-  /** 急激な反発が立ち上がる全長比閾値 (55% = 44m) */
+  /** 急激な反発が立ち上がる全長比閾値 (55%) */
   repulsionThresholdRatio: 0.55,
-  /** Jump時のZ字目標全長比 (92.5% = 74m) */
+  /** Jump時のZ字目標全長比 (92.5%) */
   zJumpTargetRatio: 0.925,
   /** 無入力時・閾値未満での急激な反発剛性 */
   reboundStiffness: 0.14,
