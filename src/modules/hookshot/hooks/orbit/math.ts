@@ -337,10 +337,11 @@ export function calculateOrbitTargetVelocity(
   // 高速側: 遠心力が解除閾値に近づくほど外側へオフセットして危険度を視認させる
   const clampedRatio = Math.min(1, Math.max(0, frame.centrifugalRatio));
   const gravCancel =
-    orbitSpeed >= physics.lowSpeedThreshold
+    frame.centrifugalAccel >= physics.lowCentrifugalThreshold
       ? 1.0
       : Math.pow(
-          Math.max(0, orbitSpeed) / Math.max(physics.lowSpeedThreshold, EPSILON),
+          Math.max(0, frame.centrifugalAccel) /
+            Math.max(physics.lowCentrifugalThreshold, EPSILON),
           2,
         );
 
@@ -363,7 +364,7 @@ export function calculateOrbitTargetVelocity(
   // Y軸: 適正〜高速域は重力100%打ち消し + 軌道高さへの復元力（負の重力）
   // 低速域は重力打ち消し率が減衰し、重力で本来の軌道より下へ垂れ下がる
   let restoreY = 0;
-  if (orbitSpeed > physics.restorationSpeedThreshold) {
+  if (frame.centrifugalAccel > physics.restorationCentrifugalThreshold) {
     const heightError = frame.idealPos.y - playerPos.y;
     restoreY = Math.max(
       -physics.maxRestorationAccel,

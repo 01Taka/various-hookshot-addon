@@ -35,8 +35,8 @@ export interface OrbitPhysicsConfig {
   maxSagDistance: number;
   manualDetachLagTicks: number;
   momentumExponent: number;
-  lowSpeedThreshold: number;
-  restorationSpeedThreshold: number;
+  lowCentrifugalThreshold: number;
+  restorationCentrifugalThreshold: number;
   restorationGain: number;
   maxRestorationAccel: number;
   radialSpringGain: number;
