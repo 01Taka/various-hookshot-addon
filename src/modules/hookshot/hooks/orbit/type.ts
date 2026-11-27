@@ -15,10 +15,13 @@ export interface OrbitLaunchBonusState {
   hasBeenAirborne: boolean;
 }
 
-export interface OrbitPostDetachGravityState {
-  remainingTicks: number;
-  totalTicks: number;
-  initialCancelFactor: number;
+export interface OrbitPostDetachEffectState {
+  gravityRemainingTicks: number;
+  gravityTotalTicks: number;
+  initialGravityCancelFactor: number;
+  dragRemainingTicks: number;
+  dragTotalTicks: number;
+  initialRetentionXZ: number;
 }
 
 export interface OrbitPhysicsConfig {
@@ -41,6 +44,8 @@ export interface OrbitPhysicsConfig {
   maxSagDistance: number;
   manualDetachBoostSpeed: number;
   postDetachGravityTicks: number;
+  postDetachDragTicks: number;
+  postDetachInitialRetentionXZ: number;
   momentumExponent: number;
   lowCentrifugalThreshold: number;
   restorationCentrifugalThreshold: number;

@@ -1,8 +1,12 @@
+import {
+  AERO_VEST_INERTIA_CONFIGS,
+  PHANTOM_AERO_VEST_ITEM_ID,
+} from "../../../sub-items/aero-vest/config";
 import { ROD_WIRE_STYLE } from "../../../render";
 import { ORBIT_HOOKSHOT_ID, OrbitHookshotDefinition } from "./type";
 
 export const ORBIT_LAUNCH_BONUS_KEY = "orbitHookshotLaunchBonus";
-export const ORBIT_POST_DETACH_GRAVITY_KEY = "orbitHookshotPostDetachGravity";
+export const ORBIT_POST_DETACH_EFFECT_KEY = "orbitHookshotPostDetachEffect";
 
 export const orbitHookshotConfig: Omit<
   OrbitHookshotDefinition,
@@ -56,6 +60,9 @@ export const orbitHookshotConfig: Omit<
     maxSagDistance: 4.0,
     manualDetachBoostSpeed: 0.45,
     postDetachGravityTicks: 20,
+    postDetachDragTicks: 10,
+    postDetachInitialRetentionXZ:
+      AERO_VEST_INERTIA_CONFIGS[PHANTOM_AERO_VEST_ITEM_ID].retentionXZ ?? 0.988,
     momentumExponent: 0.9,
     lowCentrifugalThreshold: 0.02,
     restorationCentrifugalThreshold: 0.04,

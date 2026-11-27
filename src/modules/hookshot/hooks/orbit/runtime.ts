@@ -1,17 +1,21 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, system, Vector3, world } from "@minecraft/server";
 import {
+  calculateVelocityImpulse,
   getDirectionVector,
+  MINECRAFT_DRAG,
   MINECRAFT_GRAVITY,
   PlayerStateManager,
 } from "addon-utils";
+import { InertiaFlightSystem } from "../../../inertia-flight";
+import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { HookshotContext, ReelMode, UnhookOptions } from "../../types";
 import {
   ORBIT_LAUNCH_BONUS_KEY,
-  ORBIT_POST_DETACH_GRAVITY_KEY,
+  ORBIT_POST_DETACH_EFFECT_KEY,
   orbitHookshotConfig,
 } from "./config";
 import {
@@ -28,7 +32,7 @@ import {
   ORBIT_HOOKSHOT_ID,
   OrbitHookshotState,
   OrbitLaunchBonusState,
-  OrbitPostDetachGravityState,
+  OrbitPostDetachEffectState,
 } from "./type";
 
 let isOrbitTrackingInitialized = false;
@@ -39,6 +43,17 @@ let isOrbitTrackingInitialized = false;
 export function initOrbitHookshotTracking(): void {
   if (isOrbitTrackingInitialized) return;
   isOrbitTrackingInitialized = true;
+
+  InertiaFlightSystem.init();
+  InertiaFlightSystem.registerSuppressor((player) => {
+    const postEffect =
+      PlayerStateManager.get<OrbitPostDetachEffectState | null>(
+        player.id,
+        ORBIT_POST_DETACH_EFFECT_KEY,
+        null,
+      );
+    return postEffect !== null && postEffect.dragRemainingTicks > 0;
+  });
 
   system.runInterval(() => {
     for (const player of world.getAllPlayers()) {
@@ -68,13 +83,13 @@ export function initOrbitHookshotTracking(): void {
         }
       }
 
-      const postGravity =
-        PlayerStateManager.get<OrbitPostDetachGravityState | null>(
+      const postEffect =
+        PlayerStateManager.get<OrbitPostDetachEffectState | null>(
           player.id,
-          ORBIT_POST_DETACH_GRAVITY_KEY,
+          ORBIT_POST_DETACH_EFFECT_KEY,
           null,
         );
-      if (postGravity) {
+      if (postEffect) {
         const active = HookshotSystem.getActiveState(player);
         if (
           active !== null ||
@@ -84,29 +99,73 @@ export function initOrbitHookshotTracking(): void {
           player.isGliding ||
           player.isFlying
         ) {
-          PlayerStateManager.delete(player.id, ORBIT_POST_DETACH_GRAVITY_KEY);
+          PlayerStateManager.delete(player.id, ORBIT_POST_DETACH_EFFECT_KEY);
           continue;
         }
 
-        const factor =
-          postGravity.initialCancelFactor *
-          (postGravity.remainingTicks / postGravity.totalTicks);
-        if (factor > EPSILON) {
-          player.applyImpulse({
-            x: 0,
-            y: factor * MINECRAFT_GRAVITY,
-            z: 0,
-          });
+        let impX = 0;
+        let impY = 0;
+        let impZ = 0;
+
+        if (postEffect.gravityRemainingTicks > 0) {
+          const gravFactor =
+            postEffect.initialGravityCancelFactor *
+            (postEffect.gravityRemainingTicks / postEffect.gravityTotalTicks);
+          if (gravFactor > EPSILON) {
+            impY = gravFactor * MINECRAFT_GRAVITY;
+          }
+          postEffect.gravityRemainingTicks -= 1;
         }
 
-        postGravity.remainingTicks -= 1;
-        if (postGravity.remainingTicks <= 0) {
-          PlayerStateManager.delete(player.id, ORBIT_POST_DETACH_GRAVITY_KEY);
+        if (postEffect.dragRemainingTicks > 0) {
+          const vestRetention =
+            AeroVestSystem.getEquippedVestInfo(player)?.options.retentionXZ;
+          const minRetention = Math.max(
+            MINECRAFT_DRAG.air.xz,
+            vestRetention ?? MINECRAFT_DRAG.air.xz,
+          );
+          const startRetention = Math.max(
+            minRetention,
+            postEffect.initialRetentionXZ,
+          );
+          const dragT =
+            postEffect.dragRemainingTicks / postEffect.dragTotalTicks;
+          const targetRetention =
+            minRetention + (startRetention - minRetention) * dragT;
+
+          if (targetRetention > MINECRAFT_DRAG.air.xz + EPSILON) {
+            const currentVel = player.getVelocity();
+            const dragImpulse = calculateVelocityImpulse({
+              targetVelocity: {
+                x: currentVel.x * targetRetention,
+                y: null,
+                z: currentVel.z * targetRetention,
+              },
+              currentVelocity: currentVel,
+              dragXZ: MINECRAFT_DRAG.air.xz,
+              dragY: MINECRAFT_DRAG.air.y,
+              gravity: MINECRAFT_GRAVITY,
+            });
+            impX = dragImpulse.x;
+            impZ = dragImpulse.z;
+          }
+          postEffect.dragRemainingTicks -= 1;
+        }
+
+        if (impX !== 0 || impY !== 0 || impZ !== 0) {
+          player.applyImpulse({ x: impX, y: impY, z: impZ });
+        }
+
+        if (
+          postEffect.gravityRemainingTicks <= 0 &&
+          postEffect.dragRemainingTicks <= 0
+        ) {
+          PlayerStateManager.delete(player.id, ORBIT_POST_DETACH_EFFECT_KEY);
         } else {
           PlayerStateManager.set(
             player.id,
-            ORBIT_POST_DETACH_GRAVITY_KEY,
-            postGravity,
+            ORBIT_POST_DETACH_EFFECT_KEY,
+            postEffect,
           );
         }
       }
@@ -523,25 +582,29 @@ export function onOrbitDetach(
     player.applyImpulse(boost);
   }
 
-  // 解除後もしばらくの間、線形に減衰する重力打ち消し効果を残す
-  if (physics.postDetachGravityTicks > 0) {
-    const gravCancel =
-      state.transitionRemainingTicks > 0 ||
-      frame.centrifugalAccel >= physics.lowCentrifugalThreshold
-        ? 1.0
-        : Math.pow(
-            Math.max(0, frame.centrifugalAccel) /
-              Math.max(physics.lowCentrifugalThreshold, EPSILON),
-            2,
-          );
+  // 解除後もしばらくの間、線形に減衰する重力打ち消し・低空気抵抗効果を残す
+  const gravCancel =
+    state.transitionRemainingTicks > 0 ||
+    frame.centrifugalAccel >= physics.lowCentrifugalThreshold
+      ? 1.0
+      : Math.pow(
+          Math.max(0, frame.centrifugalAccel) /
+            Math.max(physics.lowCentrifugalThreshold, EPSILON),
+          2,
+        );
+  const gravTicks =
+    gravCancel > EPSILON ? physics.postDetachGravityTicks : 0;
+  const dragTicks = physics.postDetachDragTicks;
 
-    if (gravCancel > EPSILON) {
-      PlayerStateManager.set(player.id, ORBIT_POST_DETACH_GRAVITY_KEY, {
-        remainingTicks: physics.postDetachGravityTicks,
-        totalTicks: physics.postDetachGravityTicks,
-        initialCancelFactor: gravCancel,
-      } satisfies OrbitPostDetachGravityState);
-    }
+  if (gravTicks > 0 || dragTicks > 0) {
+    PlayerStateManager.set(player.id, ORBIT_POST_DETACH_EFFECT_KEY, {
+      gravityRemainingTicks: gravTicks,
+      gravityTotalTicks: Math.max(1, gravTicks),
+      initialGravityCancelFactor: gravCancel,
+      dragRemainingTicks: dragTicks,
+      dragTotalTicks: Math.max(1, dragTicks),
+      initialRetentionXZ: physics.postDetachInitialRetentionXZ,
+    } satisfies OrbitPostDetachEffectState);
   }
 }
 
