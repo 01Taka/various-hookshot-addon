@@ -63,6 +63,8 @@ export const orbitHookshotConfig: Omit<
     maxOutwardVisualOffset: 1.5,
     collisionMinOrbitSpeed: 0.25,
     collisionSpeedDropRatio: 0.45,
+    collisionBounceRestitution: 0.85,
+    collisionCooldownTicks: 5,
   },
   orbitRender: {
     ringParticleId: "various_hookshot_addon:orbit_ring",
@@ -83,6 +85,6 @@ export const orbitHookshotConfig: Omit<
     lagStartSoundId: "mob.breeze.inhale",
     centrifugalDetachSoundId: "wind_charge.burst",
     sagDetachSoundId: "mob.breeze.land",
-    collisionDetachSoundId: "mob.breeze.hurt",
+    collisionBounceSoundId: "mob.breeze.deflect",
   },
 };

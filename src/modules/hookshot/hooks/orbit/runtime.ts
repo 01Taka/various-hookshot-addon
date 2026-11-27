@@ -278,18 +278,25 @@ export function onOrbitTick(
   const { physics, sounds } = orbitHookshotConfig;
 
   state.ticksActive += 1;
+  if (state.collisionCooldownTicks && state.collisionCooldownTicks > 0) {
+    state.collisionCooldownTicks -= 1;
+  }
 
-  // ブロック衝突等による急激な速度低下を検知して自動解除
+  // ブロック衝突等による急激な速度低下を検知して回転方向を逆向きに反転
   if (
     state.ticksActive >= 2 &&
+    !state.collisionCooldownTicks &&
     state.orbitSpeed >= physics.collisionMinOrbitSpeed
   ) {
     const actualSpeed = Vector3Utils.magnitude(player.getVelocity());
     if (actualSpeed < state.orbitSpeed * physics.collisionSpeedDropRatio) {
-      state.detachReason = "collision";
-      ctx.setActiveState(player, state);
-      ctx.unhook(player, { overrideSoundId: sounds.collisionDetachSoundId });
-      return false;
+      state.orbitNormal = Vector3Utils.scale(state.orbitNormal, -1);
+      state.orbitSpeed = state.orbitSpeed * physics.collisionBounceRestitution;
+      state.collisionCooldownTicks = physics.collisionCooldownTicks;
+      if (state.transitionVelDir) {
+        state.transitionVelDir = Vector3Utils.scale(state.transitionVelDir, -1);
+      }
+      ctx.playSound(player, sounds.collisionBounceSoundId, 1.1);
     }
   }
 

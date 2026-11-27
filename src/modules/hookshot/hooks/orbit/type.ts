@@ -8,7 +8,7 @@ import {
 
 export const ORBIT_HOOKSHOT_ID = "orbit";
 
-export type OrbitDetachReason = "manual" | "centrifugal" | "sag" | "collision";
+export type OrbitDetachReason = "manual" | "centrifugal" | "sag";
 
 export interface OrbitLaunchBonusState {
   hasUsedSinceGrounded: boolean;
@@ -43,6 +43,8 @@ export interface OrbitPhysicsConfig {
   maxOutwardVisualOffset: number;
   collisionMinOrbitSpeed: number;
   collisionSpeedDropRatio: number;
+  collisionBounceRestitution: number;
+  collisionCooldownTicks: number;
 }
 
 export interface OrbitRenderConfig {
@@ -65,7 +67,7 @@ export interface OrbitSoundConfig {
   lagStartSoundId: string;
   centrifugalDetachSoundId: string;
   sagDetachSoundId: string;
-  collisionDetachSoundId: string;
+  collisionBounceSoundId: string;
 }
 
 export interface OrbitHookshotState
@@ -83,6 +85,8 @@ export interface OrbitHookshotState
   autoExpandSpeedPerTick: number;
   /** 接続後の経過Tick数 */
   ticksActive: number;
+  /** 衝突反転後の再判定クールダウン残りTick数 */
+  collisionCooldownTicks?: number;
   /** 突入カーブ（Slerp移行フェーズ）の残りTick数 */
   transitionRemainingTicks: number;
   /** 突入カーブ中の現在の進行方向単位ベクトル */
