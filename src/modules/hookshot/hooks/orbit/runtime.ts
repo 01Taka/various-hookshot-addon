@@ -1,5 +1,5 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, system, Vector3, world } from "@minecraft/server";
+import { Dimension, Player, system, Vector3, world } from "@minecraft/server";
 import {
   calculateVelocityImpulse,
   getDirectionVector,
@@ -8,11 +8,17 @@ import {
   PlayerStateManager,
 } from "addon-utils";
 import { InertiaFlightSystem } from "../../../inertia-flight";
+import {
+  BlockOutlineRenderer,
+  ORBIT_BLOCK_DANGER_OUTLINE_STYLE,
+  ORBIT_BLOCK_OUTLINE_STYLE,
+  ORBIT_BLOCK_WARN_OUTLINE_STYLE,
+} from "../../../render";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
-import { HookshotContext, ReelMode, UnhookOptions } from "../../types";
+import { AnchorPosition, HookshotContext, ReelMode, UnhookOptions } from "../../types";
 import {
   ORBIT_LAUNCH_BONUS_KEY,
   ORBIT_POST_DETACH_EFFECT_KEY,
@@ -208,16 +214,17 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     return false;
   }
 
-  const origin = player.getHeadLocation();
-  const viewDir = player.getViewDirection();
+  const bx = Math.floor(hit.block.x);
+  const by = Math.floor(hit.block.y);
+  const bz = Math.floor(hit.block.z);
+  const blockPos: Vector3 = { x: bx, y: by, z: bz };
   const faceNormal = getDirectionVector(hit.face);
-  const anchor = HookshotSystem.calculateAnchorPosition(
-    player.dimension.id,
-    origin,
-    viewDir,
-    hit,
-    faceNormal,
-  );
+  const anchor: AnchorPosition = {
+    dimensionId: player.dimension.id,
+    x: bx + 0.5,
+    y: by + 0.5,
+    z: bz + 0.5,
+  };
 
   const velocity = player.getVelocity();
   const totalSpeed = Vector3Utils.magnitude(velocity);
@@ -248,6 +255,7 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
 
   const rawDistance = Vector3Utils.distance(player.location, anchor);
   const initialRadius = Math.max(physics.minRadius, rawDistance);
+  const viewDir = player.getViewDirection();
   const velDir = Vector3Utils.scale(velocity, 1 / totalSpeed);
   const { orbitNormal, tangentDir } = resolveOrbitPlaneAndTangent(
     radialDir,
@@ -324,6 +332,7 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     hookshotId: ORBIT_HOOKSHOT_ID,
     slotIndex: player.selectedSlotIndex,
     anchor,
+    blockPos,
     normal: faceNormal,
     currentLength: ellipse.meanRadius,
     orbitNormal,
@@ -408,6 +417,16 @@ export function customApplyOrbitLengthDelta(
   return true;
 }
 
+function isOrbitBlockBroken(dimension: Dimension, blockPos: Vector3): boolean {
+  try {
+    const block = dimension.getBlock(blockPos);
+    if (!block) return false;
+    return block.isAir || block.isLiquid;
+  } catch {
+    return false;
+  }
+}
+
 export function onOrbitTick(
   player: Player,
   state: OrbitHookshotState,
@@ -415,6 +434,13 @@ export function onOrbitTick(
   ctx: HookshotContext,
 ): boolean | void {
   const { physics, sounds } = orbitHookshotConfig;
+
+  if (isOrbitBlockBroken(player.dimension, state.blockPos)) {
+    state.detachReason = "sag";
+    ctx.setActiveState(player, state);
+    ctx.unhook(player, { overrideSoundId: sounds.snapSoundId });
+    return false;
+  }
 
   state.ticksActive += 1;
   if (state.collisionCooldownTicks && state.collisionCooldownTicks > 0) {
@@ -702,6 +728,14 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
   const isDanger = frame.centrifugalRatio >= orbitRender.dangerCentrifugalRatio;
   const isWarn =
     !isDanger && frame.centrifugalRatio >= orbitRender.warnCentrifugalRatio;
+
+  const outlineStyle = isDanger
+    ? ORBIT_BLOCK_DANGER_OUTLINE_STYLE
+    : isWarn
+      ? ORBIT_BLOCK_WARN_OUTLINE_STYLE
+      : ORBIT_BLOCK_OUTLINE_STYLE;
+
+  BlockOutlineRenderer.drawBlockOutline(dim, state.blockPos, outlineStyle);
 
   for (let i = 0; i < numPoints; i++) {
     const relTheta = (i / numPoints) * 2 * Math.PI;

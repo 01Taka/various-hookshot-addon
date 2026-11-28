@@ -89,6 +89,8 @@ export interface OrbitSoundConfig {
 export interface OrbitHookshotState
   extends BaseHookshotState<typeof ORBIT_HOOKSHOT_ID>,
     ContinuousReelState {
+  /** アンカーとして固定したベースブロックの座標 */
+  blockPos: Vector3;
   /** 3D公転軌道面の単位法線ベクトル（回転方向はこの法線と動径の外積で固定） */
   orbitNormal: Vector3;
   /** 楕円軌道の長軸方向単位ベクトル */

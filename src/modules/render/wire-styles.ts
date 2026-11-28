@@ -206,6 +206,39 @@ export const MAGNET_REPEL_OUTLINE_STYLE: BlockOutlineStyle = {
 };
 
 /**
+ * オービットフックのアンカーブロック囲み枠線（通常: ブリーズ水色）
+ */
+export const ORBIT_BLOCK_OUTLINE_STYLE: BlockOutlineStyle = {
+  particleId: "various_hookshot_addon:block_outline",
+  stepDistance: 0.35,
+  padding: 0.04,
+  particleSize: 0.09,
+  color: { r: 0.45, g: 0.88, b: 1.0, a: 0.85 },
+};
+
+/**
+ * オービットフックのアンカーブロック囲み枠線（警告: 橙）
+ */
+export const ORBIT_BLOCK_WARN_OUTLINE_STYLE: BlockOutlineStyle = {
+  particleId: "various_hookshot_addon:block_outline",
+  stepDistance: 0.35,
+  padding: 0.04,
+  particleSize: 0.09,
+  color: { r: 1.0, g: 0.72, b: 0.25, a: 0.9 },
+};
+
+/**
+ * オービットフックのアンカーブロック囲み枠線（危険: 赤）
+ */
+export const ORBIT_BLOCK_DANGER_OUTLINE_STYLE: BlockOutlineStyle = {
+  particleId: "various_hookshot_addon:block_outline",
+  stepDistance: 0.35,
+  padding: 0.04,
+  particleSize: 0.09,
+  color: { r: 1.0, g: 0.28, b: 0.24, a: 0.95 },
+};
+
+/**
  * レッドストーン跳弾フックの飛行中（未確定）導線スタイル
  */
 export const REDSTONE_FLYING_WIRE_STYLE: WireStyle = {
