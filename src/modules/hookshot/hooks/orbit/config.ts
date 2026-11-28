@@ -78,6 +78,9 @@ export const orbitHookshotConfig: Omit<
     collisionSpeedDropRatio: 0.45,
     collisionBounceRestitution: 0.85,
     collisionCooldownTicks: 5,
+    collisionLookaheadStableTicks: 5,
+    collisionLookaheadMinDist: 1.0,
+    collisionLookaheadSpeedScale: 1.35,
   },
   orbitRender: {
     ringParticleId: "various_hookshot_addon:orbit_ring",

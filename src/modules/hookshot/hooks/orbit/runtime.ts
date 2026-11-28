@@ -347,6 +347,7 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     autoExpandRemainingTicks: autoExpand.remainingTicks,
     autoExpandSpeedPerTick: autoExpand.speedPerTick,
     ticksActive: 0,
+    ticksSinceRadiusChange: 0,
     transitionRemainingTicks,
     transitionVelDir,
   };
@@ -468,6 +469,7 @@ export function customApplyOrbitLengthDelta(
     return false;
   }
 
+  state.ticksSinceRadiusChange = 0;
   const frameAfter = evaluateStateOrbitFrame(player, state);
   state.pendingOrbitShiftVel = Vector3Utils.subtract(
     frameAfter.idealPos,
@@ -486,6 +488,54 @@ function isOrbitBlockBroken(dimension: Dimension, blockPos: Vector3): boolean {
   }
 }
 
+function reverseOrbitDirection(
+  player: Player,
+  state: OrbitHookshotState,
+  ctx: HookshotContext,
+): void {
+  const { physics, sounds } = orbitHookshotConfig;
+  state.orbitNormal = Vector3Utils.scale(state.orbitNormal, -1);
+  state.ellipseAxisB = Vector3Utils.scale(state.ellipseAxisB, -1);
+  state.orbitSpeed = state.orbitSpeed * physics.collisionBounceRestitution;
+  state.collisionCooldownTicks = physics.collisionCooldownTicks;
+  if (state.transitionVelDir) {
+    state.transitionVelDir = Vector3Utils.scale(state.transitionVelDir, -1);
+  }
+  ctx.playSound(player, sounds.collisionBounceSoundId, 1.1);
+}
+
+function hasForwardBlockCollision(
+  player: Player,
+  tangentDir: Vector3,
+  localSpeed: number,
+): boolean {
+  const { physics } = orbitHookshotConfig;
+  const lookaheadDist = Math.max(
+    physics.collisionLookaheadMinDist,
+    localSpeed * physics.collisionLookaheadSpeedScale,
+  );
+  const rayOffsetsY = [0.25, 1.55];
+  for (const offsetY of rayOffsetsY) {
+    try {
+      const hit = player.dimension.getBlockFromRay(
+        {
+          x: player.location.x,
+          y: player.location.y + offsetY,
+          z: player.location.z,
+        },
+        tangentDir,
+        {
+          maxDistance: lookaheadDist,
+          includeLiquidBlocks: false,
+          includePassableBlocks: false,
+        },
+      );
+      if (hit) return true;
+    } catch {}
+  }
+  return false;
+}
+
 export function onOrbitTick(
   player: Player,
   state: OrbitHookshotState,
@@ -502,27 +552,9 @@ export function onOrbitTick(
   }
 
   state.ticksActive += 1;
+  state.ticksSinceRadiusChange += 1;
   if (state.collisionCooldownTicks && state.collisionCooldownTicks > 0) {
     state.collisionCooldownTicks -= 1;
-  }
-
-  // ブロック衝突等による急激な速度低下を検知して回転方向を逆向きに反転
-  if (
-    state.ticksActive >= 2 &&
-    !state.collisionCooldownTicks &&
-    state.orbitSpeed >= physics.collisionMinOrbitSpeed
-  ) {
-    const actualSpeed = Vector3Utils.magnitude(player.getVelocity());
-    if (actualSpeed < state.orbitSpeed * physics.collisionSpeedDropRatio) {
-      state.orbitNormal = Vector3Utils.scale(state.orbitNormal, -1);
-      state.ellipseAxisB = Vector3Utils.scale(state.ellipseAxisB, -1);
-      state.orbitSpeed = state.orbitSpeed * physics.collisionBounceRestitution;
-      state.collisionCooldownTicks = physics.collisionCooldownTicks;
-      if (state.transitionVelDir) {
-        state.transitionVelDir = Vector3Utils.scale(state.transitionVelDir, -1);
-      }
-      ctx.playSound(player, sounds.collisionBounceSoundId, 1.1);
-    }
   }
 
   // 2.4 過遠心力緩衝（6 ticks 自動拡張）
@@ -533,6 +565,7 @@ export function onOrbitTick(
       prevRadius + state.autoExpandSpeedPerTick,
     );
     if (nextRadius !== prevRadius) {
+      state.ticksSinceRadiusChange = 0;
       scaleEllipseRadii(state, prevRadius, nextRadius);
       state.orbitSpeed = scaleSpeedForRadiusChange(
         state.orbitSpeed,
@@ -561,9 +594,34 @@ export function onOrbitTick(
     }
   }
 
-  // 現在の軌道面上の動径方向を更新
+  // 現在の軌道面上の動径方向・接線方向を更新
   const frame = evaluateStateOrbitFrame(player, state);
   state.lastPlaneRadialDir = frame.radialDir;
+
+  // ハイブリッド衝突反転判定:
+  // 半径変化が 5 ticks 以上なければ進行先のブロック当たり判定を先読みし、それ以外も含め速度急減速をフォールバック検知
+  if (
+    state.ticksActive >= 2 &&
+    !state.collisionCooldownTicks &&
+    state.orbitSpeed >= physics.collisionMinOrbitSpeed
+  ) {
+    const canLookahead =
+      state.transitionRemainingTicks === 0 &&
+      state.ticksSinceRadiusChange >= physics.collisionLookaheadStableTicks;
+    const hitByLookahead =
+      canLookahead &&
+      hasForwardBlockCollision(player, frame.tangentDir, frame.localSpeed);
+    const actualSpeed = hitByLookahead
+      ? 0
+      : Vector3Utils.magnitude(player.getVelocity());
+
+    if (
+      hitByLookahead ||
+      actualSpeed < state.orbitSpeed * physics.collisionSpeedDropRatio
+    ) {
+      reverseOrbitDirection(player, state, ctx);
+    }
+  }
 
   // 突入カーブ（Slerp 移行フェーズ）の更新
   if (state.transitionRemainingTicks > 0 && state.transitionVelDir) {

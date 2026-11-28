@@ -62,6 +62,9 @@ export interface OrbitPhysicsConfig {
   collisionSpeedDropRatio: number;
   collisionBounceRestitution: number;
   collisionCooldownTicks: number;
+  collisionLookaheadStableTicks: number;
+  collisionLookaheadMinDist: number;
+  collisionLookaheadSpeedScale: number;
 }
 
 export interface OrbitRenderConfig {
@@ -118,6 +121,8 @@ export interface OrbitHookshotState
   autoExpandSpeedPerTick: number;
   /** 接続後の経過Tick数 */
   ticksActive: number;
+  /** 半径・高さ変化が止まってからの経過Tick数 */
+  ticksSinceRadiusChange: number;
   /** 衝突反転後の再判定クールダウン残りTick数 */
   collisionCooldownTicks?: number;
   /** 突入カーブ（Slerp移行フェーズ）の残りTick数 */
