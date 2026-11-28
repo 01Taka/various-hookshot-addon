@@ -63,7 +63,6 @@ export interface OrbitPhysicsConfig {
 
 export interface OrbitRenderConfig {
   ringParticleId: string;
-  aheadParticleId: string;
   warnParticleId: string;
   dangerParticleId: string;
   windBeamParticleId: string;
@@ -76,7 +75,6 @@ export interface OrbitRenderConfig {
   maxPointSpacing: number;
   spacingRadiusFactor: number;
   ringLaneHalfWidth: number;
-  aheadArcRadians: number;
 }
 
 export interface OrbitSoundConfig {

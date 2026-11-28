@@ -744,20 +744,14 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
   const outerB = b + halfWidth;
   const halfStep = Math.PI / numPoints;
 
+  const particleId = isDanger
+    ? orbitRender.dangerParticleId
+    : isWarn
+      ? orbitRender.warnParticleId
+      : orbitRender.ringParticleId;
+
   for (let i = 0; i < numPoints; i++) {
     const relTheta = (i / numPoints) * 2 * Math.PI;
-    const isAhead = relTheta > 0 && relTheta <= orbitRender.aheadArcRadians;
-
-    let particleId = orbitRender.ringParticleId;
-    if (isDanger) {
-      particleId = orbitRender.dangerParticleId;
-    } else if (isWarn) {
-      particleId = isAhead
-        ? orbitRender.dangerParticleId
-        : orbitRender.warnParticleId;
-    } else if (isAhead) {
-      particleId = orbitRender.aheadParticleId;
-    }
 
     // 内周リング
     const innerPhi = frame.phaseAngle + relTheta;
@@ -799,7 +793,7 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
     const beamDist = Vector3Utils.magnitude(beamVec);
     if (beamDist > EPSILON) {
       const beamDir = Vector3Utils.scale(beamVec, 1 / beamDist);
-      const lifetime = Math.min(1.4, Math.max(0.35, beamDist / 14));
+      const lifetime = Math.min(1.0, Math.max(0.25, beamDist / 21));
       const baseSpeed = beamDist / lifetime;
       const segmentSpacing = 0.45;
 
