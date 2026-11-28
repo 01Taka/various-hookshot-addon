@@ -23,7 +23,7 @@ export const orbitHookshotConfig: Omit<
 > = {
   id: ORBIT_HOOKSHOT_ID,
   itemTypeId: "various_hookshot_addon:orbit_hookshot",
-  maxDistance: 60,
+  maxDistance: 80,
   // プレイヤー〜アンカー間のワイヤーは描画せず、独自renderで円周軌道パーティクルのみ描画する
   wireStyle: ROD_WIRE_STYLE,
   shotSoundId: "mob.breeze.shoot",
