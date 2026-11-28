@@ -104,7 +104,9 @@ export interface OrbitHookshotState
   semiMajorAxis: number;
   /** 楕円の短半径 b (blocks) */
   semiMinorAxis: number;
-  /** アンカー基準の上下高さオフセット (blocks, +が上・-が下) */
+  /** 突入時（移行／自動拡張完了時）の基準平均半径（Shift 戻しの上限） */
+  initialMeanRadius: number;
+  /** アンカー基準の上下高さオフセット (blocks, 0〜+maxVerticalOffset) */
   heightOffset: number;
   /** 軌道面上の直近の単位動径ベクトル */
   lastPlaneRadialDir: Vector3;

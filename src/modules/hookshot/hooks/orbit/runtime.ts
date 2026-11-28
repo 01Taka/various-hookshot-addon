@@ -340,6 +340,7 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     ellipseAxisB: ellipse.axisB,
     semiMajorAxis: ellipse.semiMajorAxis,
     semiMinorAxis: ellipse.semiMinorAxis,
+    initialMeanRadius: ellipse.meanRadius,
     heightOffset: 0,
     lastPlaneRadialDir: radialDir,
     orbitSpeed,
@@ -419,7 +420,6 @@ export function customApplyOrbitLengthDelta(
 ): boolean {
   const {
     minRadius,
-    maxOrbitRadius,
     momentumExponent,
     verticalMoveRatio,
     maxVerticalOffset,
@@ -428,11 +428,12 @@ export function customApplyOrbitLengthDelta(
 
   const frameBefore = evaluateStateOrbitFrame(player, state);
 
-  // 半径の線形変更（Jump=縮小・加速 / Shift=拡大・減速）
+  // 半径の線形変更（Jump=縮小・加速 / Shift=初期半径まで戻す）
+  const maxRadius = Math.max(minRadius, state.initialMeanRadius);
   const prevRadius = state.currentLength;
   const nextRadius =
     mode === "extend"
-      ? Math.min(prevRadius + delta, maxOrbitRadius)
+      ? Math.min(prevRadius + delta, maxRadius)
       : Math.max(prevRadius - delta, minRadius);
 
   const radiusChanged = Math.abs(nextRadius - prevRadius) > EPSILON;
@@ -446,7 +447,7 @@ export function customApplyOrbitLengthDelta(
     );
   }
 
-  // 垂直軌道でない場合のみ、上下オフセットを線形変更（Jump=上 / Shift=下）
+  // 垂直軌道でない場合のみ、上下オフセットを線形変更（Jump=上 / Shift=水平0まで戻す）
   const isVerticalOrbit =
     Math.abs(state.orbitNormal.y) < verticalOrbitLatitudeThreshold;
   let heightChanged = false;
@@ -456,7 +457,7 @@ export function customApplyOrbitLengthDelta(
     const nextHeight =
       mode === "shorten"
         ? Math.min(maxVerticalOffset, prevHeight + heightStep)
-        : Math.max(-maxVerticalOffset, prevHeight - heightStep);
+        : Math.max(0, prevHeight - heightStep);
     if (Math.abs(nextHeight - prevHeight) > EPSILON) {
       state.heightOffset = nextHeight;
       heightChanged = true;
@@ -544,6 +545,7 @@ export function onOrbitTick(
 
     // 6 ticks 経過して自動拡張が止まった時点でまだ閾値を超えていれば強制解除
     if (state.autoExpandRemainingTicks === 0) {
+      state.initialMeanRadius = state.currentLength;
       const centrifugal = calculateCentrifugalAccel(
         state.orbitSpeed,
         state.currentLength,
@@ -587,6 +589,7 @@ export function onOrbitTick(
 
     if (state.transitionRemainingTicks === 0) {
       state.transitionVelDir = undefined;
+      state.initialMeanRadius = state.currentLength;
       const autoExpand = calculateAutoExpandParams(
         state.orbitSpeed,
         state.currentLength,
