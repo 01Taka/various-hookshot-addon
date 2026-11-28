@@ -54,17 +54,23 @@ export interface CyclonePhysicsConfig {
   /** 保持力の上限 */
   maxGrip: number;
 
-  // ---- 法線方向（上昇） ----
-  /** 旋回に関係なく風が与える法線方向の最高速度 */
-  axialBaseSpeed: number;
-  /** 接線速度に比例して加わる法線方向最高速度の係数（半径スケール倍される） */
-  axialSpeedRatio: number;
-  /** 法線方向最高速度の上限（半径スケール倍される） */
-  axialSpeedCap: number;
+  // ---- 法線方向（釣り合い高度への上昇） ----
+  /** 無入力（エネルギー0）の時に釣り合う高さ（風柱の高さに対する割合） */
+  balanceMinRatio: number;
+  /** エネルギー最大の時に釣り合う高さ（風柱の高さに対する割合） */
+  balanceMaxRatio: number;
+  /** 釣り合い高度との差に掛けて目標の上昇速度にするバネ係数 */
+  balanceSpring: number;
+  /** 無入力時の最高上昇速度（半径スケール倍される） */
+  riseBaseSpeed: number;
+  /** エネルギー最大で加わる最高上昇速度（半径スケール倍される） */
+  riseEnergySpeed: number;
+  /** 釣り合い高度より上にいる時の最高沈下速度 */
+  maxSinkSpeed: number;
   /** 法線方向の加速度（半径スケール倍される） */
   axialAccel: number;
-  /** 最高速度超過分の減衰率（風の強さに比例） */
-  excessSpeedDecay: number;
+  /** バニラ重力（1tickあたり。軸方向成分を打ち消すのに使う） */
+  gravityPerTick: number;
 
   // ---- 目・大砲 ----
   /** この半径以下に到達したら大砲が確定する */
@@ -77,14 +83,10 @@ export interface CyclonePhysicsConfig {
   cannonSpeedCap: number;
 
   // ---- 風柱 ----
-  /** 風柱が全力で働く法線方向距離（半径スケール倍される） */
-  columnFullHeight: number;
-  /** 風柱の上限となる法線方向距離（半径スケール倍される） */
-  columnMaxHeight: number;
-  /** 減衰帯で法線方向速度がこの値以下なら「失速」とみなす */
-  columnStallSpeed: number;
-  /** 減衰帯で失速が何tick続いたら風柱から放り出されるか */
-  columnStallDetachTicks: number;
+  /** 風柱の高さ（半径スケール倍される）。大砲はこの上端を突き抜けると離脱する */
+  columnHeight: number;
+  /** 大砲の加速が弱まり始める高さ（風柱の高さに対する割合） */
+  cannonFadeStartRatio: number;
 
   // ---- 接線スリング（旋回フェーズの手動解除） ----
   /** スリングの強さの基準となる接線速度 */
@@ -114,7 +116,7 @@ export interface CycloneRenderConfig {
   pointsPerTurn: number;
   /** 渦の上端が広がる割合（1.0 で円柱） */
   vortexTopFlare: number;
-  /** 風柱の減衰開始高度に描画するリングのパーティクルID */
+  /** 旋回中は釣り合い高度、大砲中は加速の減衰開始高度に描画するリングのパーティクルID */
   columnTopParticleId: string;
   /** リングの分割数 */
   columnTopRingPoints: number;
@@ -140,10 +142,10 @@ export interface CycloneSoundConfig {
   /** 風切りSEの音量範囲（風の減衰係数 0 → 1） */
   whirlMinVolume: number;
   whirlMaxVolume: number;
-  /** 風柱の頂上で失速・上限超過して放り出された時のSE */
-  columnExitSoundId: string;
   /** 目に到達して大砲が確定した瞬間のSE */
   cannonFireSoundId: string;
+  /** 大砲が風柱の上端に届く前に勢いを失った時のSE */
+  cannonStallSoundId: string;
   /** 大砲として風柱を突き抜けた時のSE */
   cannonExitSoundId: string;
   /** 風の余韻付きで手動解除（スリング）した時のSE */
@@ -178,8 +180,6 @@ export interface CycloneHookshotState
   ticksActive: number;
   /** 風切りSEの直近再生Tick */
   lastWhirlSoundTick?: number;
-  /** 風柱の減衰帯で失速している連続tick数 */
-  stallTicks: number;
 }
 
 export interface CycloneHookshotDefinition

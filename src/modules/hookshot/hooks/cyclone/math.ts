@@ -13,16 +13,14 @@ export interface CycloneFrame {
 }
 
 export interface CycloneColumn {
-  /** 風柱が全力で働く法線方向距離 */
+  /** 大砲の加速が弱まり始める法線方向距離 */
   fullHeight: number;
-  /** 風柱の上限となる法線方向距離 */
+  /** 風柱の上端（法線方向距離） */
   maxHeight: number;
-  /** 現在位置での風柱の減衰係数 (1.0 -> 0.0) */
+  /** 現在位置での大砲加速の減衰係数 (1.0 -> 0.0) */
   heightFactor: number;
-  /** 上限高度を超えた */
+  /** 上端を超えた */
   isAbove: boolean;
-  /** 減衰帯（全力高度〜上限高度）にいる */
-  isInFade: boolean;
 }
 
 /**
@@ -123,23 +121,59 @@ export function calculateCycloneHeightFactor(
 }
 
 /**
- * 半径スケールで伸びた風柱と、現在位置での減衰状態を評価します。
+ * 半径スケールで伸びた風柱と、現在位置での（大砲加速の）減衰状態を評価します。
  */
 export function evaluateCycloneColumn(
   axialDist: number,
   radiusScale: number,
   physics: CyclonePhysicsConfig,
 ): CycloneColumn {
-  const fullHeight = physics.columnFullHeight * radiusScale;
-  const maxHeight = physics.columnMaxHeight * radiusScale;
+  const maxHeight = physics.columnHeight * radiusScale;
+  const fullHeight = maxHeight * physics.cannonFadeStartRatio;
   const heightFactor = calculateCycloneHeightFactor(
     axialDist,
     fullHeight,
     maxHeight,
   );
-  const isAbove = axialDist >= maxHeight;
-  const isInFade = !isAbove && axialDist > fullHeight;
-  return { fullHeight, maxHeight, heightFactor, isAbove, isInFade };
+  return {
+    fullHeight,
+    maxHeight,
+    heightFactor,
+    isAbove: axialDist >= maxHeight,
+  };
+}
+
+/**
+ * エネルギー（角運動量）の割合 (0.0 -> 1.0) を計算します。
+ * 0 は風の供給量のみ（無入力）、1 は基本保持力・基本半径でちょうど飛び出す限界の角運動量です。
+ */
+export function calculateCycloneEnergyRatio(
+  angularMomentum: number,
+  physics: CyclonePhysicsConfig,
+): number {
+  const limit = Math.sqrt(
+    physics.baseGrip * physics.baseRadius * physics.baseRadius * physics.baseRadius,
+  );
+  const span = Math.max(EPSILON, limit - physics.windAngularMomentum);
+  return Math.max(
+    0,
+    Math.min(1, (angularMomentum - physics.windAngularMomentum) / span),
+  );
+}
+
+/**
+ * 釣り合い高度（法線方向距離）を計算します。
+ * 風柱の高さの balanceMinRatio（無入力）〜 balanceMaxRatio（エネルギー最大）の位置で釣り合います。
+ */
+export function calculateCycloneBalanceHeight(
+  energyRatio: number,
+  radiusScale: number,
+  physics: CyclonePhysicsConfig,
+): number {
+  const ratio =
+    physics.balanceMinRatio +
+    (physics.balanceMaxRatio - physics.balanceMinRatio) * energyRatio;
+  return physics.columnHeight * radiusScale * ratio;
 }
 
 /**
@@ -187,8 +221,8 @@ export function calculateCycloneLimitRatio(
  * 段階A（旋回フェーズ）の1tick分のインパルスを計算します。
  * - 接線: 角運動量で決まる接線速度へ合わせる
  * - 半径: 目標半径へバネで引き寄せる（遠心力による飛び出しは別途しきい値で判定）
- * - 法線: 風の基本推進＋接線速度比例の推進へ加速（半径スケール倍）
- * いずれも風柱の減衰係数で弱まり、重力は打ち消さない。
+ * - 法線: 釣り合い高度へバネで近づける。上昇の最高速度はエネルギーに比例して上がり、
+ *         軸方向の重力成分は打ち消す（6方向どの面でも同じ高さで釣り合う）
  */
 export function calculateCycloneSwirlImpulse(
   velocity: Vector3,
@@ -197,21 +231,15 @@ export function calculateCycloneSwirlImpulse(
   angularMomentum: number,
   targetRadius: number,
   radiusScale: number,
-  heightFactor: number,
   physics: CyclonePhysicsConfig,
 ): Vector3 {
-  if (heightFactor <= EPSILON) return { x: 0, y: 0, z: 0 };
-
   const { swirlSpeed } = calculateSwirlKinematics(
     angularMomentum,
     frame.perpDist,
     physics,
   );
+  const nextSwirl = swirlSpeed;
 
-  const vSwirl = Vector3Utils.dot(velocity, frame.tangentDir);
-  const nextSwirl = vSwirl + (swirlSpeed - vSwirl) * heightFactor;
-
-  const vRadial = Vector3Utils.dot(velocity, frame.radialDir);
   const springRadial = Math.max(
     -physics.maxRadialSpeed,
     Math.min(
@@ -222,28 +250,27 @@ export function calculateCycloneSwirlImpulse(
   // 1tick分の接線移動は半径を外側へ押し広げる（離散ステップのドリフト）ため、
   // 移動後の半径がバネの目標どおりになる半径方向速度を逆算する
   const goalRadius = Math.max(0, frame.perpDist + springRadial);
-  const radialForGoal =
+  const nextRadial =
     Math.sqrt(Math.max(0, goalRadius * goalRadius - nextSwirl * nextSwirl)) -
     frame.perpDist;
-  const nextRadial = vRadial + (radialForGoal - vRadial) * heightFactor;
 
-  // 半径スケールは旋回（エネルギー）由来の推進にだけ掛かる。
-  // 絞るだけでは速くならず、エネルギーを持ち込んだ分だけ強く押し上げる
-  const maxAxialSpeed =
-    heightFactor *
-    Math.min(
-      physics.axialSpeedCap * radiusScale,
-      physics.axialBaseSpeed +
-        radiusScale * Math.abs(swirlSpeed) * physics.axialSpeedRatio,
-    );
-  const axialAccel = heightFactor * radiusScale * physics.axialAccel;
-  const excessDecay = physics.excessSpeedDecay * heightFactor;
-
+  const energy = calculateCycloneEnergyRatio(angularMomentum, physics);
+  const balanceHeight = calculateCycloneBalanceHeight(
+    energy,
+    radiusScale,
+    physics,
+  );
+  const maxRise =
+    radiusScale * (physics.riseBaseSpeed + physics.riseEnergySpeed * energy);
+  const goalAxial = Math.max(
+    -physics.maxSinkSpeed,
+    Math.min(maxRise, (balanceHeight - frame.axialDist) * physics.balanceSpring),
+  );
+  const accel = physics.axialAccel * radiusScale;
   const vAxial = Vector3Utils.dot(velocity, axisNormal);
+  const gravityComp = physics.gravityPerTick * axisNormal.y;
   const nextAxial =
-    vAxial < maxAxialSpeed
-      ? Math.min(maxAxialSpeed, vAxial + axialAccel)
-      : maxAxialSpeed + (vAxial - maxAxialSpeed) * (1 - excessDecay);
+    vAxial + Math.max(-accel, Math.min(accel, goalAxial - vAxial)) + gravityComp;
 
   const targetVel = composeVelocity(
     frame,

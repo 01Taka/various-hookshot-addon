@@ -13,7 +13,9 @@ import { EPSILON } from "../../constants";
 import { AnchorPosition, HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import {
+  calculateCycloneBalanceHeight,
   calculateCycloneCannonImpulse,
+  calculateCycloneEnergyRatio,
   calculateCycloneHeightFactor,
   calculateCycloneLimitRatio,
   calculateCycloneSwirlImpulse,
@@ -176,48 +178,12 @@ export function customCycloneShot(
     cannonEntrySpeed: 0,
     cannonTicks: 0,
     ticksActive: 0,
-    stallTicks: 0,
   };
 
   ctx.setActiveState(player, state);
   ctx.playSound(player, shotSoundId, 1.05);
   ctx.playSound(player, sounds.hitSoundId, 1.1);
   return true;
-}
-
-/**
- * 風柱の上限超過・頂上での失速を判定し、離脱した場合は true を返します。
- */
-function checkColumnExit(
-  player: Player,
-  state: CycloneHookshotState,
-  column: CycloneColumn,
-  vAxial: number,
-  ctx: HookshotContext,
-): boolean {
-  const { physics, sounds } = cycloneHookshotConfig;
-
-  if (column.isAbove) {
-    ctx.unhook(player, {
-      overrideSoundId:
-        state.phase === "cannon"
-          ? sounds.cannonExitSoundId
-          : sounds.columnExitSoundId,
-    });
-    return true;
-  }
-
-  // 減衰帯で押し上げきれず失速し続けたら、風柱の頂上から放り出す（ホバリング禁止）
-  if (column.isInFade && vAxial <= physics.columnStallSpeed) {
-    state.stallTicks += 1;
-    if (state.stallTicks >= physics.columnStallDetachTicks) {
-      ctx.unhook(player, { overrideSoundId: sounds.columnExitSoundId });
-      return true;
-    }
-  } else {
-    state.stallTicks = 0;
-  }
-  return false;
 }
 
 export function onCycloneTick(
@@ -244,7 +210,16 @@ export function onCycloneTick(
   if (state.phase === "cannon") {
     state.cannonTicks += 1;
     const { column } = evaluateStateColumn(state, frame);
-    if (checkColumnExit(player, state, column, vAxial, ctx)) return false;
+    // 風柱の上端を突き抜けたら、その速度のまま自由飛行へ
+    if (column.isAbove) {
+      ctx.unhook(player, { overrideSoundId: sounds.cannonExitSoundId });
+      return false;
+    }
+    // 上端に届く前に勢いが尽きたら、そこで風柱から放り出される（落下リスク）
+    if (state.cannonTicks > 1 && vAxial <= 0) {
+      ctx.unhook(player, { overrideSoundId: sounds.cannonStallSoundId });
+      return false;
+    }
     ctx.setActiveState(player, state);
     return;
   }
@@ -282,8 +257,8 @@ export function onCycloneTick(
     );
   }
 
-  const { column, radiusScale } = evaluateStateColumn(state, frame);
-  if (checkColumnExit(player, state, column, vAxial, ctx)) return false;
+  // 旋回中は釣り合い高度へ引き寄せられるため、風柱の上端で離脱することはない
+  const radiusScale = calculateRadiusScale(state.targetRadius, physics);
 
   // 保持力を超えずに目まで絞り切ったら、大砲が確定する
   if (
@@ -295,7 +270,6 @@ export function onCycloneTick(
     state.cannonEntrySpeed = Vector3Utils.magnitude(velocity);
     state.cannonRadiusScale = radiusScale;
     state.cannonTicks = 0;
-    state.stallTicks = 0;
     ctx.playSound(player, sounds.cannonFireSoundId, 1.2);
     ctx.setActiveState(player, state);
     return;
@@ -311,7 +285,6 @@ export function onCycloneTick(
   if (
     state.ticksActive > FLING_ARM_TICKS &&
     frame.perpDist > physics.eyeRadius &&
-    column.heightFactor > EPSILON &&
     centrifugalAccel > state.grip
   ) {
     ctx.unhook(player, { overrideSoundId: sounds.flingSoundId });
@@ -319,7 +292,7 @@ export function onCycloneTick(
   }
 
   // 風切り音: 限界（遠心力 / 保持力。絞っている先の半径も含む）に近いほど高く・速く、
-  //           風が弱いほど小さく
+  //           エネルギーが大きいほど大きく
   const limitRatio = Math.min(
     1,
     calculateCycloneLimitRatio(
@@ -346,7 +319,8 @@ export function onCycloneTick(
       (sounds.whirlMaxPitch - sounds.whirlMinPitch) * limitRatio;
     const volume =
       sounds.whirlMinVolume +
-      (sounds.whirlMaxVolume - sounds.whirlMinVolume) * column.heightFactor;
+      (sounds.whirlMaxVolume - sounds.whirlMinVolume) *
+        calculateCycloneEnergyRatio(state.angularMomentum, physics);
     try {
       player.playSound(sounds.whirlSoundId, { pitch, volume });
     } catch {}
@@ -382,7 +356,6 @@ export function calculateCycloneImpulse(
     state.angularMomentum,
     state.targetRadius,
     radiusScale,
-    column.heightFactor,
     physics,
   );
 }
@@ -409,7 +382,7 @@ export function renderCycloneVortex(
   player: Player,
   state: CycloneHookshotState,
 ): void {
-  const { cycloneRender } = cycloneHookshotConfig;
+  const { cycloneRender, physics } = cycloneHookshotConfig;
   const dim = player.dimension;
 
   BlockOutlineRenderer.drawBlockOutline(
@@ -419,7 +392,12 @@ export function renderCycloneVortex(
   );
 
   const frame = evaluateStateFrame(player, state);
-  const { column } = evaluateStateColumn(state, frame);
+  const { column, radiusScale } = evaluateStateColumn(state, frame);
+  const balanceHeight = calculateCycloneBalanceHeight(
+    calculateCycloneEnergyRatio(state.angularMomentum, physics),
+    radiusScale,
+    physics,
+  );
   const u = frame.radialDir;
   const v = frame.tangentDir;
   const phaseShift = (system.currentTick * 0.35) % (2 * Math.PI);
@@ -453,7 +431,7 @@ export function renderCycloneVortex(
     // 旋回: 目標半径の渦を描く（Shift で絞るほど細くなる）
     const height = Math.min(
       column.maxHeight,
-      Math.max(14, frame.axialDist + 8),
+      Math.max(14, Math.max(balanceHeight, frame.axialDist) + 6),
     );
     const totalPoints = Math.round(
       cycloneRender.spiralTurns * cycloneRender.pointsPerTurn,
@@ -461,10 +439,10 @@ export function renderCycloneVortex(
     for (let i = 0; i < totalPoints; i++) {
       const t = i / totalPoints;
       const h = 0.6 + t * height;
-      // 風柱の減衰帯に入った部分ほどパーティクルがまばらになる
+      // 釣り合い高度より上の部分ほどパーティクルがまばらになる
       const hFactor = calculateCycloneHeightFactor(
         h,
-        column.fullHeight,
+        balanceHeight,
         column.maxHeight,
       );
       if (Math.random() > 0.2 + 0.8 * hFactor) continue;
@@ -484,7 +462,8 @@ export function renderCycloneVortex(
     }
   }
 
-  // 風柱の減衰開始高度にリングを描き、「ここから風が弱まる」ことを見せる
+  // リング: 旋回中は釣り合い高度（エネルギーを溜めるほど上がる）、
+  //         大砲中は加速が弱まり始める高さを示す
   const ringR =
     state.phase === "cannon"
       ? cycloneRender.cannonCoreRadius * 2
@@ -494,7 +473,14 @@ export function renderCycloneVortex(
       (i / cycloneRender.columnTopRingPoints) * 2 * Math.PI + phaseShift * 0.5;
     spawn(
       cycloneRender.columnTopParticleId,
-      axisPoint(state, u, v, column.fullHeight, ringR, phi),
+      axisPoint(
+        state,
+        u,
+        v,
+        state.phase === "cannon" ? column.fullHeight : balanceHeight,
+        ringR,
+        phi,
+      ),
     );
   }
 }
