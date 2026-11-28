@@ -340,7 +340,7 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     ellipseAxisB: ellipse.axisB,
     semiMajorAxis: ellipse.semiMajorAxis,
     semiMinorAxis: ellipse.semiMinorAxis,
-    latitudeAngle: 0,
+    heightOffset: 0,
     lastPlaneRadialDir: radialDir,
     orbitSpeed,
     autoExpandRemainingTicks: autoExpand.remainingTicks,
@@ -393,7 +393,7 @@ function scaleEllipseRadii(
 function evaluateStateOrbitFrame(
   player: Player,
   state: OrbitHookshotState,
-  latitudeAngle: number = state.latitudeAngle,
+  heightOffset: number = state.heightOffset,
 ) {
   const { physics } = orbitHookshotConfig;
   return evaluateOrbitFrame(
@@ -404,13 +404,10 @@ function evaluateStateOrbitFrame(
     state.ellipseAxisB,
     state.semiMajorAxis,
     state.semiMinorAxis,
-    latitudeAngle,
+    heightOffset,
     state.lastPlaneRadialDir,
     state.orbitSpeed,
     physics.detachCentrifugalThreshold,
-    physics.minRadius,
-    physics.polarFlattenScale,
-    physics.maxPoleHeight,
   );
 }
 
@@ -424,29 +421,22 @@ export function customApplyOrbitLengthDelta(
     minRadius,
     maxOrbitRadius,
     momentumExponent,
-    latitudeSpeedRadPerBlock,
-    maxLatitudeRad,
+    verticalMoveRatio,
+    maxVerticalOffset,
     verticalOrbitLatitudeThreshold,
-    latitudeSpeedExponent,
   } = orbitHookshotConfig.physics;
 
   const frameBefore = evaluateStateOrbitFrame(player, state);
 
-  const isVerticalOrbit =
-    Math.abs(state.orbitNormal.y) < verticalOrbitLatitudeThreshold;
+  // 半径の線形変更（Jump=縮小・加速 / Shift=拡大・減速）
+  const prevRadius = state.currentLength;
+  const nextRadius =
+    mode === "extend"
+      ? Math.min(prevRadius + delta, maxOrbitRadius)
+      : Math.max(prevRadius - delta, minRadius);
 
-  // 垂直軌道で上下が判別しにくい場合のみ、従来の半径縮小/拡大にフォールバック
-  if (isVerticalOrbit) {
-    const prevRadius = state.currentLength;
-    const nextRadius =
-      mode === "extend"
-        ? Math.min(prevRadius + delta, maxOrbitRadius)
-        : Math.max(prevRadius - delta, minRadius);
-
-    if (Math.abs(nextRadius - prevRadius) <= EPSILON) {
-      return false;
-    }
-
+  const radiusChanged = Math.abs(nextRadius - prevRadius) > EPSILON;
+  if (radiusChanged) {
     scaleEllipseRadii(state, prevRadius, nextRadius);
     state.orbitSpeed = scaleSpeedForRadiusChange(
       state.orbitSpeed,
@@ -454,39 +444,30 @@ export function customApplyOrbitLengthDelta(
       nextRadius,
       momentumExponent,
     );
-
-    const radiusDiff = nextRadius - prevRadius;
-    state.pendingOrbitShiftVel = Vector3Utils.scale(
-      frameBefore.radialDir,
-      radiusDiff,
-    );
-    return true;
   }
 
-  // 通常（水平〜斜め）軌道: Jump(shorten)=北極側(+)、Shift(extend)=南極側(-)へ緯度移動
-  const prevLat = state.latitudeAngle;
-  const latDelta = delta * latitudeSpeedRadPerBlock;
-  const nextLat =
-    mode === "shorten"
-      ? Math.min(maxLatitudeRad, prevLat + latDelta)
-      : Math.max(-maxLatitudeRad, prevLat - latDelta);
+  // 垂直軌道でない場合のみ、上下オフセットを線形変更（Jump=上 / Shift=下）
+  const isVerticalOrbit =
+    Math.abs(state.orbitNormal.y) < verticalOrbitLatitudeThreshold;
+  let heightChanged = false;
+  if (!isVerticalOrbit) {
+    const prevHeight = state.heightOffset;
+    const heightStep = delta * verticalMoveRatio;
+    const nextHeight =
+      mode === "shorten"
+        ? Math.min(maxVerticalOffset, prevHeight + heightStep)
+        : Math.max(-maxVerticalOffset, prevHeight - heightStep);
+    if (Math.abs(nextHeight - prevHeight) > EPSILON) {
+      state.heightOffset = nextHeight;
+      heightChanged = true;
+    }
+  }
 
-  if (Math.abs(nextLat - prevLat) <= EPSILON) {
+  if (!radiusChanged && !heightChanged) {
     return false;
   }
 
-  const prevCos = Math.max(0.1, Math.cos(prevLat));
-  const nextCos = Math.max(0.1, Math.cos(nextLat));
-  state.latitudeAngle = nextLat;
-  state.orbitSpeed = scaleSpeedForRadiusChange(
-    state.orbitSpeed,
-    prevCos,
-    nextCos,
-    latitudeSpeedExponent,
-  );
-
-  // 軌道の輪切り変化にプレイヤーが追従できるよう、変化方向への移動速度を設定
-  const frameAfter = evaluateStateOrbitFrame(player, state, nextLat);
+  const frameAfter = evaluateStateOrbitFrame(player, state);
   state.pendingOrbitShiftVel = Vector3Utils.subtract(
     frameAfter.idealPos,
     frameBefore.idealPos,
@@ -670,7 +651,7 @@ export function calculateOrbitImpulse(
     state.ellipseAxisB,
     state.semiMajorAxis,
     state.semiMinorAxis,
-    state.latitudeAngle,
+    state.heightOffset,
     state.lastPlaneRadialDir,
     state.orbitSpeed,
     orbitHookshotConfig.physics,
@@ -882,23 +863,22 @@ export function formatOrbitHudText(
   );
   const speedBps = (frame.localSpeed * 20).toFixed(1);
   const pct = Math.min(999, Math.round(frame.centrifugalRatio * 100));
-  const latDeg = Math.round((state.latitudeAngle * 180) / Math.PI);
-  const latPart =
-    Math.abs(latDeg) >= 2
-      ? ` §f| §3${latDeg > 0 ? `N${latDeg}` : `S${-latDeg}`}°`
+  const heightPart =
+    Math.abs(state.heightOffset) >= 0.3
+      ? ` §f| §3H${state.heightOffset >= 0 ? "+" : ""}${state.heightOffset.toFixed(1)}m`
       : "";
 
   if (state.transitionRemainingTicks > 0) {
-    return `§bR:${radiusStr}m §f| §d${ratioStr}${latPart} §f| §e${speedBps}m/s §f| §b突入カーブ(${state.transitionRemainingTicks}t)`;
+    return `§bR:${radiusStr}m §f| §d${ratioStr}${heightPart} §f| §e${speedBps}m/s §f| §b突入カーブ(${state.transitionRemainingTicks}t)`;
   }
   if (state.autoExpandRemainingTicks > 0) {
-    return `§bR:${radiusStr}m §f| §d${ratioStr}${latPart} §f| §e${speedBps}m/s §f| §6自動拡張(${state.autoExpandRemainingTicks}t)`;
+    return `§bR:${radiusStr}m §f| §d${ratioStr}${heightPart} §f| §e${speedBps}m/s §f| §6自動拡張(${state.autoExpandRemainingTicks}t)`;
   }
   if (frame.sagDistance > 0.5) {
     const sagStr = frame.sagDistance.toFixed(1);
-    return `§bR:${radiusStr}m §f| §d${ratioStr}${latPart} §f| §7${speedBps}m/s §f| §c垂れ:${sagStr}/${physics.maxSagDistance.toFixed(1)}m`;
+    return `§bR:${radiusStr}m §f| §d${ratioStr}${heightPart} §f| §7${speedBps}m/s §f| §c垂れ:${sagStr}/${physics.maxSagDistance.toFixed(1)}m`;
   }
 
   const color = pct >= 90 ? "§c" : pct >= 72 ? "§6" : "§a";
-  return `§bR:${radiusStr}m §f| §d${ratioStr}${latPart} §f| §e${speedBps}m/s §f| 遠心力:${color}${pct}%`;
+  return `§bR:${radiusStr}m §f| §d${ratioStr}${heightPart} §f| §e${speedBps}m/s §f| 遠心力:${color}${pct}%`;
 }

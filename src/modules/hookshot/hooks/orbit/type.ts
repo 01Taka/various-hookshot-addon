@@ -38,12 +38,9 @@ export interface OrbitPhysicsConfig {
   verticalAnchorThreshold: number;
   maxEllipticity: number;
   ellipticityScale: number;
-  latitudeSpeedRadPerBlock: number;
-  maxLatitudeRad: number;
+  verticalMoveRatio: number;
+  maxVerticalOffset: number;
   verticalOrbitLatitudeThreshold: number;
-  latitudeSpeedExponent: number;
-  polarFlattenScale: number;
-  maxPoleHeight: number;
   launchBonusSpeed: number;
   launchBonusMaxCentrifugal: number;
   detachCentrifugalThreshold: number;
@@ -107,8 +104,8 @@ export interface OrbitHookshotState
   semiMajorAxis: number;
   /** 楕円の短半径 b (blocks) */
   semiMinorAxis: number;
-  /** 球・楕円球上の緯度角 (rad, +が北極側・-が南極側) */
-  latitudeAngle: number;
+  /** アンカー基準の上下高さオフセット (blocks, +が上・-が下) */
+  heightOffset: number;
   /** 軌道面上の直近の単位動径ベクトル */
   lastPlaneRadialDir: Vector3;
   /** 平均半径 (a+b)/2 における基準周回速度 (blocks/tick) */

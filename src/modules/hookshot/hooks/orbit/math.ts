@@ -317,7 +317,7 @@ export function computeEntryEllipse(
 }
 
 /**
- * 現在のプレイヤー位置・アンカー・楕円パラメータ・緯度角から、3D楕円球上の輪切り軌道フレームを計算します。
+ * 現在のプレイヤー位置・アンカー・楕円パラメータ・上下オフセットから、3D楕円軌道フレームを計算します。
  */
 export function evaluateOrbitFrame(
   playerPos: Vector3,
@@ -327,35 +327,21 @@ export function evaluateOrbitFrame(
   axisB: Vector3,
   semiMajorAxis: number,
   semiMinorAxis: number,
-  latitudeAngle: number,
+  heightOffset: number,
   lastPlaneRadialDir: Vector3,
   orbitSpeed: number,
   detachCentrifugalThreshold: number,
-  minRadius: number = 2.0,
-  polarFlattenScale: number = 0.45,
-  maxPoleHeight: number = 9.0,
 ): OrbitFrame {
-  const aBase = Math.max(EPSILON, semiMajorAxis);
-  const bBase = Math.max(EPSILON, semiMinorAxis);
-  const meanRadius = Math.max(EPSILON, (aBase + bBase) * 0.5);
+  const a = Math.max(EPSILON, semiMajorAxis);
+  const b = Math.max(EPSILON, semiMinorAxis);
+  const meanRadius = Math.max(EPSILON, (a + b) * 0.5);
 
-  const cosLat = Math.cos(latitudeAngle);
-  const sinLat = Math.sin(latitudeAngle);
   const poleDir =
     orbitNormal.y >= 0 ? orbitNormal : Vector3Utils.scale(orbitNormal, -1);
-  const polarRadius = Math.min(maxPoleHeight, meanRadius * polarFlattenScale);
   const sliceCenter =
-    Math.abs(sinLat) > EPSILON
-      ? Vector3Utils.add(
-          anchor,
-          Vector3Utils.scale(poleDir, polarRadius * sinLat),
-        )
+    Math.abs(heightOffset) > EPSILON
+      ? Vector3Utils.add(anchor, Vector3Utils.scale(poleDir, heightOffset))
       : anchor;
-
-  const minSliceRadius = Math.max(0.5, minRadius * 0.5);
-  const a = Math.max(minSliceRadius, aBase * cosLat);
-  const b = Math.max(minSliceRadius, bBase * cosLat);
-  const sliceMeanRadius = Math.max(EPSILON, (a + b) * 0.5);
 
   const rel = Vector3Utils.subtract(playerPos, sliceCenter);
 
@@ -394,8 +380,8 @@ export function evaluateOrbitFrame(
       ? Vector3Utils.scale(rawTau, 1 / tauMag)
       : Vector3Utils.normalize(Vector3Utils.cross(orbitNormal, radialDir));
 
-  // 重心型楕円の調和振動子速度: v(phi) = orbitSpeed * |tau| / sliceMeanRadius
-  const localSpeed = orbitSpeed * (tauMag / sliceMeanRadius);
+  // 重心型楕円の調和振動子速度: v(phi) = orbitSpeed * |tau| / meanRadius
+  const localSpeed = orbitSpeed * (tauMag / meanRadius);
 
   const idealPos = Vector3Utils.add(sliceCenter, idealOffset);
   const sagDistance = idealPos.y - playerPos.y;
@@ -433,7 +419,7 @@ export function calculateOrbitTargetVelocity(
   axisB: Vector3,
   semiMajorAxis: number,
   semiMinorAxis: number,
-  latitudeAngle: number,
+  heightOffset: number,
   lastPlaneRadialDir: Vector3,
   orbitSpeed: number,
   physics: OrbitPhysicsConfig,
@@ -446,13 +432,10 @@ export function calculateOrbitTargetVelocity(
     axisB,
     semiMajorAxis,
     semiMinorAxis,
-    latitudeAngle,
+    heightOffset,
     lastPlaneRadialDir,
     orbitSpeed,
     physics.detachCentrifugalThreshold,
-    physics.minRadius,
-    physics.polarFlattenScale,
-    physics.maxPoleHeight,
   );
 
   // 高速側: 遠心力が解除閾値に近づくほど外側へオフセットして危険度を視認させる
@@ -485,11 +468,11 @@ export function calculateOrbitTargetVelocity(
     frame.radialDir.z * radialSpeedCorrection;
 
   // Y軸: 適正〜高速域は重力100%打ち消し + 軌道高さへの復元力（負の重力）
-  // 緯度移動時（latitudeAngle != 0）は重力100%打ち消し域で常に目標緯度高さへ追従させる
+  // 上下オフセット時は重力100%打ち消し域で常に目標高さへ追従させる
   let restoreY = 0;
   if (
     frame.centrifugalAccel > physics.restorationCentrifugalThreshold ||
-    (gravCancel >= 1.0 && Math.abs(latitudeAngle) > EPSILON)
+    (gravCancel >= 1.0 && Math.abs(heightOffset) > EPSILON)
   ) {
     const heightError = frame.idealPos.y - playerPos.y;
     restoreY = Math.max(
