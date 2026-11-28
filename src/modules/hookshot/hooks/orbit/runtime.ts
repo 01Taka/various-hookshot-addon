@@ -510,10 +510,15 @@ function hasForwardBlockCollision(
   localSpeed: number,
 ): boolean {
   const { physics } = orbitHookshotConfig;
-  const lookaheadDist = Math.max(
-    physics.collisionLookaheadMinDist,
-    localSpeed * physics.collisionLookaheadSpeedScale,
-  );
+  const downwardAmount = Math.max(0, -tangentDir.y);
+  const isDescending =
+    downwardAmount > physics.collisionDownwardTangentThreshold;
+  const lookaheadDist =
+    Math.max(
+      physics.collisionLookaheadMinDist,
+      localSpeed * physics.collisionLookaheadSpeedScale,
+    ) + (isDescending ? downwardAmount * physics.collisionDownwardExtraDist : 0);
+
   const rayOffsetsY = [0.25, 1.55];
   for (const offsetY of rayOffsetsY) {
     try {
@@ -533,6 +538,27 @@ function hasForwardBlockCollision(
       if (hit) return true;
     } catch {}
   }
+
+  // 下り軌道時は足元直下も短距離で先読みし、着地（落下ダメージ）前に折り返す
+  if (isDescending) {
+    try {
+      const groundHit = player.dimension.getBlockFromRay(
+        {
+          x: player.location.x,
+          y: player.location.y + 0.1,
+          z: player.location.z,
+        },
+        { x: 0, y: -1, z: 0 },
+        {
+          maxDistance: 0.8 + downwardAmount * 1.2,
+          includeLiquidBlocks: false,
+          includePassableBlocks: false,
+        },
+      );
+      if (groundHit) return true;
+    } catch {}
+  }
+
   return false;
 }
 

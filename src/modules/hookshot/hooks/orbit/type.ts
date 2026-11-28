@@ -65,6 +65,8 @@ export interface OrbitPhysicsConfig {
   collisionLookaheadStableTicks: number;
   collisionLookaheadMinDist: number;
   collisionLookaheadSpeedScale: number;
+  collisionDownwardTangentThreshold: number;
+  collisionDownwardExtraDist: number;
 }
 
 export interface OrbitRenderConfig {
