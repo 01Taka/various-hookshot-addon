@@ -1,6 +1,8 @@
 import { ROD_WIRE_STYLE } from "../../../render";
 import { CYCLONE_HOOKSHOT_ID, CycloneHookshotDefinition } from "./type";
 
+export const CYCLONE_POST_RELEASE_KEY = "cycloneHookshotPostRelease";
+
 export const cycloneHookshotConfig: Omit<
   CycloneHookshotDefinition,
   | "calculateImpulse"
@@ -37,6 +39,27 @@ export const cycloneHookshotConfig: Omit<
     centripetalReturnRate: 0.008,
     minCentrifugalRadius: 0.8,
     tangentSpinDeadzone: 0.04,
+    columnFullHeight: 22,
+    columnMaxHeight: 32,
+    columnStallSpeed: 0.02,
+    columnStallDetachTicks: 5,
+    radialDamping: 0.15,
+    gravityPerTick: 0.08,
+    brakeAxialDecay: 0.25,
+    brakeSwirlScale: 0.35,
+    hoverHoldTicks: 30,
+    hoverMaxTicks: 50,
+    hoverRecoverRate: 0.5,
+    hoverWindThreshold: 0.5,
+    eyeOuterAngleRad: 0.32,
+    eyeCoreAngleRad: 0.16,
+    eyeAxialSpeedCap: 1.9,
+    eyeAxialAccelCap: 0.22,
+    eyeSwirlConversion: 0.6,
+    slingMinSwirlRatio: 0.4,
+    slingMaxTicks: 24,
+    slingMinTicks: 6,
+    slingMaxRetentionXZ: 0.985,
   },
   cycloneRender: {
     vortexParticleId: "various_hookshot_addon:cyclone_vortex",
@@ -44,6 +67,10 @@ export const cycloneHookshotConfig: Omit<
     pointsPerTurn: 12,
     vortexHeight: 14,
     minConeAngleRad: 0.22,
+    columnTopParticleId: "various_hookshot_addon:cyclone_column_top",
+    columnTopRingPoints: 20,
+    eyeCoreRadius: 0.35,
+    eyeCorePoints: 14,
   },
   sounds: {
     hitSoundId: "mob.breeze.inhale",
@@ -52,5 +79,15 @@ export const cycloneHookshotConfig: Omit<
     blockBrokenSoundId: "wind_charge.burst",
     whirlSoundId: "mob.breeze.whirl",
     whirlSoundIntervalTicks: 10,
+    whirlMinPitch: 0.7,
+    whirlMaxPitch: 1.6,
+    whirlMinVolume: 0.25,
+    whirlMaxVolume: 1.0,
+    columnExitSoundId: "wind_charge.burst",
+    hoverFadeSoundId: "mob.breeze.idle_air",
+    eyeEnterSoundId: "mob.breeze.charge",
+    cannonExitSoundId: "breeze_wind_charge.burst",
+    cannonExitSpeed: 1.0,
+    slingReleaseSoundId: "mob.breeze.jump",
   },
 };

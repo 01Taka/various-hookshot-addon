@@ -3,7 +3,10 @@ import {
   initBambooHookshotTracking,
 } from "./hooks/bamboo";
 import { boneHookshotDefinition } from "./hooks/bone";
-import { cycloneHookshotDefinition } from "./hooks/cyclone";
+import {
+  cycloneHookshotDefinition,
+  initCycloneHookshotTracking,
+} from "./hooks/cyclone";
 import { elasticHookshotDefinition } from "./hooks/elastic";
 import { magnetHookshotDefinition } from "./hooks/magnet";
 import {
@@ -42,6 +45,7 @@ export * from "./math/physics-utils";
 export function initHookshotSystem(): void {
   initBambooHookshotTracking();
   initOrbitHookshotTracking();
+  initCycloneHookshotTracking();
   HookshotSystem.register(bambooHookshotDefinition);
   HookshotSystem.register(boneHookshotDefinition);
   HookshotSystem.register(cycloneHookshotDefinition);

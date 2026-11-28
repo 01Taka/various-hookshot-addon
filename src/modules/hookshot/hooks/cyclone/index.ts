@@ -6,11 +6,13 @@ import {
   onCycloneTick,
   renderCycloneVortex,
 } from "./runtime";
+import { onCycloneBeforeDetach } from "./post-release";
 import { CycloneHookshotDefinition } from "./type";
 
 export * from "./type";
 export * from "./config";
 export * from "./math";
+export { initCycloneHookshotTracking } from "./post-release";
 
 /**
  * 魂の焚き火（minecraft:soul_campfire）と風（minecraft:wind_charge）を使用した
@@ -20,6 +22,9 @@ export const cycloneHookshotDefinition: CycloneHookshotDefinition = {
   ...cycloneHookshotConfig,
   customShot: (player, ctx) => customCycloneShot(player, ctx),
   onTick: (player, state, info, ctx) => onCycloneTick(player, state, info, ctx),
+  onBeforeDetach: (player, state, options, ctx) => {
+    onCycloneBeforeDetach(player, state, options, ctx);
+  },
   calculateImpulse: (player, state) => calculateCycloneImpulse(player, state),
   render: (player, state) => renderCycloneVortex(player, state),
   formatHudText: (player, state, distance) =>
