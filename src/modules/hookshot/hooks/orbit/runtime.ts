@@ -391,7 +391,7 @@ function scaleEllipseRadii(
 }
 
 export function customApplyOrbitLengthDelta(
-  _player: Player,
+  player: Player,
   state: OrbitHookshotState,
   mode: ReelMode,
   delta: number,
@@ -404,7 +404,23 @@ export function customApplyOrbitLengthDelta(
     maxLatitudeRad,
     verticalOrbitLatitudeThreshold,
     latitudeSpeedExponent,
+    detachCentrifugalThreshold,
   } = orbitHookshotConfig.physics;
+
+  const frameBefore = evaluateOrbitFrame(
+    player.location,
+    state.anchor,
+    state.orbitNormal,
+    state.ellipseAxisA,
+    state.ellipseAxisB,
+    state.semiMajorAxis,
+    state.semiMinorAxis,
+    state.latitudeAngle,
+    state.lastPlaneRadialDir,
+    state.orbitSpeed,
+    detachCentrifugalThreshold,
+    minRadius,
+  );
 
   const isVerticalOrbit =
     Math.abs(state.orbitNormal.y) < verticalOrbitLatitudeThreshold;
@@ -427,6 +443,12 @@ export function customApplyOrbitLengthDelta(
       prevRadius,
       nextRadius,
       momentumExponent,
+    );
+
+    const radiusDiff = nextRadius - prevRadius;
+    state.pendingOrbitShiftVel = Vector3Utils.scale(
+      frameBefore.radialDir,
+      radiusDiff,
     );
     return true;
   }
@@ -451,6 +473,26 @@ export function customApplyOrbitLengthDelta(
     prevCos,
     nextCos,
     latitudeSpeedExponent,
+  );
+
+  // 軌道の輪切り変化にプレイヤーが追従できるよう、変化方向への移動速度を設定
+  const frameAfter = evaluateOrbitFrame(
+    player.location,
+    state.anchor,
+    state.orbitNormal,
+    state.ellipseAxisA,
+    state.ellipseAxisB,
+    state.semiMajorAxis,
+    state.semiMinorAxis,
+    nextLat,
+    state.lastPlaneRadialDir,
+    state.orbitSpeed,
+    detachCentrifugalThreshold,
+    minRadius,
+  );
+  state.pendingOrbitShiftVel = Vector3Utils.subtract(
+    frameAfter.idealPos,
+    frameBefore.idealPos,
   );
   return true;
 }
@@ -649,6 +691,12 @@ export function calculateOrbitImpulse(
     state.orbitSpeed,
     orbitHookshotConfig.physics,
   );
+  if (state.pendingOrbitShiftVel) {
+    targetVel.x += state.pendingOrbitShiftVel.x;
+    targetVel.y += state.pendingOrbitShiftVel.y;
+    targetVel.z += state.pendingOrbitShiftVel.z;
+    state.pendingOrbitShiftVel = undefined;
+  }
   return convertTargetVelocityToImpulse(player, targetVel);
 }
 

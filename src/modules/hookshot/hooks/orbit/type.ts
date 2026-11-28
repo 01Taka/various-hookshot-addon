@@ -124,6 +124,8 @@ export interface OrbitHookshotState
   transitionRemainingTicks: number;
   /** 突入カーブ中の現在の進行方向単位ベクトル */
   transitionVelDir?: Vector3;
+  /** Jump/Shift による軌道変化に追従するための現在Tickのシフト速度 */
+  pendingOrbitShiftVel?: Vector3;
   /** 強制／手動解除の理由 */
   detachReason?: OrbitDetachReason;
 }
