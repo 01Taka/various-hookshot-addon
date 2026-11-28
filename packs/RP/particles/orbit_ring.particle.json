@@ -20,7 +20,7 @@
         "max_lifetime": 0.05
       },
       "minecraft:particle_appearance_billboard": {
-        "size": [0.11, 0.11],
+        "size": [0.14, 0.14],
         "facing_camera_mode": "lookat_xyz",
         "uv": {
           "texture_width": 128,
@@ -30,7 +30,7 @@
         }
       },
       "minecraft:particle_appearance_tinting": {
-        "color": [0.55, 0.9, 1.0, 0.65]
+        "color": [0.35, 1.0, 0.72, 0.92]
       }
     }
   }

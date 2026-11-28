@@ -206,25 +206,25 @@ export const MAGNET_REPEL_OUTLINE_STYLE: BlockOutlineStyle = {
 };
 
 /**
- * オービットフックのアンカーブロック囲み枠線（通常: ブリーズ水色）
+ * オービットフックのアンカーブロック囲み枠線（通常: 焚き火の炎色）
  */
 export const ORBIT_BLOCK_OUTLINE_STYLE: BlockOutlineStyle = {
   particleId: "various_hookshot_addon:block_outline",
   stepDistance: 0.35,
   padding: 0.04,
   particleSize: 0.09,
-  color: { r: 0.45, g: 0.88, b: 1.0, a: 0.85 },
+  color: { r: 1.0, g: 0.68, b: 0.22, a: 0.9 },
 };
 
 /**
- * オービットフックのアンカーブロック囲み枠線（警告: 橙）
+ * オービットフックのアンカーブロック囲み枠線（警告: 濃い朱色）
  */
 export const ORBIT_BLOCK_WARN_OUTLINE_STYLE: BlockOutlineStyle = {
   particleId: "various_hookshot_addon:block_outline",
   stepDistance: 0.35,
   padding: 0.04,
   particleSize: 0.09,
-  color: { r: 1.0, g: 0.72, b: 0.25, a: 0.9 },
+  color: { r: 1.0, g: 0.42, b: 0.15, a: 0.95 },
 };
 
 /**
@@ -235,7 +235,7 @@ export const ORBIT_BLOCK_DANGER_OUTLINE_STYLE: BlockOutlineStyle = {
   stepDistance: 0.35,
   padding: 0.04,
   particleSize: 0.09,
-  color: { r: 1.0, g: 0.28, b: 0.24, a: 0.95 },
+  color: { r: 1.0, g: 0.2, b: 0.2, a: 1.0 },
 };
 
 /**
