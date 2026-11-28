@@ -38,6 +38,9 @@
     "orbit_hookshot": {
       "textures": "textures/items/orbit_hookshot"
     },
+    "cyclone_hookshot": {
+      "textures": "textures/items/cyclone_hookshot"
+    },
     "burst_charge": {
       "textures": "textures/items/burst_charge"
     }

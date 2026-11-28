@@ -1,0 +1,30 @@
+{
+  "format_version": "1.20.80",
+  "minecraft:recipe_shaped": {
+    "description": {
+      "identifier": "various_hookshot_addon:cyclone_hookshot"
+    },
+    "tags": ["crafting_table"],
+    "pattern": [
+      " W ",
+      "WSW",
+      " W "
+    ],
+    "key": {
+      "W": {
+        "item": "minecraft:wind_charge"
+      },
+      "S": {
+        "item": "minecraft:soul_campfire"
+      }
+    },
+    "unlock": [
+      {
+        "item": "minecraft:soul_campfire"
+      }
+    ],
+    "result": {
+      "item": "various_hookshot_addon:cyclone_hookshot"
+    }
+  }
+}

@@ -239,6 +239,17 @@ export const ORBIT_BLOCK_DANGER_OUTLINE_STYLE: BlockOutlineStyle = {
 };
 
 /**
+ * サイクロンフックの支点ブロック囲み枠線（魂の炎ブルー）
+ */
+export const CYCLONE_BLOCK_OUTLINE_STYLE: BlockOutlineStyle = {
+  particleId: "various_hookshot_addon:block_outline",
+  stepDistance: 0.35,
+  padding: 0.04,
+  particleSize: 0.09,
+  color: { r: 0.22, g: 0.85, b: 1.0, a: 0.9 },
+};
+
+/**
  * レッドストーン跳弾フックの飛行中（未確定）導線スタイル
  */
 export const REDSTONE_FLYING_WIRE_STYLE: WireStyle = {
