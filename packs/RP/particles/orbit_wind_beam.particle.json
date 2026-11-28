@@ -1,0 +1,50 @@
+{
+  "format_version": "1.10.0",
+  "particle_effect": {
+    "description": {
+      "identifier": "various_hookshot_addon:orbit_wind_beam",
+      "basic_render_parameters": {
+        "material": "particles_blend",
+        "texture": "textures/particle/particles"
+      }
+    },
+    "components": {
+      "minecraft:emitter_rate_instant": {
+        "num_particles": 1
+      },
+      "minecraft:emitter_lifetime_once": {},
+      "minecraft:emitter_shape_point": {
+        "direction": [
+          "variable.dir_x",
+          "variable.dir_y",
+          "variable.dir_z"
+        ]
+      },
+      "minecraft:particle_initial_speed": "variable.speed",
+      "minecraft:particle_motion_dynamic": {
+        "linear_drag_coefficient": 0.0
+      },
+      "minecraft:particle_lifetime_expression": {
+        "max_lifetime": "variable.lifetime > 0 ? variable.lifetime : 0.35"
+      },
+      "minecraft:particle_appearance_billboard": {
+        "size": [0.13, 0.13],
+        "facing_camera_mode": "lookat_xyz",
+        "uv": {
+          "texture_width": 128,
+          "texture_height": 128,
+          "uv": [56, 88],
+          "uv_size": [8, 8]
+        }
+      },
+      "minecraft:particle_appearance_tinting": {
+        "color": [
+          0.75,
+          0.96,
+          1.0,
+          "Math.max(0, 1.0 - variable.particle_age / variable.particle_lifetime) * 0.85"
+        ]
+      }
+    }
+  }
+}

@@ -66,6 +66,8 @@ export interface OrbitRenderConfig {
   aheadParticleId: string;
   warnParticleId: string;
   dangerParticleId: string;
+  windBeamParticleId: string;
+  windBeamIntervalTicks: number;
   warnCentrifugalRatio: number;
   dangerCentrifugalRatio: number;
   minRingPoints: number;
@@ -74,10 +76,6 @@ export interface OrbitRenderConfig {
   maxPointSpacing: number;
   spacingRadiusFactor: number;
   aheadArcRadians: number;
-  windBeamCount: number;
-  windBeamCycleTicks: number;
-  windBeamTrailPoints: number;
-  windBeamTrailStep: number;
 }
 
 export interface OrbitSoundConfig {
