@@ -799,20 +799,25 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
     const beamDist = Vector3Utils.magnitude(beamVec);
     if (beamDist > EPSILON) {
       const beamDir = Vector3Utils.scale(beamVec, 1 / beamDist);
-      const lifetime = Math.min(0.6, Math.max(0.2, beamDist / 35));
+      const lifetime = Math.min(1.4, Math.max(0.35, beamDist / 14));
       const baseSpeed = beamDist / lifetime;
+      const segmentSpacing = 0.45;
 
       for (let k = 0; k < 3; k++) {
+        const spawnPos = Vector3Utils.add(
+          state.anchor,
+          Vector3Utils.scale(beamDir, k * segmentSpacing),
+        );
         const molang = new MolangVariableMap();
         molang.setFloat("variable.dir_x", beamDir.x);
         molang.setFloat("variable.dir_y", beamDir.y);
         molang.setFloat("variable.dir_z", beamDir.z);
-        molang.setFloat("variable.speed", baseSpeed * (0.94 + k * 0.06));
+        molang.setFloat("variable.speed", baseSpeed);
         molang.setFloat("variable.lifetime", lifetime);
         try {
           dim.spawnParticle(
             orbitRender.windBeamParticleId,
-            state.anchor,
+            spawnPos,
             molang,
           );
         } catch {}
