@@ -737,9 +737,15 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
 
   BlockOutlineRenderer.drawBlockOutline(dim, state.blockPos, outlineStyle);
 
+  const halfWidth = orbitRender.ringLaneHalfWidth;
+  const innerA = Math.max(0.5, a - halfWidth);
+  const innerB = Math.max(0.5, b - halfWidth);
+  const outerA = a + halfWidth;
+  const outerB = b + halfWidth;
+  const halfStep = Math.PI / numPoints;
+
   for (let i = 0; i < numPoints; i++) {
     const relTheta = (i / numPoints) * 2 * Math.PI;
-    const phi = frame.phaseAngle + relTheta;
     const isAhead = relTheta > 0 && relTheta <= orbitRender.aheadArcRadians;
 
     let particleId = orbitRender.ringParticleId;
@@ -753,16 +759,30 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
       particleId = orbitRender.aheadParticleId;
     }
 
-    const cosP = Math.cos(phi);
-    const sinP = Math.sin(phi);
-    const pos: Vector3 = {
-      x: state.anchor.x + u.x * a * cosP + v.x * b * sinP,
-      y: state.anchor.y + u.y * a * cosP + v.y * b * sinP,
-      z: state.anchor.z + u.z * a * cosP + v.z * b * sinP,
+    // 内周リング
+    const innerPhi = frame.phaseAngle + relTheta;
+    const cosIn = Math.cos(innerPhi);
+    const sinIn = Math.sin(innerPhi);
+    const innerPos: Vector3 = {
+      x: state.anchor.x + u.x * innerA * cosIn + v.x * innerB * sinIn,
+      y: state.anchor.y + u.y * innerA * cosIn + v.y * innerB * sinIn,
+      z: state.anchor.z + u.z * innerA * cosIn + v.z * innerB * sinIn,
     };
-
     try {
-      dim.spawnParticle(particleId, pos);
+      dim.spawnParticle(particleId, innerPos);
+    } catch {}
+
+    // 外周リング（半ステップずらした千鳥配置）
+    const outerPhi = innerPhi + halfStep;
+    const cosOut = Math.cos(outerPhi);
+    const sinOut = Math.sin(outerPhi);
+    const outerPos: Vector3 = {
+      x: state.anchor.x + u.x * outerA * cosOut + v.x * outerB * sinOut,
+      y: state.anchor.y + u.y * outerA * cosOut + v.y * outerB * sinOut,
+      z: state.anchor.z + u.z * outerA * cosOut + v.z * outerB * sinOut,
+    };
+    try {
+      dim.spawnParticle(particleId, outerPos);
     } catch {}
   }
 
