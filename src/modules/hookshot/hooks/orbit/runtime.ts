@@ -340,6 +340,7 @@ export function customOrbitShot(player: Player, ctx: HookshotContext): boolean {
     ellipseAxisB: ellipse.axisB,
     semiMajorAxis: ellipse.semiMajorAxis,
     semiMinorAxis: ellipse.semiMinorAxis,
+    latitudeAngle: 0,
     lastPlaneRadialDir: radialDir,
     orbitSpeed,
     autoExpandRemainingTicks: autoExpand.remainingTicks,
@@ -395,24 +396,61 @@ export function customApplyOrbitLengthDelta(
   mode: ReelMode,
   delta: number,
 ): boolean {
-  const { minRadius, maxOrbitRadius, momentumExponent } =
-    orbitHookshotConfig.physics;
-  const prevRadius = state.currentLength;
-  const nextRadius =
-    mode === "extend"
-      ? Math.min(prevRadius + delta, maxOrbitRadius)
-      : Math.max(prevRadius - delta, minRadius);
+  const {
+    minRadius,
+    maxOrbitRadius,
+    momentumExponent,
+    latitudeSpeedRadPerBlock,
+    maxLatitudeRad,
+    verticalOrbitLatitudeThreshold,
+    latitudeSpeedExponent,
+  } = orbitHookshotConfig.physics;
 
-  if (Math.abs(nextRadius - prevRadius) <= EPSILON) {
+  const isVerticalOrbit =
+    Math.abs(state.orbitNormal.y) < verticalOrbitLatitudeThreshold;
+
+  // 垂直軌道で上下が判別しにくい場合のみ、従来の半径縮小/拡大にフォールバック
+  if (isVerticalOrbit) {
+    const prevRadius = state.currentLength;
+    const nextRadius =
+      mode === "extend"
+        ? Math.min(prevRadius + delta, maxOrbitRadius)
+        : Math.max(prevRadius - delta, minRadius);
+
+    if (Math.abs(nextRadius - prevRadius) <= EPSILON) {
+      return false;
+    }
+
+    scaleEllipseRadii(state, prevRadius, nextRadius);
+    state.orbitSpeed = scaleSpeedForRadiusChange(
+      state.orbitSpeed,
+      prevRadius,
+      nextRadius,
+      momentumExponent,
+    );
+    return true;
+  }
+
+  // 通常（水平〜斜め）軌道: Jump(shorten)=北極側(+)、Shift(extend)=南極側(-)へ緯度移動
+  const prevLat = state.latitudeAngle;
+  const latDelta = delta * latitudeSpeedRadPerBlock;
+  const nextLat =
+    mode === "shorten"
+      ? Math.min(maxLatitudeRad, prevLat + latDelta)
+      : Math.max(-maxLatitudeRad, prevLat - latDelta);
+
+  if (Math.abs(nextLat - prevLat) <= EPSILON) {
     return false;
   }
 
-  scaleEllipseRadii(state, prevRadius, nextRadius);
+  const prevCos = Math.max(0.1, Math.cos(prevLat));
+  const nextCos = Math.max(0.1, Math.cos(nextLat));
+  state.latitudeAngle = nextLat;
   state.orbitSpeed = scaleSpeedForRadiusChange(
     state.orbitSpeed,
-    prevRadius,
-    nextRadius,
-    momentumExponent,
+    prevCos,
+    nextCos,
+    latitudeSpeedExponent,
   );
   return true;
 }
@@ -510,9 +548,11 @@ export function onOrbitTick(
     state.ellipseAxisB,
     state.semiMajorAxis,
     state.semiMinorAxis,
+    state.latitudeAngle,
     state.lastPlaneRadialDir,
     state.orbitSpeed,
     physics.detachCentrifugalThreshold,
+    physics.minRadius,
   );
   state.lastPlaneRadialDir = frame.radialDir;
 
@@ -604,6 +644,7 @@ export function calculateOrbitImpulse(
     state.ellipseAxisB,
     state.semiMajorAxis,
     state.semiMinorAxis,
+    state.latitudeAngle,
     state.lastPlaneRadialDir,
     state.orbitSpeed,
     orbitHookshotConfig.physics,
@@ -627,9 +668,11 @@ export function onOrbitDetach(
     state.ellipseAxisB,
     state.semiMajorAxis,
     state.semiMinorAxis,
+    state.latitudeAngle,
     state.lastPlaneRadialDir,
     state.orbitSpeed,
     physics.detachCentrifugalThreshold,
+    physics.minRadius,
   );
 
   const releaseDir =
@@ -692,8 +735,24 @@ export function shouldOrbitDetach(
  */
 export function renderOrbitRing(player: Player, state: OrbitHookshotState): void {
   const { orbitRender, physics } = orbitHookshotConfig;
-  const a = state.semiMajorAxis;
-  const b = state.semiMinorAxis;
+  const frame = evaluateOrbitFrame(
+    player.location,
+    state.anchor,
+    state.orbitNormal,
+    state.ellipseAxisA,
+    state.ellipseAxisB,
+    state.semiMajorAxis,
+    state.semiMinorAxis,
+    state.latitudeAngle,
+    state.lastPlaneRadialDir,
+    state.orbitSpeed,
+    physics.detachCentrifugalThreshold,
+    physics.minRadius,
+  );
+
+  const a = frame.sliceAxisA;
+  const b = frame.sliceAxisB;
+  const center = frame.sliceCenter;
   const meanRadius = (a + b) * 0.5;
   const circumference = 2 * Math.PI * meanRadius;
   const effectiveSpacing = Math.min(
@@ -706,19 +765,6 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
       orbitRender.maxRingPoints,
       Math.round(circumference / effectiveSpacing),
     ),
-  );
-
-  const frame = evaluateOrbitFrame(
-    player.location,
-    state.anchor,
-    state.orbitNormal,
-    state.ellipseAxisA,
-    state.ellipseAxisB,
-    a,
-    b,
-    state.lastPlaneRadialDir,
-    state.orbitSpeed,
-    physics.detachCentrifugalThreshold,
   );
 
   const u = state.ellipseAxisA;
@@ -758,9 +804,9 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
     const cosIn = Math.cos(innerPhi);
     const sinIn = Math.sin(innerPhi);
     const innerPos: Vector3 = {
-      x: state.anchor.x + u.x * innerA * cosIn + v.x * innerB * sinIn,
-      y: state.anchor.y + u.y * innerA * cosIn + v.y * innerB * sinIn,
-      z: state.anchor.z + u.z * innerA * cosIn + v.z * innerB * sinIn,
+      x: center.x + u.x * innerA * cosIn + v.x * innerB * sinIn,
+      y: center.y + u.y * innerA * cosIn + v.y * innerB * sinIn,
+      z: center.z + u.z * innerA * cosIn + v.z * innerB * sinIn,
     };
     try {
       dim.spawnParticle(particleId, innerPos);
@@ -771,25 +817,26 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
     const cosOut = Math.cos(outerPhi);
     const sinOut = Math.sin(outerPhi);
     const outerPos: Vector3 = {
-      x: state.anchor.x + u.x * outerA * cosOut + v.x * outerB * sinOut,
-      y: state.anchor.y + u.y * outerA * cosOut + v.y * outerB * sinOut,
-      z: state.anchor.z + u.z * outerA * cosOut + v.z * outerB * sinOut,
+      x: center.x + u.x * outerA * cosOut + v.x * outerB * sinOut,
+      y: center.y + u.y * outerA * cosOut + v.y * outerB * sinOut,
+      z: center.z + u.z * outerA * cosOut + v.z * outerB * sinOut,
     };
     try {
       dim.spawnParticle(particleId, outerPos);
     } catch {}
   }
 
-  // アンカー中心から円周上のランダムな点へ向かう風ビームパーティクル
+  // アンカー中心から輪切り円周上のランダムな点へ向かう風ビームパーティクル
   if (system.currentTick % orbitRender.windBeamIntervalTicks === 0) {
     const beamPhi = Math.random() * 2 * Math.PI;
     const cosB = Math.cos(beamPhi);
     const sinB = Math.sin(beamPhi);
-    const beamVec: Vector3 = {
-      x: u.x * a * cosB + v.x * b * sinB,
-      y: u.y * a * cosB + v.y * b * sinB,
-      z: u.z * a * cosB + v.z * b * sinB,
+    const targetOnRing: Vector3 = {
+      x: center.x + u.x * a * cosB + v.x * b * sinB,
+      y: center.y + u.y * a * cosB + v.y * b * sinB,
+      z: center.z + u.z * a * cosB + v.z * b * sinB,
     };
+    const beamVec = Vector3Utils.subtract(targetOnRing, state.anchor);
     const beamDist = Vector3Utils.magnitude(beamVec);
     if (beamDist > EPSILON) {
       const beamDir = Vector3Utils.scale(beamVec, 1 / beamDist);
@@ -847,30 +894,37 @@ export function formatOrbitHudText(
     state.ellipseAxisB,
     state.semiMajorAxis,
     state.semiMinorAxis,
+    state.latitudeAngle,
     state.lastPlaneRadialDir,
     state.orbitSpeed,
     physics.detachCentrifugalThreshold,
+    physics.minRadius,
   );
 
   const radiusStr = frame.idealRadius.toFixed(1);
   const ratioStr = formatEllipseRatio(
-    state.semiMajorAxis,
-    state.semiMinorAxis,
+    frame.sliceAxisA,
+    frame.sliceAxisB,
   );
   const speedBps = (frame.localSpeed * 20).toFixed(1);
   const pct = Math.min(999, Math.round(frame.centrifugalRatio * 100));
+  const latDeg = Math.round((state.latitudeAngle * 180) / Math.PI);
+  const latPart =
+    Math.abs(latDeg) >= 2
+      ? ` §f| §3${latDeg > 0 ? `N${latDeg}` : `S${-latDeg}`}°`
+      : "";
 
   if (state.transitionRemainingTicks > 0) {
-    return `§bR:${radiusStr}m §f| §d${ratioStr} §f| §e${speedBps}m/s §f| §b突入カーブ(${state.transitionRemainingTicks}t)`;
+    return `§bR:${radiusStr}m §f| §d${ratioStr}${latPart} §f| §e${speedBps}m/s §f| §b突入カーブ(${state.transitionRemainingTicks}t)`;
   }
   if (state.autoExpandRemainingTicks > 0) {
-    return `§bR:${radiusStr}m §f| §d${ratioStr} §f| §e${speedBps}m/s §f| §6自動拡張(${state.autoExpandRemainingTicks}t)`;
+    return `§bR:${radiusStr}m §f| §d${ratioStr}${latPart} §f| §e${speedBps}m/s §f| §6自動拡張(${state.autoExpandRemainingTicks}t)`;
   }
   if (frame.sagDistance > 0.5) {
     const sagStr = frame.sagDistance.toFixed(1);
-    return `§bR:${radiusStr}m §f| §d${ratioStr} §f| §7${speedBps}m/s §f| §c垂れ:${sagStr}/${physics.maxSagDistance.toFixed(1)}m`;
+    return `§bR:${radiusStr}m §f| §d${ratioStr}${latPart} §f| §7${speedBps}m/s §f| §c垂れ:${sagStr}/${physics.maxSagDistance.toFixed(1)}m`;
   }
 
   const color = pct >= 90 ? "§c" : pct >= 72 ? "§6" : "§a";
-  return `§bR:${radiusStr}m §f| §d${ratioStr} §f| §e${speedBps}m/s §f| 遠心力:${color}${pct}%`;
+  return `§bR:${radiusStr}m §f| §d${ratioStr}${latPart} §f| §e${speedBps}m/s §f| 遠心力:${color}${pct}%`;
 }

@@ -12,6 +12,9 @@ export interface VelocityDecomposition {
 }
 
 export interface OrbitFrame {
+  sliceCenter: Vector3;
+  sliceAxisA: number;
+  sliceAxisB: number;
   radialDir: Vector3;
   tangentDir: Vector3;
   idealPos: Vector3;
@@ -314,7 +317,7 @@ export function computeEntryEllipse(
 }
 
 /**
- * 現在のプレイヤー位置・アンカー・楕円パラメータから、3D楕円軌道上の現在フレームを計算します。
+ * 現在のプレイヤー位置・アンカー・楕円パラメータ・緯度角から、3D楕円球上の輪切り軌道フレームを計算します。
  */
 export function evaluateOrbitFrame(
   playerPos: Vector3,
@@ -324,14 +327,31 @@ export function evaluateOrbitFrame(
   axisB: Vector3,
   semiMajorAxis: number,
   semiMinorAxis: number,
+  latitudeAngle: number,
   lastPlaneRadialDir: Vector3,
   orbitSpeed: number,
   detachCentrifugalThreshold: number,
+  minRadius: number = 2.0,
 ): OrbitFrame {
-  const rel = Vector3Utils.subtract(playerPos, anchor);
-  const a = Math.max(EPSILON, semiMajorAxis);
-  const b = Math.max(EPSILON, semiMinorAxis);
-  const meanRadius = Math.max(EPSILON, (a + b) * 0.5);
+  const aBase = Math.max(EPSILON, semiMajorAxis);
+  const bBase = Math.max(EPSILON, semiMinorAxis);
+  const meanRadius = Math.max(EPSILON, (aBase + bBase) * 0.5);
+
+  const cosLat = Math.cos(latitudeAngle);
+  const sinLat = Math.sin(latitudeAngle);
+  const poleDir =
+    orbitNormal.y >= 0 ? orbitNormal : Vector3Utils.scale(orbitNormal, -1);
+  const sliceCenter =
+    Math.abs(sinLat) > EPSILON
+      ? Vector3Utils.add(anchor, Vector3Utils.scale(poleDir, meanRadius * sinLat))
+      : anchor;
+
+  const minSliceRadius = Math.max(0.5, minRadius * 0.5);
+  const a = Math.max(minSliceRadius, aBase * cosLat);
+  const b = Math.max(minSliceRadius, bBase * cosLat);
+  const sliceMeanRadius = Math.max(EPSILON, (a + b) * 0.5);
+
+  const rel = Vector3Utils.subtract(playerPos, sliceCenter);
 
   const xa = Vector3Utils.dot(rel, axisA);
   const xb = Vector3Utils.dot(rel, axisB);
@@ -368,10 +388,10 @@ export function evaluateOrbitFrame(
       ? Vector3Utils.scale(rawTau, 1 / tauMag)
       : Vector3Utils.normalize(Vector3Utils.cross(orbitNormal, radialDir));
 
-  // 重心型楕円の調和振動子速度: v(phi) = orbitSpeed * |tau| / meanRadius
-  const localSpeed = orbitSpeed * (tauMag / meanRadius);
+  // 重心型楕円の調和振動子速度: v(phi) = orbitSpeed * |tau| / sliceMeanRadius
+  const localSpeed = orbitSpeed * (tauMag / sliceMeanRadius);
 
-  const idealPos = Vector3Utils.add(anchor, idealOffset);
+  const idealPos = Vector3Utils.add(sliceCenter, idealOffset);
   const sagDistance = idealPos.y - playerPos.y;
   const centrifugalAccel = calculateCentrifugalAccel(localSpeed, idealRadius);
   const centrifugalRatio =
@@ -380,6 +400,9 @@ export function evaluateOrbitFrame(
       : 0;
 
   return {
+    sliceCenter,
+    sliceAxisA: a,
+    sliceAxisB: b,
     radialDir,
     tangentDir,
     idealPos,
@@ -404,6 +427,7 @@ export function calculateOrbitTargetVelocity(
   axisB: Vector3,
   semiMajorAxis: number,
   semiMinorAxis: number,
+  latitudeAngle: number,
   lastPlaneRadialDir: Vector3,
   orbitSpeed: number,
   physics: OrbitPhysicsConfig,
@@ -416,9 +440,11 @@ export function calculateOrbitTargetVelocity(
     axisB,
     semiMajorAxis,
     semiMinorAxis,
+    latitudeAngle,
     lastPlaneRadialDir,
     orbitSpeed,
     physics.detachCentrifugalThreshold,
+    physics.minRadius,
   );
 
   // 高速側: 遠心力が解除閾値に近づくほど外側へオフセットして危険度を視認させる
@@ -437,7 +463,7 @@ export function calculateOrbitTargetVelocity(
       ? physics.maxOutwardVisualOffset * clampedRatio * clampedRatio
       : 0;
 
-  const rel = Vector3Utils.subtract(playerPos, anchor);
+  const rel = Vector3Utils.subtract(playerPos, frame.sliceCenter);
   const currentRadialDist = Vector3Utils.dot(rel, frame.radialDir);
   const targetRadialDist = frame.idealRadius + outwardOffset;
   const radialSpeedCorrection =
@@ -451,9 +477,12 @@ export function calculateOrbitTargetVelocity(
     frame.radialDir.z * radialSpeedCorrection;
 
   // Y軸: 適正〜高速域は重力100%打ち消し + 軌道高さへの復元力（負の重力）
-  // 低速域は重力打ち消し率が減衰し、重力で本来の軌道より下へ垂れ下がる
+  // 緯度移動時（latitudeAngle != 0）は重力100%打ち消し域で常に目標緯度高さへ追従させる
   let restoreY = 0;
-  if (frame.centrifugalAccel > physics.restorationCentrifugalThreshold) {
+  if (
+    frame.centrifugalAccel > physics.restorationCentrifugalThreshold ||
+    (gravCancel >= 1.0 && Math.abs(latitudeAngle) > EPSILON)
+  ) {
     const heightError = frame.idealPos.y - playerPos.y;
     restoreY = Math.max(
       -physics.maxRestorationAccel,
