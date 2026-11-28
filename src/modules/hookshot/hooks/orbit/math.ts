@@ -332,6 +332,8 @@ export function evaluateOrbitFrame(
   orbitSpeed: number,
   detachCentrifugalThreshold: number,
   minRadius: number = 2.0,
+  polarFlattenScale: number = 0.45,
+  maxPoleHeight: number = 9.0,
 ): OrbitFrame {
   const aBase = Math.max(EPSILON, semiMajorAxis);
   const bBase = Math.max(EPSILON, semiMinorAxis);
@@ -341,9 +343,13 @@ export function evaluateOrbitFrame(
   const sinLat = Math.sin(latitudeAngle);
   const poleDir =
     orbitNormal.y >= 0 ? orbitNormal : Vector3Utils.scale(orbitNormal, -1);
+  const polarRadius = Math.min(maxPoleHeight, meanRadius * polarFlattenScale);
   const sliceCenter =
     Math.abs(sinLat) > EPSILON
-      ? Vector3Utils.add(anchor, Vector3Utils.scale(poleDir, meanRadius * sinLat))
+      ? Vector3Utils.add(
+          anchor,
+          Vector3Utils.scale(poleDir, polarRadius * sinLat),
+        )
       : anchor;
 
   const minSliceRadius = Math.max(0.5, minRadius * 0.5);
@@ -445,6 +451,8 @@ export function calculateOrbitTargetVelocity(
     orbitSpeed,
     physics.detachCentrifugalThreshold,
     physics.minRadius,
+    physics.polarFlattenScale,
+    physics.maxPoleHeight,
   );
 
   // 高速側: 遠心力が解除閾値に近づくほど外側へオフセットして危険度を視認させる

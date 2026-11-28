@@ -57,6 +57,8 @@ export const orbitHookshotConfig: Omit<
     maxLatitudeRad: (70 * Math.PI) / 180,
     verticalOrbitLatitudeThreshold: 0.35,
     latitudeSpeedExponent: 0.25,
+    polarFlattenScale: 0.45,
+    maxPoleHeight: 9.0,
     launchBonusSpeed: 0.75,
     launchBonusMaxCentrifugal: 0.25,
     detachCentrifugalThreshold: 0.53,

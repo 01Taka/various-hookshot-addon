@@ -42,6 +42,8 @@ export interface OrbitPhysicsConfig {
   maxLatitudeRad: number;
   verticalOrbitLatitudeThreshold: number;
   latitudeSpeedExponent: number;
+  polarFlattenScale: number;
+  maxPoleHeight: number;
   launchBonusSpeed: number;
   launchBonusMaxCentrifugal: number;
   detachCentrifugalThreshold: number;

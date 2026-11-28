@@ -409,6 +409,8 @@ function evaluateStateOrbitFrame(
     state.orbitSpeed,
     physics.detachCentrifugalThreshold,
     physics.minRadius,
+    physics.polarFlattenScale,
+    physics.maxPoleHeight,
   );
 }
 
