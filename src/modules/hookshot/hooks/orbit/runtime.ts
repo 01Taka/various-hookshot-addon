@@ -18,7 +18,7 @@ import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
-import { AnchorPosition, HookshotContext, ReelMode, UnhookOptions } from "../../types";
+import { AnchorPosition, HookshotContext, ReelMode } from "../../types";
 import {
   ORBIT_LAUNCH_BONUS_KEY,
   ORBIT_POST_DETACH_EFFECT_KEY,
@@ -390,6 +390,28 @@ function scaleEllipseRadii(
   state.semiMinorAxis *= ratio;
 }
 
+function evaluateStateOrbitFrame(
+  player: Player,
+  state: OrbitHookshotState,
+  latitudeAngle: number = state.latitudeAngle,
+) {
+  const { physics } = orbitHookshotConfig;
+  return evaluateOrbitFrame(
+    player.location,
+    state.anchor,
+    state.orbitNormal,
+    state.ellipseAxisA,
+    state.ellipseAxisB,
+    state.semiMajorAxis,
+    state.semiMinorAxis,
+    latitudeAngle,
+    state.lastPlaneRadialDir,
+    state.orbitSpeed,
+    physics.detachCentrifugalThreshold,
+    physics.minRadius,
+  );
+}
+
 export function customApplyOrbitLengthDelta(
   player: Player,
   state: OrbitHookshotState,
@@ -404,23 +426,9 @@ export function customApplyOrbitLengthDelta(
     maxLatitudeRad,
     verticalOrbitLatitudeThreshold,
     latitudeSpeedExponent,
-    detachCentrifugalThreshold,
   } = orbitHookshotConfig.physics;
 
-  const frameBefore = evaluateOrbitFrame(
-    player.location,
-    state.anchor,
-    state.orbitNormal,
-    state.ellipseAxisA,
-    state.ellipseAxisB,
-    state.semiMajorAxis,
-    state.semiMinorAxis,
-    state.latitudeAngle,
-    state.lastPlaneRadialDir,
-    state.orbitSpeed,
-    detachCentrifugalThreshold,
-    minRadius,
-  );
+  const frameBefore = evaluateStateOrbitFrame(player, state);
 
   const isVerticalOrbit =
     Math.abs(state.orbitNormal.y) < verticalOrbitLatitudeThreshold;
@@ -476,20 +484,7 @@ export function customApplyOrbitLengthDelta(
   );
 
   // 軌道の輪切り変化にプレイヤーが追従できるよう、変化方向への移動速度を設定
-  const frameAfter = evaluateOrbitFrame(
-    player.location,
-    state.anchor,
-    state.orbitNormal,
-    state.ellipseAxisA,
-    state.ellipseAxisB,
-    state.semiMajorAxis,
-    state.semiMinorAxis,
-    nextLat,
-    state.lastPlaneRadialDir,
-    state.orbitSpeed,
-    detachCentrifugalThreshold,
-    minRadius,
-  );
+  const frameAfter = evaluateStateOrbitFrame(player, state, nextLat);
   state.pendingOrbitShiftVel = Vector3Utils.subtract(
     frameAfter.idealPos,
     frameBefore.idealPos,
@@ -582,20 +577,7 @@ export function onOrbitTick(
   }
 
   // 現在の軌道面上の動径方向を更新
-  const frame = evaluateOrbitFrame(
-    player.location,
-    state.anchor,
-    state.orbitNormal,
-    state.ellipseAxisA,
-    state.ellipseAxisB,
-    state.semiMajorAxis,
-    state.semiMinorAxis,
-    state.latitudeAngle,
-    state.lastPlaneRadialDir,
-    state.orbitSpeed,
-    physics.detachCentrifugalThreshold,
-    physics.minRadius,
-  );
+  const frame = evaluateStateOrbitFrame(player, state);
   state.lastPlaneRadialDir = frame.radialDir;
 
   // 突入カーブ（Slerp 移行フェーズ）の更新
@@ -708,20 +690,7 @@ export function onOrbitDetach(
   if (state.detachReason === "sag") return;
 
   const { physics } = orbitHookshotConfig;
-  const frame = evaluateOrbitFrame(
-    player.location,
-    state.anchor,
-    state.orbitNormal,
-    state.ellipseAxisA,
-    state.ellipseAxisB,
-    state.semiMajorAxis,
-    state.semiMinorAxis,
-    state.latitudeAngle,
-    state.lastPlaneRadialDir,
-    state.orbitSpeed,
-    physics.detachCentrifugalThreshold,
-    physics.minRadius,
-  );
+  const frame = evaluateStateOrbitFrame(player, state);
 
   const releaseDir =
     state.transitionRemainingTicks > 0 && state.transitionVelDir
@@ -770,33 +739,12 @@ export function onOrbitDetach(
   }
 }
 
-export function shouldOrbitDetach(
-  _player: Player,
-  _state: OrbitHookshotState,
-  _distance: number,
-): { detach: true; options?: UnhookOptions } | { detach: false } {
-  return { detach: false };
-}
-
 /**
  * 5. UI・ビジュアル仕様: 空間軌道パーティクル描画（ワイヤーは描画しない）
  */
 export function renderOrbitRing(player: Player, state: OrbitHookshotState): void {
-  const { orbitRender, physics } = orbitHookshotConfig;
-  const frame = evaluateOrbitFrame(
-    player.location,
-    state.anchor,
-    state.orbitNormal,
-    state.ellipseAxisA,
-    state.ellipseAxisB,
-    state.semiMajorAxis,
-    state.semiMinorAxis,
-    state.latitudeAngle,
-    state.lastPlaneRadialDir,
-    state.orbitSpeed,
-    physics.detachCentrifugalThreshold,
-    physics.minRadius,
-  );
+  const { orbitRender } = orbitHookshotConfig;
+  const frame = evaluateStateOrbitFrame(player, state);
 
   const a = frame.sliceAxisA;
   const b = frame.sliceAxisB;
@@ -844,34 +792,23 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
       ? orbitRender.warnParticleId
       : orbitRender.ringParticleId;
 
+  const spawnRingPoint = (rx: number, ry: number, phi: number): void => {
+    const cosP = Math.cos(phi);
+    const sinP = Math.sin(phi);
+    const pos: Vector3 = {
+      x: center.x + u.x * rx * cosP + v.x * ry * sinP,
+      y: center.y + u.y * rx * cosP + v.y * ry * sinP,
+      z: center.z + u.z * rx * cosP + v.z * ry * sinP,
+    };
+    try {
+      dim.spawnParticle(particleId, pos);
+    } catch {}
+  };
+
   for (let i = 0; i < numPoints; i++) {
-    const relTheta = (i / numPoints) * 2 * Math.PI;
-
-    // 内周リング
-    const innerPhi = frame.phaseAngle + relTheta;
-    const cosIn = Math.cos(innerPhi);
-    const sinIn = Math.sin(innerPhi);
-    const innerPos: Vector3 = {
-      x: center.x + u.x * innerA * cosIn + v.x * innerB * sinIn,
-      y: center.y + u.y * innerA * cosIn + v.y * innerB * sinIn,
-      z: center.z + u.z * innerA * cosIn + v.z * innerB * sinIn,
-    };
-    try {
-      dim.spawnParticle(particleId, innerPos);
-    } catch {}
-
-    // 外周リング（半ステップずらした千鳥配置）
-    const outerPhi = innerPhi + halfStep;
-    const cosOut = Math.cos(outerPhi);
-    const sinOut = Math.sin(outerPhi);
-    const outerPos: Vector3 = {
-      x: center.x + u.x * outerA * cosOut + v.x * outerB * sinOut,
-      y: center.y + u.y * outerA * cosOut + v.y * outerB * sinOut,
-      z: center.z + u.z * outerA * cosOut + v.z * outerB * sinOut,
-    };
-    try {
-      dim.spawnParticle(particleId, outerPos);
-    } catch {}
+    const innerPhi = frame.phaseAngle + (i / numPoints) * 2 * Math.PI;
+    spawnRingPoint(innerA, innerB, innerPhi);
+    spawnRingPoint(outerA, outerB, innerPhi + halfStep);
   }
 
   // アンカー中心から輪切り円周上のランダムな点へ向かう風ビームパーティクル
@@ -934,20 +871,7 @@ export function formatOrbitHudText(
   _distance: number,
 ): string {
   const { physics } = orbitHookshotConfig;
-  const frame = evaluateOrbitFrame(
-    player.location,
-    state.anchor,
-    state.orbitNormal,
-    state.ellipseAxisA,
-    state.ellipseAxisB,
-    state.semiMajorAxis,
-    state.semiMinorAxis,
-    state.latitudeAngle,
-    state.lastPlaneRadialDir,
-    state.orbitSpeed,
-    physics.detachCentrifugalThreshold,
-    physics.minRadius,
-  );
+  const frame = evaluateStateOrbitFrame(player, state);
 
   const radiusStr = frame.idealRadius.toFixed(1);
   const ratioStr = formatEllipseRatio(

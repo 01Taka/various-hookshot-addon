@@ -17,7 +17,6 @@ export const orbitHookshotConfig: Omit<
   | "isReelBlocked"
   | "customApplyLengthDelta"
   | "onTick"
-  | "shouldDetach"
   | "render"
   | "formatHudText"
 > = {
@@ -100,7 +99,6 @@ export const orbitHookshotConfig: Omit<
     hitSoundId: "mob.breeze.jump",
     missSoundId: "mob.breeze.deflect",
     snapSoundId: "wind_charge.burst",
-    lagStartSoundId: "mob.breeze.inhale",
     centrifugalDetachSoundId: "wind_charge.burst",
     sagDetachSoundId: "mob.breeze.land",
     collisionBounceSoundId: "mob.breeze.deflect",

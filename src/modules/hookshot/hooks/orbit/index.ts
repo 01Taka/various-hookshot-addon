@@ -9,7 +9,6 @@ import {
   onOrbitTick,
   onOrbitToggleWhileActive,
   renderOrbitRing,
-  shouldOrbitDetach,
 } from "./runtime";
 import { OrbitHookshotDefinition } from "./type";
 
@@ -20,7 +19,7 @@ export { initOrbitHookshotTracking } from "./runtime";
 
 /**
  * 風（minecraft:wind_charge）と焚き火（minecraft:campfire）を使用した
- * 短射程・ワンショット・コミット型公転フックショットの定義
+ * 楕円・球面軌道公転フックショットの定義
  */
 export const orbitHookshotDefinition: OrbitHookshotDefinition = {
   ...orbitHookshotConfig,
@@ -33,8 +32,6 @@ export const orbitHookshotDefinition: OrbitHookshotDefinition = {
   customApplyLengthDelta: (player, state, mode, delta) =>
     customApplyOrbitLengthDelta(player, state, mode, delta),
   onTick: (player, state, info, ctx) => onOrbitTick(player, state, info, ctx),
-  shouldDetach: (player, state, distance) =>
-    shouldOrbitDetach(player, state, distance),
   calculateImpulse: (player, state) => calculateOrbitImpulse(player, state),
   render: (player, state) => renderOrbitRing(player, state),
   formatHudText: (player, state, distance) =>

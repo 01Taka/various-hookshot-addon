@@ -85,7 +85,6 @@ export interface OrbitSoundConfig {
   hitSoundId: string;
   missSoundId: string;
   snapSoundId: string;
-  lagStartSoundId: string;
   centrifugalDetachSoundId: string;
   sagDetachSoundId: string;
   collisionBounceSoundId: string;
