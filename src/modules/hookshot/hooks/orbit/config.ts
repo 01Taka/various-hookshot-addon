@@ -90,6 +90,10 @@ export const orbitHookshotConfig: Omit<
     maxPointSpacing: 4.5,
     spacingRadiusFactor: 0.14,
     aheadArcRadians: Math.PI * 0.45,
+    windBeamCount: 3,
+    windBeamCycleTicks: 10,
+    windBeamTrailPoints: 3,
+    windBeamTrailStep: 0.07,
   },
   sounds: {
     hitSoundId: "mob.breeze.jump",

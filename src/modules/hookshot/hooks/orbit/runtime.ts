@@ -765,6 +765,44 @@ export function renderOrbitRing(player: Player, state: OrbitHookshotState): void
       dim.spawnParticle(particleId, pos);
     } catch {}
   }
+
+  // 2番: アンカーから楕円周へ向かって定期的に飛ぶ風ビーム（内側からの風の表現）
+  const beamProgress =
+    ((system.currentTick % orbitRender.windBeamCycleTicks) + 1) /
+    orbitRender.windBeamCycleTicks;
+  const beamHeadParticle = isDanger
+    ? orbitRender.dangerParticleId
+    : isWarn
+      ? orbitRender.warnParticleId
+      : orbitRender.aheadParticleId;
+  const beamTailParticle = isDanger
+    ? orbitRender.warnParticleId
+    : orbitRender.ringParticleId;
+
+  for (let bIdx = 0; bIdx < orbitRender.windBeamCount; bIdx++) {
+    const phi =
+      frame.phaseAngle + (bIdx / orbitRender.windBeamCount) * 2 * Math.PI;
+    const edgeOffset = {
+      x: u.x * a * Math.cos(phi) + v.x * b * Math.sin(phi),
+      y: u.y * a * Math.cos(phi) + v.y * b * Math.sin(phi),
+      z: u.z * a * Math.cos(phi) + v.z * b * Math.sin(phi),
+    };
+
+    for (let tIdx = 0; tIdx < orbitRender.windBeamTrailPoints; tIdx++) {
+      const frac = beamProgress - tIdx * orbitRender.windBeamTrailStep;
+      if (frac <= 0.05 || frac > 1.0) continue;
+
+      const pos: Vector3 = {
+        x: state.anchor.x + edgeOffset.x * frac,
+        y: state.anchor.y + edgeOffset.y * frac,
+        z: state.anchor.z + edgeOffset.z * frac,
+      };
+      const pid = tIdx === 0 ? beamHeadParticle : beamTailParticle;
+      try {
+        dim.spawnParticle(pid, pos);
+      } catch {}
+    }
+  }
 }
 
 function gcd(x: number, y: number): number {

@@ -74,6 +74,10 @@ export interface OrbitRenderConfig {
   maxPointSpacing: number;
   spacingRadiusFactor: number;
   aheadArcRadians: number;
+  windBeamCount: number;
+  windBeamCycleTicks: number;
+  windBeamTrailPoints: number;
+  windBeamTrailStep: number;
 }
 
 export interface OrbitSoundConfig {
