@@ -94,9 +94,9 @@ export function initCycloneHookshotTracking(): void {
 }
 
 /**
- * 解除直前に呼ばれ、手動解除（アイテム再使用）かつ十分な旋回速度があれば
+ * 解除直前に呼ばれ、旋回フェーズ中の手動解除（アイテム再使用）かつ十分な旋回速度があれば
  * 旋回速度に比例した「風の余韻」を付与します（接線スリング）。
- * カットオフ・風柱離脱・支点破壊（overrideSoundId 付き）や持ち替えでは付与しません。
+ * 遠心力による飛び出し・風柱離脱・支点破壊（overrideSoundId 付き）や持ち替えでは付与しません。
  */
 export function onCycloneBeforeDetach(
   player: Player,
@@ -108,6 +108,8 @@ export function onCycloneBeforeDetach(
   if (options?.overrideSoundId) return;
   if (player.selectedSlotIndex !== state.slotIndex) return;
   if (player.dimension.id !== state.anchor.dimensionId) return;
+  // 大砲フェーズの手動解除は法線方向の勢いのまま飛ぶだけ（余韻なし）
+  if (state.phase !== "swirl") return;
 
   const frame = evaluateCycloneFrame(
     player.location,
@@ -115,12 +117,11 @@ export function onCycloneBeforeDetach(
     state.axisNormal,
     state.spinSign,
     state.lastPerpDir,
-    physics,
   );
   const swirl = Math.abs(
     Vector3Utils.dot(player.getVelocity(), frame.tangentDir),
   );
-  const ratio = Math.min(1, swirl / physics.maxSwirlSpeedCap);
+  const ratio = Math.min(1, swirl / physics.slingRefSpeed);
   if (ratio < physics.slingMinSwirlRatio) return;
 
   const strength =

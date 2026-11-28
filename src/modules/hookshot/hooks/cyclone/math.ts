@@ -4,23 +4,25 @@ import { EPSILON } from "../../constants";
 import { CyclonePhysicsConfig } from "./type";
 
 export interface CycloneFrame {
+  /** アンカーから見た法線方向距離 */
   axialDist: number;
+  /** 中心軸からの垂直距離（実際の回転半径） */
   perpDist: number;
   radialDir: Vector3;
   tangentDir: Vector3;
-  angleRad: number;
-  /** 角度による減衰係数 (1.0 -> 0.0) */
-  angleFactor: number;
-  /** 風柱の高さ（法線方向距離）による減衰係数 (1.0 -> 0.0) */
+}
+
+export interface CycloneColumn {
+  /** 風柱が全力で働く法線方向距離 */
+  fullHeight: number;
+  /** 風柱の上限となる法線方向距離 */
+  maxHeight: number;
+  /** 現在位置での風柱の減衰係数 (1.0 -> 0.0) */
   heightFactor: number;
-  /** 実際に風へ掛かる総合減衰係数 (angleFactor * heightFactor) */
-  windFactor: number;
-  /** カットオフ角を超えて渦の外縁から外れた */
-  isCutoff: boolean;
-  /** 風柱の上限高度を超えた */
-  isAboveColumn: boolean;
-  /** 風柱の減衰帯（全力高度〜上限高度）にいる */
-  isInColumnFade: boolean;
+  /** 上限高度を超えた */
+  isAbove: boolean;
+  /** 減衰帯（全力高度〜上限高度）にいる */
+  isInFade: boolean;
 }
 
 /**
@@ -57,39 +59,7 @@ export function resolveCycloneSpinSign(
 }
 
 /**
- * 中心軸からの角度 theta に応じた風の減衰係数 (1.0 -> 0.0) を計算します。
- */
-export function calculateCycloneWindFactor(
-  angleRad: number,
-  startAngleRad: number,
-  cutoffAngleRad: number,
-): number {
-  if (angleRad <= startAngleRad) return 1.0;
-  if (angleRad >= cutoffAngleRad) return 0.0;
-  const t =
-    (angleRad - startAngleRad) / Math.max(EPSILON, cutoffAngleRad - startAngleRad);
-  const remain = 1 - t;
-  return remain * remain;
-}
-
-/**
- * 風柱の法線方向距離に応じた減衰係数 (1.0 -> 0.0) を計算します。
- * 全力高度までは 1.0、そこから上限高度に向けて二次カーブで 0.0 へ落ちます。
- */
-export function calculateCycloneHeightFactor(
-  axialDist: number,
-  fullHeight: number,
-  maxHeight: number,
-): number {
-  if (axialDist <= fullHeight) return 1.0;
-  if (axialDist >= maxHeight) return 0.0;
-  const t = (axialDist - fullHeight) / Math.max(EPSILON, maxHeight - fullHeight);
-  const remain = 1 - t;
-  return remain * remain;
-}
-
-/**
- * 現在のプレイヤー位置と中心軸 N から、軸方向距離・垂直距離・角度・風の減衰係数を評価します。
+ * 現在のプレイヤー位置と中心軸 N から、法線方向距離・回転半径・動径/接線方向を評価します。
  */
 export function evaluateCycloneFrame(
   playerPos: Vector3,
@@ -97,7 +67,6 @@ export function evaluateCycloneFrame(
   axisNormal: Vector3,
   spinSign: number,
   lastPerpDir: Vector3,
-  physics: CyclonePhysicsConfig,
 ): CycloneFrame {
   const rel = Vector3Utils.subtract(playerPos, anchor);
   const axialDist = Vector3Utils.dot(rel, axisNormal);
@@ -119,197 +88,227 @@ export function evaluateCycloneFrame(
       ? Vector3Utils.scale(rawTangent, spinSign / tangentMag)
       : getFallbackPerpDir(axisNormal);
 
-  const angleRad = Math.atan2(perpDist, axialDist);
-  const isCutoff = angleRad >= physics.cutoffAngleRad;
-  const angleFactor = calculateCycloneWindFactor(
-    angleRad,
-    physics.attenuationStartAngleRad,
-    physics.cutoffAngleRad,
+  return { axialDist, perpDist, radialDir, tangentDir };
+}
+
+/**
+ * 目標半径から半径スケール（基本半径 / 目標半径 のべき）を計算します。
+ * 絞るほど大きくなり、風柱の高さ・法線方向の加速度・最高速度に掛かります。
+ */
+export function calculateRadiusScale(
+  targetRadius: number,
+  physics: CyclonePhysicsConfig,
+): number {
+  const raw = Math.pow(
+    physics.baseRadius / Math.max(EPSILON, targetRadius),
+    physics.radiusScaleExponent,
   );
+  return Math.max(physics.minRadiusScale, Math.min(physics.maxRadiusScale, raw));
+}
+
+/**
+ * 風柱の法線方向距離に応じた減衰係数 (1.0 -> 0.0) を計算します。
+ * 全力高度までは 1.0、そこから上限高度に向けて二次カーブで 0.0 へ落ちます。
+ */
+export function calculateCycloneHeightFactor(
+  axialDist: number,
+  fullHeight: number,
+  maxHeight: number,
+): number {
+  if (axialDist <= fullHeight) return 1.0;
+  if (axialDist >= maxHeight) return 0.0;
+  const t = (axialDist - fullHeight) / Math.max(EPSILON, maxHeight - fullHeight);
+  const remain = 1 - t;
+  return remain * remain;
+}
+
+/**
+ * 半径スケールで伸びた風柱と、現在位置での減衰状態を評価します。
+ */
+export function evaluateCycloneColumn(
+  axialDist: number,
+  radiusScale: number,
+  physics: CyclonePhysicsConfig,
+): CycloneColumn {
+  const fullHeight = physics.columnFullHeight * radiusScale;
+  const maxHeight = physics.columnMaxHeight * radiusScale;
   const heightFactor = calculateCycloneHeightFactor(
     axialDist,
-    physics.columnFullHeight,
-    physics.columnMaxHeight,
+    fullHeight,
+    maxHeight,
   );
-  const isAboveColumn = axialDist >= physics.columnMaxHeight;
-  const isInColumnFade = !isAboveColumn && axialDist > physics.columnFullHeight;
-  const windFactor = angleFactor * heightFactor;
+  const isAbove = axialDist >= maxHeight;
+  const isInFade = !isAbove && axialDist > fullHeight;
+  return { fullHeight, maxHeight, heightFactor, isAbove, isInFade };
+}
 
-  return {
-    axialDist,
+/**
+ * 角運動量と現在の回転半径から、接線速度と遠心加速度を計算します。
+ */
+export function calculateSwirlKinematics(
+  angularMomentum: number,
+  perpDist: number,
+  physics: CyclonePhysicsConfig,
+): { swirlSpeed: number; centrifugalAccel: number } {
+  const r = Math.max(physics.minCalcRadius, perpDist);
+  const swirlSpeed = angularMomentum / r;
+  return { swirlSpeed, centrifugalAccel: (swirlSpeed * swirlSpeed) / r };
+}
+
+/**
+ * 限界までの近さ（遠心加速度 / 保持力）を計算します。
+ * 現在の半径に加え、先読み半径（絞っている間は目の半径、それ以外は目標半径）での値も見て、
+ * 大きい方を返します。絞り切る前に「このエネルギーでは目まで持たない」ことが分かるようにするためです。
+ */
+export function calculateCycloneLimitRatio(
+  angularMomentum: number,
+  perpDist: number,
+  targetRadius: number,
+  isNarrowing: boolean,
+  grip: number,
+  physics: CyclonePhysicsConfig,
+): number {
+  const current = calculateSwirlKinematics(
+    angularMomentum,
     perpDist,
-    radialDir,
-    tangentDir,
-    angleRad,
-    angleFactor,
-    heightFactor,
-    windFactor,
-    isCutoff,
-    isAboveColumn,
-    isInColumnFade,
-  };
+    physics,
+  ).centrifugalAccel;
+  const ahead = calculateSwirlKinematics(
+    angularMomentum,
+    isNarrowing
+      ? physics.eyeRadius
+      : Math.max(targetRadius, physics.eyeRadius),
+    physics,
+  ).centrifugalAccel;
+  return Math.max(current, ahead) / Math.max(EPSILON, grip);
 }
 
 /**
- * ブレーキの浮力係数 (1.0 -> 0.0) を計算します。
- * 一定時間は全力で浮き、その後時間切れに向けて弱まり、渦の外縁（風が弱い所）でも弱まります。
+ * 段階A（旋回フェーズ）の1tick分のインパルスを計算します。
+ * - 接線: 角運動量で決まる接線速度へ合わせる
+ * - 半径: 目標半径へバネで引き寄せる（遠心力による飛び出しは別途しきい値で判定）
+ * - 法線: 風の基本推進＋接線速度比例の推進へ加速（半径スケール倍）
+ * いずれも風柱の減衰係数で弱まり、重力は打ち消さない。
  */
-export function calculateCycloneHoverSupport(
-  brakeTicks: number,
-  windFactor: number,
-  physics: CyclonePhysicsConfig,
-): number {
-  let timeSupport = 1.0;
-  if (brakeTicks >= physics.hoverMaxTicks) {
-    timeSupport = 0.0;
-  } else if (brakeTicks > physics.hoverHoldTicks) {
-    timeSupport =
-      1 -
-      (brakeTicks - physics.hoverHoldTicks) /
-        Math.max(EPSILON, physics.hoverMaxTicks - physics.hoverHoldTicks);
-  }
-  const windSupport = Math.min(
-    1,
-    windFactor / Math.max(EPSILON, physics.hoverWindThreshold),
-  );
-  return timeSupport * windSupport;
-}
-
-/**
- * 渦の目の強さ (0.0 -> 1.0) を計算します。
- * 角度が目の外壁より内側に入るほど強くなり、さらに Jump で向心力をデフォルトより
- * 上げている割合に比例します（無入力では目は開かない）。
- */
-export function calculateCycloneEyeFactor(
-  angleRad: number,
-  centripetalForce: number,
-  physics: CyclonePhysicsConfig,
-): number {
-  if (angleRad >= physics.eyeOuterAngleRad) return 0.0;
-  const angleT =
-    angleRad <= physics.eyeCoreAngleRad
-      ? 1.0
-      : (physics.eyeOuterAngleRad - angleRad) /
-        Math.max(EPSILON, physics.eyeOuterAngleRad - physics.eyeCoreAngleRad);
-  const jumpT = Math.max(
-    0,
-    Math.min(
-      1,
-      (centripetalForce - physics.defaultCentripetal) /
-        Math.max(EPSILON, physics.maxCentripetal - physics.defaultCentripetal),
-    ),
-  );
-  return angleT * jumpT;
-}
-
-/**
- * 加速度＋最高速度モデルに基づき、1 tick 分の風の推進インパルス（重力は打ち消さない）を計算します。
- */
-export function calculateCycloneWindImpulseWithAxis(
+export function calculateCycloneSwirlImpulse(
   velocity: Vector3,
   axisNormal: Vector3,
   frame: CycloneFrame,
-  centripetalForce: number,
+  angularMomentum: number,
+  targetRadius: number,
+  radiusScale: number,
+  heightFactor: number,
   physics: CyclonePhysicsConfig,
-  brake?: { brakeTicks: number },
 ): Vector3 {
-  if (frame.isCutoff || frame.isAboveColumn || frame.windFactor <= EPSILON) {
-    return { x: 0, y: 0, z: 0 };
-  }
+  if (heightFactor <= EPSILON) return { x: 0, y: 0, z: 0 };
 
-  const effectiveAngle = Math.max(physics.minAngleGuardRad, frame.angleRad);
-  const invAngle = 1 / effectiveAngle;
-
-  // 3.5 渦の目: 旋回を法線方向の推進へ変換する（ブレーキ中は開かない）
-  const eye = brake
-    ? 0
-    : calculateCycloneEyeFactor(frame.angleRad, centripetalForce, physics);
-  // 風が弱い所ほど「風に対する空気抵抗」も弱く、勢いが残る
-  const excessDecay = physics.excessSpeedDecay * frame.windFactor;
-
-  // 3.1 旋回（角速度・接線方向）の最高速度と加速度
-  // 4.3 ブレーキ中は旋回の最高速度を絞り、超過分は減衰で馴染ませる
-  const swirlScale = brake
-    ? physics.brakeSwirlScale
-    : 1.0 - physics.eyeSwirlConversion * eye;
-  const maxSwirlSpeed =
-    swirlScale *
-    frame.windFactor *
-    Math.min(physics.maxSwirlSpeedCap, physics.swirlMaxSpeedGain * invAngle);
-  const swirlAccel =
-    frame.windFactor *
-    Math.min(physics.maxSwirlAccelCap, physics.swirlAccelGain * invAngle);
+  const { swirlSpeed } = calculateSwirlKinematics(
+    angularMomentum,
+    frame.perpDist,
+    physics,
+  );
 
   const vSwirl = Vector3Utils.dot(velocity, frame.tangentDir);
-  const nextSwirl =
-    vSwirl < maxSwirlSpeed
-      ? Math.min(maxSwirlSpeed, vSwirl + swirlAccel)
-      : maxSwirlSpeed + (vSwirl - maxSwirlSpeed) * (1 - excessDecay);
+  const nextSwirl = vSwirl + (swirlSpeed - vSwirl) * heightFactor;
 
-  // 3.1 法線方向（上昇・推進）の最高速度と加速度（現在の旋回速度に比例）
-  //     渦の目では、削った旋回の勢いの代わりに上限・加速度が目の値へ近づく
-  const refSwirl = Math.max(0, nextSwirl);
-  const baseMaxAxial = Math.min(
-    physics.maxAxialSpeedCap,
-    refSwirl * physics.axialMaxSpeedRatio,
+  const vRadial = Vector3Utils.dot(velocity, frame.radialDir);
+  const springRadial = Math.max(
+    -physics.maxRadialSpeed,
+    Math.min(
+      physics.maxRadialSpeed,
+      (targetRadius - frame.perpDist) * physics.radiusSpring,
+    ),
   );
-  const baseAxialAccel = Math.min(
-    physics.maxAxialAccelCap,
-    refSwirl * physics.axialAccelRatio,
-  );
+  // 1tick分の接線移動は半径を外側へ押し広げる（離散ステップのドリフト）ため、
+  // 移動後の半径がバネの目標どおりになる半径方向速度を逆算する
+  const goalRadius = Math.max(0, frame.perpDist + springRadial);
+  const radialForGoal =
+    Math.sqrt(Math.max(0, goalRadius * goalRadius - nextSwirl * nextSwirl)) -
+    frame.perpDist;
+  const nextRadial = vRadial + (radialForGoal - vRadial) * heightFactor;
+
+  // 半径スケールは旋回（エネルギー）由来の推進にだけ掛かる。
+  // 絞るだけでは速くならず、エネルギーを持ち込んだ分だけ強く押し上げる
   const maxAxialSpeed =
-    frame.windFactor *
-    (baseMaxAxial + (physics.eyeAxialSpeedCap - baseMaxAxial) * eye);
-  const axialAccel =
-    frame.windFactor *
-    (baseAxialAccel + (physics.eyeAxialAccelCap - baseAxialAccel) * eye);
+    heightFactor *
+    Math.min(
+      physics.axialSpeedCap * radiusScale,
+      physics.axialBaseSpeed +
+        radiusScale * Math.abs(swirlSpeed) * physics.axialSpeedRatio,
+    );
+  const axialAccel = heightFactor * radiusScale * physics.axialAccel;
+  const excessDecay = physics.excessSpeedDecay * heightFactor;
 
   const vAxial = Vector3Utils.dot(velocity, axisNormal);
-  let nextAxial: number;
-  if (brake) {
-    // 4.3 ブレーキ: 法線方向速度を 0 へ減衰させつつ、軸方向の重力成分を浮力で打ち消す
-    //     （浮力は時間切れ・渦の外縁で弱まり、尽きると沈み始める）
-    const hover = calculateCycloneHoverSupport(
-      brake.brakeTicks,
-      frame.windFactor,
-      physics,
-    );
-    const gravityComp = physics.gravityPerTick * axisNormal.y * hover;
-    nextAxial = vAxial * (1 - physics.brakeAxialDecay) + gravityComp;
-  } else {
-    nextAxial =
-      vAxial < maxAxialSpeed
-        ? Math.min(maxAxialSpeed, vAxial + axialAccel)
-        : maxAxialSpeed +
-          (vAxial - maxAxialSpeed) * (1 - excessDecay);
-  }
+  const nextAxial =
+    vAxial < maxAxialSpeed
+      ? Math.min(maxAxialSpeed, vAxial + axialAccel)
+      : maxAxialSpeed + (vAxial - maxAxialSpeed) * (1 - excessDecay);
 
-  // 4.1 向心力 vs 遠心力（急激な角度縮小による遠心力増大で外向きに吹っ飛ぶ）
-  const vRadial = Vector3Utils.dot(velocity, frame.radialDir);
-  const centrifugalAccel =
-    (refSwirl * refSwirl) /
-    Math.max(frame.perpDist, physics.minCentrifugalRadius);
-  const netRadialAccel =
-    frame.windFactor * (centrifugalAccel - centripetalForce);
-  // 半径方向速度は風の中で減衰させ、際限なく蓄積して暴れないようにする
-  const nextRadial =
-    (vRadial + netRadialAccel) * (1 - physics.radialDamping * frame.windFactor);
-
-  const targetVel: Vector3 = {
-    x:
-      frame.tangentDir.x * nextSwirl +
-      axisNormal.x * nextAxial +
-      frame.radialDir.x * nextRadial,
-    y:
-      frame.tangentDir.y * nextSwirl +
-      axisNormal.y * nextAxial +
-      frame.radialDir.y * nextRadial,
-    z:
-      frame.tangentDir.z * nextSwirl +
-      axisNormal.z * nextAxial +
-      frame.radialDir.z * nextRadial,
-  };
-
-  // 重力成分は打ち消さず、速度差分だけをインパルスとして加算する
+  const targetVel = composeVelocity(
+    frame,
+    axisNormal,
+    nextSwirl,
+    nextRadial,
+    nextAxial,
+  );
   return Vector3Utils.subtract(targetVel, velocity);
+}
+
+/**
+ * 段階B（大砲フェーズ）の1tick分のインパルスを計算します。
+ * 確定直後の1tickは現在の速さをすべて法線方向へ変換し、以降は風柱の中で法線方向へ加速します。
+ * 最高速度は確定時の速さに比例する（目まで持ち込んだエネルギーが大きいほど速い）。
+ * 横方向の速度は打ち消し、軸と平行に飛ばします。
+ */
+export function calculateCycloneCannonImpulse(
+  velocity: Vector3,
+  axisNormal: Vector3,
+  isFireTick: boolean,
+  entrySpeed: number,
+  radiusScale: number,
+  heightFactor: number,
+  physics: CyclonePhysicsConfig,
+): Vector3 {
+  const vAxial = Vector3Utils.dot(velocity, axisNormal);
+  const maxSpeed = Math.min(
+    physics.cannonSpeedCap,
+    entrySpeed * physics.cannonSpeedMultiplier,
+  );
+  let nextAxial: number;
+  if (isFireTick) {
+    nextAxial = Math.min(maxSpeed, Math.max(vAxial, entrySpeed));
+  } else if (heightFactor > EPSILON) {
+    nextAxial = Math.min(
+      Math.max(maxSpeed, vAxial),
+      vAxial + physics.cannonAccel * radiusScale * heightFactor,
+    );
+  } else {
+    return { x: 0, y: 0, z: 0 };
+  }
+  const targetVel = Vector3Utils.scale(axisNormal, nextAxial);
+  return Vector3Utils.subtract(targetVel, velocity);
+}
+
+function composeVelocity(
+  frame: CycloneFrame,
+  axisNormal: Vector3,
+  swirl: number,
+  radial: number,
+  axial: number,
+): Vector3 {
+  return {
+    x:
+      frame.tangentDir.x * swirl +
+      frame.radialDir.x * radial +
+      axisNormal.x * axial,
+    y:
+      frame.tangentDir.y * swirl +
+      frame.radialDir.y * radial +
+      axisNormal.y * axial,
+    z:
+      frame.tangentDir.z * swirl +
+      frame.radialDir.z * radial +
+      axisNormal.z * axial,
+  };
 }
