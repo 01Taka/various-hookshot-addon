@@ -504,6 +504,15 @@ function reverseOrbitDirection(
   ctx.playSound(player, sounds.collisionBounceSoundId, 1.1);
 }
 
+function applySlowFallingSafety(player: Player): void {
+  try {
+    player.addEffect("slow_falling", 2, {
+      amplifier: 0,
+      showParticles: false,
+    });
+  } catch {}
+}
+
 function hasForwardBlockCollision(
   player: Player,
   tangentDir: Vector3,
@@ -518,30 +527,44 @@ function hasForwardBlockCollision(
       physics.collisionLookaheadMinDist,
       localSpeed * physics.collisionLookaheadSpeedScale,
     ) + (isDescending ? downwardAmount * physics.collisionDownwardExtraDist : 0);
+  const safetyLookaheadDist = isDescending
+    ? Math.max(lookaheadDist, localSpeed * 2.2)
+    : lookaheadDist;
 
   const rayOffsetsY = [0.25, 1.55];
   for (const offsetY of rayOffsetsY) {
     try {
-      const hit = player.dimension.getBlockFromRay(
-        {
-          x: player.location.x,
-          y: player.location.y + offsetY,
-          z: player.location.z,
-        },
-        tangentDir,
-        {
-          maxDistance: lookaheadDist,
-          includeLiquidBlocks: false,
-          includePassableBlocks: false,
-        },
-      );
-      if (hit) return true;
+      const origin: Vector3 = {
+        x: player.location.x,
+        y: player.location.y + offsetY,
+        z: player.location.z,
+      };
+      const hit = player.dimension.getBlockFromRay(origin, tangentDir, {
+        maxDistance: safetyLookaheadDist,
+        includeLiquidBlocks: false,
+        includePassableBlocks: false,
+      });
+      if (hit) {
+        if (isDescending) {
+          applySlowFallingSafety(player);
+        }
+        const approxDist = Vector3Utils.distance(origin, {
+          x: hit.block.x + 0.5,
+          y: hit.block.y + 0.5,
+          z: hit.block.z + 0.5,
+        });
+        if (approxDist <= lookaheadDist + 0.75) {
+          return true;
+        }
+      }
     } catch {}
   }
 
-  // 下り軌道時は足元直下も短距離で先読みし、着地（落下ダメージ）前に折り返す
+  // 下り軌道時は足元直下も 2 ticks 先まで先読みし、低速落下付与＋1 tick 距離で折り返す
   if (isDescending) {
     try {
+      const reflectGroundDist = 0.8 + downwardAmount * 1.2;
+      const safetyGroundDist = 1.2 + downwardAmount * 2.4;
       const groundHit = player.dimension.getBlockFromRay(
         {
           x: player.location.x,
@@ -550,12 +573,18 @@ function hasForwardBlockCollision(
         },
         { x: 0, y: -1, z: 0 },
         {
-          maxDistance: 0.8 + downwardAmount * 1.2,
+          maxDistance: safetyGroundDist,
           includeLiquidBlocks: false,
           includePassableBlocks: false,
         },
       );
-      if (groundHit) return true;
+      if (groundHit) {
+        applySlowFallingSafety(player);
+        const gap = player.location.y - (groundHit.block.y + 1);
+        if (gap <= reflectGroundDist) {
+          return true;
+        }
+      }
     } catch {}
   }
 
