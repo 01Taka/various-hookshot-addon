@@ -30,12 +30,16 @@ export interface CyclonePhysicsConfig {
   autoLiftHeight: number;
 
   // ---- 閾値・目 ----
-  /** 閾値速度（目の範囲の外でこれを超えると吹き飛ぶ） */
+  /** 閾値速度（保持点より外でこれを超えると吹き飛ぶ） */
   critSpeed: number;
-  /** 目の範囲の下限 */
-  eyeMinRadius: number;
-  /** 目の範囲 = max(下限, 初期半径 × この比率) */
+  /** 保持点 = max(目 + 余白, 初期半径 × この比率)。ここより内側では回転速度が上がらない */
+  holdRatio: number;
+  /** 保持点と目の間の最小の余白 */
+  holdEyeMargin: number;
+  /** 目 = clamp(初期半径 × 比率, 下限, 上限)。ここに入った瞬間に大砲化 */
   eyeRatio: number;
+  eyeMinRadius: number;
+  eyeMaxRadius: number;
   /** Jump で絞れる最小半径 */
   minRadius: number;
   /** 目に入ったとみなす、回転半径の目の範囲に対する許容倍率 */
@@ -53,13 +57,11 @@ export interface CyclonePhysicsConfig {
   /** バネによる半径方向速度の上限 */
   maxRadialSpeed: number;
 
-  // ---- Shift（ブレーキ） ----
-  /** Shift 押下中、ブレーキ係数を毎tick下げる量 */
-  brakeRate: number;
-  /** ブレーキ係数の下限 */
-  brakeMin: number;
-  /** Shift を離している間、ブレーキ係数を毎tick戻す量 */
-  brakeRecoverRate: number;
+  // ---- 接続直後の下向き速度 ----
+  /** 接続した瞬間に一度で打ち消せる、底へ向かう速度の上限 */
+  downCancelMax: number;
+  /** 台風の底（軸方向距離 0）よりこれ以上後ろへ抜けたら強制解除 */
+  bottomBreachDepth: number;
 
   // ---- 回転の表現 ----
   /** 実際に動かす回転速度 = min(内部速度, これ × 半径)（rad/tick） */
@@ -78,13 +80,13 @@ export interface CyclonePhysicsConfig {
   sizeMaxFactor: number;
   /** 軸方向の勢いが発射速度のこの割合を下回ったら回転を弱め始め、頂点で 0 にする */
   cannonSpinHoldRatio: number;
-  /** 風柱の高さを超えてから回転を 0 にするまでの距離 */
-  spinBrakeDistance: number;
+  /** 大砲の軸方向の勢いがこれ以下になったら放り出す（頂点・失速） */
+  cannonStallSpeed: number;
 
   // ---- 高さ ----
-  /** 風柱の基本の高さ */
-  columnBaseHeight: number;
-  /** 初期半径に掛けて風柱の高さの下限にする係数（巨大台風ほど高い） */
+  /** 台風の高さ（Jump で上昇できる上限）の下限 */
+  columnMinHeight: number;
+  /** 台風の高さ = max(下限, 初期半径 × この係数) */
   columnRadiusRatio: number;
   /** 目標高度との差に掛けて目標の上昇速度にするバネ係数 */
   heightSpring: number;
@@ -147,7 +149,7 @@ export interface CycloneRenderConfig {
   funnelFlowSpeed: number;
   /** リングの半径を目標半径に対して広げる割合 */
   vortexTopFlare: number;
-  /** 旋回中は目標高度、大砲中は回転のブレーキ開始高度に描画するリングのパーティクルID */
+  /** 旋回中は目標高度、大砲中は台風の高さに描画するリングのパーティクルID */
   columnTopParticleId: string;
 }
 
@@ -158,6 +160,8 @@ export interface CycloneSoundConfig {
   flingSoundId: string;
   /** 壁にエネルギーを奪われ尽くして解除された時のSE */
   wallDrainSoundId: string;
+  /** 台風の底より後ろへ抜けて解除された時のSE */
+  bottomBreachSoundId: string;
   blockBrokenSoundId: string;
   whirlSoundId: string;
   /** 風切りSEの再生間隔（余裕がある時 → 閾値ぎりぎりの時） */
@@ -173,8 +177,6 @@ export interface CycloneSoundConfig {
   cannonFireSoundId: string;
   /** 大砲が頂点で放り出された時のSE */
   cannonStallSoundId: string;
-  /** 大砲が風柱の上端を越えて自由飛行へ移った時のSE */
-  cannonExitSoundId: string;
   /** 風の余韻付きで手動解除（スリング）した時のSE */
   slingReleaseSoundId: string;
 }
@@ -195,10 +197,10 @@ export interface CycloneHookshotState
   initialRadius: number;
   /** 帰着半径（自動で縮めた後の半径。Jump を離すとここへ戻る） */
   homeRadius: number;
-  /** 基準の角運動量（刺した時に決まり、壁で減る） */
-  baseMomentum: number;
-  /** ブレーキ係数（Shift で下がり、離すと 1 へ戻る） */
-  brakeFactor: number;
+  /** 角運動量（刺した時に決まる。絞ると回転速度 = L / 半径 が上がる） */
+  angularMomentum: number;
+  /** 保持中の回転速度（Shift 押下中・保持区間の中。0 なら保持していない） */
+  holdSpeed: number;
   /** 目標回転半径 */
   targetRadius: number;
   /** 目標高度（軸方向距離） */

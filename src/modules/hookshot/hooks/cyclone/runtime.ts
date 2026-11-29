@@ -8,12 +8,12 @@ import {
 import { AnchorPosition, HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import {
-  calculateAppliedSwirl,
   calculateColumnHeight,
   calculateCycloneLimitRatio,
   calculateCycloneStateImpulse,
-  calculateEffectiveMomentum,
+  calculateCurrentSpeed,
   calculateEyeRadius,
+  calculateHoldRadius,
   computeCycloneAxis,
   createCycloneDynamics,
   CycloneFrame,
@@ -170,8 +170,8 @@ function handleCycloneEvent(
     case "wallDrain":
       ctx.unhook(player, { overrideSoundId: sounds.wallDrainSoundId });
       return true;
-    case "cannonExit":
-      ctx.unhook(player, { overrideSoundId: sounds.cannonExitSoundId });
+    case "bottomBreach":
+      ctx.unhook(player, { overrideSoundId: sounds.bottomBreachSoundId });
       return true;
     case "cannonStall":
       ctx.unhook(player, { overrideSoundId: sounds.cannonStallSoundId });
@@ -303,8 +303,8 @@ export function renderCycloneVortex(
     } catch {}
   };
 
-  // 漏斗の底（アンカー到達時）の半径 = 目の範囲（ここまで絞れば大砲になる）。
-  // 今のまま目の範囲まで絞った時の予測で色を分ける: 吹き飛ぶ（危険色）／弱い大砲（薄い色）／大砲（通常色）
+  // 漏斗の底（アンカー到達時）の半径 = 目（ここまで絞れば大砲になる）。
+  // 今のまま保持点まで絞った時の予測で色を分ける: 吹き飛ぶ（危険色）／弱い大砲（薄い色）／大砲（通常色）
   let bottomRadius: number;
   let particleId: string;
   if (isCannon) {
@@ -314,6 +314,7 @@ export function renderCycloneVortex(
     bottomRadius = Math.min(topRadius, calculateEyeRadius(state, physics));
     const outlook = predictCycloneOutlook(
       state,
+      frame.perpDist,
       physics,
       cycloneRender.weakSpeedRatio,
     );
@@ -385,21 +386,23 @@ export function formatCycloneHudText(
   }
 
   const frame = evaluateStateFrame(player, state);
-  const spin = calculateAppliedSwirl(
-    calculateEffectiveMomentum(state),
-    frame.perpDist,
-    physics,
-  );
+  const spin = calculateCurrentSpeed(state, frame.perpDist, physics);
   const limitPct = Math.round(
     calculateCycloneLimitRatio(state, frame.perpDist, physics) * 100,
   );
   const outlook = predictCycloneOutlook(
     state,
+    frame.perpDist,
     physics,
     cycloneRender.weakSpeedRatio,
   );
   const outlookText =
     outlook === "fling" ? "§c吹飛" : outlook === "weak" ? "§7弱" : "§a大砲";
-  const brakePct = Math.round(state.brakeFactor * 100);
-  return `§b回転:${(spin * 20).toFixed(1)}m/s §f| 閾値:${limitPct}% §f| ${outlookText} §f| §3ブレーキ:${brakePct}%`;
+  const zone =
+    frame.perpDist <= calculateHoldRadius(state, physics)
+      ? "§d保持区間"
+      : state.holdSpeed > 0
+        ? "§e保持中"
+        : "§3外側";
+  return `§b回転:${(spin * 20).toFixed(1)}m/s §f| 閾値:${limitPct}% §f| ${outlookText} §f| ${zone}`;
 }
