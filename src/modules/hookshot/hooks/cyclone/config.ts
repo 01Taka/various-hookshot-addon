@@ -114,6 +114,10 @@ export const cycloneHookshotConfig: Omit<
     vortexTopFlare: 1.3,
     columnTopParticleId: "various_hookshot_addon:cyclone_column_top",
   },
+  debug: {
+    physicsReadout: false,
+    readoutIntervalTicks: 20,
+  },
   sounds: {
     hitSoundId: "mob.breeze.inhale",
     missSoundId: "mob.breeze.deflect",

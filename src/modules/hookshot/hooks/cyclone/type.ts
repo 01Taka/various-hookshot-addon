@@ -307,6 +307,13 @@ export interface CycloneHookshotState
   lastWhirlSoundTick?: number;
 }
 
+export interface CycloneDebugConfig {
+  /** 物理の順序を確かめるため、位置の変化と速度の比較をチャットに表示する */
+  physicsReadout: boolean;
+  /** 表示の間隔（集計する tick 数） */
+  readoutIntervalTicks: number;
+}
+
 export interface CycloneHookshotDefinition
   extends BaseHookshotDefinition<
     typeof CYCLONE_HOOKSHOT_ID,
@@ -315,4 +322,6 @@ export interface CycloneHookshotDefinition
   physics: CyclonePhysicsConfig;
   cycloneRender: CycloneRenderConfig;
   sounds: CycloneSoundConfig;
+  /** 一時的なデバッグ設定 */
+  debug: CycloneDebugConfig;
 }

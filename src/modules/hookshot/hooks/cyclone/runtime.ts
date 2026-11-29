@@ -32,6 +32,7 @@ import {
   resolveCycloneSpinSign,
   stepCycloneState,
 } from "./math";
+import { recordCycloneApplied, sampleCyclonePhysics } from "./debug";
 import { startCycloneLaunch } from "./post-release";
 import {
   CYCLONE_HOOKSHOT_ID,
@@ -222,7 +223,12 @@ export function onCycloneTick(
   _info: unknown,
   ctx: HookshotContext,
 ): boolean | void {
-  const { physics, sounds } = cycloneHookshotConfig;
+  const { physics, sounds, debug } = cycloneHookshotConfig;
+
+  // 一時的なデバッグ: 物理の順序（移動 → 抵抗 か、抵抗 → 移動 か）を確かめる
+  if (debug.physicsReadout) {
+    sampleCyclonePhysics(player, state.ticksActive, debug.readoutIntervalTicks);
+  }
 
   if (isCycloneBlockBroken(player.dimension, state.blockPos)) {
     ctx.unhook(player, { overrideSoundId: sounds.blockBrokenSoundId });
@@ -282,13 +288,18 @@ export function calculateCycloneImpulse(
   player: Player,
   state: CycloneHookshotState,
 ): Vector3 {
-  return calculateCycloneStateImpulse(
+  const velocity = player.getVelocity();
+  const impulse = calculateCycloneStateImpulse(
     state,
     evaluateStateFrame(player, state),
-    player.getVelocity(),
+    velocity,
     state.axisNormal,
     cycloneHookshotConfig.physics,
   );
+  if (cycloneHookshotConfig.debug.physicsReadout) {
+    recordCycloneApplied(player, velocity, impulse);
+  }
+  return impulse;
 }
 
 function axisPoint(

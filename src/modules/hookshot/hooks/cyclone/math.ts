@@ -1,5 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Vector3 } from "@minecraft/server";
+import { calculateVelocityImpulse } from "../../../../lib/addon-utils/physics";
 import { EPSILON } from "../../constants";
 import {
   CycloneHookshotState,
@@ -615,71 +616,82 @@ function calculateRadialVelocity(
   return Math.sqrt(Math.max(0, goal * goal - swirl * swirl)) - perpDist;
 }
 
+/**
+ * 接線・半径・軸方向の成分から、物理エンジンが重力・空気抵抗をかけた後に「こう動いてほしい」速度を組み立てます。
+ * （重力・空気抵抗の逆算は inverseVanillaPhysics で行う）
+ */
 function composeVelocity(
   frame: CycloneFrame,
   axisNormal: Vector3,
   swirl: number,
   radial: number,
   axial: number,
-  gravityComp: Vector3,
 ): Vector3 {
   return {
     x:
       frame.tangentDir.x * swirl +
       frame.radialDir.x * radial +
-      axisNormal.x * axial +
-      gravityComp.x,
+      axisNormal.x * axial,
     y:
       frame.tangentDir.y * swirl +
       frame.radialDir.y * radial +
-      axisNormal.y * axial +
-      gravityComp.y,
+      axisNormal.y * axial,
     z:
       frame.tangentDir.z * swirl +
       frame.radialDir.z * radial +
-      axisNormal.z * axial +
-      gravityComp.z,
+      axisNormal.z * axial,
   };
 }
 
 /**
- * 目標速度（重力の打ち消し分を含む、この tick に動かしたい速度）にするインパルスを求めます。
- * インパルスは「目標速度 − 今の速度の推定値」。今の速度の推定値は、直前の tick に与えた目標速度へ
- * バニラの空気抵抗・重力をかけた予測を基準にし、読み取った速度との差を swirlImpulseGain の割合だけ取り込む。
+ * 今の速度の推定値を求めます。
+ * 直前の tick に与えた速度へバニラの重力・空気抵抗をかけた予測を基準にし、読み取った速度との差を
+ * swirlImpulseGain の割合だけ取り込む。
  * - 読み取った速度がラグで遅れて届いても、自分で与えた速度を基準にしているので同じ補正を重ねて与えず、発振しない
  *   （剛体ワイヤーの radialCorrectionGain と同じく、観測の取り込みを一部に抑える）。
  * - 壁への衝突などで実際の速度が変わった分は、割合ぶんずつ取り込まれて反映される。
- * - 目標速度そのものは毎tick全部与えるので、円運動の向きの変化や半径を保つ補正は遅れない。
- * 割合 1 なら従来の「目標速度 − 今の速度」と同じ。
+ * 割合 1 なら読み取った速度そのもの。
  */
-function calculateTrackedImpulse(
+function estimateCycloneVelocity(
   state: CycloneDynamics,
-  target: Vector3,
   velocity: Vector3,
   physics: CyclonePhysicsConfig,
 ): Vector3 {
-  const k = Math.max(0, Math.min(1, physics.swirlImpulseGain));
   const prev = state.lastAppliedVel;
-  let est = velocity;
-  if (prev) {
-    const predicted: Vector3 = {
-      x: prev.x * physics.vanillaDragXZ,
-      y: (prev.y - physics.gravityPerTick) * physics.vanillaDragY,
-      z: prev.z * physics.vanillaDragXZ,
-    };
-    est = {
-      x: predicted.x + (velocity.x - predicted.x) * k,
-      y: predicted.y + (velocity.y - predicted.y) * k,
-      z: predicted.z + (velocity.z - predicted.z) * k,
-    };
-  }
-  state.lastAppliedVel = target;
-  return Vector3Utils.subtract(target, est);
+  if (!prev) return velocity;
+  const k = Math.max(0, Math.min(1, physics.swirlImpulseGain));
+  const predicted: Vector3 = {
+    x: prev.x * physics.vanillaDragXZ,
+    y: (prev.y - physics.gravityPerTick) * physics.vanillaDragY,
+    z: prev.z * physics.vanillaDragXZ,
+  };
+  return {
+    x: predicted.x + (velocity.x - predicted.x) * k,
+    y: predicted.y + (velocity.y - predicted.y) * k,
+    z: predicted.z + (velocity.z - predicted.z) * k,
+  };
 }
 
 /**
- * 旋回中の1tick分のインパルスを計算します。重力の全成分を打ち消します。
- * 次の tick の推定用に、この tick に与えた目標速度を state.lastAppliedVel へ記録します。
+ * 物理エンジンが重力・空気抵抗をかけた後に desired で動くよう、推定した今の速度 est に加えるインパルスを求めます。
+ * Bedrock は「重力・空気抵抗をかけてから移動する」順であることを実機で確認済み
+ * （位置の変化 ≒ 次の tick に読み取った速度、与えた速度の約 0.91 倍）。
+ * 次の tick の推定用に、実際に与えた速度（est ＋ インパルス）を state.lastAppliedVel へ記録します。
+ */
+function calculateTrackedImpulse(
+  state: CycloneDynamics,
+  desired: Vector3,
+  est: Vector3,
+  physics: CyclonePhysicsConfig,
+): Vector3 {
+  const impulse = inverseVanillaPhysics(desired, est, physics);
+  state.lastAppliedVel = Vector3Utils.add(est, impulse);
+  return impulse;
+}
+
+/**
+ * 旋回中の1tick分のインパルスを計算します。重力・空気抵抗は逆算して打ち消します。
+ * 次の tick の推定用に、この tick に与えた速度を state.lastAppliedVel へ記録します。
  */
 export function calculateCycloneStateImpulse(
   state: CycloneDynamics,
@@ -688,9 +700,9 @@ export function calculateCycloneStateImpulse(
   axisNormal: Vector3,
   physics: CyclonePhysicsConfig,
 ): Vector3 {
-  const vAxial = Vector3Utils.dot(velocity, axisNormal);
-  const g = physics.gravityPerTick;
-  const gravityComp: Vector3 = { x: 0, y: g, z: 0 };
+  // 軸方向の制御も、ラグに強い推定値を使う
+  const est = estimateCycloneVelocity(state, velocity, physics);
+  const vAxial = Vector3Utils.dot(est, axisNormal);
   const r = calcRadius(frame.perpDist, physics);
 
   // 立ち上げの減速・待ち: 刺した瞬間の接線方向の速さで、今の位置を通る円の上を回る
@@ -709,9 +721,8 @@ export function calculateCycloneStateImpulse(
       keepSwirl,
       keepRadius + state.startupRadialVel,
       state.startupAxialVel,
-      gravityComp,
     );
-    return calculateTrackedImpulse(state, target, velocity, physics);
+    return calculateTrackedImpulse(state, target, est, physics);
   }
 
   // 旋回: 接線は回転速度（上限付き）、半径はバネ、軸方向は目標高度へ
@@ -750,9 +761,8 @@ export function calculateCycloneStateImpulse(
     swirl,
     radial,
     axial,
-    gravityComp,
   );
-  return calculateTrackedImpulse(state, target, velocity, physics);
+  return calculateTrackedImpulse(state, target, est, physics);
 }
 
 // ---------------------------------------------------------------------------
@@ -789,18 +799,21 @@ export function createCycloneLaunch(
 }
 
 /**
- * 物理エンジンが重力と空気抵抗を適用した後に目標速度になるよう、加えるべきインパルスを逆算します。
+ * 物理エンジンが重力と空気抵抗を適用した後に目標速度になるよう、加えるべきインパルスを逆算します
+ * （src/lib/addon-utils の calculateVelocityImpulse を使う）。
  */
 function inverseVanillaPhysics(
   target: Vector3,
   current: Vector3,
   physics: CyclonePhysicsConfig,
 ): Vector3 {
-  return {
-    x: target.x / physics.vanillaDragXZ - current.x,
-    y: target.y / physics.vanillaDragY + physics.gravityPerTick - current.y,
-    z: target.z / physics.vanillaDragXZ - current.z,
-  };
+  return calculateVelocityImpulse({
+    targetVelocity: target,
+    currentVelocity: current,
+    dragXZ: physics.vanillaDragXZ,
+    dragY: physics.vanillaDragY,
+    gravity: physics.gravityPerTick,
+  });
 }
 
 /**
