@@ -130,6 +130,11 @@ export interface CyclonePhysicsConfig {
   axialAccel: number;
   /** バニラ重力（1tickあたり） */
   gravityPerTick: number;
+  /**
+   * 立ち上げ・旋回中、今の速度の推定に読み取った速度を取り込む割合（0〜1）。残りは直前に与えた速度の予測を使う。
+   * 1 未満にすると、ラグで読み取った速度が遅れても補正を重ねて与えず発振しない。1 なら読み取った速度をそのまま使う
+   */
+  swirlImpulseGain: number;
 
   // ---- 地形（壁がエネルギーを奪う） ----
   /** 実際の速さ（中心軸に垂直な平面内での速度の大きさ）が意図した回転速度のこの割合未満なら、壁に触れているとみなす */
@@ -296,6 +301,8 @@ export interface CycloneHookshotState
   spinStartSwirl: number;
   /** 台風の底面の軸方向距離（回転を起動した時点で min(0, その時の高さ) に決まる） */
   bottomAxial: number;
+  /** 直前の tick に与えた目標速度（今の速度を推定する基準。ラグで遅れた読み取り値に頼らないため） */
+  lastAppliedVel?: Vector3;
   /** 風切りSEの直近再生Tick */
   lastWhirlSoundTick?: number;
 }

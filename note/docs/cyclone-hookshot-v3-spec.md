@@ -87,6 +87,15 @@
 ### 4.5 実際の回転速度の上限
 * 実際にプレイヤーを動かす回転速度は $\min(v,\ $`maxOmega`$ \times r)$ で頭打ち（20tick/秒で円軌道を表現できる範囲）。
 
+### 4.5.1 インパルスの与え方（ラグ対策）
+* 毎tick「目標速度 − 今の速度の推定値」のインパルスを与える。目標速度は毎tick全部与える（円運動の向きの変化や半径を保つ補正は遅れない）。
+* **今の速度の推定値**は、直前の tick に与えた目標速度へバニラの空気抵抗・重力をかけた予測を基準にし、読み取った速度との差を `swirlImpulseGain`（10%）だけ取り込む。
+  * 読み取った速度がラグで遅れて届いても、自分で与えた速度を基準にしているので同じ補正を重ねて与えず、発振しない（剛体ワイヤーが外向き成分の補正を `radialCorrectionGain` で一部に抑えているのと同じ考え方）。
+  * 壁への衝突やノックバックで実際の速度が変わった分は、毎tick 10% ずつ取り込まれる。半径・高さのバネは位置から毎tick計算するので、軌道からのずれは別に戻る。
+  * 壁による減速の判定は、これとは別に読み取った速度で行う。
+  * 1 にすると、読み取った速度をそのまま使う以前の方式と同じ。
+* オフラインシミュレーションでは、速度の読み取りが常に1tick遅れる条件で、以前の方式は旋回中のインパルスが最大 8〜38 b/t まで暴れて大砲化できなかったのに対し、10% では遅れなしとほぼ同じ速度で大砲化した。
+
 ### 4.6 高さ
 * 目標高度へバネで近づける（上昇の上限 `maxRiseSpeed`、下降の上限 `maxSinkSpeed`）。
 * **台風の高さ** $H = \max($`columnMinHeight`$,\ $`columnRadiusRatio`$ \times r_0)$（初期半径の 1.25 倍、最低 10m）。`Jump` で昇れる上限。
@@ -169,6 +178,7 @@
 | 目 | `eyeRatio` / `eyeMinRadius` / `eyeMaxRadius` | 0.1 / 1.5 / 3.0 |
 | Jump | `shrinkRatio` / `relaxRatio` / `jumpLiftRate` | 0.02 / 0.01 / 0.25 |
 | 回転上限 | `maxOmega`（rad/tick） | 0.8 |
+| インパルス | `swirlImpulseGain` | 0.1 |
 | 発射 | `launchMultiplier` / `launchExponent` / `launchSpeedCap`（b/t） | 1.0 / 1.5 / 5.0 |
 | 大きさ | `sizeRefRadius` / `sizeCapRadius` / `sizeExponent` / `sizeMinFactor` | 15 / 30 / 0.2 / 0.75 |
 | 発射後の回転 | `cannonHoldTicks` / `cannonSpinFadeTicks` / `cannonCollisionRatio` | 25 / 5 / 0.5 |

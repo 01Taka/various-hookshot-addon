@@ -40,6 +40,7 @@ export type CycloneDynamics = Pick<
   | "startupTicks"
   | "spinStartSwirl"
   | "bottomAxial"
+  | "lastAppliedVel"
 >;
 
 export type CycloneTickEvent =
@@ -642,7 +643,43 @@ function composeVelocity(
 }
 
 /**
+ * 目標速度（重力の打ち消し分を含む、この tick に動かしたい速度）にするインパルスを求めます。
+ * インパルスは「目標速度 − 今の速度の推定値」。今の速度の推定値は、直前の tick に与えた目標速度へ
+ * バニラの空気抵抗・重力をかけた予測を基準にし、読み取った速度との差を swirlImpulseGain の割合だけ取り込む。
+ * - 読み取った速度がラグで遅れて届いても、自分で与えた速度を基準にしているので同じ補正を重ねて与えず、発振しない
+ *   （剛体ワイヤーの radialCorrectionGain と同じく、観測の取り込みを一部に抑える）。
+ * - 壁への衝突などで実際の速度が変わった分は、割合ぶんずつ取り込まれて反映される。
+ * - 目標速度そのものは毎tick全部与えるので、円運動の向きの変化や半径を保つ補正は遅れない。
+ * 割合 1 なら従来の「目標速度 − 今の速度」と同じ。
+ */
+function calculateTrackedImpulse(
+  state: CycloneDynamics,
+  target: Vector3,
+  velocity: Vector3,
+  physics: CyclonePhysicsConfig,
+): Vector3 {
+  const k = Math.max(0, Math.min(1, physics.swirlImpulseGain));
+  const prev = state.lastAppliedVel;
+  let est = velocity;
+  if (prev) {
+    const predicted: Vector3 = {
+      x: prev.x * physics.vanillaDragXZ,
+      y: (prev.y - physics.gravityPerTick) * physics.vanillaDragY,
+      z: prev.z * physics.vanillaDragXZ,
+    };
+    est = {
+      x: predicted.x + (velocity.x - predicted.x) * k,
+      y: predicted.y + (velocity.y - predicted.y) * k,
+      z: predicted.z + (velocity.z - predicted.z) * k,
+    };
+  }
+  state.lastAppliedVel = target;
+  return Vector3Utils.subtract(target, est);
+}
+
+/**
  * 旋回中の1tick分のインパルスを計算します。重力の全成分を打ち消します。
+ * 次の tick の推定用に、この tick に与えた目標速度を state.lastAppliedVel へ記録します。
  */
 export function calculateCycloneStateImpulse(
   state: CycloneDynamics,
@@ -674,7 +711,7 @@ export function calculateCycloneStateImpulse(
       state.startupAxialVel,
       gravityComp,
     );
-    return Vector3Utils.subtract(target, velocity);
+    return calculateTrackedImpulse(state, target, velocity, physics);
   }
 
   // 旋回: 接線は回転速度（上限付き）、半径はバネ、軸方向は目標高度へ
@@ -715,7 +752,7 @@ export function calculateCycloneStateImpulse(
     axial,
     gravityComp,
   );
-  return Vector3Utils.subtract(target, velocity);
+  return calculateTrackedImpulse(state, target, velocity, physics);
 }
 
 // ---------------------------------------------------------------------------

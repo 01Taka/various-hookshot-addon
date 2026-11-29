@@ -84,6 +84,7 @@ export const cycloneHookshotConfig: Omit<
     maxSinkSpeed: 0.25,
     axialAccel: 0.15,
     gravityPerTick: 0.08,
+    swirlImpulseGain: 0.1,
 
     wallContactRatio: 0.6,
     wallDrainRate: 0.15,
