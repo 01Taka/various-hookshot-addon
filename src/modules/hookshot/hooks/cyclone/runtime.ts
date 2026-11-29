@@ -8,18 +8,21 @@ import {
 import { AnchorPosition, HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import {
+  calculateColumnHeight,
   calculateCycloneBalanceHeight,
   calculateCycloneEnergyRatio,
   calculateCycloneLimitRatio,
   calculateCycloneStateImpulse,
-  calculateStateColumnHeight,
-  calculateSwirlSpeed,
+  calculateHitRadius,
+  calculateInternalSpeed,
+  calculateLaunchSpeed,
   computeCycloneAxis,
   createCycloneDynamics,
   CycloneFrame,
   CycloneTickEvent,
   evaluateCycloneFrame,
   getFallbackPerpDir,
+  predictCycloneOutlook,
   resolveCycloneSpinSign,
   stepCycloneState,
 } from "./math";
@@ -126,6 +129,7 @@ export function customCycloneShot(
     probe.radialDir,
   );
 
+  // 刺した瞬間に角運動量を決める（突入時の接線速度がベース、動径方向は打ち消す）
   const dynamics = createCycloneDynamics(
     frame.perpDist,
     Vector3Utils.dot(velocity, frame.tangentDir),
@@ -212,12 +216,11 @@ export function onCycloneTick(
   );
   if (handleCycloneEvent(player, event, ctx)) return false;
 
-  // 風切り音: 限界（遠心力 / 保持力。絞っている間は目の半径を先読み）に近いほど高く・速く、
-  //           エネルギーが大きいほど大きく
+  // 風切り音: 閾値（内部速度 / 閾値速度）に近いほど高く・速く、エネルギーが大きいほど大きく
   if (state.phase === "swirl") {
     const limitRatio = Math.min(
       1,
-      calculateCycloneLimitRatio(state, frame.perpDist, input.sneak, physics),
+      calculateCycloneLimitRatio(state, frame.perpDist, physics),
     );
     const interval = Math.round(
       sounds.whirlSlowIntervalTicks +
@@ -229,16 +232,7 @@ export function onCycloneTick(
       system.currentTick - state.lastWhirlSoundTick >= interval
     ) {
       state.lastWhirlSoundTick = system.currentTick;
-      const swirl = calculateSwirlSpeed(
-        state.angularMomentum,
-        frame.perpDist,
-        physics,
-      );
-      const energy = calculateCycloneEnergyRatio(
-        swirl,
-        state.homeRadius,
-        physics,
-      );
+      const energy = calculateCycloneEnergyRatio(state, physics);
       const pitch =
         sounds.whirlMinPitch +
         (sounds.whirlMaxPitch - sounds.whirlMinPitch) * limitRatio;
@@ -301,9 +295,8 @@ export function renderCycloneVortex(
   const frame = evaluateStateFrame(player, state);
   const u = frame.radialDir;
   const v = frame.tangentDir;
-  const columnHeight = calculateStateColumnHeight(state, physics);
-  const radius =
-    state.phase === "cannon" ? state.cannonRadius : state.targetRadius;
+  const isCannon = state.phase === "cannon";
+  const topRadius = isCannon ? state.cannonRadius : state.targetRadius;
   const phaseShift = (system.currentTick * 0.35) % (2 * Math.PI);
 
   const spawn = (particleId: string, pos: Vector3) => {
@@ -312,61 +305,67 @@ export function renderCycloneVortex(
     } catch {}
   };
 
-  // 円周に比例した点数（上下限あり）
+  // 漏斗の底（アンカー到達時）の半径 = 予測される回転固定半径（L / 閾値速度）。
+  // 結末の予測で色を分ける: 吹き飛ぶ（危険色）／届かない（薄い色）／大砲化（通常色）
+  let bottomRadius: number;
+  let particleId: string;
+  if (isCannon) {
+    bottomRadius = state.cannonRadius;
+    particleId = cycloneRender.vortexParticleId;
+  } else {
+    const outlook = predictCycloneOutlook(state, physics);
+    bottomRadius = Math.max(
+      physics.minRadius,
+      Math.min(topRadius, calculateHitRadius(state.angularMomentum, physics)),
+    );
+    particleId =
+      outlook === "fling"
+        ? cycloneRender.vortexDangerParticleId
+        : outlook === "weak"
+          ? cycloneRender.vortexWeakParticleId
+          : cycloneRender.vortexParticleId;
+  }
+
   const pointsPerTurn = Math.round(
     Math.max(
       cycloneRender.minPointsPerTurn,
       Math.min(
         cycloneRender.maxPointsPerTurn,
-        2 * Math.PI * radius * cycloneRender.pointsPerBlock,
+        2 * Math.PI * topRadius * cycloneRender.pointsPerBlock,
       ),
     ),
   );
 
-  // リング: 旋回中は釣り合い高度（溜めるほど上がる）、大砲中は回転の減衰開始高度
-  const ringHeight =
-    state.phase === "cannon"
-      ? columnHeight * physics.cannonSpinFadeRatio
-      : calculateCycloneBalanceHeight(
-          state,
-          calculateSwirlSpeed(state.angularMomentum, frame.perpDist, physics),
-          physics,
-        );
-
-  // 渦: プレイヤー周辺の高さに螺旋を描く（Shift で絞るほど細くなる）
-  const spanStart = Math.max(0.6, frame.axialDist - 6);
-  const spanEnd = Math.min(
-    columnHeight,
-    Math.max(spanStart + 8, Math.max(ringHeight, frame.axialDist) + 6),
-  );
+  // 漏斗: プレイヤーの高さ・半径からアンカーへ流れ込む螺旋
+  const funnelTop = Math.max(2, frame.axialDist);
   const totalPoints = Math.round(cycloneRender.spiralTurns * pointsPerTurn);
-  const flare = state.phase === "cannon" ? 1 : cycloneRender.vortexTopFlare;
+  const flow = (system.currentTick * cycloneRender.funnelFlowSpeed) % 1;
   for (let i = 0; i < totalPoints; i++) {
-    const t = i / totalPoints;
-    const h = spanStart + t * (spanEnd - spanStart);
-    // 旋回中は釣り合い高度より上の部分ほどまばらに
-    if (state.phase === "swirl" && h > ringHeight) {
-      const above = (h - ringHeight) / Math.max(1, spanEnd - ringHeight);
-      if (Math.random() < above * 0.8) continue;
-    }
+    // s: 0 = プレイヤーの高さ、1 = アンカー。時間とともに s が増え、アンカーへ流れていく
+    const s = (i / totalPoints + flow) % 1;
     spawn(
-      cycloneRender.vortexParticleId,
+      particleId,
       axisPoint(
         state,
         u,
         v,
-        h,
-        radius * (1 + (flare - 1) * t),
-        t * cycloneRender.spiralTurns * 2 * Math.PI + phaseShift,
+        funnelTop * (1 - s),
+        topRadius + (bottomRadius - topRadius) * s,
+        s * cycloneRender.spiralTurns * 2 * Math.PI,
       ),
     );
   }
 
+  // リング: 旋回中は釣り合い高度（エネルギーが大きいほど上がる）、大砲中は回転のブレーキ開始高度
+  const ringHeight = isCannon
+    ? calculateColumnHeight(state, physics)
+    : calculateCycloneBalanceHeight(state, physics);
+  const flare = isCannon ? 1 : cycloneRender.vortexTopFlare;
   for (let i = 0; i < pointsPerTurn; i++) {
     const phi = (i / pointsPerTurn) * 2 * Math.PI + phaseShift * 0.5;
     spawn(
       cycloneRender.columnTopParticleId,
-      axisPoint(state, u, v, ringHeight, radius * flare, phi),
+      axisPoint(state, u, v, ringHeight, topRadius * flare, phi),
     );
   }
 }
@@ -383,23 +382,23 @@ export function formatCycloneHudText(
     const axialBps = (
       Vector3Utils.dot(velocity, state.axisNormal) * 20
     ).toFixed(1);
-    return `§d大砲:${axialBps}m/s §f| §3目:${state.cannonRadius.toFixed(1)}`;
+    const launchBps = (
+      calculateLaunchSpeed(state.cannonMomentum, physics) * 20
+    ).toFixed(0);
+    return `§d大砲:${axialBps}m/s §f| 発射:${launchBps}m/s §f| §3半径:${state.cannonRadius.toFixed(1)}`;
   }
 
   const frame = evaluateStateFrame(player, state);
-  const swirl = calculateSwirlSpeed(
+  const speed = calculateInternalSpeed(
     state.angularMomentum,
     frame.perpDist,
     physics,
   );
   const limitPct = Math.round(
-    calculateCycloneLimitRatio(
-      state,
-      frame.perpDist,
-      state.targetRadius < state.homeRadius,
-      physics,
-    ) * 100,
+    calculateCycloneLimitRatio(state, frame.perpDist, physics) * 100,
   );
-  const limitColor = limitPct >= 85 ? "§c" : limitPct >= 60 ? "§6" : "§a";
-  return `§b旋回:${(swirl * 20).toFixed(1)}m/s §f| 限界:${limitColor}${limitPct}% §f| §3半径:${state.targetRadius.toFixed(1)}`;
+  const outlook = predictCycloneOutlook(state, physics);
+  const outlookText =
+    outlook === "fling" ? "§c吹飛" : outlook === "weak" ? "§7不足" : "§a大砲可";
+  return `§b旋回:${(speed * 20).toFixed(1)}m/s §f| 閾値:${limitPct}% §f| ${outlookText} §f| §3半径:${state.targetRadius.toFixed(1)}`;
 }

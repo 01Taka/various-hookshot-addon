@@ -18,14 +18,13 @@ export interface CycloneFrame {
 export type CycloneDynamics = Pick<
   CycloneHookshotState,
   | "phase"
+  | "initialRadius"
+  | "initialMomentum"
   | "angularMomentum"
   | "targetRadius"
-  | "homeRadius"
-  | "grip"
   | "lastIntendedSwirl"
   | "cannonRadius"
-  | "cannonSwirlSpeed"
-  | "cannonRadiusScale"
+  | "cannonMomentum"
   | "cannonTicks"
   | "ticksActive"
 >;
@@ -42,6 +41,9 @@ export interface CycloneTickInput {
   jump: boolean;
   sneak: boolean;
 }
+
+/** 予測される結末（漏斗パーティクルの色分け用） */
+export type CycloneOutlook = "cannon" | "fling" | "weak";
 
 // ---------------------------------------------------------------------------
 // 接続: 柱の向き
@@ -146,169 +148,179 @@ export function evaluateCycloneFrame(
 }
 
 // ---------------------------------------------------------------------------
-// 共通の派生量
+// 接続時の初期状態
+// ---------------------------------------------------------------------------
+
+/**
+ * 突入時の接線速度から初期角速度を求めます（ベースは下限・上限付き、小数乗で伸びを抑える）。
+ */
+export function calculateInitialOmega(
+  entryTangentSpeed: number,
+  physics: CyclonePhysicsConfig,
+): number {
+  const base = Math.max(
+    physics.baseMin,
+    Math.min(physics.baseMax, Math.max(0, entryTangentSpeed)),
+  );
+  return (
+    physics.omegaScale *
+    Math.pow(base / physics.baseMin, physics.omegaExponent)
+  );
+}
+
+/**
+ * 接続時の初期状態を作ります。角運動量 L0 = r0² × ω0。
+ * 動径方向の突入速度は打ち消す（初期実装）。
+ */
+export function createCycloneDynamics(
+  perpDist: number,
+  entryTangentSpeed: number,
+  physics: CyclonePhysicsConfig,
+): CycloneDynamics {
+  const initialRadius = Math.max(physics.minRadius, perpDist);
+  const omega = calculateInitialOmega(entryTangentSpeed, physics);
+  const momentum = initialRadius * initialRadius * omega;
+  return {
+    phase: "swirl",
+    initialRadius,
+    initialMomentum: momentum,
+    angularMomentum: momentum,
+    targetRadius: initialRadius,
+    lastIntendedSwirl: 0,
+    cannonRadius: 0,
+    cannonMomentum: 0,
+    cannonTicks: 0,
+    ticksActive: 0,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 派生量
 // ---------------------------------------------------------------------------
 
 function calcRadius(perpDist: number, physics: CyclonePhysicsConfig): number {
   return Math.max(physics.minCalcRadius, perpDist);
 }
 
-/** 角運動量と半径から接線速度（上限付き）を計算します。 */
-export function calculateSwirlSpeed(
+/** 内部の接線速度 v = L / r（上限なし。判定・威力に使う）。 */
+export function calculateInternalSpeed(
   angularMomentum: number,
   radius: number,
   physics: CyclonePhysicsConfig,
 ): number {
-  return Math.min(
-    physics.maxSwirlSpeed,
-    angularMomentum / calcRadius(radius, physics),
-  );
+  return angularMomentum / calcRadius(radius, physics);
 }
 
-/** 角運動量と半径から遠心加速度を計算します。 */
-export function calculateCycloneCentrifugalAccel(
+/** 実際にプレイヤーを動かす接線速度 = min(内部速度, 角速度上限 × 半径)。 */
+export function calculateAppliedSwirl(
   angularMomentum: number,
   radius: number,
   physics: CyclonePhysicsConfig,
 ): number {
-  const v = calculateSwirlSpeed(angularMomentum, radius, physics);
-  return (v * v) / calcRadius(radius, physics);
+  const r = calcRadius(radius, physics);
+  return Math.min(angularMomentum / r, physics.maxOmega * r);
 }
 
-/**
- * 目の半径: max(最小値, 帰着半径 × 比率, 角運動量 / 最高速度)。
- * - 帰着半径 × 比率: 台風の大きさに応じた目の下限（中〜巨大台風でも目まで持たせられる）
- * - 角運動量 / 最高速度: 絞って接線速度が上限に達した半径（エネルギーが多いほど大きい）
- */
+/** 目の範囲 = max(下限, 初期半径 × 比率)。初期半径だけで決まる。 */
 export function calculateEyeRadius(
-  angularMomentum: number,
-  homeRadius: number,
+  state: CycloneDynamics,
   physics: CyclonePhysicsConfig,
 ): number {
   return Math.max(
-    physics.minEyeRadius,
-    homeRadius * physics.eyeHomeRatio,
-    angularMomentum / physics.maxSwirlSpeed,
+    physics.eyeMinRadius,
+    state.initialRadius * physics.eyeRatio,
   );
 }
 
-/** 半径スケール（帰着半径 / 目標半径 のべき、1〜上限）。 */
-export function calculateRadiusScale(
-  homeRadius: number,
-  targetRadius: number,
+/** 閾値速度に達する回転半径 = L / 閾値速度（このまま絞った時に結末が決まる半径）。 */
+export function calculateHitRadius(
+  angularMomentum: number,
   physics: CyclonePhysicsConfig,
 ): number {
-  const raw = Math.pow(
-    homeRadius / Math.max(EPSILON, targetRadius),
-    physics.radiusScaleExponent,
-  );
-  return Math.max(1, Math.min(physics.maxRadiusScale, raw));
+  return angularMomentum / physics.critSpeed;
 }
 
-/** 風柱の高さ（巨大台風ほど高く、絞るほど伸びる）。 */
+/** 現在の角運動量のまま絞った場合に予測される結末。 */
+export function predictCycloneOutlook(
+  state: CycloneDynamics,
+  physics: CyclonePhysicsConfig,
+): CycloneOutlook {
+  const hit = calculateHitRadius(state.angularMomentum, physics);
+  if (hit > calculateEyeRadius(state, physics)) return "fling";
+  if (hit < physics.minRadius) return "weak";
+  return "cannon";
+}
+
+/** 風柱の高さ（巨大台風ほど高い）。 */
 export function calculateColumnHeight(
-  homeRadius: number,
-  radiusScale: number,
+  state: CycloneDynamics,
   physics: CyclonePhysicsConfig,
 ): number {
-  return (
-    Math.max(physics.columnBaseHeight, physics.columnRadiusRatio * homeRadius) *
-    radiusScale
+  return Math.max(
+    physics.columnBaseHeight,
+    physics.columnRadiusRatio * state.initialRadius,
   );
 }
 
-/**
- * エネルギー割合 (0.0 -> 1.0)。
- * 0 は風の供給速度のみ、1 は帰着半径でちょうど飛び出す限界（または最高速度）の接線速度です。
- */
+/** エネルギー割合 = (L / 初期半径) / 閾値速度（初期半径で回った時の内部速度の、閾値に対する割合）。 */
 export function calculateCycloneEnergyRatio(
-  swirlSpeed: number,
-  homeRadius: number,
+  state: CycloneDynamics,
   physics: CyclonePhysicsConfig,
 ): number {
-  const limit = Math.min(
-    physics.maxSwirlSpeed,
-    Math.sqrt(physics.baseGrip * homeRadius),
+  return Math.max(
+    0,
+    Math.min(
+      1,
+      state.angularMomentum / state.initialRadius / physics.critSpeed,
+    ),
   );
-  const span = Math.max(EPSILON, limit - physics.windSpeed);
-  return Math.max(0, Math.min(1, (swirlSpeed - physics.windSpeed) / span));
 }
 
-/**
- * 限界までの近さ（遠心加速度 / 保持力）。
- * 絞っている間は目の半径での値も先読みし、大きい方を返します。
- */
+/** 旋回中の釣り合い高度。風柱の高さの 40%〜90% をエネルギー割合で補間します。 */
+export function calculateCycloneBalanceHeight(
+  state: CycloneDynamics,
+  physics: CyclonePhysicsConfig,
+): number {
+  const ratio =
+    physics.balanceMinRatio +
+    (physics.balanceMaxRatio - physics.balanceMinRatio) *
+      calculateCycloneEnergyRatio(state, physics);
+  return calculateColumnHeight(state, physics) * ratio;
+}
+
+/** 閾値までの近さ（内部速度 / 閾値速度）。 */
 export function calculateCycloneLimitRatio(
   state: CycloneDynamics,
   perpDist: number,
-  isNarrowing: boolean,
   physics: CyclonePhysicsConfig,
 ): number {
-  const current = calculateCycloneCentrifugalAccel(
-    state.angularMomentum,
-    perpDist,
-    physics,
+  return (
+    calculateInternalSpeed(state.angularMomentum, perpDist, physics) /
+    physics.critSpeed
   );
-  const eyeRadius = calculateEyeRadius(state.angularMomentum, state.homeRadius, physics);
-  const aheadRadius = isNarrowing
-    ? eyeRadius
-    : Math.max(state.targetRadius, eyeRadius);
-  const ahead = calculateCycloneCentrifugalAccel(
-    state.angularMomentum,
-    aheadRadius,
-    physics,
-  );
-  return Math.max(current, ahead) / Math.max(EPSILON, state.grip);
 }
 
-/**
- * 旋回中の釣り合い高度（軸方向距離）。風柱の高さの 40%〜90% をエネルギー割合で補間します。
- */
-export function calculateCycloneBalanceHeight(
-  state: CycloneDynamics,
-  swirlSpeed: number,
+/** 大砲の発射速度 = min(上限, 係数 × 確定時の角運動量)。 */
+export function calculateLaunchSpeed(
+  momentum: number,
   physics: CyclonePhysicsConfig,
 ): number {
-  const radiusScale = calculateRadiusScale(
-    state.homeRadius,
-    state.targetRadius,
-    physics,
+  return Math.min(
+    physics.launchSpeedCap,
+    physics.launchPerMomentum * momentum,
   );
-  const energy = calculateCycloneEnergyRatio(
-    swirlSpeed,
-    state.homeRadius,
-    physics,
-  );
-  const ratio =
-    physics.balanceMinRatio +
-    (physics.balanceMaxRatio - physics.balanceMinRatio) * energy;
-  return calculateColumnHeight(state.homeRadius, radiusScale, physics) * ratio;
-}
-
-/**
- * 風柱の上端の高さ（大砲中は確定時の半径スケールで固定）。
- */
-export function calculateStateColumnHeight(
-  state: CycloneDynamics,
-  physics: CyclonePhysicsConfig,
-): number {
-  const scale =
-    state.phase === "cannon"
-      ? state.cannonRadiusScale
-      : calculateRadiusScale(state.homeRadius, state.targetRadius, physics);
-  return calculateColumnHeight(state.homeRadius, scale, physics);
 }
 
 // ---------------------------------------------------------------------------
 // 1tick 分の状態更新（イベント判定）
 // ---------------------------------------------------------------------------
 
-/** 接続直後、目への到達（大砲確定）を受け付けない猶予tick */
-const CANNON_ARM_TICKS = 5;
-/** 接続直後、遠心力による飛び出し・壁接触を判定しない猶予tick */
-const CHECK_ARM_TICKS = 2;
-/** 大砲確定直後、失速判定を行わない猶予tick */
+/** 接続直後、壁接触を判定しない猶予tick */
+const WALL_ARM_TICKS = 2;
+/** 大砲発射直後、失速判定を行わない猶予tick */
 const CANNON_STALL_ARM_TICKS = 3;
+/** 壁との接触判定を行う最低の意図速度 */
+const WALL_MIN_INTENDED_SWIRL = 0.05;
 
 /**
  * 渦の状態を1tick進め、発生したイベントを返します（state を直接更新します）。
@@ -323,10 +335,11 @@ export function stepCycloneState(
 ): CycloneTickEvent {
   state.ticksActive += 1;
 
-  // ---- 段階B: 大砲 ----
+  // ---- 段階B: 大砲（発射 → 回転 → 安定） ----
   if (state.phase === "cannon") {
     state.cannonTicks += 1;
-    if (frame.axialDist >= calculateStateColumnHeight(state, physics)) {
+    const height = calculateColumnHeight(state, physics);
+    if (frame.axialDist >= height + physics.spinBrakeDistance) {
       return "cannonExit";
     }
     const vAxial = Vector3Utils.dot(velocity, axisNormal);
@@ -338,21 +351,20 @@ export function stepCycloneState(
 
   // ---- 段階A: 旋回 ----
   const r = calcRadius(frame.perpDist, physics);
-  let v = state.angularMomentum / r;
 
   // 壁がエネルギーを奪う: 実際の接線速度が意図より大きく遅ければ、内部の速度を実速度の側へ引き下げる
   const actualSwirl = Vector3Utils.dot(velocity, frame.tangentDir);
-  const inWallContact =
-    state.ticksActive > CHECK_ARM_TICKS &&
-    state.lastIntendedSwirl > physics.windSpeed &&
-    actualSwirl < state.lastIntendedSwirl * physics.wallContactRatio;
-
-  if (inWallContact) {
+  if (
+    state.ticksActive > WALL_ARM_TICKS &&
+    state.lastIntendedSwirl > WALL_MIN_INTENDED_SWIRL &&
+    actualSwirl < state.lastIntendedSwirl * physics.wallContactRatio
+  ) {
+    let v = state.angularMomentum / r;
     v += (Math.max(0, actualSwirl) - v) * physics.wallDrainRate;
     state.angularMomentum = v * r;
     if (v <= physics.wallDetachSpeed) return "wallDrain";
-    // 壁に押し付けられている間は入力・飛び出し・大砲確定を受け付けない
-    state.lastIntendedSwirl = calculateSwirlSpeed(
+    // 壁に押し付けられている間は入力・結末の判定を受け付けない
+    state.lastIntendedSwirl = calculateAppliedSwirl(
       state.angularMomentum,
       r,
       physics,
@@ -360,70 +372,47 @@ export function stepCycloneState(
     return "none";
   }
 
-  // エネルギー: 風の供給速度を超えた分は時間で減衰し、Jump で加算する
-  // （Shift で絞っている間は渦が締まってエネルギーが保たれ、減衰しない）
-  if (!input.sneak) {
-    v =
-      physics.windSpeed +
-      Math.max(0, v - physics.windSpeed) * physics.speedDecay;
-  }
-  if (input.jump) v += physics.jumpSpeedRate;
-  v = Math.min(physics.maxSwirlSpeed, Math.max(physics.windSpeed, v));
-  state.angularMomentum = v * r;
-
-  // 半径: Shift で半径に比例して絞り、離すと帰着半径へ戻る
-  const minTarget = physics.minEyeRadius * 0.5;
-  if (input.sneak) {
+  // Jump: 半径だけを絞る（角運動量は変えない）。離すと初期半径へ戻る
+  if (input.jump) {
     state.targetRadius = Math.max(
-      minTarget,
+      physics.minRadius,
       state.targetRadius * (1 - physics.shrinkRatio),
     );
-  } else if (state.targetRadius < state.homeRadius) {
+  } else if (state.targetRadius < state.initialRadius) {
     state.targetRadius = Math.min(
-      state.homeRadius,
+      state.initialRadius,
       state.targetRadius +
         Math.max(
           0.02,
-          (state.homeRadius - state.targetRadius) * physics.relaxRatio,
+          (state.initialRadius - state.targetRadius) * physics.relaxRatio,
         ),
     );
   }
 
-  // 目: 保持力を超えずに目の半径まで絞り切ったら、大砲が確定する
-  const eyeRadius = calculateEyeRadius(state.angularMomentum, state.homeRadius, physics);
-  if (
-    state.ticksActive >= CANNON_ARM_TICKS &&
-    state.targetRadius <= eyeRadius &&
-    frame.perpDist <= eyeRadius * physics.eyeEntryTolerance
-  ) {
+  // Shift: 角運動量だけを足す（半径は変えない）。離すと初期の角運動量へ戻る（超過分のみ）
+  if (input.sneak) {
+    state.angularMomentum += physics.shiftSpeedRate * r;
+  } else if (state.angularMomentum > state.initialMomentum) {
+    state.angularMomentum =
+      state.initialMomentum +
+      (state.angularMomentum - state.initialMomentum) *
+        (1 - physics.shiftRelaxRatio);
+  }
+
+  // 閾値: 内部速度が閾値に達した半径で結末を分ける
+  if (calculateInternalSpeed(state.angularMomentum, r, physics) >= physics.critSpeed) {
+    if (frame.perpDist > calculateEyeRadius(state, physics)) {
+      return "fling";
+    }
     state.phase = "cannon";
-    state.cannonRadius = eyeRadius;
-    state.cannonSwirlSpeed = calculateSwirlSpeed(
-      state.angularMomentum,
-      eyeRadius,
-      physics,
-    );
-    state.cannonRadiusScale = calculateRadiusScale(
-      state.homeRadius,
-      eyeRadius,
-      physics,
-    );
-    state.targetRadius = eyeRadius;
+    state.cannonRadius = r;
+    state.cannonMomentum = state.angularMomentum;
+    state.targetRadius = r;
     state.cannonTicks = 0;
     return "cannonFire";
   }
 
-  // 遠心力が保持力を超えたら、接線方向へ外に飛び出す（目の内側は安全地帯）
-  if (
-    state.ticksActive > CHECK_ARM_TICKS &&
-    frame.perpDist > eyeRadius &&
-    calculateCycloneCentrifugalAccel(state.angularMomentum, frame.perpDist, physics) >
-      state.grip
-  ) {
-    return "fling";
-  }
-
-  state.lastIntendedSwirl = calculateSwirlSpeed(
+  state.lastIntendedSwirl = calculateAppliedSwirl(
     state.angularMomentum,
     r,
     physics,
@@ -461,27 +450,31 @@ function composeVelocity(
   swirl: number,
   radial: number,
   axial: number,
-  gravityComp: number,
+  gravityComp: Vector3,
 ): Vector3 {
   return {
     x:
       frame.tangentDir.x * swirl +
       frame.radialDir.x * radial +
-      axisNormal.x * axial,
+      axisNormal.x * axial +
+      gravityComp.x,
     y:
       frame.tangentDir.y * swirl +
       frame.radialDir.y * radial +
       axisNormal.y * axial +
-      gravityComp,
+      gravityComp.y,
     z:
       frame.tangentDir.z * swirl +
       frame.radialDir.z * radial +
-      axisNormal.z * axial,
+      axisNormal.z * axial +
+      gravityComp.z,
   };
 }
 
 /**
- * 現在の状態に応じた1tick分のインパルスを計算します。重力は全成分を打ち消します。
+ * 現在の状態に応じた1tick分のインパルスを計算します。
+ * - 旋回中: 重力の全成分を打ち消す
+ * - 大砲中: 軸に垂直な重力成分だけを打ち消す（軸方向は自然な放物運動）
  */
 export function calculateCycloneStateImpulse(
   state: CycloneDynamics,
@@ -491,48 +484,74 @@ export function calculateCycloneStateImpulse(
   physics: CyclonePhysicsConfig,
 ): Vector3 {
   const vAxial = Vector3Utils.dot(velocity, axisNormal);
+  const g = physics.gravityPerTick;
 
   if (state.phase === "cannon") {
-    // 大砲: 目の半径と接線速度を保ったまま軸方向へ加速し、上端の手前で回転を 0 へ減衰させる
-    const height = calculateStateColumnHeight(state, physics);
-    const fadeStart = height * physics.cannonSpinFadeRatio;
-    const spinFade =
-      frame.axialDist <= fadeStart
+    // 発射: 確定した最初の tick に法線方向へ一度だけ大きく撃ち出す
+    const axial =
+      state.cannonTicks === 0
+        ? Math.max(vAxial, calculateLaunchSpeed(state.cannonMomentum, physics))
+        : vAxial;
+
+    // 回転: 半径を保つ。次のどちらかでブレーキをかけ、回転を 0 にする（安定）
+    //  - 風柱の高さを超えた（spinBrakeDistance かけて 0 へ）
+    //  - 軸方向の勢いが発射速度の cannonSpinHoldRatio を下回った（頂点で 0 になる）
+    const height = calculateColumnHeight(state, physics);
+    const heightBrake =
+      frame.axialDist <= height
         ? 1
         : Math.max(
             0,
             1 -
-              (frame.axialDist - fadeStart) /
-                Math.max(EPSILON, height - fadeStart),
+              (frame.axialDist - height) /
+                Math.max(EPSILON, physics.spinBrakeDistance),
           );
-    const swirl = state.cannonSwirlSpeed * spinFade;
-    const radial = calculateRadialVelocity(
-      frame.perpDist,
-      state.cannonRadius,
-      swirl,
-      physics,
-    );
-    const maxAxial = Math.min(
-      physics.cannonSpeedCap,
-      state.cannonSwirlSpeed * physics.cannonSpeedMultiplier,
-    );
-    const axial = Math.min(
-      Math.max(maxAxial, vAxial),
-      vAxial + physics.cannonAccel * state.cannonRadiusScale,
-    );
+    const launch = calculateLaunchSpeed(state.cannonMomentum, physics);
+    const speedBrake =
+      state.cannonTicks === 0
+        ? 1
+        : Math.max(
+            0,
+            Math.min(
+              1,
+              vAxial /
+                Math.max(EPSILON, launch * physics.cannonSpinHoldRatio),
+            ),
+          );
+    const brake = Math.min(heightBrake, speedBrake);
+    const swirl =
+      calculateAppliedSwirl(state.cannonMomentum, state.cannonRadius, physics) *
+      brake;
+    const radial =
+      brake > 0
+        ? calculateRadialVelocity(
+            frame.perpDist,
+            state.cannonRadius,
+            swirl,
+            physics,
+          )
+        : 0;
+
+    const gUp = g * UP.y;
+    const gAxial = gUp * axisNormal.y;
+    const gravityComp: Vector3 = {
+      x: -gAxial * axisNormal.x,
+      y: gUp - gAxial * axisNormal.y,
+      z: -gAxial * axisNormal.z,
+    };
     const target = composeVelocity(
       frame,
       axisNormal,
       swirl,
       radial,
       axial,
-      physics.gravityPerTick,
+      gravityComp,
     );
     return Vector3Utils.subtract(target, velocity);
   }
 
-  // 旋回: 接線は角運動量、半径はバネ、軸方向は釣り合い高度へ
-  const swirl = calculateSwirlSpeed(
+  // 旋回: 接線は角運動量（上限付き）、半径はバネ、軸方向は釣り合い高度へ
+  const swirl = calculateAppliedSwirl(
     state.angularMomentum,
     frame.perpDist,
     physics,
@@ -544,15 +563,9 @@ export function calculateCycloneStateImpulse(
     physics,
   );
 
-  const radiusScale = calculateRadiusScale(
-    state.homeRadius,
-    state.targetRadius,
-    physics,
-  );
-  const energy = calculateCycloneEnergyRatio(swirl, state.homeRadius, physics);
-  const balanceHeight = calculateCycloneBalanceHeight(state, swirl, physics);
-  const maxRise =
-    radiusScale * (physics.riseBaseSpeed + physics.riseEnergySpeed * energy);
+  const energy = calculateCycloneEnergyRatio(state, physics);
+  const balanceHeight = calculateCycloneBalanceHeight(state, physics);
+  const maxRise = physics.riseBaseSpeed + physics.riseEnergySpeed * energy;
   const goalAxial = Math.max(
     -physics.maxSinkSpeed,
     Math.min(
@@ -560,55 +573,13 @@ export function calculateCycloneStateImpulse(
       (balanceHeight - frame.axialDist) * physics.balanceSpring,
     ),
   );
-  const accel = physics.axialAccel * radiusScale;
+  const accel = physics.axialAccel;
   const axial = vAxial + Math.max(-accel, Math.min(accel, goalAxial - vAxial));
 
-  const target = composeVelocity(
-    frame,
-    axisNormal,
-    swirl,
-    radial,
-    axial,
-    physics.gravityPerTick,
-  );
+  const target = composeVelocity(frame, axisNormal, swirl, radial, axial, {
+    x: 0,
+    y: g,
+    z: 0,
+  });
   return Vector3Utils.subtract(target, velocity);
-}
-
-// ---------------------------------------------------------------------------
-// 接続時の初期状態
-// ---------------------------------------------------------------------------
-
-/**
- * 接続時の初期状態を作ります。
- * - 帰着半径 = max(基本半径, 刺した時の回転半径)
- * - 初期エネルギー = 突入時の接線速度（下限は風の供給速度）
- * - 保持力 = 基本値 + 突入時の接線速度 × 係数
- */
-export function createCycloneDynamics(
-  perpDist: number,
-  entryTangentSpeed: number,
-  physics: CyclonePhysicsConfig,
-): CycloneDynamics {
-  const homeRadius = Math.max(physics.baseRadius, perpDist);
-  const tangent = Math.max(0, entryTangentSpeed);
-  const v0 = Math.min(
-    physics.maxSwirlSpeed,
-    Math.max(physics.windSpeed, tangent),
-  );
-  return {
-    phase: "swirl",
-    angularMomentum: v0 * calcRadius(perpDist, physics),
-    targetRadius: homeRadius,
-    homeRadius,
-    grip: Math.min(
-      physics.maxGrip,
-      physics.baseGrip + tangent * physics.entryGripGain,
-    ),
-    lastIntendedSwirl: 0,
-    cannonRadius: 0,
-    cannonSwirlSpeed: 0,
-    cannonRadiusScale: 1,
-    cannonTicks: 0,
-    ticksActive: 0,
-  };
 }
