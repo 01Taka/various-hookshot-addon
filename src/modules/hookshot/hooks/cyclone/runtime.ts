@@ -1,7 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import {
   Dimension,
-  Direction,
   MolangVariableMap,
   Player,
   system,
@@ -110,13 +109,9 @@ export function customCycloneShot(
     return false;
   }
 
-  // ルール2・3: 仰角 θ で傾け、ブロックの底面に刺した場合は上下逆転
+  // ルール2: 仰角 θ で傾ける（どの面に刺しても軸は常に上向き）
   const viewDir = player.getViewDirection();
-  const axisNormal = computeCycloneAxis(
-    rel,
-    viewDir,
-    hit.face === Direction.Down,
-  );
+  const axisNormal = computeCycloneAxis(rel, viewDir);
 
   const velocity = player.getVelocity();
   const probe = evaluateCycloneFrame(

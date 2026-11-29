@@ -65,17 +65,16 @@ export type CycloneOutlook = "cannon" | "fling" | "weak";
 // ---------------------------------------------------------------------------
 
 /**
- * 柱の向き（中心軸）を3ルールで決めます。
+ * 柱の向き（中心軸）を2ルールで決めます。
  * 1. 底面半径の外なら接続しない（呼び出し側で判定）
  * 2. 仰角 θ をそのまま使い、底面がアンカーとプレイヤーを含むように傾ける
  *    N = cosθ・上 − sinθ・（プレイヤー側の水平方向）
- * 3. ブロックの底面に刺した場合は上下逆転
+ * 着弾面（天井・壁・床）に関わらず、軸は常に上向き成分を持ちます。
  * 水平距離がほぼ 0 の場合は、視線の水平方向へ倒れるように補完します。
  */
 export function computeCycloneAxis(
   rel: Vector3,
   viewDir: Vector3,
-  isBottomFace: boolean,
 ): Vector3 {
   const horizDist = Math.hypot(rel.x, rel.z);
   let hHat: Vector3;
@@ -89,12 +88,11 @@ export function computeCycloneAxis(
         : { x: 1, y: 0, z: 0 };
   }
   const theta = Math.atan2(rel.y, horizDist);
-  const axis = Vector3Utils.normalize({
+  return Vector3Utils.normalize({
     x: -Math.sin(theta) * hHat.x,
     y: Math.cos(theta),
     z: -Math.sin(theta) * hHat.z,
   });
-  return isBottomFace ? Vector3Utils.scale(axis, -1) : axis;
 }
 
 /**
