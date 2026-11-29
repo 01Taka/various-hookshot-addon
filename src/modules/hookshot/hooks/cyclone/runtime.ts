@@ -32,7 +32,14 @@ import {
   resolveCycloneSpinSign,
   stepCycloneState,
 } from "./math";
-import { recordCycloneApplied, sampleCyclonePhysics } from "./debug";
+import {
+  clearCannonTiming,
+  recordCycloneApplied,
+  reportCannonFire,
+  sampleCyclonePhysics,
+  trackCannonTiming,
+  updateCannonTiming,
+} from "./debug";
 import { startCycloneLaunch } from "./post-release";
 import {
   CYCLONE_HOOKSHOT_ID,
@@ -243,6 +250,29 @@ export function onCycloneTick(
       ? readInput(player)
       : { jump: false, sneak: false };
 
+  // 一時的なデバッグ: Shift+Jump を押し続けた場合の大砲化までの予測と実際のずれ
+  const timingParams = {
+    shrinkRatio: physics.shrinkRatio,
+    minRadius: physics.minRadius,
+    eyeEntryTolerance: physics.eyeEntryTolerance,
+    radiusSpring: physics.radiusSpring,
+    maxRadialSpeed: physics.maxRadialSpeed,
+  };
+  const targetBefore = state.targetRadius;
+  if (debug.cannonTimingReadout) {
+    updateCannonTiming(
+      player,
+      system.currentTick,
+      state.phase === "swirl",
+      input,
+      state.targetRadius,
+      frame.perpDist,
+      calculateEyeRadius(state, physics),
+      debug.cannonTimingTriggerRatio,
+      timingParams,
+    );
+  }
+
   const event = stepCycloneState(
     state,
     frame,
@@ -251,7 +281,24 @@ export function onCycloneTick(
     input,
     physics,
   );
-  if (handleCycloneEvent(player, state, event, ctx)) return false;
+  if (debug.cannonTimingReadout) {
+    // 大砲確定の tick は目標半径を実際の半径へ置き換えるため、「縮まなかった」とは数えない
+    trackCannonTiming(
+      player,
+      system.currentTick,
+      input.jump && event !== "cannonFire",
+      targetBefore,
+      state.targetRadius,
+      frame.perpDist,
+      physics.minRadius,
+      physics.eyeEntryTolerance,
+    );
+    if (event === "cannonFire") reportCannonFire(player, system.currentTick);
+  }
+  if (handleCycloneEvent(player, state, event, ctx)) {
+    if (debug.cannonTimingReadout) clearCannonTiming(player);
+    return false;
+  }
 
   // 風切り音: 閾値（内部速度 / 閾値速度）に近いほど高く・速く・大きく
   if (state.phase === "swirl") {

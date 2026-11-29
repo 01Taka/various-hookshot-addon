@@ -312,6 +312,10 @@ export interface CycloneDebugConfig {
   physicsReadout: boolean;
   /** 表示の間隔（集計する tick 数） */
   readoutIntervalTicks: number;
+  /** Shift+Jump を押し続けた場合の大砲化までの予測と、実際のずれをチャットに表示する */
+  cannonTimingReadout: boolean;
+  /** 目標半径が「目 × この倍率」以内で Shift+Jump が押されていたら計測を始める */
+  cannonTimingTriggerRatio: number;
 }
 
 export interface CycloneHookshotDefinition

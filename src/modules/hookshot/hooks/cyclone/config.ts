@@ -42,7 +42,7 @@ export const cycloneHookshotConfig: Omit<
     eyeMinRadius: 1.5,
     eyeMaxRadius: 3.0,
     minRadius: 0.5,
-    eyeEntryTolerance: 1.1,
+    eyeEntryTolerance: 1.5,
 
     shrinkRatio: 0.02,
     relaxRatio: 0.01,
@@ -117,6 +117,8 @@ export const cycloneHookshotConfig: Omit<
   debug: {
     physicsReadout: false,
     readoutIntervalTicks: 20,
+    cannonTimingReadout: false,
+    cannonTimingTriggerRatio: 3.0,
   },
   sounds: {
     hitSoundId: "mob.breeze.inhale",
