@@ -117,7 +117,7 @@ export interface CyclonePhysicsConfig {
   gravityPerTick: number;
 
   // ---- 地形（壁がエネルギーを奪う） ----
-  /** 実際の回転速度が意図した速度のこの割合未満なら、壁に触れているとみなす */
+  /** 実際の速さ（中心軸に垂直な平面内での速度の大きさ）が意図した回転速度のこの割合未満なら、壁に触れているとみなす */
   wallContactRatio: number;
   /** 壁に触れている間、内部速度を実速度の側へ引き下げる割合（1tickあたり） */
   wallDrainRate: number;

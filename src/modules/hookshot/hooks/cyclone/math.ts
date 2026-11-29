@@ -363,8 +363,14 @@ export function stepCycloneState(
     return "none";
   }
 
-  // 壁がエネルギーを奪う: 実際の回転速度が意図より大きく遅ければ、回転速度を実速度の側へ引き下げる
-  const actualSwirl = Vector3Utils.dot(velocity, frame.tangentDir);
+  // 壁がエネルギーを奪う: 実際の回転速度が意図より大きく遅ければ、回転速度を実速度の側へ引き下げる。
+  // 実際の速さは中心軸に垂直な平面内での速さの大きさで測る。接線方向の成分で測ると、
+  // 中心付近の速い回転（1tick に最大 maxOmega rad）で読み取った速度の向きが1tick遅れただけで
+  // 成分が cos(回転角) 倍に小さく見え、壁がないのに減速してしまう
+  const axialVel = Vector3Utils.dot(velocity, axisNormal);
+  const actualSwirl = Vector3Utils.magnitude(
+    Vector3Utils.subtract(velocity, Vector3Utils.scale(axisNormal, axialVel)),
+  );
   if (
     state.lastIntendedSwirl > WALL_MIN_INTENDED_SWIRL &&
     actualSwirl < state.lastIntendedSwirl * physics.wallContactRatio
