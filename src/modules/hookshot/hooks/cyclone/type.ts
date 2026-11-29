@@ -74,10 +74,14 @@ export interface CyclonePhysicsConfig {
   launchMultiplier: number;
   /** 発射速度の上限 */
   launchSpeedCap: number;
-  /** 大きさの係数 = clamp(√(初期半径 / これ), 最小, 最大) */
+  /**
+   * 大きさの係数 = max(最小, (min(初期半径, 上限半径) / 基準半径) ^ 指数)。
+   * 横向きの大砲は大きな台風を作りにくいので、大きさの影響は弱く、上限半径で頭打ちにする。
+   */
   sizeRefRadius: number;
+  sizeCapRadius: number;
+  sizeExponent: number;
   sizeMinFactor: number;
-  sizeMaxFactor: number;
   /** 発射後フェーズ1（目による回転と法線方向の速度を維持）の長さ（tick） */
   cannonHoldTicks: number;
   /** フェーズ1の最後のこの tick 数で回転を 0 まで弱める（軸と平行に飛び出す） */

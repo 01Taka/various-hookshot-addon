@@ -92,7 +92,10 @@
 * 目に入った瞬間に確定する。回転半径を固定し、**その時の回転速度**（保持区間で回っていた速さ）$v_{lock}$ を記録する。確定後は `Jump`／`Shift` を受け付けない。
 
 ### 5.2 発射
-* **発射速度** $= \min($`launchSpeedCap`$,\ v_{lock} \times$ `launchMultiplier` $\times s)$、大きさの係数 $s = \mathrm{clamp}(\sqrt{r_0 / 20},\ 0.6,\ 1.5)$。
+* **発射速度** $= \min($`launchSpeedCap`$,\ v_{lock} \times$ `launchMultiplier` $\times s)$
+* **大きさの係数** $s = \max($`sizeMinFactor`$,\ (\min(r_0,\ $`sizeCapRadius`$) / $`sizeRefRadius`$)^{0.2})$
+  * 半径 5m で 0.80 倍、10m で 0.92 倍、15m（普通）で 1.0 倍、20m（少し大きい）で 1.06 倍、30m 以上（特大）で 1.15 倍の頭打ち。
+  * 上向きは地面に水平に作れば広い空間を使えるが、横向きは地面に当たるため大きな台風を作りにくい。この非対称をなくすため、大きさの影響は弱くし、小さい台風でもある程度の威力が出るようにしている。
 * **発射した時点でフックショットとしては解除済みとみなす**（手動解除はできない）。以降に必要なのは発射速度・目の半径・中心軸だけで、台風の大きさや高さは使わない。
 
 ### 5.3 フェーズ1：回転（`cannonHoldTicks`、25tick）
@@ -154,7 +157,7 @@
 | Jump | `shrinkRatio` / `relaxRatio` / `jumpLiftRate` | 0.02 / 0.01 / 0.25 |
 | 回転上限 | `maxOmega`（rad/tick） | 0.8 |
 | 発射 | `launchMultiplier` / `launchSpeedCap`（b/t） | 1.0 / 5.0 |
-| 大きさ | `sizeRefRadius` / `sizeMinFactor` / `sizeMaxFactor` | 20 / 0.6 / 1.5 |
+| 大きさ | `sizeRefRadius` / `sizeCapRadius` / `sizeExponent` / `sizeMinFactor` | 15 / 30 / 0.2 / 0.75 |
 | 発射後の回転 | `cannonHoldTicks` / `cannonSpinFadeTicks` / `cannonCollisionRatio` | 25 / 5 / 0.5 |
 | 回転の後 | 反重力 / 水平の反空気抵抗 / 上下の反空気抵抗（直後/保持/減衰） | 1.0/0/5 / 1.0/10/25 / 1.0/0/5 |
 | バニラ物理 | `vanillaDragXZ` / `vanillaDragY` | 0.91 / 0.98 |

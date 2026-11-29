@@ -305,17 +305,18 @@ export function calculateColumnHeight(
   );
 }
 
-/** 大きさの係数 = clamp(√(初期半径 / 基準), 最小, 最大)。 */
+/**
+ * 大きさの係数 = max(最小, (min(初期半径, 上限半径) / 基準半径) ^ 指数)。
+ * 半径 15m で 1 倍、30m で頭打ち（約 1.15 倍）。小さい台風でもある程度の威力が出る。
+ */
 export function calculateSizeFactor(
   state: CycloneDynamics,
   physics: CyclonePhysicsConfig,
 ): number {
+  const radius = Math.min(state.initialRadius, physics.sizeCapRadius);
   return Math.max(
     physics.sizeMinFactor,
-    Math.min(
-      physics.sizeMaxFactor,
-      Math.sqrt(state.initialRadius / physics.sizeRefRadius),
-    ),
+    Math.pow(radius / physics.sizeRefRadius, physics.sizeExponent),
   );
 }
 

@@ -54,9 +54,10 @@ export const cycloneHookshotConfig: Omit<
 
     launchMultiplier: 1.0,
     launchSpeedCap: 5.0,
-    sizeRefRadius: 20,
-    sizeMinFactor: 0.6,
-    sizeMaxFactor: 1.5,
+    sizeRefRadius: 15,
+    sizeCapRadius: 30,
+    sizeExponent: 0.2,
+    sizeMinFactor: 0.75,
     cannonHoldTicks: 25,
     cannonSpinFadeTicks: 5,
     antiGravityStart: 1.0,
