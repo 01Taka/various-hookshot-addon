@@ -147,7 +147,7 @@ export const cycloneHookshotConfig: Omit<
     readoutIntervalTicks: 20,
     cannonTimingReadout: false,
     cannonTimingTriggerRatio: 3.0,
-    fallBrakeReadout: true,
+    fallBrakeReadout: false,
   },
   sounds: {
     hitSoundId: "mob.breeze.inhale",
