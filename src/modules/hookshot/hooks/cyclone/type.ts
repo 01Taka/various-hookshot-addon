@@ -171,14 +171,24 @@ export interface CyclonePostReleaseState {
   initialRetentionXZ: number;
 }
 
+/** 漏斗の色の1点（閾値までの近さ ratio でのRGBA。各成分 0〜1） */
+export interface CycloneColorStop {
+  ratio: number;
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}
+
 export interface CycloneRenderConfig {
-  /** 通常の漏斗パーティクル */
+  /** 漏斗パーティクル（色は Molang の variable.color_r/g/b/a で渡す） */
   vortexParticleId: string;
-  /** このまま絞ると吹き飛ぶ時の漏斗パーティクル */
-  vortexDangerParticleId: string;
-  /** このまま絞ると弱い大砲になる時の漏斗パーティクル */
-  vortexWeakParticleId: string;
-  /** 目の範囲での予測速度が閾値のこの割合未満なら「弱い」とみなす */
+  /**
+   * 漏斗の色のグラデーション。閾値までの近さ（現在の回転速度 / 閾値速度 = HUD の閾値%）で
+   * 隣り合う点の間を線形補間する。ratio の昇順に並べる
+   */
+  vortexColorStops: CycloneColorStop[];
+  /** HUD の予測で、目での予測速度が閾値のこの割合未満なら「弱い」とみなす */
   weakSpeedRatio: number;
   spiralTurns: number;
   /** 螺旋1周あたりの点数の上限 */

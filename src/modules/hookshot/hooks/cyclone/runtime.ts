@@ -1,5 +1,12 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Dimension, Direction, Player, system, Vector3 } from "@minecraft/server";
+import {
+  Dimension,
+  Direction,
+  MolangVariableMap,
+  Player,
+  system,
+  Vector3,
+} from "@minecraft/server";
 import { isInputButtonPressed, isSneakButtonPressed } from "addon-utils";
 import {
   BlockOutlineRenderer,
@@ -25,7 +32,11 @@ import {
   stepCycloneState,
 } from "./math";
 import { startCycloneLaunch } from "./post-release";
-import { CYCLONE_HOOKSHOT_ID, CycloneHookshotState } from "./type";
+import {
+  CYCLONE_HOOKSHOT_ID,
+  CycloneColorStop,
+  CycloneHookshotState,
+} from "./type";
 
 function isCycloneBlockBroken(
   dimension: Dimension,
@@ -309,34 +320,32 @@ export function renderCycloneVortex(
   const topRadius = isCannon ? state.cannonRadius : state.targetRadius;
   const phaseShift = (system.currentTick * 0.35) % (2 * Math.PI);
 
-  const spawn = (particleId: string, pos: Vector3) => {
+  const spawn = (
+    particleId: string,
+    pos: Vector3,
+    vars?: MolangVariableMap,
+  ) => {
     try {
-      dim.spawnParticle(particleId, pos);
+      if (vars) {
+        dim.spawnParticle(particleId, pos, vars);
+      } else {
+        dim.spawnParticle(particleId, pos);
+      }
     } catch {}
   };
 
   // 漏斗の底（アンカー到達時）の半径 = 目（ここまで絞れば大砲になる）。
-  // 今のまま目まで絞った時の予測で色を分ける: 吹き飛ぶ（危険色）／弱い大砲（薄い色）／大砲（通常色）
-  let bottomRadius: number;
-  let particleId: string;
-  if (isCannon) {
-    bottomRadius = state.cannonRadius;
-    particleId = cycloneRender.vortexParticleId;
-  } else {
-    bottomRadius = Math.min(topRadius, calculateEyeRadius(state, physics));
-    const outlook = predictCycloneOutlook(
-      state,
-      frame.perpDist,
-      physics,
-      cycloneRender.weakSpeedRatio,
-    );
-    particleId =
-      outlook === "fling"
-        ? cycloneRender.vortexDangerParticleId
-        : outlook === "weak"
-          ? cycloneRender.vortexWeakParticleId
-          : cycloneRender.vortexParticleId;
-  }
+  // 色は閾値までの近さ（HUD の閾値%と同じ値）。大砲中は確定時の回転速度で決める
+  const bottomRadius = isCannon
+    ? state.cannonRadius
+    : Math.min(topRadius, calculateEyeRadius(state, physics));
+  const limitRatio = isCannon
+    ? state.cannonSwirlSpeed / physics.critSpeed
+    : calculateCycloneLimitRatio(state, frame.perpDist, physics);
+  const vortexVars = buildVortexColorVars(
+    cycloneRender.vortexColorStops,
+    limitRatio,
+  );
 
   const pointsPerTurn = Math.round(
     Math.max(
@@ -356,7 +365,7 @@ export function renderCycloneVortex(
     // s: 0 = プレイヤーの高さ、1 = アンカー。時間とともに s が増え、アンカーへ流れていく
     const s = (i / totalPoints + flow) % 1;
     spawn(
-      particleId,
+      cycloneRender.vortexParticleId,
       axisPoint(
         state,
         u,
@@ -365,6 +374,7 @@ export function renderCycloneVortex(
         topRadius + (bottomRadius - topRadius) * s,
         s * cycloneRender.spiralTurns * 2 * Math.PI,
       ),
+      vortexVars,
     );
   }
 
@@ -380,6 +390,36 @@ export function renderCycloneVortex(
       axisPoint(state, u, v, ringHeight, topRadius * flare, phi),
     );
   }
+}
+
+/**
+ * 閾値までの近さ（0〜1 に丸める）に対応する漏斗の色を、グラデーションの隣り合う点の線形補間で求め、
+ * パーティクルへ渡す Molang 変数にします。
+ */
+function buildVortexColorVars(
+  stops: CycloneColorStop[],
+  limitRatio: number,
+): MolangVariableMap {
+  const t = Math.max(0, Math.min(1, limitRatio));
+  let lo = stops[0];
+  let hi = stops[stops.length - 1];
+  for (let i = 0; i < stops.length - 1; i++) {
+    if (t <= stops[i + 1].ratio) {
+      lo = stops[i];
+      hi = stops[i + 1];
+      break;
+    }
+  }
+  const span = hi.ratio - lo.ratio;
+  const k = span > 0 ? Math.max(0, Math.min(1, (t - lo.ratio) / span)) : 0;
+  const lerp = (a: number, b: number) => a + (b - a) * k;
+
+  const vars = new MolangVariableMap();
+  vars.setFloat("variable.color_r", lerp(lo.r, hi.r));
+  vars.setFloat("variable.color_g", lerp(lo.g, hi.g));
+  vars.setFloat("variable.color_b", lerp(lo.b, hi.b));
+  vars.setFloat("variable.color_a", lerp(lo.a, hi.a));
+  return vars;
 }
 
 export function formatCycloneHudText(

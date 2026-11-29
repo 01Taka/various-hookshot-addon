@@ -48,7 +48,7 @@ export interface CycloneTickInput {
   sneak: boolean;
 }
 
-/** 今のまま目まで絞った場合に予測される結末（漏斗パーティクルの色分け用） */
+/** 今のまま目まで絞った場合に予測される結末（HUD 表示用） */
 export type CycloneOutlook = "cannon" | "fling" | "weak";
 
 // ---------------------------------------------------------------------------

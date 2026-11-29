@@ -91,8 +91,13 @@ export const cycloneHookshotConfig: Omit<
   },
   cycloneRender: {
     vortexParticleId: "various_hookshot_addon:cyclone_vortex",
-    vortexDangerParticleId: "various_hookshot_addon:cyclone_vortex_danger",
-    vortexWeakParticleId: "various_hookshot_addon:cyclone_vortex_weak",
+    // 閾値までの近さ（HUD の閾値%）: 余裕（灰）→ 通常（水色）→ 注意（黄）→ 吹き飛ぶ直前（赤）
+    vortexColorStops: [
+      { ratio: 0.0, r: 0.7, g: 0.8, b: 0.85, a: 0.45 },
+      { ratio: 0.4, r: 0.22, g: 0.85, b: 1.0, a: 0.9 },
+      { ratio: 0.8, r: 1.0, g: 0.85, b: 0.25, a: 0.9 },
+      { ratio: 1.0, r: 1.0, g: 0.35, b: 0.2, a: 0.95 },
+    ],
     weakSpeedRatio: 0.4,
     spiralTurns: 2.5,
     maxPointsPerTurn: 48,
