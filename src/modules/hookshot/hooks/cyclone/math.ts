@@ -36,6 +36,7 @@ export type CycloneDynamics = Pick<
   | "cannonTicks"
   | "ticksActive"
   | "startupSwirl"
+  | "startupCounterSwirl"
   | "startupRadialVel"
   | "startupAxialVel"
   | "startupTicks"
@@ -113,10 +114,18 @@ export function resolveCycloneSpinSign(
   velocity: Vector3,
   viewDir: Vector3,
   deadzone: number,
+  strafeDir?: Vector3,
 ): number {
   const baseTangent = Vector3Utils.normalize(
     Vector3Utils.cross(axisNormal, radialDir),
   );
+  // 横方向（A/D）の入力があれば、その向きを最優先する
+  if (strafeDir) {
+    const strafeSwirl = Vector3Utils.dot(strafeDir, baseTangent);
+    if (Math.abs(strafeSwirl) > EPSILON) {
+      return strafeSwirl >= 0 ? 1 : -1;
+    }
+  }
   const velSwirl = Vector3Utils.dot(velocity, baseTangent);
   if (Math.abs(velSwirl) > deadzone) {
     return velSwirl >= 0 ? 1 : -1;
@@ -198,7 +207,9 @@ export function createCycloneDynamics(
   physics: CyclonePhysicsConfig,
 ): CycloneDynamics {
   const initialRadius = Math.max(physics.minRadius * 2, perpDist);
+  // 回転方向の成分はそのまま回り続け、逆向きの成分は立ち上げの減速で打ち消す
   const entryTangentSpeed = Math.max(0, entry.tangent);
+  const entryCounterSpeed = Math.max(0, -entry.tangent);
   return {
     phase: "brake",
     initialRadius,
@@ -216,6 +227,7 @@ export function createCycloneDynamics(
     cannonTicks: 0,
     ticksActive: 0,
     startupSwirl: entryTangentSpeed,
+    startupCounterSwirl: entryCounterSpeed,
     startupRadialVel: entry.radial,
     startupAxialVel: entry.axial,
     startupTicks: 0,
@@ -543,12 +555,19 @@ export function stepCycloneState(
   return "none";
 }
 
-/** 立ち上げ中の半径方向・軸方向の速度を、1tick分「速さ × (1 − 割合) − 固定値」まで下げます。 */
+/**
+ * 立ち上げ中の半径方向・軸方向の速度と、回転方向と逆向きの接線方向の速度を、
+ * まとめて1tick分「速さ × (1 − 割合) − 固定値」まで下げます。
+ */
 function brakeStartupVelocity(
   state: CycloneDynamics,
   physics: CyclonePhysicsConfig,
 ): number {
-  const speed = Math.hypot(state.startupRadialVel, state.startupAxialVel);
+  const speed = Math.hypot(
+    state.startupRadialVel,
+    state.startupAxialVel,
+    state.startupCounterSwirl,
+  );
   if (speed <= 0) return 0;
   const next = Math.max(
     0,
@@ -557,6 +576,7 @@ function brakeStartupVelocity(
   const k = next / speed;
   state.startupRadialVel *= k;
   state.startupAxialVel *= k;
+  state.startupCounterSwirl *= k;
   return next;
 }
 
@@ -731,11 +751,14 @@ export function calculateCycloneStateImpulse(
   // 立ち上げの減速・待ち: 刺した瞬間の接線方向の速さで、今の位置を通る円の上を回る
   // （半径を保つ補正だけを加え、目標半径へは引き寄せない）。半径方向・軸方向は減速中の速度
   if (state.phase === "brake" || state.phase === "settle") {
-    const keepSwirl = Math.min(state.startupSwirl, physics.maxOmega * r);
+    // 回転方向と逆向きに突入した場合は、逆向きの速さ（減速中）で回り、止まってから回転を起動する
+    const keepSwirl =
+      Math.min(state.startupSwirl, physics.maxOmega * r) -
+      Math.min(state.startupCounterSwirl, physics.maxOmega * r);
     const keepRadius = calculateRadialVelocity(
       frame.perpDist,
       frame.perpDist,
-      keepSwirl,
+      Math.abs(keepSwirl),
       physics,
     );
     const target = composeVelocity(

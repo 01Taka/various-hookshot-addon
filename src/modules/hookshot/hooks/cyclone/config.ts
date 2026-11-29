@@ -22,6 +22,7 @@ export const cycloneHookshotConfig: Omit<
   physics: {
     captureMaxRadius: 80,
     tangentSpinDeadzone: 0.04,
+    strafeSpinDeadzone: 0.3,
 
     initialSpeedMin: 1.05,
     entrySpeedGain: 0.7,

@@ -15,6 +15,8 @@ export interface CyclonePhysicsConfig {
   captureMaxRadius: number;
   /** 突入時の接線速度がこの値以下なら視線方向で回転方向を決める */
   tangentSpinDeadzone: number;
+  /** 横方向（A/D）入力の大きさがこの値を超えていたら、その向きを回転方向として最優先する */
+  strafeSpinDeadzone: number;
 
   // ---- 初期速度（刺した瞬間） ----
   /** 止まって刺した時の初期速度（b/t） */
@@ -359,8 +361,10 @@ export interface CycloneHookshotState
   cannonTicks: number;
   /** 接続後の経過Tick数 */
   ticksActive: number;
-  /** 刺した瞬間の接線方向の速さ。立ち上げの減速・待ちの間はこの速さで回り続け、初期速度の上乗せにも使う */
+  /** 刺した瞬間の接線方向の速さ（回転方向の成分）。立ち上げの減速・待ちの間はこの速さで回り続け、初期速度の上乗せにも使う */
   startupSwirl: number;
+  /** 刺した瞬間の、回転方向と逆向きの接線方向の速さ。立ち上げの減速で半径方向・軸方向と一緒に打ち消す */
+  startupCounterSwirl: number;
   /** 立ち上げ中の半径方向の速度（刺した瞬間の値から毎tick減速する。外向きが正） */
   startupRadialVel: number;
   /** 立ち上げ中の軸方向の速度（刺した瞬間の値から毎tick減速する） */

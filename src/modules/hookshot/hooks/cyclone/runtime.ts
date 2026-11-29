@@ -78,6 +78,27 @@ function evaluateStateFrame(
   );
 }
 
+/**
+ * 横方向（A/D）の入力を、ワールド座標の向きで返します（入力がなければ undefined）。
+ * getMovementVector の x は左が正のため、右を正に反転してプレイヤーの右方向へ掛ける。
+ */
+function readStrafeDirection(
+  player: Player,
+  deadzone: number,
+): Vector3 | undefined {
+  try {
+    const raw = player.inputInfo.getMovementVector();
+    const strafe = -raw.x;
+    if (Math.abs(strafe) <= deadzone) return undefined;
+    const yawRad = (player.getRotation().y * Math.PI) / 180;
+    // 向いている水平方向 (−sin, 0, cos) に対する右方向
+    const right: Vector3 = { x: -Math.cos(yawRad), y: 0, z: -Math.sin(yawRad) };
+    return Vector3Utils.scale(right, Math.sign(strafe));
+  } catch {
+    return undefined;
+  }
+}
+
 function readInput(player: Player): { jump: boolean; sneak: boolean } {
   try {
     return {
@@ -145,6 +166,7 @@ export function customCycloneShot(
     velocity,
     viewDir,
     physics.tangentSpinDeadzone,
+    readStrafeDirection(player, physics.strafeSpinDeadzone),
   );
   const frame = evaluateCycloneFrame(
     player.location,
