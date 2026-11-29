@@ -99,6 +99,31 @@ export const cycloneHookshotConfig: Omit<
     slingMinTicks: 6,
     slingMaxRetentionXZ: 0.985,
   },
+  fallBrake: {
+    fallCatchSpeed: 1.0,
+    height: 50,
+    bottomRadius: 1.0,
+    // 高さ 25 で半径 6 だった時と同じ傾き（高さ 1 あたり 0.2）。下半分の形は変えずに上へ伸ばしている
+    topRadius: 11.0,
+    // 止めるのに中にいる必要がある距離: 2.0 b/t で約 7、3.0 b/t で約 15、終端速度（約 3.9 b/t）で約 25.5 ブロック
+    decelPerTick: 0.3,
+    // 底から 15 ブロック以下は 1 ブロックごとに 0 まで弱める（低い所で止まって無傷、を防ぐ）
+    decelFadeHeight: 15,
+    successSpeed: 0.5,
+    lifetimeTicks: 60,
+    cooldownTicks: 60,
+    cooldownCategory: "cyclone_hookshot",
+    // 7段（底〜上端、約 8.3 ブロック間隔）で合計約78点/tick
+    renderLevels: 6,
+    renderTopPoints: 20,
+    renderSpinSpeed: 0.3,
+    particleId: "various_hookshot_addon:cyclone_vortex",
+    color: { r: 0.85, g: 0.97, b: 1.0, a: 0.9 },
+    catchFailSoundId: "mob.breeze.deflect",
+    spawnSoundId: "mob.breeze.shoot",
+    enterSoundId: "mob.breeze.whirl",
+    successSoundId: "wind_charge.burst",
+  },
   cycloneRender: {
     vortexParticleId: "various_hookshot_addon:cyclone_vortex",
     // 閾値までの近さ（HUD の閾値%）: 余裕（灰）→ 通常（水色）→ 注意（黄）→ 吹き飛ぶ直前（赤）
@@ -122,6 +147,7 @@ export const cycloneHookshotConfig: Omit<
     readoutIntervalTicks: 20,
     cannonTimingReadout: false,
     cannonTimingTriggerRatio: 3.0,
+    fallBrakeReadout: false,
   },
   sounds: {
     hitSoundId: "mob.breeze.inhale",

@@ -1,6 +1,7 @@
 import { Vector3Utils } from "@minecraft/math";
 import {
   Dimension,
+  Direction,
   MolangVariableMap,
   Player,
   system,
@@ -40,6 +41,11 @@ import {
   updateCannonTiming,
 } from "./debug";
 import { startCycloneLaunch } from "./post-release";
+import {
+  isCycloneOnCooldown,
+  isFallingTooFastToCatch,
+  startCycloneFallBrake,
+} from "./fall-brake";
 import {
   CYCLONE_HOOKSHOT_ID,
   CycloneColorStop,
@@ -87,7 +93,12 @@ export function customCycloneShot(
   player: Player,
   ctx: HookshotContext,
 ): boolean {
-  const { maxDistance, physics, sounds, shotSoundId } = cycloneHookshotConfig;
+  const { maxDistance, physics, sounds, shotSoundId, fallBrake } =
+    cycloneHookshotConfig;
+
+  if (isCycloneOnCooldown(player)) {
+    return false;
+  }
 
   const hit = player.getBlockFromViewDirection({
     maxDistance,
@@ -171,6 +182,18 @@ export function customCycloneShot(
 
   ctx.setActiveState(player, state);
   ctx.playSound(player, shotSoundId, 1.05);
+
+  // 下向きに速く落ちながら刺した場合は立ち上げずに強制解除し、着弾点に受け止めサイクロンを出す
+  if (isFallingTooFastToCatch(velocity)) {
+    ctx.unhook(player, { overrideSoundId: fallBrake.catchFailSoundId });
+    startCycloneFallBrake(player, {
+      x: anchor.x,
+      y: hit.face === Direction.Up ? by + 1 : anchor.y,
+      z: anchor.z,
+    });
+    return true;
+  }
+
   ctx.playSound(player, sounds.hitSoundId, 1.1);
   return true;
 }
