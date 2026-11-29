@@ -1,5 +1,5 @@
 import { Vector3Utils } from "@minecraft/math";
-import { isInputButtonPressed, isSneakButtonPressed } from "addon-utils";
+import { isInputButtonPressed, isSneakButtonPressed } from "../../../../lib/addon-utils";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { ziplineHookshotConfig } from "./config";
 import { calculateZiplineHookshot } from "./math";

@@ -1,6 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
-import { PlayerDirectionResolver } from "addon-utils";
+import { PlayerDirectionResolver } from "../../../lib/addon-utils";
 import {
   EPSILON,
   INPUT_DEADZONE,

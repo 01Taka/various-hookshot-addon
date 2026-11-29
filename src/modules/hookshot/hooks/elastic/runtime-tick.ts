@@ -1,6 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, system, world } from "@minecraft/server";
-import { PlayerStateManager } from "addon-utils";
+import { PlayerStateManager } from "../../../../lib/addon-utils";
 import { HookRenderManager } from "../../../render";
 import { EPSILON } from "../../constants";
 import { HookshotContext, ReelMode, UnhookOptions } from "../../types";

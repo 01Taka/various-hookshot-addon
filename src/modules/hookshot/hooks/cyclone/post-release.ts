@@ -5,7 +5,7 @@ import {
   MINECRAFT_DRAG,
   MINECRAFT_GRAVITY,
   PlayerStateManager,
-} from "addon-utils";
+} from "../../../../lib/addon-utils";
 import { InertiaFlightSystem } from "../../../inertia-flight";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { EPSILON } from "../../constants";
@@ -16,6 +16,8 @@ import {
   CYCLONE_POST_RELEASE_KEY,
   cycloneHookshotConfig,
 } from "./config";
+import { processCycloneFallBrake } from "./fall-brake";
+import { initFallBrakeDebug } from "./fall-brake-debug";
 import { evaluateCycloneFrame, stepCycloneLaunch } from "./math";
 import {
   CycloneHookshotState,
@@ -109,6 +111,8 @@ export function initCycloneHookshotTracking(): void {
   if (isCycloneTrackingInitialized) return;
   isCycloneTrackingInitialized = true;
 
+  initFallBrakeDebug();
+
   InertiaFlightSystem.init();
   InertiaFlightSystem.registerSuppressor((player) => {
     const post = getPostRelease(player);
@@ -125,6 +129,7 @@ export function initCycloneHookshotTracking(): void {
     for (const player of world.getAllPlayers()) {
       if (!player.isValid) continue;
       processCycloneLaunch(player);
+      processCycloneFallBrake(player);
       const post = getPostRelease(player);
       if (!post) continue;
 

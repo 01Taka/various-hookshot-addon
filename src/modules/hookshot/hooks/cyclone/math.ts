@@ -1,5 +1,10 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Vector3 } from "@minecraft/server";
+import {
+  calculateVelocityImpulse,
+  MINECRAFT_DRAG,
+  MINECRAFT_GRAVITY,
+} from "../../../../lib/addon-utils/physics";
 import { EPSILON } from "../../constants";
 import {
   CycloneHookshotState,
@@ -8,6 +13,8 @@ import {
 } from "./type";
 
 const UP: Vector3 = { x: 0, y: 1, z: 0 };
+/** 速度・半径の計算に使う最小半径（0除算防止） */
+const MIN_CALC_RADIUS = 0.4;
 
 export interface CycloneFrame {
   /** アンカーから見た軸方向距離 */
@@ -32,8 +39,16 @@ export type CycloneDynamics = Pick<
   | "cannonRadius"
   | "cannonSwirlSpeed"
   | "cannonLaunchSpeed"
-  | "cannonTicks"
   | "ticksActive"
+  | "startupSwirl"
+  | "startupCounterSwirl"
+  | "startupRadialVel"
+  | "startupAxialVel"
+  | "startupTicks"
+  | "spinStartSwirl"
+  | "bottomAxial"
+  | "lastAppliedVel"
+  | "radialErrorIntegral"
 >;
 
 export type CycloneTickEvent =
@@ -41,6 +56,7 @@ export type CycloneTickEvent =
   | "fling"
   | "wallDrain"
   | "bottomBreach"
+  | "startupFail"
   | "cannonFire";
 
 export interface CycloneTickInput {
@@ -56,17 +72,16 @@ export type CycloneOutlook = "cannon" | "fling" | "weak";
 // ---------------------------------------------------------------------------
 
 /**
- * 柱の向き（中心軸）を3ルールで決めます。
+ * 柱の向き（中心軸）を2ルールで決めます。
  * 1. 底面半径の外なら接続しない（呼び出し側で判定）
  * 2. 仰角 θ をそのまま使い、底面がアンカーとプレイヤーを含むように傾ける
  *    N = cosθ・上 − sinθ・（プレイヤー側の水平方向）
- * 3. ブロックの底面に刺した場合は上下逆転
+ * 着弾面（天井・壁・床）に関わらず、軸は常に上向き成分を持ちます。
  * 水平距離がほぼ 0 の場合は、視線の水平方向へ倒れるように補完します。
  */
 export function computeCycloneAxis(
   rel: Vector3,
   viewDir: Vector3,
-  isBottomFace: boolean,
 ): Vector3 {
   const horizDist = Math.hypot(rel.x, rel.z);
   let hHat: Vector3;
@@ -80,12 +95,11 @@ export function computeCycloneAxis(
         : { x: 1, y: 0, z: 0 };
   }
   const theta = Math.atan2(rel.y, horizDist);
-  const axis = Vector3Utils.normalize({
+  return Vector3Utils.normalize({
     x: -Math.sin(theta) * hHat.x,
     y: Math.cos(theta),
     z: -Math.sin(theta) * hHat.z,
   });
-  return isBottomFace ? Vector3Utils.scale(axis, -1) : axis;
 }
 
 /**
@@ -105,10 +119,18 @@ export function resolveCycloneSpinSign(
   velocity: Vector3,
   viewDir: Vector3,
   deadzone: number,
+  strafeDir?: Vector3,
 ): number {
   const baseTangent = Vector3Utils.normalize(
     Vector3Utils.cross(axisNormal, radialDir),
   );
+  // 横方向（A/D）の入力があれば、その向きを最優先する
+  if (strafeDir) {
+    const strafeSwirl = Vector3Utils.dot(strafeDir, baseTangent);
+    if (Math.abs(strafeSwirl) > EPSILON) {
+      return strafeSwirl >= 0 ? 1 : -1;
+    }
+  }
   const velSwirl = Vector3Utils.dot(velocity, baseTangent);
   if (Math.abs(velSwirl) > deadzone) {
     return velSwirl >= 0 ? 1 : -1;
@@ -171,19 +193,30 @@ export function calculateInitialSpeed(
   );
 }
 
+/** 刺した瞬間の速度を、接線・半径（外向きが正）・軸の3方向に分けたもの */
+export interface CycloneEntryVelocity {
+  tangent: number;
+  radial: number;
+  axial: number;
+}
+
 /**
- * 接続時の初期状態を作ります。角運動量 L = 初期速度 × 初期半径。
- * 動径方向の突入速度は打ち消す（初期実装）。
+ * 接続時の初期状態を作ります（立ち上げの減速から始める）。
+ * 半径・角運動量・目標高度などの軌道は、回転を起動する時（beginCycloneSpin）に実際の位置から決め直す。
+ * ここでの値は起動までの仮の値（HUD・描画用）。
  */
 export function createCycloneDynamics(
   perpDist: number,
   axialDist: number,
-  entryTangentSpeed: number,
+  entry: CycloneEntryVelocity,
   physics: CyclonePhysicsConfig,
 ): CycloneDynamics {
   const initialRadius = Math.max(physics.minRadius * 2, perpDist);
+  // 回転方向の成分はそのまま回り続け、逆向きの成分は立ち上げの減速で打ち消す
+  const entryTangentSpeed = Math.max(0, entry.tangent);
+  const entryCounterSpeed = Math.max(0, -entry.tangent);
   return {
-    phase: "swirl",
+    phase: "brake",
     initialRadius,
     homeRadius: initialRadius * physics.autoShrinkRatio,
     angularMomentum:
@@ -196,9 +229,49 @@ export function createCycloneDynamics(
     cannonRadius: 0,
     cannonSwirlSpeed: 0,
     cannonLaunchSpeed: 0,
-    cannonTicks: 0,
     ticksActive: 0,
+    startupSwirl: entryTangentSpeed,
+    startupCounterSwirl: entryCounterSpeed,
+    startupRadialVel: entry.radial,
+    startupAxialVel: entry.axial,
+    startupTicks: 0,
+    spinStartSwirl: 0,
+    bottomAxial: Math.min(0, axialDist),
   };
+}
+
+/** 立ち上げ中（減速・待ち・加速）かどうか */
+export function isCycloneStartingUp(phase: CycloneDynamics["phase"]): boolean {
+  return phase === "brake" || phase === "settle" || phase === "spinup";
+}
+
+/**
+ * 回転を起動します。この時点の実際の位置から軌道（初期半径・帰着半径・角運動量・目標高度・底面）を決める。
+ * 減速の間に位置がずれていても、ずれた位置から始まるので軌道とのずれは生まれない。
+ */
+export function beginCycloneSpin(
+  state: CycloneDynamics,
+  frame: CycloneFrame,
+  physics: CyclonePhysicsConfig,
+): void {
+  const initialRadius = Math.max(physics.minRadius * 2, frame.perpDist);
+  state.initialRadius = initialRadius;
+  state.homeRadius = initialRadius * physics.autoShrinkRatio;
+  state.angularMomentum =
+    calculateInitialSpeed(state.startupSwirl, physics) * initialRadius;
+  state.holdSpeed = 0;
+  state.targetRadius = initialRadius;
+  state.bottomAxial = Math.min(0, frame.axialDist);
+  state.targetHeight = frame.axialDist + physics.autoLiftHeight;
+  state.spinStartSwirl = Math.min(
+    state.startupSwirl,
+    physics.maxOmega * calcRadius(frame.perpDist, physics),
+  );
+  state.startupRadialVel = 0;
+  state.startupAxialVel = 0;
+  state.radialErrorIntegral = 0;
+  state.phase = "spinup";
+  state.startupTicks = 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -206,7 +279,7 @@ export function createCycloneDynamics(
 // ---------------------------------------------------------------------------
 
 function calcRadius(perpDist: number, physics: CyclonePhysicsConfig): number {
-  return Math.max(physics.minCalcRadius, perpDist);
+  return Math.max(MIN_CALC_RADIUS, perpDist);
 }
 
 /** 内部の回転速度 v = L / r（上限なし。吹き飛びの判定に使う）。 */
@@ -324,7 +397,7 @@ export function calculateLaunchSpeed(
     physics.critSpeed * Math.pow(ratio, physics.launchExponent);
   return Math.min(
     physics.launchSpeedCap,
-    curvedSpeed * physics.launchMultiplier * calculateSizeFactor(state, physics),
+    curvedSpeed * calculateSizeFactor(state, physics),
   );
 }
 
@@ -334,6 +407,32 @@ export function calculateLaunchSpeed(
 
 /** 壁との接触判定を行う最低の意図速度 */
 const WALL_MIN_INTENDED_SWIRL = 0.1;
+
+/**
+ * 目に入っていれば大砲化を確定し、true を返します（state を直接更新します）。
+ * 威力はその時の回転速度（Shift で保持していればその速度）で決まる。
+ */
+function enterCycloneCannonIfInEye(
+  state: CycloneDynamics,
+  frame: CycloneFrame,
+  r: number,
+  physics: CyclonePhysicsConfig,
+): boolean {
+  const eyeRadius = calculateEyeRadius(state, physics);
+  if (
+    state.targetRadius > eyeRadius ||
+    frame.perpDist > eyeRadius * physics.eyeEntryTolerance
+  ) {
+    return false;
+  }
+  const speed = calculateCurrentSpeed(state, frame.perpDist, physics);
+  state.phase = "cannon";
+  state.cannonRadius = r;
+  state.cannonSwirlSpeed = speed;
+  state.cannonLaunchSpeed = calculateLaunchSpeed(speed, state, physics);
+  state.targetRadius = r;
+  return true;
+}
 
 /**
  * 渦の状態を1tick進め、発生したイベントを返します（state を直接更新します）。
@@ -348,27 +447,19 @@ export function stepCycloneState(
 ): CycloneTickEvent {
   state.ticksActive += 1;
 
+  // ---- 立ち上げ（減速 → 待ち → 加速）。入力と各種判定は受け付けない ----
+  if (isCycloneStartingUp(state.phase)) {
+    return stepCycloneStartup(state, frame, physics);
+  }
+
   // ---- 段階A: 旋回 ----
-  // 台風の底より後ろへ抜けたら強制解除（底へ向かう勢いを打ち消し切れなかった）
-  if (frame.axialDist < -physics.bottomBreachDepth) {
+  // 台風の底より後ろへ抜けたら強制解除
+  if (frame.axialDist < state.bottomAxial - physics.bottomBreachDepth) {
     return "bottomBreach";
   }
 
   const r = calcRadius(frame.perpDist, physics);
   const columnHeight = calculateColumnHeight(state, physics);
-
-  // 接続直後の自動動作: 半径を少し縮める（判定なし。上昇は目標高度に含め済み）
-  if (state.ticksActive <= physics.autoTicks) {
-    const t = state.ticksActive / physics.autoTicks;
-    state.targetRadius =
-      state.initialRadius + (state.homeRadius - state.initialRadius) * t;
-    state.lastIntendedSwirl = calculateAppliedSwirl(
-      state.angularMomentum,
-      r,
-      physics,
-    );
-    return "none";
-  }
 
   // 壁がエネルギーを奪う: 実際の回転速度が意図より大きく遅ければ、回転速度を実速度の側へ引き下げる。
   // 実際の速さは中心軸に垂直な平面内での速さの大きさで測る。接線方向の成分で測ると、
@@ -387,6 +478,11 @@ export function stepCycloneState(
     state.angularMomentum = v * r;
     if (state.holdSpeed > 0) state.holdSpeed = v;
     if (v <= physics.wallDetachSpeed) return "wallDrain";
+    // 壁との接触中でも、目に入ったかの判定は止めない
+    // （一瞬のラグで速度が落ちたように見えて接触と誤判定されても、大砲化が遅れないように）
+    if (enterCycloneCannonIfInEye(state, frame, r, physics)) {
+      return "cannonFire";
+    }
     state.lastIntendedSwirl = calculateAppliedSwirl(
       state.angularMomentum,
       r,
@@ -430,6 +526,12 @@ export function stepCycloneState(
           (state.homeRadius - state.targetRadius) * physics.relaxRatio,
         ),
     );
+  } else if (!input.sneak && state.targetRadius > state.homeRadius) {
+    // 立ち上げの間に縮め切れなかった分（大きい台風）は、上限の速さで帰着半径まで縮める
+    state.targetRadius = Math.max(
+      state.homeRadius,
+      state.targetRadius - physics.autoShrinkMaxPerTick,
+    );
   }
 
   // 保持中は回転速度が一定になるよう角運動量を合わせる
@@ -437,19 +539,9 @@ export function stepCycloneState(
     state.angularMomentum = state.holdSpeed * r;
   }
   const speed = calculateCurrentSpeed(state, frame.perpDist, physics);
-  const eyeRadius = calculateEyeRadius(state, physics);
 
-  // 目に入った瞬間に大砲化。威力はその時の回転速度（Shift で保持していればその速度）で決まる
-  if (
-    state.targetRadius <= eyeRadius &&
-    frame.perpDist <= eyeRadius * physics.eyeEntryTolerance
-  ) {
-    state.phase = "cannon";
-    state.cannonRadius = r;
-    state.cannonSwirlSpeed = speed;
-    state.cannonLaunchSpeed = calculateLaunchSpeed(speed, state, physics);
-    state.targetRadius = r;
-    state.cannonTicks = 0;
+  // 目に入った瞬間に大砲化
+  if (enterCycloneCannonIfInEye(state, frame, r, physics)) {
     return "cannonFire";
   }
 
@@ -466,6 +558,85 @@ export function stepCycloneState(
   return "none";
 }
 
+/**
+ * 立ち上げ中の半径方向・軸方向の速度と、回転方向と逆向きの接線方向の速度を、
+ * まとめて1tick分「速さ × (1 − 割合) − 固定値」まで下げます。
+ */
+function brakeStartupVelocity(
+  state: CycloneDynamics,
+  physics: CyclonePhysicsConfig,
+): number {
+  const speed = Math.hypot(
+    state.startupRadialVel,
+    state.startupAxialVel,
+    state.startupCounterSwirl,
+  );
+  if (speed <= 0) return 0;
+  const next = Math.max(
+    0,
+    speed * (1 - physics.startupBrakeRatio) - physics.startupBrakeFixed,
+  );
+  const k = next / speed;
+  state.startupRadialVel *= k;
+  state.startupAxialVel *= k;
+  state.startupCounterSwirl *= k;
+  return next;
+}
+
+/**
+ * 立ち上げを1tick進めます。
+ * - brake: 半径方向・軸方向の速度を減速する。最初に startupStopSpeed 未満になったら settle へ。
+ *   startupBrakeMaxTicks 以内に一度も届かなければ強制解除。
+ * - settle: 減速を続けながら startupSettleTicks 待つ（速度が戻っても数え直さない）。終わったら回転を起動する。
+ * - spinup: startupSpinUpTicks かけて目標の回転速度へ近づけ、半径の縮小と上昇を行う。終わったら旋回へ。
+ * 減速と待ちの間は、刺した瞬間の接線方向の速さで「今の位置を通る円」の上を回り続ける（軌道は固定しない）。
+ * 減速する速度はラグの影響を受けないよう、読み取った速度ではなく刺した瞬間の値から計画どおりに下げる。
+ */
+function stepCycloneStartup(
+  state: CycloneDynamics,
+  frame: CycloneFrame,
+  physics: CyclonePhysicsConfig,
+): CycloneTickEvent {
+  state.startupTicks += 1;
+
+  if (state.phase === "brake") {
+    const speed = brakeStartupVelocity(state, physics);
+    if (speed < physics.startupStopSpeed) {
+      state.phase = "settle";
+      state.startupTicks = 0;
+    } else if (state.startupTicks >= physics.startupBrakeMaxTicks) {
+      return "startupFail";
+    }
+    return "none";
+  }
+
+  if (state.phase === "settle") {
+    brakeStartupVelocity(state, physics);
+    if (state.startupTicks >= physics.startupSettleTicks) {
+      beginCycloneSpin(state, frame, physics);
+    }
+    return "none";
+  }
+
+  // spinup: 半径は帰着半径へ（縮める速さに上限あり）。上昇は目標高度に含め済み
+  const k = Math.min(1, state.startupTicks / physics.startupSpinUpTicks);
+  const lerpRadius =
+    state.initialRadius + (state.homeRadius - state.initialRadius) * k;
+  state.targetRadius = Math.max(
+    lerpRadius,
+    state.targetRadius - physics.autoShrinkMaxPerTick,
+  );
+  if (state.startupTicks >= physics.startupSpinUpTicks) {
+    state.phase = "swirl";
+    state.lastIntendedSwirl = calculateAppliedSwirl(
+      state.angularMomentum,
+      calcRadius(frame.perpDist, physics),
+      physics,
+    );
+  }
+  return "none";
+}
+
 // ---------------------------------------------------------------------------
 // 1tick 分のインパルス
 // ---------------------------------------------------------------------------
@@ -478,47 +649,94 @@ function calculateRadialVelocity(
   targetRadius: number,
   swirl: number,
   physics: CyclonePhysicsConfig,
+  bias = 0,
 ): number {
   const spring = Math.max(
     -physics.maxRadialSpeed,
     Math.min(
       physics.maxRadialSpeed,
-      (targetRadius - perpDist) * physics.radiusSpring,
+      (targetRadius - perpDist) * physics.radiusSpring + bias,
     ),
   );
   const goal = Math.max(0, perpDist + spring);
   return Math.sqrt(Math.max(0, goal * goal - swirl * swirl)) - perpDist;
 }
 
+/**
+ * 接線・半径・軸方向の成分から、物理エンジンが重力・空気抵抗をかけた後に「こう動いてほしい」速度を組み立てます。
+ * （重力・空気抵抗の逆算は inverseVanillaPhysics で行う）
+ */
 function composeVelocity(
   frame: CycloneFrame,
   axisNormal: Vector3,
   swirl: number,
   radial: number,
   axial: number,
-  gravityComp: Vector3,
 ): Vector3 {
   return {
     x:
       frame.tangentDir.x * swirl +
       frame.radialDir.x * radial +
-      axisNormal.x * axial +
-      gravityComp.x,
+      axisNormal.x * axial,
     y:
       frame.tangentDir.y * swirl +
       frame.radialDir.y * radial +
-      axisNormal.y * axial +
-      gravityComp.y,
+      axisNormal.y * axial,
     z:
       frame.tangentDir.z * swirl +
       frame.radialDir.z * radial +
-      axisNormal.z * axial +
-      gravityComp.z,
+      axisNormal.z * axial,
   };
 }
 
 /**
- * 旋回中の1tick分のインパルスを計算します。重力の全成分を打ち消します。
+ * 今の速度の推定値を求めます。
+ * 直前の tick に与えた速度へバニラの重力・空気抵抗をかけた予測を基準にし、読み取った速度との差を
+ * swirlImpulseGain の割合だけ取り込む。
+ * - 読み取った速度がラグで遅れて届いても、自分で与えた速度を基準にしているので同じ補正を重ねて与えず、発振しない
+ *   （剛体ワイヤーの radialCorrectionGain と同じく、観測の取り込みを一部に抑える）。
+ * - 壁への衝突などで実際の速度が変わった分は、割合ぶんずつ取り込まれて反映される。
+ * 割合 1 なら読み取った速度そのもの。
+ */
+function estimateCycloneVelocity(
+  state: CycloneDynamics,
+  velocity: Vector3,
+  physics: CyclonePhysicsConfig,
+): Vector3 {
+  const prev = state.lastAppliedVel;
+  if (!prev) return velocity;
+  const k = Math.max(0, Math.min(1, physics.swirlImpulseGain));
+  const predicted: Vector3 = {
+    x: prev.x * MINECRAFT_DRAG.air.xz,
+    y: (prev.y - MINECRAFT_GRAVITY) * MINECRAFT_DRAG.air.y,
+    z: prev.z * MINECRAFT_DRAG.air.xz,
+  };
+  return {
+    x: predicted.x + (velocity.x - predicted.x) * k,
+    y: predicted.y + (velocity.y - predicted.y) * k,
+    z: predicted.z + (velocity.z - predicted.z) * k,
+  };
+}
+
+/**
+ * 物理エンジンが重力・空気抵抗をかけた後に desired で動くよう、推定した今の速度 est に加えるインパルスを求めます。
+ * Bedrock は「重力・空気抵抗をかけてから移動する」順であることを実機で確認済み
+ * （位置の変化 ≒ 次の tick に読み取った速度、与えた速度の約 0.91 倍）。
+ * 次の tick の推定用に、実際に与えた速度（est ＋ インパルス）を state.lastAppliedVel へ記録します。
+ */
+function calculateTrackedImpulse(
+  state: CycloneDynamics,
+  desired: Vector3,
+  est: Vector3,
+): Vector3 {
+  const impulse = inverseVanillaPhysics(desired, est);
+  state.lastAppliedVel = Vector3Utils.add(est, impulse);
+  return impulse;
+}
+
+/**
+ * 旋回中の1tick分のインパルスを計算します。重力・空気抵抗は逆算して打ち消します。
+ * 次の tick の推定用に、この tick に与えた速度を state.lastAppliedVel へ記録します。
  */
 export function calculateCycloneStateImpulse(
   state: CycloneDynamics,
@@ -527,19 +745,62 @@ export function calculateCycloneStateImpulse(
   axisNormal: Vector3,
   physics: CyclonePhysicsConfig,
 ): Vector3 {
-  const vAxial = Vector3Utils.dot(velocity, axisNormal);
-  const g = physics.gravityPerTick;
+  // 軸方向の制御も、ラグに強い推定値を使う
+  const est = estimateCycloneVelocity(state, velocity, physics);
+  const vAxial = Vector3Utils.dot(est, axisNormal);
+  const r = calcRadius(frame.perpDist, physics);
+
+  // 立ち上げの減速・待ち: 刺した瞬間の接線方向の速さで、今の位置を通る円の上を回る
+  // （半径を保つ補正だけを加え、目標半径へは引き寄せない）。半径方向・軸方向は減速中の速度
+  if (state.phase === "brake" || state.phase === "settle") {
+    // 回転方向と逆向きに突入した場合は、逆向きの速さ（減速中）で回り、止まってから回転を起動する
+    const keepSwirl =
+      Math.min(state.startupSwirl, physics.maxOmega * r) -
+      Math.min(state.startupCounterSwirl, physics.maxOmega * r);
+    const keepRadius = calculateRadialVelocity(
+      frame.perpDist,
+      frame.perpDist,
+      Math.abs(keepSwirl),
+      physics,
+    );
+    const target = composeVelocity(
+      frame,
+      axisNormal,
+      keepSwirl,
+      keepRadius + state.startupRadialVel,
+      state.startupAxialVel,
+    );
+    return calculateTrackedImpulse(state, target, est);
+  }
 
   // 旋回: 接線は回転速度（上限付き）、半径はバネ、軸方向は目標高度へ
-  const swirl = Math.min(
+  let swirl = Math.min(
     calculateCurrentSpeed(state, frame.perpDist, physics),
-    physics.maxOmega * calcRadius(frame.perpDist, physics),
+    physics.maxOmega * r,
+  );
+  // 加速中は、加速を始めた時の速さから目標の回転速度へ少しずつ近づける
+  if (state.phase === "spinup") {
+    const k = Math.min(1, state.startupTicks / physics.startupSpinUpTicks);
+    swirl = state.spinStartSwirl + (swirl - state.spinStartSwirl) * k;
+  }
+  // 半径のずれを蓄積し、バネでは打ち消し切れない一定の押し出しを補正する（積分）
+  const radiusIntegralLimit =
+    physics.radiusIntegralMaxSpeed /
+    Math.max(EPSILON, physics.radiusIntegralGain);
+  state.radialErrorIntegral = Math.max(
+    -radiusIntegralLimit,
+    Math.min(
+      radiusIntegralLimit,
+      (state.radialErrorIntegral ?? 0) * physics.radiusIntegralLeak +
+        (state.targetRadius - frame.perpDist),
+    ),
   );
   const radial = calculateRadialVelocity(
     frame.perpDist,
     state.targetRadius,
     swirl,
     physics,
+    state.radialErrorIntegral * physics.radiusIntegralGain,
   );
   const goalAxial = Math.max(
     -physics.maxSinkSpeed,
@@ -548,24 +809,21 @@ export function calculateCycloneStateImpulse(
       (state.targetHeight - frame.axialDist) * physics.heightSpring,
     ),
   );
-  // 接続した最初の tick だけは、底へ向かう勢いを downCancelMax まで一度に打ち消す
-  const riseAccel =
-    state.ticksActive <= 1
-      ? Math.max(physics.axialAccel, physics.downCancelMax)
-      : physics.axialAccel;
   const delta = goalAxial - vAxial;
   const axial =
     vAxial +
     (delta > 0
-      ? Math.min(riseAccel, delta)
+      ? Math.min(physics.axialAccel, delta)
       : Math.max(-physics.axialAccel, delta));
 
-  const target = composeVelocity(frame, axisNormal, swirl, radial, axial, {
-    x: 0,
-    y: g,
-    z: 0,
-  });
-  return Vector3Utils.subtract(target, velocity);
+  const target = composeVelocity(
+    frame,
+    axisNormal,
+    swirl,
+    radial,
+    axial,
+  );
+  return calculateTrackedImpulse(state, target, est);
 }
 
 // ---------------------------------------------------------------------------
@@ -602,32 +860,30 @@ export function createCycloneLaunch(
 }
 
 /**
- * 物理エンジンが重力と空気抵抗を適用した後に目標速度になるよう、加えるべきインパルスを逆算します。
+ * 物理エンジンが重力と空気抵抗を適用した後に目標速度になるよう、加えるべきインパルスを逆算します
+ * （src/lib/addon-utils の calculateVelocityImpulse を使う）。
  */
-function inverseVanillaPhysics(
-  target: Vector3,
-  current: Vector3,
-  physics: CyclonePhysicsConfig,
-): Vector3 {
-  return {
-    x: target.x / physics.vanillaDragXZ - current.x,
-    y: target.y / physics.vanillaDragY + physics.gravityPerTick - current.y,
-    z: target.z / physics.vanillaDragXZ - current.z,
-  };
+function inverseVanillaPhysics(target: Vector3, current: Vector3): Vector3 {
+  return calculateVelocityImpulse({
+    targetVelocity: target,
+    currentVelocity: current,
+    dragXZ: MINECRAFT_DRAG.air.xz,
+    dragY: MINECRAFT_DRAG.air.y,
+    gravity: MINECRAFT_GRAVITY,
+  });
 }
 
 /**
- * 回転の後の打ち消し率（0〜1）。直後は start、holdTicks の間保持し、decayTicks かけて 0 へ線形に減衰する。
+ * 回転の後の打ち消し率（0〜1）。直後は 1（完全に打ち消す）、holdTicks の間保持し、decayTicks かけて 0 へ線形に減衰する。
  */
 export function calculateReleaseCurve(
   ticks: number,
-  start: number,
   holdTicks: number,
   decayTicks: number,
 ): number {
-  if (ticks <= holdTicks) return start;
+  if (ticks <= holdTicks) return 1;
   if (decayTicks <= 0) return 0;
-  return Math.max(0, start * (1 - (ticks - holdTicks) / decayTicks));
+  return Math.max(0, 1 - (ticks - holdTicks) / decayTicks);
 }
 
 export interface CycloneLaunchStepResult {
@@ -705,7 +961,7 @@ export function stepCycloneLaunch(
       launch.ticks = 0;
     }
     return {
-      impulse: inverseVanillaPhysics(target, velocity, physics),
+      impulse: inverseVanillaPhysics(target, velocity),
       ended: false,
       collided: false,
     };
@@ -714,36 +970,33 @@ export function stepCycloneLaunch(
   // 回転の後: 反重力・水平/上下の反空気抵抗をそれぞれ「直後の値 → 保持 → 減衰」で元へ戻す
   const antiGravity = calculateReleaseCurve(
     launch.ticks,
-    physics.antiGravityStart,
     physics.antiGravityHoldTicks,
     physics.antiGravityDecayTicks,
   );
   const antiDragXZ = calculateReleaseCurve(
     launch.ticks,
-    physics.antiDragXZStart,
     physics.antiDragXZHoldTicks,
     physics.antiDragXZDecayTicks,
   );
   const antiDragY = calculateReleaseCurve(
     launch.ticks,
-    physics.antiDragYStart,
     physics.antiDragYHoldTicks,
     physics.antiDragYDecayTicks,
   );
   if (antiGravity <= 0 && antiDragXZ <= 0 && antiDragY <= 0) {
     return { impulse: null, ended: true, collided: false };
   }
-  const minXZ = Math.max(physics.vanillaDragXZ, minRetentionXZ);
+  const minXZ = Math.max(MINECRAFT_DRAG.air.xz, minRetentionXZ);
   const retentionXZ = minXZ + (1 - minXZ) * antiDragXZ;
   const retentionY =
-    physics.vanillaDragY + (1 - physics.vanillaDragY) * antiDragY;
+    MINECRAFT_DRAG.air.y + (1 - MINECRAFT_DRAG.air.y) * antiDragY;
   const target: Vector3 = {
     x: velocity.x * retentionXZ,
-    y: velocity.y * retentionY - physics.gravityPerTick * (1 - antiGravity),
+    y: velocity.y * retentionY - MINECRAFT_GRAVITY * (1 - antiGravity),
     z: velocity.z * retentionXZ,
   };
   return {
-    impulse: inverseVanillaPhysics(target, velocity, physics),
+    impulse: inverseVanillaPhysics(target, velocity),
     ended: false,
     collided: false,
   };

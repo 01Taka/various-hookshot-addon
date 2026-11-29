@@ -1,4 +1,4 @@
-import { MINECRAFT_DRAG, MINECRAFT_GRAVITY } from "addon-utils";
+import { MINECRAFT_DRAG, MINECRAFT_GRAVITY } from "../src/lib/addon-utils";
 import { predictNextVelocity } from "./pendulum-calculations.utils";
 import { Vector3Utils } from "@minecraft/math";
 

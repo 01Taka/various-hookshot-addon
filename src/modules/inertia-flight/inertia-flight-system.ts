@@ -6,7 +6,7 @@ import {
   MINECRAFT_GRAVITY,
   PlayerDirectionResolver,
   PlayerStateManager,
-} from "addon-utils";
+} from "../../lib/addon-utils";
 import {
   InertiaFlightOptions,
   InertiaFlightProvider,

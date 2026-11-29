@@ -7,7 +7,7 @@ import {
   system,
   Vector3,
 } from "@minecraft/server";
-import { isInputButtonPressed, isSneakButtonPressed } from "addon-utils";
+import { isInputButtonPressed, isSneakButtonPressed } from "../../../../lib/addon-utils";
 import {
   BlockOutlineRenderer,
   CYCLONE_BLOCK_OUTLINE_STYLE,
@@ -15,7 +15,6 @@ import {
 import { AnchorPosition, HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import {
-  calculateColumnHeight,
   calculateCycloneLimitRatio,
   calculateCycloneStateImpulse,
   calculateCurrentSpeed,
@@ -27,11 +26,17 @@ import {
   CycloneTickEvent,
   evaluateCycloneFrame,
   getFallbackPerpDir,
+  isCycloneStartingUp,
   predictCycloneOutlook,
   resolveCycloneSpinSign,
   stepCycloneState,
 } from "./math";
 import { startCycloneLaunch } from "./post-release";
+import {
+  isCycloneOnCooldown,
+  isFallingTooFastToCatch,
+  startCycloneFallBrake,
+} from "./fall-brake";
 import {
   CYCLONE_HOOKSHOT_ID,
   CycloneColorStop,
@@ -64,6 +69,27 @@ function evaluateStateFrame(
   );
 }
 
+/**
+ * 横方向（A/D）の入力を、ワールド座標の向きで返します（入力がなければ undefined）。
+ * getMovementVector の x は左が正のため、右を正に反転してプレイヤーの右方向へ掛ける。
+ */
+function readStrafeDirection(
+  player: Player,
+  deadzone: number,
+): Vector3 | undefined {
+  try {
+    const raw = player.inputInfo.getMovementVector();
+    const strafe = -raw.x;
+    if (Math.abs(strafe) <= deadzone) return undefined;
+    const yawRad = (player.getRotation().y * Math.PI) / 180;
+    // 向いている水平方向 (−sin, 0, cos) に対する右方向
+    const right: Vector3 = { x: -Math.cos(yawRad), y: 0, z: -Math.sin(yawRad) };
+    return Vector3Utils.scale(right, Math.sign(strafe));
+  } catch {
+    return undefined;
+  }
+}
+
 function readInput(player: Player): { jump: boolean; sneak: boolean } {
   try {
     return {
@@ -79,7 +105,12 @@ export function customCycloneShot(
   player: Player,
   ctx: HookshotContext,
 ): boolean {
-  const { maxDistance, physics, sounds, shotSoundId } = cycloneHookshotConfig;
+  const { maxDistance, physics, sounds, shotSoundId, fallBrake } =
+    cycloneHookshotConfig;
+
+  if (isCycloneOnCooldown(player)) {
+    return false;
+  }
 
   const hit = player.getBlockFromViewDirection({
     maxDistance,
@@ -108,13 +139,9 @@ export function customCycloneShot(
     return false;
   }
 
-  // ルール2・3: 仰角 θ で傾け、ブロックの底面に刺した場合は上下逆転
+  // ルール2: 仰角 θ で傾ける（どの面に刺しても軸は常に上向き）
   const viewDir = player.getViewDirection();
-  const axisNormal = computeCycloneAxis(
-    rel,
-    viewDir,
-    hit.face === Direction.Down,
-  );
+  const axisNormal = computeCycloneAxis(rel, viewDir);
 
   const velocity = player.getVelocity();
   const probe = evaluateCycloneFrame(
@@ -130,6 +157,7 @@ export function customCycloneShot(
     velocity,
     viewDir,
     physics.tangentSpinDeadzone,
+    readStrafeDirection(player, physics.strafeSpinDeadzone),
   );
   const frame = evaluateCycloneFrame(
     player.location,
@@ -139,11 +167,16 @@ export function customCycloneShot(
     probe.radialDir,
   );
 
-  // 刺した瞬間に初期速度と角運動量を決める（突入時の接線速度で上乗せ、動径方向は打ち消す）
+  // 刺した瞬間の速度を接線・半径・軸に分けて記録する。接線方向はそのまま回り続け（初期速度の上乗せにも使う）、
+  // 半径方向・軸方向は立ち上げの減速で少しずつ打ち消す
   const dynamics = createCycloneDynamics(
     frame.perpDist,
     frame.axialDist,
-    Vector3Utils.dot(velocity, frame.tangentDir),
+    {
+      tangent: Vector3Utils.dot(velocity, frame.tangentDir),
+      radial: Vector3Utils.dot(velocity, frame.radialDir),
+      axial: Vector3Utils.dot(velocity, axisNormal),
+    },
     physics,
   );
 
@@ -162,6 +195,18 @@ export function customCycloneShot(
 
   ctx.setActiveState(player, state);
   ctx.playSound(player, shotSoundId, 1.05);
+
+  // 下向きに速く落ちながら刺した場合は立ち上げずに強制解除し、着弾点に受け止めサイクロンを出す
+  if (isFallingTooFastToCatch(velocity)) {
+    ctx.unhook(player, { overrideSoundId: fallBrake.catchFailSoundId });
+    startCycloneFallBrake(player, {
+      x: anchor.x,
+      y: hit.face === Direction.Up ? by + 1 : anchor.y,
+      z: anchor.z,
+    });
+    return true;
+  }
+
   ctx.playSound(player, sounds.hitSoundId, 1.1);
   return true;
 }
@@ -185,6 +230,9 @@ function handleCycloneEvent(
       return true;
     case "bottomBreach":
       ctx.unhook(player, { overrideSoundId: sounds.bottomBreachSoundId });
+      return true;
+    case "startupFail":
+      ctx.unhook(player, { overrideSoundId: sounds.startupFailSoundId });
       return true;
     case "cannonFire":
       // 発射した時点でフックショットとしては解除し、以降は発射後の効果（フェーズ1・2）で飛ばす
@@ -222,7 +270,7 @@ export function onCycloneTick(
 
   const frame = evaluateStateFrame(player, state);
   state.lastPerpDir = frame.radialDir;
-  // 大砲確定後は Jump／Shift を受け付けない
+  // 立ち上げ中は Jump／Shift を受け付けない
   const input =
     state.phase === "swirl"
       ? readInput(player)
@@ -316,8 +364,7 @@ export function renderCycloneVortex(
   const frame = evaluateStateFrame(player, state);
   const u = frame.radialDir;
   const v = frame.tangentDir;
-  const isCannon = state.phase === "cannon";
-  const topRadius = isCannon ? state.cannonRadius : state.targetRadius;
+  const topRadius = state.targetRadius;
   const phaseShift = (system.currentTick * 0.35) % (2 * Math.PI);
 
   const spawn = (
@@ -335,13 +382,13 @@ export function renderCycloneVortex(
   };
 
   // 漏斗の底（アンカー到達時）の半径 = 目（ここまで絞れば大砲になる）。
-  // 色は閾値までの近さ（HUD の閾値%と同じ値）。大砲中は確定時の回転速度で決める
-  const bottomRadius = isCannon
-    ? state.cannonRadius
-    : Math.min(topRadius, calculateEyeRadius(state, physics));
-  const limitRatio = isCannon
-    ? state.cannonSwirlSpeed / physics.critSpeed
-    : calculateCycloneLimitRatio(state, frame.perpDist, physics);
+  // 色は閾値までの近さ（HUD の閾値%と同じ値）
+  const bottomRadius = Math.min(topRadius, calculateEyeRadius(state, physics));
+  const limitRatio = calculateCycloneLimitRatio(
+    state,
+    frame.perpDist,
+    physics,
+  );
   const vortexVars = buildVortexColorVars(
     cycloneRender.vortexColorStops,
     limitRatio,
@@ -378,11 +425,9 @@ export function renderCycloneVortex(
     );
   }
 
-  // リング: 旋回中は目標高度（Jump で積み上がる）、大砲中は回転のブレーキ開始高度
-  const ringHeight = isCannon
-    ? calculateColumnHeight(state, physics)
-    : state.targetHeight;
-  const flare = isCannon ? 1 : cycloneRender.vortexTopFlare;
+  // リング: 目標高度（Jump で積み上がる）
+  const ringHeight = state.targetHeight;
+  const flare = cycloneRender.vortexTopFlare;
   for (let i = 0; i < pointsPerTurn; i++) {
     const phi = (i / pointsPerTurn) * 2 * Math.PI + phaseShift * 0.5;
     spawn(
@@ -430,14 +475,15 @@ export function formatCycloneHudText(
   const { physics, cycloneRender } = cycloneHookshotConfig;
   const velocity = player.getVelocity();
 
-  if (state.phase === "cannon") {
-    const axialBps = (
-      Vector3Utils.dot(velocity, state.axisNormal) * 20
-    ).toFixed(1);
-    return `§d大砲:${axialBps}m/s §f| 発射:${(state.cannonLaunchSpeed * 20).toFixed(0)}m/s §f| 回転:${(state.cannonSwirlSpeed * 20).toFixed(0)}m/s`;
-  }
-
   const frame = evaluateStateFrame(player, state);
+  if (isCycloneStartingUp(state.phase)) {
+    const stage =
+      state.phase === "brake" ? "減速" : state.phase === "settle" ? "待機" : "加速";
+    const swirlBps = (
+      Vector3Utils.dot(velocity, frame.tangentDir) * 20
+    ).toFixed(1);
+    return `§7起動中:${stage} §f| 回転:${swirlBps}m/s`;
+  }
   const spin = calculateCurrentSpeed(state, frame.perpDist, physics);
   const limitPct = Math.round(
     calculateCycloneLimitRatio(state, frame.perpDist, physics) * 100,

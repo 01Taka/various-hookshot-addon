@@ -6,7 +6,7 @@ import {
   Player,
   world,
 } from "@minecraft/server";
-import { getMainhandItem } from "addon-utils";
+import { getMainhandItem } from "../../../lib/addon-utils";
 import { HookshotSystem } from "../../hookshot";
 
 /** バーストチャージ用消費アイテムID */

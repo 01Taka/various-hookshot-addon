@@ -17,9 +17,6 @@ importers:
       '@minecraft/server-ui':
         specifier: ^2.1.0
         version: 2.2.0(@minecraft/common@1.3.0)(@minecraft/server@2.10.0(@minecraft/common@1.3.0)(@minecraft/vanilla-data@1.26.52))
-      addon-utils:
-        specifier: github:01Taka/minecraft-addon-utils#v0.1.0
-        version: https://codeload.github.com/01Taka/minecraft-addon-utils/tar.gz/c62ab7322c809985a3f6ffea95b3008a6ee57fd2(@minecraft/server@2.10.0(@minecraft/common@1.3.0)(@minecraft/vanilla-data@1.26.52))
     devDependencies:
       archiver:
         specifier: ^8.0.0
@@ -335,12 +332,6 @@ packages:
   abort-controller@3.0.0:
     resolution: {integrity: sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg==}
     engines: {node: '>=6.5'}
-
-  addon-utils@https://codeload.github.com/01Taka/minecraft-addon-utils/tar.gz/c62ab7322c809985a3f6ffea95b3008a6ee57fd2:
-    resolution: {tarball: https://codeload.github.com/01Taka/minecraft-addon-utils/tar.gz/c62ab7322c809985a3f6ffea95b3008a6ee57fd2}
-    version: 0.1.0
-    peerDependencies:
-      '@minecraft/server': '>=2.0.0'
 
   archiver@8.0.0:
     resolution: {integrity: sha512-fV1orZfsnPn9BaSByR/qE67rJCLJEy2Ox5bq7nJh+jquWaNh6Sfec75kJ2T6PtdGUbPQlrVoSVCEOa5SdiTQ1g==}
@@ -687,10 +678,6 @@ snapshots:
   abort-controller@3.0.0:
     dependencies:
       event-target-shim: 5.0.1
-
-  addon-utils@https://codeload.github.com/01Taka/minecraft-addon-utils/tar.gz/c62ab7322c809985a3f6ffea95b3008a6ee57fd2(@minecraft/server@2.10.0(@minecraft/common@1.3.0)(@minecraft/vanilla-data@1.26.52)):
-    dependencies:
-      '@minecraft/server': 2.10.0(@minecraft/common@1.3.0)(@minecraft/vanilla-data@1.26.52)
 
   archiver@8.0.0:
     dependencies:

@@ -17,7 +17,7 @@ import {
   isInputButtonPressed,
   isSneakButtonPressed,
   PlayerStateManager,
-} from "addon-utils";
+} from "../../lib/addon-utils";
 import { HookRenderManager, LineRenderer, WireStyle } from "../render";
 import { InertiaFlightSystem } from "../inertia-flight";
 import {

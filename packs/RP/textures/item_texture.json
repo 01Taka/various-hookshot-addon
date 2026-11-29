@@ -38,9 +38,6 @@
     "bone_hookshot": {
       "textures": "textures/items/bone_hookshot"
     },
-    "orbit_hookshot": {
-      "textures": "textures/items/orbit_hookshot"
-    },
     "cyclone_hookshot": {
       "textures": "textures/items/cyclone_hookshot"
     },

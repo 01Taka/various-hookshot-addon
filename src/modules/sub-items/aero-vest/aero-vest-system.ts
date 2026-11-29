@@ -11,7 +11,7 @@ import {
   getEquippableComponent,
   getItemDurability,
   ItemDurability,
-} from "addon-utils";
+} from "../../../lib/addon-utils";
 import { InertiaFlightOptions, InertiaFlightSystem } from "../../inertia-flight";
 import {
   AERO_VEST_DURABILITY_INTERVAL_TICKS,

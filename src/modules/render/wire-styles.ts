@@ -217,39 +217,6 @@ export const MAGNET_REPEL_OUTLINE_STYLE: BlockOutlineStyle = {
 };
 
 /**
- * オービットフックのアンカーブロック囲み枠線（通常: 焚き火の炎色）
- */
-export const ORBIT_BLOCK_OUTLINE_STYLE: BlockOutlineStyle = {
-  particleId: "various_hookshot_addon:block_outline",
-  stepDistance: 0.35,
-  padding: 0.04,
-  particleSize: 0.09,
-  color: { r: 1.0, g: 0.68, b: 0.22, a: 0.9 },
-};
-
-/**
- * オービットフックのアンカーブロック囲み枠線（警告: 濃い朱色）
- */
-export const ORBIT_BLOCK_WARN_OUTLINE_STYLE: BlockOutlineStyle = {
-  particleId: "various_hookshot_addon:block_outline",
-  stepDistance: 0.35,
-  padding: 0.04,
-  particleSize: 0.09,
-  color: { r: 1.0, g: 0.42, b: 0.15, a: 0.95 },
-};
-
-/**
- * オービットフックのアンカーブロック囲み枠線（危険: 赤）
- */
-export const ORBIT_BLOCK_DANGER_OUTLINE_STYLE: BlockOutlineStyle = {
-  particleId: "various_hookshot_addon:block_outline",
-  stepDistance: 0.35,
-  padding: 0.04,
-  particleSize: 0.09,
-  color: { r: 1.0, g: 0.2, b: 0.2, a: 1.0 },
-};
-
-/**
  * サイクロンフックの支点ブロック囲み枠線（魂の炎ブルー）
  */
 export const CYCLONE_BLOCK_OUTLINE_STYLE: BlockOutlineStyle = {
