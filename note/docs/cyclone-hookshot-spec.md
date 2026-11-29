@@ -1,5 +1,7 @@
 # サイクロン／台風フックショット（仮称）設計仕様書
 
+> **旧仕様**: 現在の実装は [cyclone-hookshot-v2-spec.md](cyclone-hookshot-v2-spec.md)（オービット統合版）に置き換わっています。
+
 > ※ [orbit-hookshot-spec.md](file:///c:/ai/projects/under-development/minecraft-addons/various-hookshot-addon/note/docs/orbit-hookshot-spec.md)（公転・重力モデル）との比較用として作成した、**上昇気流・台風（竜巻の渦）**ベースの別仕様案です。
 
 ## 1. コンセプト・アイテム定義
