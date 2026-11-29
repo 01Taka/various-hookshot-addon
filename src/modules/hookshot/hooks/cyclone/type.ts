@@ -201,54 +201,64 @@ export interface CyclonePostReleaseState {
 }
 
 /**
- * 落下中に刺した時の「空気の輪」（落下ダメージ軽減）の設定。
- * 下向きに速く落ちながら刺すと立ち上げに失敗して強制解除され、delayTicks 後にアンカーから輪が上昇する。
- * 輪の高さをプレイヤーの足元が下回った瞬間に判定し、水平距離が radius 以内なら
- * 低速落下（落下ダメージの蓄積を 0 にする）と、軽減を知らせる上向きのインパルスを与える。
+ * 落下中に刺した時の「受け止めサイクロン」（落下ダメージ無効化）の設定。
+ * 下向きに速く落ちながら刺すと立ち上げずに強制解除され、着弾点に逆円錐のサイクロンが発生する。
+ * サイクロンの中にいる間は毎tick下向きの速度を一定量ずつ差し引き、下向きの速さが successSpeed を
+ * 下回った時点で成功。低速落下を1tick与えて落下ダメージの蓄積を 0 にし、サイクロンを解除する
+ * （着地までの保証はない。高い所で止まるほど、そこから落ち直す分のダメージを受ける）。
+ * 逆円錐なので中心に近いほど長く中にいられ、減速しきりやすい。減速しきる前に外へ出るか着地すると失敗。
  */
-export interface CycloneAirRingConfig {
-  /** 刺した瞬間の下向き速度がこれを超えたら立ち上げずに強制解除し、輪を出す（b/t） */
+export interface CycloneFallBrakeConfig {
+  /** 刺した瞬間の下向き速度がこれを超えたら立ち上げずに強制解除し、受け止めサイクロンを出す（b/t） */
   fallCatchSpeed: number;
-  /** 強制解除から輪が上昇を始めるまで（tick） */
-  delayTicks: number;
-  /** 輪の上昇速度（b/t） */
-  riseSpeed: number;
-  /** 輪が上昇する高さの上限（ブロック）。超えたら消える */
-  maxHeight: number;
-  /** 効果を受けられる水平半径（ブロック） */
-  radius: number;
-  /** 軽減を知らせる上向きのインパルス（加算）。判定した時の落下速度に対する割合 */
-  reactionImpulseRatio: number;
-  /** 与える低速落下の長さ（tick） */
-  slowFallingTicks: number;
+  /** サイクロンの高さ（ブロック、着弾点から上へ） */
+  height: number;
+  /** 底（着弾点の高さ）の半径（ブロック） */
+  bottomRadius: number;
+  /** 上端の半径（ブロック）。高さに比例して底の半径から広がる */
+  topRadius: number;
+  /** 中にいる間、毎tick下向きの速度から差し引く量（b/t） */
+  decelPerTick: number;
+  /** この高さ（底から、ブロック）以下では、減速量を1ブロックごとに 0 まで線形に弱める */
+  decelFadeHeight: number;
+  /** 下向きの速さがこれを下回ったら成功（b/t） */
+  successSpeed: number;
+  /** サイクロンが消えるまでの最大tick（一度も入らなかった場合など） */
+  lifetimeTicks: number;
   /** 強制解除した時にアイテムへ課すクールタイム（tick） */
   cooldownTicks: number;
   /** アイテムのクールタイムのカテゴリ（アイテムの minecraft:cooldown と一致させる） */
   cooldownCategory: string;
-  /** 輪の円周1周の点数 */
-  ringPoints: number;
-  /** 輪の内側に描く同心円の数（点数は円周に比例。中心にも1点描く） */
-  innerRingCount: number;
-  /** 輪のパーティクル（漏斗と同じもの。色は Molang の variable.color_r/g/b/a） */
+  /** 描画: 高さ方向の輪の段数 */
+  renderLevels: number;
+  /** 描画: 上端の輪の点数（下の段は半径に比例して減らす） */
+  renderTopPoints: number;
+  /** 描画: 回転の速さ（rad/tick） */
+  renderSpinSpeed: number;
+  /** パーティクル（漏斗と同じもの。色は Molang の variable.color_r/g/b/a） */
   particleId: string;
   color: { r: number; g: number; b: number; a: number };
   /** 落下速度超過で強制解除した時のSE */
   catchFailSoundId: string;
-  /** 輪が上昇を始めた時のSE（アンカー位置で鳴らす） */
-  launchSoundId: string;
-  /** 輪の効果を受けた時のSE */
-  rescueSoundId: string;
+  /** サイクロンが発生した時のSE（着弾点で鳴らす） */
+  spawnSoundId: string;
+  /** 中に入った時のSE */
+  enterSoundId: string;
+  /** 減速しきって受け止めに成功した時のSE */
+  successSoundId: string;
 }
 
-/** 上昇中の空気の輪の状態（プレイヤーごとに1つ） */
-export interface CycloneAirRingState {
+/** 受け止めサイクロンの状態（プレイヤーごとに1つ） */
+export interface CycloneFallBrakeState {
   dimensionId: string;
-  /** 輪の中心（水平位置）と上昇開始の高さ */
+  /** 逆円錐の頂点側（底の中心、着弾点の高さ） */
   origin: Vector3;
-  /** 強制解除からの経過tick */
+  /** 発生からの経過tick */
   ticks: number;
-  /** プレイヤーが輪より上にいたことがあるか（上から下回った時だけ効果を与える） */
-  playerWasAbove: boolean;
+  /** 中にいるか（直前の tick） */
+  inside: boolean;
+  /** 中にいた合計tick */
+  insideTicks: number;
 }
 
 /** 漏斗の色の1点（閾値までの近さ ratio でのRGBA。各成分 0〜1） */
@@ -378,8 +388,8 @@ export interface CycloneDebugConfig {
   cannonTimingReadout: boolean;
   /** 目標半径が「目 × この倍率」以内で Shift+Jump が押されていたら計測を始める */
   cannonTimingTriggerRatio: number;
-  /** 空気の輪の各段階（強制解除・通過判定・低速落下）と、その後の落下ダメージ・死亡をチャットに表示する */
-  airRingReadout: boolean;
+  /** 受け止めサイクロンの各段階（発生・突入・成功・離脱）と、その後の落下ダメージ・死亡をチャットに表示する */
+  fallBrakeReadout: boolean;
 }
 
 export interface CycloneHookshotDefinition
@@ -388,7 +398,7 @@ export interface CycloneHookshotDefinition
     CycloneHookshotState
   > {
   physics: CyclonePhysicsConfig;
-  airRing: CycloneAirRingConfig;
+  fallBrake: CycloneFallBrakeConfig;
   cycloneRender: CycloneRenderConfig;
   sounds: CycloneSoundConfig;
   /** 一時的なデバッグ設定 */

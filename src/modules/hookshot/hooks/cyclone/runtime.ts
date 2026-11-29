@@ -44,8 +44,8 @@ import { startCycloneLaunch } from "./post-release";
 import {
   isCycloneOnCooldown,
   isFallingTooFastToCatch,
-  startCycloneAirRing,
-} from "./air-ring";
+  startCycloneFallBrake,
+} from "./fall-brake";
 import {
   CYCLONE_HOOKSHOT_ID,
   CycloneColorStop,
@@ -93,7 +93,7 @@ export function customCycloneShot(
   player: Player,
   ctx: HookshotContext,
 ): boolean {
-  const { maxDistance, physics, sounds, shotSoundId, airRing } =
+  const { maxDistance, physics, sounds, shotSoundId, fallBrake } =
     cycloneHookshotConfig;
 
   if (isCycloneOnCooldown(player)) {
@@ -183,10 +183,10 @@ export function customCycloneShot(
   ctx.setActiveState(player, state);
   ctx.playSound(player, shotSoundId, 1.05);
 
-  // 下向きに速く落ちながら刺した場合は立ち上げずに強制解除し、落下を受け止める代わりに空気の輪を出す
+  // 下向きに速く落ちながら刺した場合は立ち上げずに強制解除し、着弾点に受け止めサイクロンを出す
   if (isFallingTooFastToCatch(velocity)) {
-    ctx.unhook(player, { overrideSoundId: airRing.catchFailSoundId });
-    startCycloneAirRing(player, {
+    ctx.unhook(player, { overrideSoundId: fallBrake.catchFailSoundId });
+    startCycloneFallBrake(player, {
       x: anchor.x,
       y: hit.face === Direction.Up ? by + 1 : anchor.y,
       z: anchor.z,
