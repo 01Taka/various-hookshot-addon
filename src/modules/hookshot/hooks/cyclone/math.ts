@@ -1,7 +1,11 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Vector3 } from "@minecraft/server";
 import { EPSILON } from "../../constants";
-import { CycloneHookshotState, CyclonePhysicsConfig } from "./type";
+import {
+  CycloneHookshotState,
+  CycloneLaunchState,
+  CyclonePhysicsConfig,
+} from "./type";
 
 const UP: Vector3 = { x: 0, y: 1, z: 0 };
 
@@ -37,8 +41,7 @@ export type CycloneTickEvent =
   | "fling"
   | "wallDrain"
   | "bottomBreach"
-  | "cannonFire"
-  | "cannonStall";
+  | "cannonFire";
 
 export interface CycloneTickInput {
   jump: boolean;
@@ -332,8 +335,6 @@ export function calculateLaunchSpeed(
 // 1tick 分の状態更新（イベント判定）
 // ---------------------------------------------------------------------------
 
-/** 大砲発射直後、失速判定を行わない猶予tick */
-const CANNON_STALL_ARM_TICKS = 3;
 /** 壁との接触判定を行う最低の意図速度 */
 const WALL_MIN_INTENDED_SWIRL = 0.1;
 
@@ -349,19 +350,6 @@ export function stepCycloneState(
   physics: CyclonePhysicsConfig,
 ): CycloneTickEvent {
   state.ticksActive += 1;
-
-  // ---- 段階B: 大砲（発射 → 回転 → 頂点で放り出す） ----
-  if (state.phase === "cannon") {
-    state.cannonTicks += 1;
-    const vAxial = Vector3Utils.dot(velocity, axisNormal);
-    if (
-      state.cannonTicks > CANNON_STALL_ARM_TICKS &&
-      vAxial <= physics.cannonStallSpeed
-    ) {
-      return "cannonStall";
-    }
-    return "none";
-  }
 
   // ---- 段階A: 旋回 ----
   // 台風の底より後ろへ抜けたら強制解除（底へ向かう勢いを打ち消し切れなかった）
@@ -533,9 +521,7 @@ function composeVelocity(
 }
 
 /**
- * 現在の状態に応じた1tick分のインパルスを計算します。
- * - 旋回中: 重力の全成分を打ち消す
- * - 大砲中: 軸に垂直な重力成分だけを打ち消す（軸方向は自然な放物運動）
+ * 旋回中の1tick分のインパルスを計算します。重力の全成分を打ち消します。
  */
 export function calculateCycloneStateImpulse(
   state: CycloneDynamics,
@@ -546,60 +532,6 @@ export function calculateCycloneStateImpulse(
 ): Vector3 {
   const vAxial = Vector3Utils.dot(velocity, axisNormal);
   const g = physics.gravityPerTick;
-
-  if (state.phase === "cannon") {
-    // 発射: 確定した最初の tick に法線方向へ一度だけ大きく撃ち出す
-    const axial =
-      state.cannonTicks === 0
-        ? Math.max(vAxial, state.cannonLaunchSpeed)
-        : vAxial;
-
-    // 回転: 半径を保つ。軸方向の勢いが発射速度の cannonSpinHoldRatio を下回ったら弱め、頂点で 0 にする
-    const brake =
-      state.cannonTicks === 0
-        ? 1
-        : Math.max(
-            0,
-            Math.min(
-              1,
-              vAxial /
-                Math.max(
-                  EPSILON,
-                  state.cannonLaunchSpeed * physics.cannonSpinHoldRatio,
-                ),
-            ),
-          );
-    const swirl =
-      Math.min(
-        state.cannonSwirlSpeed,
-        physics.maxOmega * calcRadius(state.cannonRadius, physics),
-      ) * brake;
-    const radial =
-      brake > 0
-        ? calculateRadialVelocity(
-            frame.perpDist,
-            state.cannonRadius,
-            swirl,
-            physics,
-          )
-        : 0;
-
-    const gAxial = g * axisNormal.y;
-    const gravityComp: Vector3 = {
-      x: -gAxial * axisNormal.x,
-      y: g - gAxial * axisNormal.y,
-      z: -gAxial * axisNormal.z,
-    };
-    const target = composeVelocity(
-      frame,
-      axisNormal,
-      swirl,
-      radial,
-      axial,
-      gravityComp,
-    );
-    return Vector3Utils.subtract(target, velocity);
-  }
 
   // 旋回: 接線は回転速度（上限付き）、半径はバネ、軸方向は目標高度へ
   const swirl = Math.min(
@@ -637,4 +569,153 @@ export function calculateCycloneStateImpulse(
     z: 0,
   });
   return Vector3Utils.subtract(target, velocity);
+}
+
+// ---------------------------------------------------------------------------
+// 大砲の発射後（フックショットとしては解除済み）
+// ---------------------------------------------------------------------------
+
+/**
+ * 大砲化した瞬間の状態から、発射後の状態を作ります。
+ * 発射後に必要なのは発射時点の速度と目の半径だけで、台風自体のパラメータは使わない。
+ */
+export function createCycloneLaunch(
+  state: CycloneDynamics,
+  dimensionId: string,
+  anchor: Vector3,
+  axisNormal: Vector3,
+  spinSign: number,
+  lastPerpDir: Vector3,
+  physics: CyclonePhysicsConfig,
+): CycloneLaunchState {
+  const radius = calcRadius(state.cannonRadius, physics);
+  return {
+    dimensionId,
+    anchor: { x: anchor.x, y: anchor.y, z: anchor.z },
+    axisNormal,
+    spinSign,
+    lastPerpDir,
+    radius,
+    swirlSpeed: Math.min(state.cannonSwirlSpeed, physics.maxOmega * radius),
+    launchSpeed: state.cannonLaunchSpeed,
+    phase: 1,
+    ticks: 0,
+    lastIntendedSpeed: 0,
+  };
+}
+
+/**
+ * 物理エンジンが重力と空気抵抗を適用した後に目標速度になるよう、加えるべきインパルスを逆算します。
+ */
+function inverseVanillaPhysics(
+  target: Vector3,
+  current: Vector3,
+  physics: CyclonePhysicsConfig,
+): Vector3 {
+  return {
+    x: target.x / physics.vanillaDragXZ - current.x,
+    y: target.y / physics.vanillaDragY + physics.gravityPerTick - current.y,
+    z: target.z / physics.vanillaDragXZ - current.z,
+  };
+}
+
+export interface CycloneLaunchStepResult {
+  /** この tick に加えるインパルス（終了時は null） */
+  impulse: Vector3 | null;
+  /** 発射後の効果が終わった */
+  ended: boolean;
+  /** フェーズ1中に衝突して打ち切られた */
+  collided: boolean;
+}
+
+/**
+ * 発射後の状態を1tick進めます（launch を直接更新します）。
+ * - フェーズ1（cannonHoldTicks）: 目の半径で回りながら法線方向の発射速度を維持（重力・空気抵抗を打ち消す）。
+ *   最後の cannonSpinFadeTicks で回転を 0 まで弱め、軸と平行に飛び出す。
+ *   実際の速さが意図より大きく落ちたら衝突とみなして終了し、フェーズ2にも移らない。
+ * - フェーズ2（cannonReleaseTicks）: 空気抵抗と重力を線形に元へ戻す。
+ *   水平方向の速度維持率の下限は minRetentionXZ（エアロベスト装着時はその値）。
+ */
+export function stepCycloneLaunch(
+  launch: CycloneLaunchState,
+  playerPos: Vector3,
+  velocity: Vector3,
+  minRetentionXZ: number,
+  physics: CyclonePhysicsConfig,
+): CycloneLaunchStepResult {
+  launch.ticks += 1;
+
+  if (launch.phase === 1) {
+    if (
+      launch.ticks > 1 &&
+      Vector3Utils.magnitude(velocity) <
+        launch.lastIntendedSpeed * physics.cannonCollisionRatio
+    ) {
+      return { impulse: null, ended: true, collided: true };
+    }
+
+    const frame = evaluateCycloneFrame(
+      playerPos,
+      launch.anchor,
+      launch.axisNormal,
+      launch.spinSign,
+      launch.lastPerpDir,
+    );
+    launch.lastPerpDir = frame.radialDir;
+
+    const remaining = physics.cannonHoldTicks - launch.ticks;
+    const spinFade = Math.max(
+      0,
+      Math.min(1, remaining / Math.max(1, physics.cannonSpinFadeTicks)),
+    );
+    const swirl = launch.swirlSpeed * spinFade;
+    const radial =
+      spinFade > 0
+        ? calculateRadialVelocity(frame.perpDist, launch.radius, swirl, physics)
+        : 0;
+    const target: Vector3 = {
+      x:
+        launch.axisNormal.x * launch.launchSpeed +
+        frame.tangentDir.x * swirl +
+        frame.radialDir.x * radial,
+      y:
+        launch.axisNormal.y * launch.launchSpeed +
+        frame.tangentDir.y * swirl +
+        frame.radialDir.y * radial,
+      z:
+        launch.axisNormal.z * launch.launchSpeed +
+        frame.tangentDir.z * swirl +
+        frame.radialDir.z * radial,
+    };
+    launch.lastIntendedSpeed = Vector3Utils.magnitude(target);
+
+    if (launch.ticks >= physics.cannonHoldTicks) {
+      launch.phase = 2;
+      launch.ticks = 0;
+    }
+    return {
+      impulse: inverseVanillaPhysics(target, velocity, physics),
+      ended: false,
+      collided: false,
+    };
+  }
+
+  // フェーズ2: 空気抵抗と重力を元へ戻す（t: 1 → 0）
+  if (launch.ticks > physics.cannonReleaseTicks) {
+    return { impulse: null, ended: true, collided: false };
+  }
+  const t = 1 - launch.ticks / physics.cannonReleaseTicks;
+  const minXZ = Math.max(physics.vanillaDragXZ, minRetentionXZ);
+  const retentionXZ = minXZ + (1 - minXZ) * t;
+  const retentionY = physics.vanillaDragY + (1 - physics.vanillaDragY) * t;
+  const target: Vector3 = {
+    x: velocity.x * retentionXZ,
+    y: velocity.y * retentionY - physics.gravityPerTick * (1 - t),
+    z: velocity.z * retentionXZ,
+  };
+  return {
+    impulse: inverseVanillaPhysics(target, velocity, physics),
+    ended: false,
+    collided: false,
+  };
 }

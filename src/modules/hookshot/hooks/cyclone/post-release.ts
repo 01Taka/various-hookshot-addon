@@ -11,9 +11,86 @@ import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { HookshotContext, UnhookOptions } from "../../types";
-import { CYCLONE_POST_RELEASE_KEY, cycloneHookshotConfig } from "./config";
-import { evaluateCycloneFrame } from "./math";
-import { CycloneHookshotState, CyclonePostReleaseState } from "./type";
+import {
+  CYCLONE_LAUNCH_KEY,
+  CYCLONE_POST_RELEASE_KEY,
+  cycloneHookshotConfig,
+} from "./config";
+import { evaluateCycloneFrame, stepCycloneLaunch } from "./math";
+import {
+  CycloneHookshotState,
+  CycloneLaunchState,
+  CyclonePostReleaseState,
+} from "./type";
+
+/** 発射直後、着地判定を行わない猶予tick（地面近くで発射しても即終了しないように） */
+const LAUNCH_GROUND_ARM_TICKS = 2;
+
+function getLaunch(player: Player): CycloneLaunchState | null {
+  return PlayerStateManager.get<CycloneLaunchState | null>(
+    player.id,
+    CYCLONE_LAUNCH_KEY,
+    null,
+  );
+}
+
+/**
+ * 大砲の発射後の効果を開始します（フックショットとしては解除済みとして扱う）。
+ */
+export function startCycloneLaunch(
+  player: Player,
+  launch: CycloneLaunchState,
+): void {
+  PlayerStateManager.delete(player.id, CYCLONE_POST_RELEASE_KEY);
+  PlayerStateManager.set(player.id, CYCLONE_LAUNCH_KEY, launch);
+}
+
+/**
+ * 発射後の効果を1tick進めます。
+ * - フェーズ1: 目による回転と法線方向の速度を維持。この間はフックショットを撃てない。
+ * - フェーズ2: 空気抵抗と重力を元へ戻す。フックショットを撃てるが、着弾したら即終了する。
+ */
+function processCycloneLaunch(player: Player): void {
+  const launch = getLaunch(player);
+  if (!launch) return;
+  const { physics } = cycloneHookshotConfig;
+
+  const grounded =
+    (launch.phase === 2 || launch.ticks >= LAUNCH_GROUND_ARM_TICKS) &&
+    player.isOnGround;
+  if (
+    grounded ||
+    player.isInWater ||
+    player.isClimbing ||
+    player.isGliding ||
+    player.isFlying ||
+    player.dimension.id !== launch.dimensionId ||
+    (launch.phase === 2 && HookshotSystem.getActiveState(player) !== null)
+  ) {
+    PlayerStateManager.delete(player.id, CYCLONE_LAUNCH_KEY);
+    return;
+  }
+
+  const vestRetention =
+    AeroVestSystem.getEquippedVestInfo(player)?.options.retentionXZ;
+  const result = stepCycloneLaunch(
+    launch,
+    player.location,
+    player.getVelocity(),
+    vestRetention ?? MINECRAFT_DRAG.air.xz,
+    physics,
+  );
+  if (result.ended) {
+    PlayerStateManager.delete(player.id, CYCLONE_LAUNCH_KEY);
+    return;
+  }
+  if (result.impulse) {
+    try {
+      player.applyImpulse(result.impulse);
+    } catch {}
+  }
+  PlayerStateManager.set(player.id, CYCLONE_LAUNCH_KEY, launch);
+}
 
 let isCycloneTrackingInitialized = false;
 
@@ -35,12 +112,19 @@ export function initCycloneHookshotTracking(): void {
   InertiaFlightSystem.init();
   InertiaFlightSystem.registerSuppressor((player) => {
     const post = getPostRelease(player);
-    return post !== null && post.remainingTicks > 0;
+    return (
+      (post !== null && post.remainingTicks > 0) || getLaunch(player) !== null
+    );
   });
+  // 大砲のフェーズ1中はフックショットを撃てない
+  HookshotSystem.registerUseBlocker(
+    (player) => getLaunch(player)?.phase === 1,
+  );
 
   system.runInterval(() => {
     for (const player of world.getAllPlayers()) {
       if (!player.isValid) continue;
+      processCycloneLaunch(player);
       const post = getPostRelease(player);
       if (!post) continue;
 

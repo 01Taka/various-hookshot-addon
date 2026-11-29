@@ -16,6 +16,7 @@ import {
   calculateHoldRadius,
   computeCycloneAxis,
   createCycloneDynamics,
+  createCycloneLaunch,
   CycloneFrame,
   CycloneTickEvent,
   evaluateCycloneFrame,
@@ -24,6 +25,7 @@ import {
   resolveCycloneSpinSign,
   stepCycloneState,
 } from "./math";
+import { startCycloneLaunch } from "./post-release";
 import { CYCLONE_HOOKSHOT_ID, CycloneHookshotState } from "./type";
 
 function isCycloneBlockBroken(
@@ -159,10 +161,11 @@ export function customCycloneShot(
  */
 function handleCycloneEvent(
   player: Player,
+  state: CycloneHookshotState,
   event: CycloneTickEvent,
   ctx: HookshotContext,
 ): boolean {
-  const { sounds } = cycloneHookshotConfig;
+  const { sounds, physics } = cycloneHookshotConfig;
   switch (event) {
     case "fling":
       ctx.unhook(player, { overrideSoundId: sounds.flingSoundId });
@@ -173,12 +176,22 @@ function handleCycloneEvent(
     case "bottomBreach":
       ctx.unhook(player, { overrideSoundId: sounds.bottomBreachSoundId });
       return true;
-    case "cannonStall":
-      ctx.unhook(player, { overrideSoundId: sounds.cannonStallSoundId });
-      return true;
     case "cannonFire":
-      ctx.playSound(player, sounds.cannonFireSoundId, 1.2);
-      return false;
+      // 発射した時点でフックショットとしては解除し、以降は発射後の効果（フェーズ1・2）で飛ばす
+      startCycloneLaunch(
+        player,
+        createCycloneLaunch(
+          state,
+          state.anchor.dimensionId,
+          state.anchor,
+          state.axisNormal,
+          state.spinSign,
+          state.lastPerpDir,
+          physics,
+        ),
+      );
+      ctx.unhook(player, { overrideSoundId: sounds.cannonFireSoundId });
+      return true;
     default:
       return false;
   }
@@ -213,7 +226,7 @@ export function onCycloneTick(
     input,
     physics,
   );
-  if (handleCycloneEvent(player, event, ctx)) return false;
+  if (handleCycloneEvent(player, state, event, ctx)) return false;
 
   // 風切り音: 閾値（内部速度 / 閾値速度）に近いほど高く・速く・大きく
   if (state.phase === "swirl") {

@@ -2,6 +2,7 @@ import { ROD_WIRE_STYLE } from "../../../render";
 import { CYCLONE_HOOKSHOT_ID, CycloneHookshotDefinition } from "./type";
 
 export const CYCLONE_POST_RELEASE_KEY = "cycloneHookshotPostRelease";
+export const CYCLONE_LAUNCH_KEY = "cycloneHookshotLaunch";
 
 export const cycloneHookshotConfig: Omit<
   CycloneHookshotDefinition,
@@ -56,8 +57,12 @@ export const cycloneHookshotConfig: Omit<
     sizeRefRadius: 20,
     sizeMinFactor: 0.6,
     sizeMaxFactor: 1.5,
-    cannonSpinHoldRatio: 0.5,
-    cannonStallSpeed: 0.05,
+    cannonHoldTicks: 10,
+    cannonSpinFadeTicks: 4,
+    cannonReleaseTicks: 20,
+    cannonCollisionRatio: 0.5,
+    vanillaDragXZ: 0.91,
+    vanillaDragY: 0.98,
 
     columnMinHeight: 10,
     columnRadiusRatio: 1.25,
@@ -105,7 +110,6 @@ export const cycloneHookshotConfig: Omit<
     whirlMinVolume: 0.35,
     whirlMaxVolume: 1.0,
     cannonFireSoundId: "breeze_wind_charge.burst",
-    cannonStallSoundId: "mob.breeze.slide",
     slingReleaseSoundId: "mob.breeze.jump",
   },
 };

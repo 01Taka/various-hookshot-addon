@@ -78,10 +78,17 @@ export interface CyclonePhysicsConfig {
   sizeRefRadius: number;
   sizeMinFactor: number;
   sizeMaxFactor: number;
-  /** 軸方向の勢いが発射速度のこの割合を下回ったら回転を弱め始め、頂点で 0 にする */
-  cannonSpinHoldRatio: number;
-  /** 大砲の軸方向の勢いがこれ以下になったら放り出す（頂点・失速） */
-  cannonStallSpeed: number;
+  /** 発射後フェーズ1（目による回転と法線方向の速度を維持）の長さ（tick） */
+  cannonHoldTicks: number;
+  /** フェーズ1の最後のこの tick 数で回転を 0 まで弱める（軸と平行に飛び出す） */
+  cannonSpinFadeTicks: number;
+  /** 発射後フェーズ2（空気抵抗と重力を元に戻す）の長さ（tick） */
+  cannonReleaseTicks: number;
+  /** フェーズ1中、実際の速さが意図した速さのこの割合を下回ったら衝突とみなして終了 */
+  cannonCollisionRatio: number;
+  /** バニラの空中の速度維持率（水平・上下） */
+  vanillaDragXZ: number;
+  vanillaDragY: number;
 
   // ---- 高さ ----
   /** 台風の高さ（Jump で上昇できる上限）の下限 */
@@ -118,6 +125,30 @@ export interface CyclonePhysicsConfig {
   slingMinTicks: number;
   /** 風の余韻開始時の水平速度維持率の上限（バニラ空中は 0.91） */
   slingMaxRetentionXZ: number;
+}
+
+/**
+ * 大砲の発射後の状態（フックショットとしては解除済み）。
+ * フェーズ1: 目による回転と法線方向の速度を維持、フェーズ2: 空気抵抗と重力を元に戻す。
+ */
+export interface CycloneLaunchState {
+  dimensionId: string;
+  /** 渦の中心軸の通る点（アンカー） */
+  anchor: Vector3;
+  axisNormal: Vector3;
+  spinSign: number;
+  lastPerpDir: Vector3;
+  /** 目の半径（フェーズ1で回る半径） */
+  radius: number;
+  /** フェーズ1の回転速度（実際に回る速さ） */
+  swirlSpeed: number;
+  /** 法線方向の発射速度 */
+  launchSpeed: number;
+  phase: 1 | 2;
+  /** 現在のフェーズの経過tick */
+  ticks: number;
+  /** 直近tickで意図した速さ（衝突判定用） */
+  lastIntendedSpeed: number;
 }
 
 /**
@@ -175,8 +206,6 @@ export interface CycloneSoundConfig {
   whirlMaxVolume: number;
   /** 大砲が確定して発射した瞬間のSE */
   cannonFireSoundId: string;
-  /** 大砲が頂点で放り出された時のSE */
-  cannonStallSoundId: string;
   /** 風の余韻付きで手動解除（スリング）した時のSE */
   slingReleaseSoundId: string;
 }
