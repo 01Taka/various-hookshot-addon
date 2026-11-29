@@ -17,10 +17,10 @@ export interface AntiGravityPhysicsConfig {
 export interface AntiGravityGeneratorConfig {
   /** 反重力アンカー G の射程 (blocks) */
   maxDistance: number;
-  /** G とワイヤーアンカー W の最小距離 (blocks, これ未満では置けない) */
-  minWireDistance: number;
-  /** W 解除後に重力変化が残る時間 (ticks) */
-  residualTicks: number;
+  /** W 解除後、重力変化がそのまま残る時間 (ticks) */
+  residualHoldTicks: number;
+  /** 維持の後、バニラ重力へ線形に戻るまでの時間 (ticks) */
+  residualFadeTicks: number;
   /** G を置けなかったときの効果音ID */
   missSoundId: string;
   /** G の位置に表示するマーカーのパーティクルID */
@@ -51,12 +51,14 @@ export interface AntiGravityGeneratorState {
   dimensionId: string;
   /** G を置いたブロックの座標（消失検知用） */
   blockLocation: Vector3;
+  /** G が決める重力方向 = G を置いた面に向かう向き（面の外向き法線の逆、単位ベクトル） */
+  gravityDir: Vector3;
   /** W 解除後の重力維持（残留エネルギー） */
   residual?: {
     /** 解除時点の重力方向（単位ベクトル） */
     gravityDir: Vector3;
-    /** 残り tick */
-    remainingTicks: number;
+    /** 解除からの経過 tick */
+    elapsedTicks: number;
   };
   /** マーカー・インジケーター描画の経過Tick */
   renderTicks: number;

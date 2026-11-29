@@ -1,6 +1,9 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
-import { isInputButtonPressed } from "../../../../lib/addon-utils";
+import {
+  getDirectionVector,
+  isInputButtonPressed,
+} from "../../../../lib/addon-utils";
 import { HookshotSystem } from "../../hookshot-system";
 import { HookshotContext, UnhookOptions } from "../../types";
 import { antiGravityHookshotConfig } from "./config";
@@ -11,7 +14,11 @@ import {
   renderGravityIndicator,
   setGenerator,
 } from "./generator";
-import { resolveGravityDir } from "./math";
+import {
+  getGravityDirectionLabel,
+  getGravityDirFromFaceNormal,
+  VANILLA_GRAVITY_DIR,
+} from "./math";
 import { AntiGravityHookshotState } from "./type";
 
 function isJumpPressed(player: Player): boolean {
@@ -19,19 +26,17 @@ function isJumpPressed(player: Player): boolean {
 }
 
 /**
- * 現在の重力方向を返します。G がなければバニラ重力の向きです。
+ * 現在の重力方向を返します。G があれば G を置いた面に向かう向き、なければバニラ重力の向きです。
+ * W の刺さった面は重力に関係しません。
  */
 export function getAntiGravityDir(
   player: Player,
   state: AntiGravityHookshotState,
 ): Vector3 {
   const generator = getGenerator(player);
-  const sameDimension =
-    generator && generator.dimensionId === state.anchor.dimensionId;
-  return resolveGravityDir(
-    sameDimension ? generator.location : undefined,
-    state.anchor,
-  );
+  return generator && generator.dimensionId === state.anchor.dimensionId
+    ? generator.gravityDir
+    : VANILLA_GRAVITY_DIR;
 }
 
 /**
@@ -60,7 +65,8 @@ export function onAntiGravityAttach(
 
 /**
  * Space で G を設置・移動します（古い G の回収と新しい G の設置を同時に行う）。
- * 置けない場合（空振り・W に近すぎる）は古い G をそのまま残します。
+ * 重力方向は G を置いた面で決まり、その面に向かって落ちるようになります。
+ * 空振りの場合は古い G をそのまま残します。
  */
 function placeGenerator(
   player: Player,
@@ -86,15 +92,12 @@ function placeGenerator(
     viewDir,
     hit,
   );
-  if (Vector3Utils.distance(location, state.anchor) < config.minWireDistance) {
-    ctx.playSound(player, config.missSoundId);
-    return;
-  }
 
   setGenerator(player, {
     location: { x: location.x, y: location.y, z: location.z },
     dimensionId: player.dimension.id,
     blockLocation: hit.block.location,
+    gravityDir: getGravityDirFromFaceNormal(getDirectionVector(hit.face)),
     renderTicks: 0,
   });
   ctx.playSound(player, antiGravityHookshotConfig.gravityShiftSoundId);
@@ -150,7 +153,7 @@ export function onAntiGravityDetach(
 
   generator.residual = {
     gravityDir: getAntiGravityDir(player, state),
-    remainingTicks: antiGravityHookshotConfig.generator.residualTicks,
+    elapsedTicks: 0,
   };
   setGenerator(player, generator);
 }
@@ -183,11 +186,7 @@ export function formatAntiGravityHudText(
   distance: number,
 ): string {
   const base = `${distance.toFixed(1)}m / ${state.currentLength.toFixed(1)}m`;
-  const generator = getGenerator(player);
-  if (!generator) return base;
-  const generatorDistance = Vector3Utils.distance(
-    player.location,
-    generator.location,
-  );
-  return `${base} | 反重力 G:${generatorDistance.toFixed(1)}m`;
+  if (!getGenerator(player)) return base;
+  const label = getGravityDirectionLabel(getAntiGravityDir(player, state));
+  return `${base} | 重力: ${label}`;
 }

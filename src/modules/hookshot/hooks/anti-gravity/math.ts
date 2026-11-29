@@ -13,28 +13,41 @@ import { AntiGravityPhysicsConfig } from "./type";
 export const VANILLA_GRAVITY_DIR: Vector3 = { x: 0, y: -1, z: 0 };
 
 /**
- * 反重力アンカー G とワイヤーアンカー W から重力方向（G→W の単位ベクトル）を求めます。
- * G がない、または G と W が重なっている場合はバニラ重力の向きを返します。
+ * 重力アンカー G を置いた面の外向き法線から重力方向を求めます。
+ * 重力は「G を置いた面に向かって」働く一方向の一様重力で、G の位置やプレイヤーの位置には依存しません
+ * （G の平面を通り過ぎても反転しない）。
  */
-export function resolveGravityDir(
-  generator: Vector3 | undefined,
-  wireAnchor: Vector3,
-): Vector3 {
-  if (!generator) return VANILLA_GRAVITY_DIR;
-  const { dir, distance } = getDirectionAndDistance(generator, wireAnchor);
-  return distance < EPSILON ? VANILLA_GRAVITY_DIR : dir;
+export function getGravityDirFromFaceNormal(faceNormal: Vector3): Vector3 {
+  return Vector3Utils.scale(faceNormal, -1);
+}
+
+/**
+ * 重力方向ベクトルを HUD 表示用の方角ラベルに変換します。
+ */
+export function getGravityDirectionLabel(gravityDir: Vector3): string {
+  const ax = Math.abs(gravityDir.x);
+  const ay = Math.abs(gravityDir.y);
+  const az = Math.abs(gravityDir.z);
+  if (ay >= ax && ay >= az) return gravityDir.y > 0 ? "上" : "下";
+  if (ax >= az) return gravityDir.x > 0 ? "東" : "西";
+  return gravityDir.z > 0 ? "南" : "北";
 }
 
 /**
  * W 解除後の重力維持中の重力方向ベクトル（長さ 0〜1 の補間結果）を求めます。
- * 解除時点の重力方向からバニラ重力の向きへ、経過 tick に応じて線形に移り変わります。
+ * 解除から holdTicks の間（elapsedTicks = 0〜hold-1）は解除時点の重力のまま維持し、その後 fadeTicks かけて
+ * バニラ重力の向きへ線形に移り変わります。
  */
 export function calculateResidualGravityDir(
   gravityDir: Vector3,
-  remainingTicks: number,
-  totalTicks: number,
+  elapsedTicks: number,
+  holdTicks: number,
+  fadeTicks: number,
 ): Vector3 {
-  const s = 1 - Math.max(0, Math.min(1, remainingTicks / Math.max(totalTicks, 1)));
+  const s = Math.max(
+    0,
+    Math.min(1, (elapsedTicks - holdTicks + 1) / Math.max(fadeTicks, 1)),
+  );
   return Vector3Utils.add(
     Vector3Utils.scale(gravityDir, 1 - s),
     Vector3Utils.scale(VANILLA_GRAVITY_DIR, s),

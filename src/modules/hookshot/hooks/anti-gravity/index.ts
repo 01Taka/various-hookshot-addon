@@ -17,10 +17,10 @@ export * from "./math";
 export { initAntiGravityGeneratorTracking } from "./generator";
 
 /**
- * 反重力フックショット（2アンカー方式）の定義。
+ * 反重力フックショット（v3 ハイブリッド方式）の定義。
  * - 右クリック: ワイヤーアンカー W を刺す・外す（フックショットのアクティブ状態）
- * - W 接続中の Space: 反重力アンカー G を設置・移動する
- * - G があれば重力方向は G→W（距離減衰なし）。G がなければバニラ重力の剛体ワイヤー。
+ * - W 接続中の Space: 重力アンカー G を視線の先の面に設置・移動する
+ * - G があれば重力は「G を置いた面に向かう」一方向。G がなければバニラ重力の剛体ワイヤー。
  */
 export const antiGravityHookshotDefinition: AntiGravityHookshotDefinition = {
   ...antiGravityHookshotConfig,

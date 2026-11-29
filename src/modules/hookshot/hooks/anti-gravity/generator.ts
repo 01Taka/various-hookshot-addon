@@ -101,7 +101,7 @@ function isGeneratorBlockGone(
 
 /**
  * G の毎Tick処理（W 接続の有無を問わない）。
- * - 自動回収: 持ち替え・ディメンション移動・G のブロック消失・W なしでの着地
+ * - 自動回収: 持ち替え・ディメンション移動・G のブロック消失・W なしでの着地（重力維持中の着地は除く）
  * - W 解除後の重力維持（残留エネルギー）
  * - G マーカー描画
  */
@@ -119,7 +119,8 @@ function processGenerator(player: Player): void {
     !isHoldingAntiGravityItem(player) ||
     player.dimension.id !== generator.dimensionId ||
     isGeneratorBlockGone(player, generator) ||
-    (!wireAttached && player.isOnGround)
+    // 重力が完全に戻る前（維持中）の着地では回収しない
+    (!wireAttached && !generator.residual && player.isOnGround)
   ) {
     clearGenerator(player);
     return;
@@ -134,8 +135,9 @@ function processGenerator(player: Player): void {
   if (residual) {
     const gravityDir = calculateResidualGravityDir(
       residual.gravityDir,
-      residual.remainingTicks,
-      config.residualTicks,
+      residual.elapsedTicks,
+      config.residualHoldTicks,
+      config.residualFadeTicks,
     );
     const target = calculateFreeFallVelocity(
       player.getVelocity(),
@@ -149,8 +151,11 @@ function processGenerator(player: Player): void {
       player.applyImpulse(impulse);
     } catch {}
 
-    residual.remainingTicks -= 1;
-    if (residual.remainingTicks <= 0) {
+    residual.elapsedTicks += 1;
+    if (
+      residual.elapsedTicks >=
+      config.residualHoldTicks + config.residualFadeTicks
+    ) {
       generator.residual = undefined;
     }
   }

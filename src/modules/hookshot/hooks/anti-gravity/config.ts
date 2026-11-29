@@ -33,8 +33,8 @@ export const antiGravityHookshotConfig: Omit<
   },
   generator: {
     maxDistance: 100,
-    minWireDistance: 2,
-    residualTicks: 10,
+    residualHoldTicks: 10,
+    residualFadeTicks: 10,
     missSoundId: "dig.chain",
     markerParticleId: "various_hookshot_addon:wire_anti_gravity",
     markerIntervalTicks: 2,
