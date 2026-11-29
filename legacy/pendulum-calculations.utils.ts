@@ -4,7 +4,7 @@ import {
   MINECRAFT_DRAG,
   MINECRAFT_GRAVITY,
   PlayerStateManager,
-} from "addon-utils";
+} from "../src/lib/addon-utils";
 
 // スカラー値（最高速度）を保持するキー
 const MAX_SPEED_KEY = "player_max_swing_speed";

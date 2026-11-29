@@ -4,7 +4,7 @@ import {
   getDirectionVector,
   isInputButtonPressed,
   isSneakButtonPressed,
-} from "addon-utils";
+} from "../../../../lib/addon-utils";
 import { LineRenderer } from "../../../render/line-renderer";
 import { BONE_WIRE_STYLE } from "../../../render/wire-styles";
 import { getDirectionAndDistance } from "../../math/physics-utils";

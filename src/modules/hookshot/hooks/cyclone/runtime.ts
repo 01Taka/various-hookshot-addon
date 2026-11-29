@@ -7,7 +7,7 @@ import {
   system,
   Vector3,
 } from "@minecraft/server";
-import { isInputButtonPressed, isSneakButtonPressed } from "addon-utils";
+import { isInputButtonPressed, isSneakButtonPressed } from "../../../../lib/addon-utils";
 import {
   BlockOutlineRenderer,
   CYCLONE_BLOCK_OUTLINE_STYLE,

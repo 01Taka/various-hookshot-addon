@@ -4,7 +4,7 @@ import {
   getDirectionVector,
   isInputButtonPressed,
   isSneakButtonPressed,
-} from "addon-utils";
+} from "../../../../lib/addon-utils";
 import { HookshotContext } from "../../types";
 import { ziplineHookshotConfig } from "./config";
 import { ZIPLINE_HOOKSHOT_ID, ZiplineHookshotState } from "./type";

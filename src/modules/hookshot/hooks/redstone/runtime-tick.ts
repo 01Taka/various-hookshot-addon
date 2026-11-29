@@ -1,6 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Dimension, Player, system, Vector3 } from "@minecraft/server";
-import { isInputButtonPressed, isSneakButtonPressed } from "addon-utils";
+import { isInputButtonPressed, isSneakButtonPressed } from "../../../../lib/addon-utils";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { HookshotContext } from "../../types";
 import {

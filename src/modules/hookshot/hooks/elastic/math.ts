@@ -1,6 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
-import { MINECRAFT_GRAVITY, PlayerDirectionResolver } from "addon-utils";
+import { MINECRAFT_GRAVITY, PlayerDirectionResolver } from "../../../../lib/addon-utils";
 import {
   AIR_DRAG_BASE,
   EPSILON,

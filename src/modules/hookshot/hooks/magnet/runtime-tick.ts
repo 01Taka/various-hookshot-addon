@@ -1,6 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Dimension, Player, system, Vector3 } from "@minecraft/server";
-import { isInputButtonPressed, isSneakButtonPressed } from "addon-utils";
+import { isInputButtonPressed, isSneakButtonPressed } from "../../../../lib/addon-utils";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import {
   MAGNET_HEAD_STICK_RADIUS,

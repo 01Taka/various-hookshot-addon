@@ -4,7 +4,7 @@ import {
   calculateVelocityImpulse,
   MINECRAFT_DRAG,
   MINECRAFT_GRAVITY,
-} from "addon-utils";
+} from "../../../../lib/addon-utils";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import { getDirectionAndDistance, predictTickPhysics } from "../../math/physics-utils";
 import {

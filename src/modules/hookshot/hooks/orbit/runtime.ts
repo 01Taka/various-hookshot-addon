@@ -6,7 +6,7 @@ import {
   MINECRAFT_DRAG,
   MINECRAFT_GRAVITY,
   PlayerStateManager,
-} from "addon-utils";
+} from "../../../../lib/addon-utils";
 import { InertiaFlightSystem } from "../../../inertia-flight";
 import {
   BlockOutlineRenderer,

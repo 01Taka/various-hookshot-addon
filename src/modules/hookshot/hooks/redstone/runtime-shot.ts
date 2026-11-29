@@ -4,7 +4,7 @@ import {
   getDirectionVector,
   isInputButtonPressed,
   isSneakButtonPressed,
-} from "addon-utils";
+} from "../../../../lib/addon-utils";
 import { HookshotContext } from "../../types";
 import { REDSTONE_RAY_EPSILON } from "./config";
 import {

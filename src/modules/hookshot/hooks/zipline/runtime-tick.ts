@@ -1,6 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Dimension, Player, system, Vector3 } from "@minecraft/server";
-import { isInputButtonPressed, isSneakButtonPressed } from "addon-utils";
+import { isInputButtonPressed, isSneakButtonPressed } from "../../../../lib/addon-utils";
 import { TICKS_PER_SECOND } from "../../constants";
 import { HookshotContext } from "../../types";
 import { ziplineHookshotConfig } from "./config";

@@ -12,7 +12,7 @@ import {
   PlayerStateManager,
   MINECRAFT_DRAG,
   MINECRAFT_GRAVITY,
-} from "addon-utils";
+} from "../src/lib/addon-utils";
 import {
   calculateFixedTetherVelocity,
   calculateFixedTetherVelocity2,

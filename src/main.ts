@@ -1,5 +1,5 @@
 import { world } from "@minecraft/server";
-import { PlayerStateManager } from "addon-utils";
+import { PlayerStateManager } from "./lib/addon-utils";
 import { initHookshotSystem } from "./modules/hookshot";
 import { initHookshotHudSystem } from "./modules/hud";
 import { initSubItems } from "./modules/sub-items";
