@@ -42,6 +42,7 @@ export type CycloneDynamics = Pick<
   | "spinStartSwirl"
   | "bottomAxial"
   | "lastAppliedVel"
+  | "radialErrorIntegral"
 >;
 
 export type CycloneTickEvent =
@@ -252,6 +253,7 @@ export function beginCycloneSpin(
   );
   state.startupRadialVel = 0;
   state.startupAxialVel = 0;
+  state.radialErrorIntegral = 0;
   state.phase = "spinup";
   state.startupTicks = 0;
 }
@@ -391,6 +393,33 @@ export function calculateLaunchSpeed(
 const WALL_MIN_INTENDED_SWIRL = 0.1;
 
 /**
+ * 目に入っていれば大砲化を確定し、true を返します（state を直接更新します）。
+ * 威力はその時の回転速度（Shift で保持していればその速度）で決まる。
+ */
+function enterCycloneCannonIfInEye(
+  state: CycloneDynamics,
+  frame: CycloneFrame,
+  r: number,
+  physics: CyclonePhysicsConfig,
+): boolean {
+  const eyeRadius = calculateEyeRadius(state, physics);
+  if (
+    state.targetRadius > eyeRadius ||
+    frame.perpDist > eyeRadius * physics.eyeEntryTolerance
+  ) {
+    return false;
+  }
+  const speed = calculateCurrentSpeed(state, frame.perpDist, physics);
+  state.phase = "cannon";
+  state.cannonRadius = r;
+  state.cannonSwirlSpeed = speed;
+  state.cannonLaunchSpeed = calculateLaunchSpeed(speed, state, physics);
+  state.targetRadius = r;
+  state.cannonTicks = 0;
+  return true;
+}
+
+/**
  * 渦の状態を1tick進め、発生したイベントを返します（state を直接更新します）。
  */
 export function stepCycloneState(
@@ -434,6 +463,11 @@ export function stepCycloneState(
     state.angularMomentum = v * r;
     if (state.holdSpeed > 0) state.holdSpeed = v;
     if (v <= physics.wallDetachSpeed) return "wallDrain";
+    // 壁との接触中でも、目に入ったかの判定は止めない
+    // （一瞬のラグで速度が落ちたように見えて接触と誤判定されても、大砲化が遅れないように）
+    if (enterCycloneCannonIfInEye(state, frame, r, physics)) {
+      return "cannonFire";
+    }
     state.lastIntendedSwirl = calculateAppliedSwirl(
       state.angularMomentum,
       r,
@@ -490,19 +524,9 @@ export function stepCycloneState(
     state.angularMomentum = state.holdSpeed * r;
   }
   const speed = calculateCurrentSpeed(state, frame.perpDist, physics);
-  const eyeRadius = calculateEyeRadius(state, physics);
 
-  // 目に入った瞬間に大砲化。威力はその時の回転速度（Shift で保持していればその速度）で決まる
-  if (
-    state.targetRadius <= eyeRadius &&
-    frame.perpDist <= eyeRadius * physics.eyeEntryTolerance
-  ) {
-    state.phase = "cannon";
-    state.cannonRadius = r;
-    state.cannonSwirlSpeed = speed;
-    state.cannonLaunchSpeed = calculateLaunchSpeed(speed, state, physics);
-    state.targetRadius = r;
-    state.cannonTicks = 0;
+  // 目に入った瞬間に大砲化
+  if (enterCycloneCannonIfInEye(state, frame, r, physics)) {
     return "cannonFire";
   }
 
@@ -602,12 +626,13 @@ function calculateRadialVelocity(
   targetRadius: number,
   swirl: number,
   physics: CyclonePhysicsConfig,
+  bias = 0,
 ): number {
   const spring = Math.max(
     -physics.maxRadialSpeed,
     Math.min(
       physics.maxRadialSpeed,
-      (targetRadius - perpDist) * physics.radiusSpring,
+      (targetRadius - perpDist) * physics.radiusSpring + bias,
     ),
   );
   const goal = Math.max(0, perpDist + spring);
@@ -733,11 +758,24 @@ export function calculateCycloneStateImpulse(
     const k = Math.min(1, state.startupTicks / physics.startupSpinUpTicks);
     swirl = state.spinStartSwirl + (swirl - state.spinStartSwirl) * k;
   }
+  // 半径のずれを蓄積し、バネでは打ち消し切れない一定の押し出しを補正する（積分）
+  const radiusIntegralLimit =
+    physics.radiusIntegralMaxSpeed /
+    Math.max(EPSILON, physics.radiusIntegralGain);
+  state.radialErrorIntegral = Math.max(
+    -radiusIntegralLimit,
+    Math.min(
+      radiusIntegralLimit,
+      (state.radialErrorIntegral ?? 0) * physics.radiusIntegralLeak +
+        (state.targetRadius - frame.perpDist),
+    ),
+  );
   const radial = calculateRadialVelocity(
     frame.perpDist,
     state.targetRadius,
     swirl,
     physics,
+    state.radialErrorIntegral * physics.radiusIntegralGain,
   );
   const goalAxial = Math.max(
     -physics.maxSinkSpeed,

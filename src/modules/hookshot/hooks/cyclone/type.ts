@@ -65,6 +65,15 @@ export interface CyclonePhysicsConfig {
   jumpLiftRate: number;
   /** 実際の半径を目標半径へ引き寄せるバネ係数 */
   radiusSpring: number;
+  /**
+   * 半径のずれの蓄積（積分）に掛けて半径方向速度へ足す係数。
+   * 速く回るほど外へ押し出される一定の誤差があり、バネだけではずれが 0 にならないため、蓄積で打ち消す
+   */
+  radiusIntegralGain: number;
+  /** 半径のずれの蓄積を毎tick残す割合（1 未満で古いずれを少しずつ忘れ、溜まりすぎを防ぐ） */
+  radiusIntegralLeak: number;
+  /** 蓄積による半径方向速度の補正の上限 */
+  radiusIntegralMaxSpeed: number;
   /** バネによる半径方向速度の上限 */
   maxRadialSpeed: number;
 
@@ -303,6 +312,8 @@ export interface CycloneHookshotState
   bottomAxial: number;
   /** 直前の tick に与えた目標速度（今の速度を推定する基準。ラグで遅れた読み取り値に頼らないため） */
   lastAppliedVel?: Vector3;
+  /** 半径のずれ（目標半径 − 実際の半径）の蓄積。回転を起動した時に 0 へ戻す */
+  radialErrorIntegral?: number;
   /** 風切りSEの直近再生Tick */
   lastWhirlSoundTick?: number;
 }

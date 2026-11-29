@@ -48,6 +48,9 @@ export const cycloneHookshotConfig: Omit<
     relaxRatio: 0.01,
     jumpLiftRate: 0.25,
     radiusSpring: 0.25,
+    radiusIntegralGain: 0.02,
+    radiusIntegralLeak: 0.98,
+    radiusIntegralMaxSpeed: 0.8,
     maxRadialSpeed: 1.5,
 
     bottomBreachDepth: 2,
