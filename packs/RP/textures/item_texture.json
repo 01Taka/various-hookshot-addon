@@ -8,6 +8,9 @@
     "phantom_aero_vest": {
       "textures": "textures/items/phantom_aero_vest"
     },
+    "anti_gravity_hookshot": {
+      "textures": "textures/items/anti_gravity_hookshot"
+    },
     "rigid_hookshot": {
       "textures": "textures/items/rigid_hookshot"
     },

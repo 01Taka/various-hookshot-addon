@@ -34,6 +34,17 @@ export const RIGID_WIRE_STYLE: WireStyle = {
 };
 
 /**
+ * 反重力フックのワイヤースタイル
+ * 紫色の直線ワイヤー（1tick寿命）。重力方向が変わるため、下向き前提のたるみ（sag）は使わない
+ */
+export const ANTI_GRAVITY_WIRE_STYLE: WireStyle = {
+  particleId: "various_hookshot_addon:wire_anti_gravity",
+  stepDistance: 0.5,
+  shapeMode: "straight",
+  anchorParticleId: "various_hookshot_addon:wire_anti_gravity",
+};
+
+/**
  * ロッド（棒）のワイヤースタイル
  * 光り輝くロッドビーム（1tick寿命）
  */

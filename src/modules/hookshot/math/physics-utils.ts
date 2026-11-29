@@ -55,6 +55,26 @@ export function predictTickPhysics({
   };
 }
 
+export interface PredictTickPhysicsWithGravityVectorParams {
+  velocity: Vector3;
+  /** 1Tickあたりの重力加速度ベクトル (blocks/tick², 例: 法線 × MINECRAFT_GRAVITY) */
+  gravity: Vector3;
+  /** 全軸共通の空気抵抗係数 */
+  drag: number;
+}
+
+/**
+ * 任意方向の重力ベクトルと全軸共通の空気抵抗を適用し、次Tickの自由移動速度を予測します。
+ * バニラと同じく「重力加算 → 空気抵抗」の順で適用します。
+ */
+export function predictTickPhysicsWithGravityVector({
+  velocity,
+  gravity,
+  drag,
+}: PredictTickPhysicsWithGravityVectorParams): Vector3 {
+  return Vector3Utils.scale(Vector3Utils.add(velocity, gravity), drag);
+}
+
 /**
  * ベクトル v の特定方向（単位法線ベクトル）成分の大きさ（内積）を取得します。
  */

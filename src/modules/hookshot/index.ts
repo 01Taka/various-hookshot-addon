@@ -1,4 +1,8 @@
 import {
+  antiGravityHookshotDefinition,
+  initAntiGravityFallProtection,
+} from "./hooks/anti-gravity";
+import {
   bambooHookshotDefinition,
   initBambooHookshotTracking,
 } from "./hooks/bamboo";
@@ -24,6 +28,7 @@ export * from "./constants";
 export * from "./types";
 export * from "./hookshot-system";
 
+export * from "./hooks/anti-gravity";
 export * from "./hooks/bamboo";
 export * from "./hooks/bone";
 export * from "./hooks/cyclone";
@@ -46,6 +51,8 @@ export function initHookshotSystem(): void {
   initBambooHookshotTracking();
   initOrbitHookshotTracking();
   initCycloneHookshotTracking();
+  initAntiGravityFallProtection();
+  HookshotSystem.register(antiGravityHookshotDefinition);
   HookshotSystem.register(bambooHookshotDefinition);
   HookshotSystem.register(boneHookshotDefinition);
   HookshotSystem.register(cycloneHookshotDefinition);
