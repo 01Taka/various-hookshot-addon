@@ -243,8 +243,10 @@ export interface CycloneHookshotState
   homeRadius: number;
   /** 角運動量（刺した時に決まる。絞ると回転速度 = L / 半径 が上がる） */
   angularMomentum: number;
-  /** 保持中の回転速度（Shift 押下中・保持区間の中。0 なら保持していない） */
+  /** 保持中の回転速度（Shift 押下中・保持区間の中で Jump 押下中。0 なら保持していない） */
   holdSpeed: number;
+  /** 保持区間に入った時の回転速度。区間の中ではこれを超えない（0 なら保持区間の外） */
+  zoneSpeedCap: number;
   /** 目標回転半径 */
   targetRadius: number;
   /** 目標高度（軸方向距離） */

@@ -26,6 +26,7 @@ export type CycloneDynamics = Pick<
   | "homeRadius"
   | "angularMomentum"
   | "holdSpeed"
+  | "zoneSpeedCap"
   | "targetRadius"
   | "targetHeight"
   | "lastIntendedSwirl"
@@ -189,6 +190,7 @@ export function createCycloneDynamics(
     angularMomentum:
       calculateInitialSpeed(entryTangentSpeed, physics) * initialRadius,
     holdSpeed: 0,
+    zoneSpeedCap: 0,
     targetRadius: initialRadius,
     // 地面に衝突しないよう、接続した瞬間から自動上昇分を目標高度に含める
     targetHeight: Math.max(0, axialDist) + physics.autoLiftHeight,
@@ -395,8 +397,26 @@ export function stepCycloneState(
     return "none";
   }
 
-  // 保持: Shift 押下中、または保持区間の中では回転速度を変えない
-  const holding = input.sneak || inHoldZone;
+  // 保持区間: 入った時の回転速度を上限にする（区間の中では回転速度が上がらない）。
+  // Jump を離した直後の半径の遅れや、押す・離すの繰り返しで速度を稼げないようにする
+  if (inHoldZone) {
+    if (state.zoneSpeedCap <= 0) {
+      state.zoneSpeedCap = calculateCurrentSpeed(
+        state,
+        frame.perpDist,
+        physics,
+      );
+    }
+    state.angularMomentum = Math.min(
+      state.angularMomentum,
+      state.zoneSpeedCap * r,
+    );
+  } else {
+    state.zoneSpeedCap = 0;
+  }
+
+  // 保持: Shift 押下中、または保持区間の中で Jump 押下中は回転速度を変えない
+  const holding = input.sneak || (inHoldZone && input.jump);
   if (holding) {
     if (state.holdSpeed <= 0) {
       state.holdSpeed = calculateInternalSpeed(
@@ -411,16 +431,12 @@ export function stepCycloneState(
     state.holdSpeed = 0;
   }
 
-  // Jump: 絞って昇る。保持区間で Shift を押している間は絞らず昇るだけ（大砲化を遅らせる）。
-  // Shift を押している間は半径も戻さない（回転をそのまま固定）
-  const freezeRadius = input.sneak && inHoldZone;
+  // Jump: 絞って昇る。Shift を押している間は半径を戻さない（回転をそのまま固定）
   if (input.jump) {
-    if (!freezeRadius) {
-      state.targetRadius = Math.max(
-        physics.minRadius,
-        state.targetRadius * (1 - physics.shrinkRatio),
-      );
-    }
+    state.targetRadius = Math.max(
+      physics.minRadius,
+      state.targetRadius * (1 - physics.shrinkRatio),
+    );
     state.targetHeight = Math.min(
       columnHeight,
       state.targetHeight + physics.jumpLiftRate,
@@ -457,7 +473,9 @@ export function stepCycloneState(
     return "cannonFire";
   }
 
-  // 保持点より外で閾値を超えたら、接線方向へ吹き飛ぶ
+  // 保持点より外で閾値を超えたら、接線方向へ吹き飛ぶ。
+  // 保持区間の中では入った時の速度を超えないので、判定が効くのは入った tick だけになる。
+  // 保持点をまたぐ tick にちょうど閾値へ達した場合は、従来どおり吹き飛ばさずに保持区間へ入れる
   if (!inHoldZone && speed >= physics.critSpeed) {
     return "fling";
   }
