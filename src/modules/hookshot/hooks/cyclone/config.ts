@@ -52,7 +52,7 @@ export const cycloneHookshotConfig: Omit<
 
     bottomBreachDepth: 2,
 
-    maxOmega: 0.8,
+    maxOmega: 0.6,
     minCalcRadius: 0.4,
 
     launchMultiplier: 1.0,
