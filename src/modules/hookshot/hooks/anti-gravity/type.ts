@@ -29,6 +29,22 @@ export interface AntiGravityGeneratorConfig {
   markerIntervalTicks: number;
 }
 
+export interface AntiGravityExtendConfig {
+  /** Shift 押下中にワイヤーを伸ばす速度 (blocks/tick) */
+  speed: number;
+  /** 伸ばせる最大の長さ (blocks, W の射程を超えてよい) */
+  maxLength: number;
+  /**
+   * ワイヤー長が実距離をこの値以上上回っている間は伸ばさない (blocks)。
+   * 落下より速く伸ばしてたるみ続けるのを防ぎ、重力方向への懸垂下降として制御させる。
+   */
+  maxSlack: number;
+  /** 伸ばしている間の効果音ID */
+  soundId: string;
+  /** 効果音の再生間隔 (ticks) */
+  soundIntervalTicks: number;
+}
+
 export interface AntiGravityIndicatorConfig {
   /** 重力方向インジケーターのパーティクルID */
   particleId: string;
@@ -71,6 +87,8 @@ export interface AntiGravityHookshotState
   jumpHeld?: boolean;
   /** インジケーター描画の経過Tick */
   indicatorTicks?: number;
+  /** ワイヤーを伸ばしている間の効果音の経過Tick */
+  extendSoundTicks?: number;
 }
 
 export interface AntiGravityHookshotDefinition
@@ -84,6 +102,7 @@ export interface AntiGravityHookshotDefinition
   /** G 設置・移動時の効果音ID */
   gravityShiftSoundId: string;
   physics: AntiGravityPhysicsConfig;
+  extend: AntiGravityExtendConfig;
   generator: AntiGravityGeneratorConfig;
   indicator: AntiGravityIndicatorConfig;
 }

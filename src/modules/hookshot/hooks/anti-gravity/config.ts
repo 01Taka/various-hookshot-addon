@@ -31,6 +31,13 @@ export const antiGravityHookshotConfig: Omit<
     gravityMagnitude: MINECRAFT_GRAVITY,
     radialCorrectionGain: 0.7,
   },
+  extend: {
+    speed: 0.5,
+    maxLength: 80,
+    maxSlack: 1.0,
+    soundId: "step.chain",
+    soundIntervalTicks: 4,
+  },
   generator: {
     maxDistance: 100,
     residualHoldTicks: 10,

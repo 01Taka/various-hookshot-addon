@@ -3,6 +3,7 @@ import { Player, Vector3 } from "@minecraft/server";
 import {
   getDirectionVector,
   isInputButtonPressed,
+  isSneakButtonPressed,
 } from "../../../../lib/addon-utils";
 import { HookshotSystem } from "../../hookshot-system";
 import { HookshotContext, UnhookOptions } from "../../types";
@@ -104,7 +105,46 @@ function placeGenerator(
 }
 
 /**
- * W 接続中の毎Tick処理: Space の立ち上がりで G を設置・移動し、G があれば重力方向を表示します。
+ * Shift 押下中にワイヤーを伸ばします（縮める操作はない）。
+ * W の射程を超えて最大長まで伸ばせる。ワイヤー長が実距離より maxSlack 以上長い間は伸ばさず、
+ * 重力方向へ制御しながら降りていく懸垂下降になるようにします。
+ */
+function extendWire(
+  player: Player,
+  state: AntiGravityHookshotState,
+  ctx: HookshotContext,
+): void {
+  const { extend } = antiGravityHookshotConfig;
+  if (!isSneakButtonPressed(player)) {
+    state.extendSoundTicks = undefined;
+    return;
+  }
+
+  const distance = Vector3Utils.distance(player.location, state.anchor);
+  if (
+    state.currentLength >= extend.maxLength ||
+    state.currentLength - distance >= extend.maxSlack
+  ) {
+    return;
+  }
+
+  state.currentLength = Math.min(
+    extend.maxLength,
+    state.currentLength + extend.speed,
+  );
+
+  const soundTicks = state.extendSoundTicks;
+  if (soundTicks === undefined || soundTicks >= extend.soundIntervalTicks) {
+    ctx.playSound(player, extend.soundId);
+    state.extendSoundTicks = 1;
+  } else {
+    state.extendSoundTicks = soundTicks + 1;
+  }
+}
+
+/**
+ * W 接続中の毎Tick処理: Space の立ち上がりで G を設置・移動し、Shift でワイヤーを伸ばし、
+ * G があれば重力方向を表示します。
  */
 export function onAntiGravityTick(
   player: Player,
@@ -118,6 +158,8 @@ export function onAntiGravityTick(
     placeGenerator(player, state, ctx);
   }
   state.jumpHeld = jumpPressed;
+
+  extendWire(player, state, ctx);
 
   const { indicator } = antiGravityHookshotConfig;
   const ticks = (state.indicatorTicks ?? 0) + 1;
