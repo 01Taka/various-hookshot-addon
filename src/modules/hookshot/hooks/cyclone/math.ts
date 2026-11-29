@@ -619,6 +619,20 @@ function inverseVanillaPhysics(
   };
 }
 
+/**
+ * 回転の後の打ち消し率（0〜1）。直後は start、holdTicks の間保持し、decayTicks かけて 0 へ線形に減衰する。
+ */
+export function calculateReleaseCurve(
+  ticks: number,
+  start: number,
+  holdTicks: number,
+  decayTicks: number,
+): number {
+  if (ticks <= holdTicks) return start;
+  if (decayTicks <= 0) return 0;
+  return Math.max(0, start * (1 - (ticks - holdTicks) / decayTicks));
+}
+
 export interface CycloneLaunchStepResult {
   /** この tick に加えるインパルス（終了時は null） */
   impulse: Vector3 | null;
@@ -633,9 +647,7 @@ export interface CycloneLaunchStepResult {
  * - フェーズ1（cannonHoldTicks）: 目の半径で回りながら法線方向の発射速度を維持（重力・空気抵抗を打ち消す）。
  *   最後の cannonSpinFadeTicks で回転を 0 まで弱め、軸と平行に飛び出す。
  *   実際の速さが意図より大きく落ちたら衝突とみなして終了し、フェーズ2にも移らない。
- * - フェーズ2（cannonGravityReleaseTicks）: 重力を線形に元へ戻す。空気抵抗は打ち消したまま
- *   （水平方向の勢いが減らないので、斜めの大砲も遠くまで飛ぶ）。
- * - フェーズ3（cannonDragReleaseTicks）: 空気抵抗を線形に元へ戻す。
+ * - 回転の後（フェーズ2）: 反重力・水平/上下の反空気抵抗を、それぞれ「直後の値 → 保持 → 線形に減衰」で元へ戻す。
  *   水平方向の速度維持率の下限は minRetentionXZ（エアロベスト装着時はその値）。
  */
 export function stepCycloneLaunch(
@@ -702,36 +714,35 @@ export function stepCycloneLaunch(
     };
   }
 
-  // フェーズ2: 重力を元へ戻す（t: 1 → 0）。空気抵抗は打ち消したまま
-  if (launch.phase === 2) {
-    const t = Math.max(0, 1 - launch.ticks / physics.cannonGravityReleaseTicks);
-    if (launch.ticks >= physics.cannonGravityReleaseTicks) {
-      launch.phase = 3;
-      launch.ticks = 0;
-    }
-    const target: Vector3 = {
-      x: velocity.x,
-      y: velocity.y - physics.gravityPerTick * (1 - t),
-      z: velocity.z,
-    };
-    return {
-      impulse: inverseVanillaPhysics(target, velocity, physics),
-      ended: false,
-      collided: false,
-    };
-  }
-
-  // フェーズ3: 空気抵抗を元へ戻す（t: 1 → 0）。重力はバニラどおり
-  if (launch.ticks > physics.cannonDragReleaseTicks) {
+  // 回転の後: 反重力・水平/上下の反空気抵抗をそれぞれ「直後の値 → 保持 → 減衰」で元へ戻す
+  const antiGravity = calculateReleaseCurve(
+    launch.ticks,
+    physics.antiGravityStart,
+    physics.antiGravityHoldTicks,
+    physics.antiGravityDecayTicks,
+  );
+  const antiDragXZ = calculateReleaseCurve(
+    launch.ticks,
+    physics.antiDragXZStart,
+    physics.antiDragXZHoldTicks,
+    physics.antiDragXZDecayTicks,
+  );
+  const antiDragY = calculateReleaseCurve(
+    launch.ticks,
+    physics.antiDragYStart,
+    physics.antiDragYHoldTicks,
+    physics.antiDragYDecayTicks,
+  );
+  if (antiGravity <= 0 && antiDragXZ <= 0 && antiDragY <= 0) {
     return { impulse: null, ended: true, collided: false };
   }
-  const t = 1 - launch.ticks / physics.cannonDragReleaseTicks;
   const minXZ = Math.max(physics.vanillaDragXZ, minRetentionXZ);
-  const retentionXZ = minXZ + (1 - minXZ) * t;
-  const retentionY = physics.vanillaDragY + (1 - physics.vanillaDragY) * t;
+  const retentionXZ = minXZ + (1 - minXZ) * antiDragXZ;
+  const retentionY =
+    physics.vanillaDragY + (1 - physics.vanillaDragY) * antiDragY;
   const target: Vector3 = {
     x: velocity.x * retentionXZ,
-    y: velocity.y * retentionY - physics.gravityPerTick,
+    y: velocity.y * retentionY - physics.gravityPerTick * (1 - antiGravity),
     z: velocity.z * retentionXZ,
   };
   return {
