@@ -82,8 +82,10 @@ export interface CyclonePhysicsConfig {
   cannonHoldTicks: number;
   /** フェーズ1の最後のこの tick 数で回転を 0 まで弱める（軸と平行に飛び出す） */
   cannonSpinFadeTicks: number;
-  /** 発射後フェーズ2（空気抵抗と重力を元に戻す）の長さ（tick） */
-  cannonReleaseTicks: number;
+  /** 発射後フェーズ2（重力を元に戻す。空気抵抗は打ち消したまま）の長さ（tick） */
+  cannonGravityReleaseTicks: number;
+  /** 発射後フェーズ3（空気抵抗を元に戻す）の長さ（tick） */
+  cannonDragReleaseTicks: number;
   /** フェーズ1中、実際の速さが意図した速さのこの割合を下回ったら衝突とみなして終了 */
   cannonCollisionRatio: number;
   /** バニラの空中の速度維持率（水平・上下） */
@@ -129,7 +131,9 @@ export interface CyclonePhysicsConfig {
 
 /**
  * 大砲の発射後の状態（フックショットとしては解除済み）。
- * フェーズ1: 目による回転と法線方向の速度を維持、フェーズ2: 空気抵抗と重力を元に戻す。
+ * フェーズ1: 目による回転と法線方向の速度を維持
+ * フェーズ2: 重力を元に戻す（空気抵抗は打ち消したまま）
+ * フェーズ3: 空気抵抗を元に戻す
  */
 export interface CycloneLaunchState {
   dimensionId: string;
@@ -144,7 +148,7 @@ export interface CycloneLaunchState {
   swirlSpeed: number;
   /** 法線方向の発射速度 */
   launchSpeed: number;
-  phase: 1 | 2;
+  phase: 1 | 2 | 3;
   /** 現在のフェーズの経過tick */
   ticks: number;
   /** 直近tickで意図した速さ（衝突判定用） */

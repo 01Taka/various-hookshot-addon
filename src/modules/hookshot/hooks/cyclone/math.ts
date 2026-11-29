@@ -633,7 +633,9 @@ export interface CycloneLaunchStepResult {
  * - フェーズ1（cannonHoldTicks）: 目の半径で回りながら法線方向の発射速度を維持（重力・空気抵抗を打ち消す）。
  *   最後の cannonSpinFadeTicks で回転を 0 まで弱め、軸と平行に飛び出す。
  *   実際の速さが意図より大きく落ちたら衝突とみなして終了し、フェーズ2にも移らない。
- * - フェーズ2（cannonReleaseTicks）: 空気抵抗と重力を線形に元へ戻す。
+ * - フェーズ2（cannonGravityReleaseTicks）: 重力を線形に元へ戻す。空気抵抗は打ち消したまま
+ *   （水平方向の勢いが減らないので、斜めの大砲も遠くまで飛ぶ）。
+ * - フェーズ3（cannonDragReleaseTicks）: 空気抵抗を線形に元へ戻す。
  *   水平方向の速度維持率の下限は minRetentionXZ（エアロベスト装着時はその値）。
  */
 export function stepCycloneLaunch(
@@ -700,17 +702,36 @@ export function stepCycloneLaunch(
     };
   }
 
-  // フェーズ2: 空気抵抗と重力を元へ戻す（t: 1 → 0）
-  if (launch.ticks > physics.cannonReleaseTicks) {
+  // フェーズ2: 重力を元へ戻す（t: 1 → 0）。空気抵抗は打ち消したまま
+  if (launch.phase === 2) {
+    const t = Math.max(0, 1 - launch.ticks / physics.cannonGravityReleaseTicks);
+    if (launch.ticks >= physics.cannonGravityReleaseTicks) {
+      launch.phase = 3;
+      launch.ticks = 0;
+    }
+    const target: Vector3 = {
+      x: velocity.x,
+      y: velocity.y - physics.gravityPerTick * (1 - t),
+      z: velocity.z,
+    };
+    return {
+      impulse: inverseVanillaPhysics(target, velocity, physics),
+      ended: false,
+      collided: false,
+    };
+  }
+
+  // フェーズ3: 空気抵抗を元へ戻す（t: 1 → 0）。重力はバニラどおり
+  if (launch.ticks > physics.cannonDragReleaseTicks) {
     return { impulse: null, ended: true, collided: false };
   }
-  const t = 1 - launch.ticks / physics.cannonReleaseTicks;
+  const t = 1 - launch.ticks / physics.cannonDragReleaseTicks;
   const minXZ = Math.max(physics.vanillaDragXZ, minRetentionXZ);
   const retentionXZ = minXZ + (1 - minXZ) * t;
   const retentionY = physics.vanillaDragY + (1 - physics.vanillaDragY) * t;
   const target: Vector3 = {
     x: velocity.x * retentionXZ,
-    y: velocity.y * retentionY - physics.gravityPerTick * (1 - t),
+    y: velocity.y * retentionY - physics.gravityPerTick,
     z: velocity.z * retentionXZ,
   };
   return {

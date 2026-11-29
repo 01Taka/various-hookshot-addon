@@ -48,7 +48,7 @@ export function startCycloneLaunch(
 /**
  * 発射後の効果を1tick進めます。
  * - フェーズ1: 目による回転と法線方向の速度を維持。この間はフックショットを撃てない。
- * - フェーズ2: 空気抵抗と重力を元へ戻す。フックショットを撃てるが、着弾したら即終了する。
+ * - フェーズ2・3: 重力、続いて空気抵抗を元へ戻す。フックショットを撃てるが、着弾したら即終了する。
  */
 function processCycloneLaunch(player: Player): void {
   const launch = getLaunch(player);
@@ -56,7 +56,7 @@ function processCycloneLaunch(player: Player): void {
   const { physics } = cycloneHookshotConfig;
 
   const grounded =
-    (launch.phase === 2 || launch.ticks >= LAUNCH_GROUND_ARM_TICKS) &&
+    (launch.phase !== 1 || launch.ticks >= LAUNCH_GROUND_ARM_TICKS) &&
     player.isOnGround;
   if (
     grounded ||
@@ -65,7 +65,7 @@ function processCycloneLaunch(player: Player): void {
     player.isGliding ||
     player.isFlying ||
     player.dimension.id !== launch.dimensionId ||
-    (launch.phase === 2 && HookshotSystem.getActiveState(player) !== null)
+    (launch.phase !== 1 && HookshotSystem.getActiveState(player) !== null)
   ) {
     PlayerStateManager.delete(player.id, CYCLONE_LAUNCH_KEY);
     return;
