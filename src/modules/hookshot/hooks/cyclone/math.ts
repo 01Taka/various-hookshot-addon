@@ -26,7 +26,6 @@ export type CycloneDynamics = Pick<
   | "homeRadius"
   | "angularMomentum"
   | "holdSpeed"
-  | "zoneSpeedCap"
   | "targetRadius"
   | "targetHeight"
   | "lastIntendedSwirl"
@@ -49,7 +48,7 @@ export interface CycloneTickInput {
   sneak: boolean;
 }
 
-/** 今のまま保持点まで絞った場合に予測される結末（漏斗パーティクルの色分け用） */
+/** 今のまま目まで絞った場合に予測される結末（漏斗パーティクルの色分け用） */
 export type CycloneOutlook = "cannon" | "fling" | "weak";
 
 // ---------------------------------------------------------------------------
@@ -190,7 +189,6 @@ export function createCycloneDynamics(
     angularMomentum:
       calculateInitialSpeed(entryTangentSpeed, physics) * initialRadius,
     holdSpeed: 0,
-    zoneSpeedCap: 0,
     targetRadius: initialRadius,
     // 地面に衝突しないよう、接続した瞬間から自動上昇分を目標高度に含める
     targetHeight: Math.max(0, axialDist) + physics.autoLiftHeight,
@@ -241,17 +239,6 @@ export function calculateEyeRadius(
   );
 }
 
-/** 保持点 = max(目 + 余白, 初期半径 × 比率)。ここより内側では回転速度が上がらない。 */
-export function calculateHoldRadius(
-  state: CycloneDynamics,
-  physics: CyclonePhysicsConfig,
-): number {
-  return Math.max(
-    calculateEyeRadius(state, physics) + physics.holdEyeMargin,
-    state.initialRadius * physics.holdRatio,
-  );
-}
-
 /** 現在の回転速度（保持中は保持速度、それ以外は L / r）。 */
 export function calculateCurrentSpeed(
   state: CycloneDynamics,
@@ -273,8 +260,8 @@ export function calculateCycloneLimitRatio(
 }
 
 /**
- * 今のまま Jump で保持点まで絞った場合に予測される結末。
- * 保持中なら保持速度、それ以外は保持点での回転速度（L / 保持点）で判定する。
+ * 今のまま Jump で目まで絞った場合に予測される結末。
+ * 保持中（Shift）なら保持速度、それ以外は目での回転速度（L / 目）で判定する。
  */
 export function predictCycloneOutlook(
   state: CycloneDynamics,
@@ -282,17 +269,17 @@ export function predictCycloneOutlook(
   physics: CyclonePhysicsConfig,
   weakSpeedRatio: number,
 ): CycloneOutlook {
-  const holdRadius = calculateHoldRadius(state, physics);
-  const speedAtHold =
+  const eyeRadius = calculateEyeRadius(state, physics);
+  const speedAtEye =
     state.holdSpeed > 0
       ? state.holdSpeed
       : calculateInternalSpeed(
           state.angularMomentum,
-          Math.min(perpDist, holdRadius),
+          Math.min(perpDist, eyeRadius),
           physics,
         );
-  if (speedAtHold >= physics.critSpeed) return "fling";
-  if (speedAtHold < physics.critSpeed * weakSpeedRatio) return "weak";
+  if (speedAtEye >= physics.critSpeed) return "fling";
+  if (speedAtEye < physics.critSpeed * weakSpeedRatio) return "weak";
   return "cannon";
 }
 
@@ -362,8 +349,6 @@ export function stepCycloneState(
 
   const r = calcRadius(frame.perpDist, physics);
   const columnHeight = calculateColumnHeight(state, physics);
-  const holdRadius = calculateHoldRadius(state, physics);
-  const inHoldZone = frame.perpDist <= holdRadius;
 
   // 接続直後の自動動作: 半径を少し縮める（判定なし。上昇は目標高度に含め済み）
   if (state.ticksActive <= physics.autoTicks) {
@@ -397,26 +382,8 @@ export function stepCycloneState(
     return "none";
   }
 
-  // 保持区間: 入った時の回転速度を上限にする（区間の中では回転速度が上がらない）。
-  // Jump を離した直後の半径の遅れや、押す・離すの繰り返しで速度を稼げないようにする
-  if (inHoldZone) {
-    if (state.zoneSpeedCap <= 0) {
-      state.zoneSpeedCap = calculateCurrentSpeed(
-        state,
-        frame.perpDist,
-        physics,
-      );
-    }
-    state.angularMomentum = Math.min(
-      state.angularMomentum,
-      state.zoneSpeedCap * r,
-    );
-  } else {
-    state.zoneSpeedCap = 0;
-  }
-
-  // 保持: Shift 押下中、または保持区間の中で Jump 押下中は回転速度を変えない
-  const holding = input.sneak || (inHoldZone && input.jump);
+  // 保持: Shift 押下中は回転速度を変えない
+  const holding = input.sneak;
   if (holding) {
     if (state.holdSpeed <= 0) {
       state.holdSpeed = calculateInternalSpeed(
@@ -459,7 +426,7 @@ export function stepCycloneState(
   const speed = calculateCurrentSpeed(state, frame.perpDist, physics);
   const eyeRadius = calculateEyeRadius(state, physics);
 
-  // 目に入った瞬間に大砲化。威力は保持区間で回っていた速度（見ていた速さ）で決まる
+  // 目に入った瞬間に大砲化。威力はその時の回転速度（Shift で保持していればその速度）で決まる
   if (
     state.targetRadius <= eyeRadius &&
     frame.perpDist <= eyeRadius * physics.eyeEntryTolerance
@@ -473,10 +440,8 @@ export function stepCycloneState(
     return "cannonFire";
   }
 
-  // 保持点より外で閾値を超えたら、接線方向へ吹き飛ぶ。
-  // 保持区間の中では入った時の速度を超えないので、判定が効くのは入った tick だけになる。
-  // 保持点をまたぐ tick にちょうど閾値へ達した場合は、従来どおり吹き飛ばさずに保持区間へ入れる
-  if (!inHoldZone && speed >= physics.critSpeed) {
+  // 閾値を超えたら、接線方向へ吹き飛ぶ
+  if (speed >= physics.critSpeed) {
     return "fling";
   }
 

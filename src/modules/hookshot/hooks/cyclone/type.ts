@@ -30,12 +30,8 @@ export interface CyclonePhysicsConfig {
   autoLiftHeight: number;
 
   // ---- 閾値・目 ----
-  /** 閾値速度（保持点より外でこれを超えると吹き飛ぶ） */
+  /** 閾値速度（これを超えると吹き飛ぶ） */
   critSpeed: number;
-  /** 保持点 = max(目 + 余白, 初期半径 × この比率)。ここより内側では回転速度が上がらない */
-  holdRatio: number;
-  /** 保持点と目の間の最小の余白 */
-  holdEyeMargin: number;
   /** 目 = clamp(初期半径 × 比率, 下限, 上限)。ここに入った瞬間に大砲化 */
   eyeRatio: number;
   eyeMinRadius: number;
@@ -243,10 +239,8 @@ export interface CycloneHookshotState
   homeRadius: number;
   /** 角運動量（刺した時に決まる。絞ると回転速度 = L / 半径 が上がる） */
   angularMomentum: number;
-  /** 保持中の回転速度（Shift 押下中・保持区間の中で Jump 押下中。0 なら保持していない） */
+  /** 保持中の回転速度（Shift 押下中。0 なら保持していない） */
   holdSpeed: number;
-  /** 保持区間に入った時の回転速度。区間の中ではこれを超えない（0 なら保持区間の外） */
-  zoneSpeedCap: number;
   /** 目標回転半径 */
   targetRadius: number;
   /** 目標高度（軸方向距離） */

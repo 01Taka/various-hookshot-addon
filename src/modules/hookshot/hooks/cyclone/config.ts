@@ -32,8 +32,6 @@ export const cycloneHookshotConfig: Omit<
     autoLiftHeight: 3,
 
     critSpeed: 3.5,
-    holdRatio: 0.25,
-    holdEyeMargin: 1.5,
     eyeRatio: 0.1,
     eyeMinRadius: 1.5,
     eyeMaxRadius: 3.0,

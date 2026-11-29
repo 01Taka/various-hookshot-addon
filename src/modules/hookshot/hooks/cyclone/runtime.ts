@@ -13,7 +13,6 @@ import {
   calculateCycloneStateImpulse,
   calculateCurrentSpeed,
   calculateEyeRadius,
-  calculateHoldRadius,
   computeCycloneAxis,
   createCycloneDynamics,
   createCycloneLaunch,
@@ -317,7 +316,7 @@ export function renderCycloneVortex(
   };
 
   // 漏斗の底（アンカー到達時）の半径 = 目（ここまで絞れば大砲になる）。
-  // 今のまま保持点まで絞った時の予測で色を分ける: 吹き飛ぶ（危険色）／弱い大砲（薄い色）／大砲（通常色）
+  // 今のまま目まで絞った時の予測で色を分ける: 吹き飛ぶ（危険色）／弱い大砲（薄い色）／大砲（通常色）
   let bottomRadius: number;
   let particleId: string;
   if (isCannon) {
@@ -411,11 +410,6 @@ export function formatCycloneHudText(
   );
   const outlookText =
     outlook === "fling" ? "§c吹飛" : outlook === "weak" ? "§7弱" : "§a大砲";
-  const zone =
-    frame.perpDist <= calculateHoldRadius(state, physics)
-      ? "§d保持区間"
-      : state.holdSpeed > 0
-        ? "§e保持中"
-        : "§3外側";
+  const zone = state.holdSpeed > 0 ? "§e保持中" : "§3通常";
   return `§b回転:${(spin * 20).toFixed(1)}m/s §f| 閾値:${limitPct}% §f| ${outlookText} §f| ${zone}`;
 }
