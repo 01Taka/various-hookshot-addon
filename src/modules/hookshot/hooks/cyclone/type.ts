@@ -200,6 +200,57 @@ export interface CyclonePostReleaseState {
   initialRetentionXZ: number;
 }
 
+/**
+ * 落下中に刺した時の「空気の輪」（落下ダメージ軽減）の設定。
+ * 下向きに速く落ちながら刺すと立ち上げに失敗して強制解除され、delayTicks 後にアンカーから輪が上昇する。
+ * 輪の高さをプレイヤーの足元が下回った瞬間に判定し、水平距離が radius 以内なら
+ * 低速落下（落下ダメージの蓄積を 0 にする）と、軽減を知らせる上向きのインパルスを与える。
+ */
+export interface CycloneAirRingConfig {
+  /** 刺した瞬間の下向き速度がこれを超えたら立ち上げずに強制解除し、輪を出す（b/t） */
+  fallCatchSpeed: number;
+  /** 強制解除から輪が上昇を始めるまで（tick） */
+  delayTicks: number;
+  /** 輪の上昇速度（b/t） */
+  riseSpeed: number;
+  /** 輪が上昇する高さの上限（ブロック）。超えたら消える */
+  maxHeight: number;
+  /** 効果を受けられる水平半径（ブロック） */
+  radius: number;
+  /** 軽減を知らせる上向きのインパルス（加算）。判定した時の落下速度に対する割合 */
+  reactionImpulseRatio: number;
+  /** 与える低速落下の長さ（tick） */
+  slowFallingTicks: number;
+  /** 強制解除した時にアイテムへ課すクールタイム（tick） */
+  cooldownTicks: number;
+  /** アイテムのクールタイムのカテゴリ（アイテムの minecraft:cooldown と一致させる） */
+  cooldownCategory: string;
+  /** 輪の円周1周の点数 */
+  ringPoints: number;
+  /** 輪の内側に描く同心円の数（点数は円周に比例。中心にも1点描く） */
+  innerRingCount: number;
+  /** 輪のパーティクル（漏斗と同じもの。色は Molang の variable.color_r/g/b/a） */
+  particleId: string;
+  color: { r: number; g: number; b: number; a: number };
+  /** 落下速度超過で強制解除した時のSE */
+  catchFailSoundId: string;
+  /** 輪が上昇を始めた時のSE（アンカー位置で鳴らす） */
+  launchSoundId: string;
+  /** 輪の効果を受けた時のSE */
+  rescueSoundId: string;
+}
+
+/** 上昇中の空気の輪の状態（プレイヤーごとに1つ） */
+export interface CycloneAirRingState {
+  dimensionId: string;
+  /** 輪の中心（水平位置）と上昇開始の高さ */
+  origin: Vector3;
+  /** 強制解除からの経過tick */
+  ticks: number;
+  /** プレイヤーが輪より上にいたことがあるか（上から下回った時だけ効果を与える） */
+  playerWasAbove: boolean;
+}
+
 /** 漏斗の色の1点（閾値までの近さ ratio でのRGBA。各成分 0〜1） */
 export interface CycloneColorStop {
   ratio: number;
@@ -327,6 +378,8 @@ export interface CycloneDebugConfig {
   cannonTimingReadout: boolean;
   /** 目標半径が「目 × この倍率」以内で Shift+Jump が押されていたら計測を始める */
   cannonTimingTriggerRatio: number;
+  /** 空気の輪の各段階（強制解除・通過判定・低速落下）と、その後の落下ダメージ・死亡をチャットに表示する */
+  airRingReadout: boolean;
 }
 
 export interface CycloneHookshotDefinition
@@ -335,6 +388,7 @@ export interface CycloneHookshotDefinition
     CycloneHookshotState
   > {
   physics: CyclonePhysicsConfig;
+  airRing: CycloneAirRingConfig;
   cycloneRender: CycloneRenderConfig;
   sounds: CycloneSoundConfig;
   /** 一時的なデバッグ設定 */

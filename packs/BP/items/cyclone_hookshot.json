@@ -28,6 +28,10 @@
             "repair_amount": 48
           }
         ]
+      },
+      "minecraft:cooldown": {
+        "category": "cyclone_hookshot",
+        "duration": 0
       }
     }
   }

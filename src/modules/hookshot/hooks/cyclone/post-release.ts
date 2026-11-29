@@ -16,6 +16,8 @@ import {
   CYCLONE_POST_RELEASE_KEY,
   cycloneHookshotConfig,
 } from "./config";
+import { processCycloneAirRing } from "./air-ring";
+import { initAirRingDebug } from "./air-ring-debug";
 import { evaluateCycloneFrame, stepCycloneLaunch } from "./math";
 import {
   CycloneHookshotState,
@@ -109,6 +111,8 @@ export function initCycloneHookshotTracking(): void {
   if (isCycloneTrackingInitialized) return;
   isCycloneTrackingInitialized = true;
 
+  initAirRingDebug();
+
   InertiaFlightSystem.init();
   InertiaFlightSystem.registerSuppressor((player) => {
     const post = getPostRelease(player);
@@ -125,6 +129,7 @@ export function initCycloneHookshotTracking(): void {
     for (const player of world.getAllPlayers()) {
       if (!player.isValid) continue;
       processCycloneLaunch(player);
+      processCycloneAirRing(player);
       const post = getPostRelease(player);
       if (!post) continue;
 
