@@ -138,7 +138,7 @@
 * 目に入った瞬間に確定する。回転半径を固定し、**その時の回転速度**（`Shift` で保持していればその速さ）$v_{lock}$ を記録する。確定後は `Jump`／`Shift` を受け付けない。
 
 ### 5.2 発射
-* **発射速度** $= \min($`launchSpeedCap`$,\ v_{crit} \times (v_{lock} / v_{crit})^{n} \times$ `launchMultiplier` $\times s)$（$n$ = `launchExponent`、1.5）
+* **発射速度** $= \min($`launchSpeedCap`$,\ v_{crit} \times (v_{lock} / v_{crit})^{n} \times s)$（$n$ = `launchExponent`、1.5）
   * 閾値に対する比で $n$ 乗するので、閾値ぎりぎりでの最大値は変わらず、低い速度ほど弱くなる。閾値ぎりぎりまで攻めるほど急激に強くなる。
   * 半径15mの場合: 閾値の50%で撃つと 25 m/s、80%で 50 m/s、90%で 60 m/s、95%で 65 m/s。
 * **大きさの係数** $s = \max($`sizeMinFactor`$,\ (\min(r_0,\ $`sizeCapRadius`$) / $`sizeRefRadius`$)^{0.2})$
@@ -157,9 +157,9 @@
 
 | 項目 | 直後の値 | 保持 | 減衰 |
 |---|---|---|---|
-| 反重力（`antiGravityStart` / `HoldTicks` / `DecayTicks`） | 100%（重力を完全に打ち消す） | 0tick | 5tick |
-| 水平方向の反空気抵抗（`antiDragXZStart` / `HoldTicks` / `DecayTicks`） | 100%（空気抵抗を完全に打ち消す） | 10tick | 25tick |
-| 上下方向の反空気抵抗（`antiDragYStart` / `HoldTicks` / `DecayTicks`） | 100% | 0tick | 5tick |
+| 反重力（`antiGravityHoldTicks` / `DecayTicks`） | 100%（重力を完全に打ち消す） | 0tick | 5tick |
+| 水平方向の反空気抵抗（`antiDragXZHoldTicks` / `DecayTicks`） | 100%（空気抵抗を完全に打ち消す） | 10tick | 25tick |
+| 上下方向の反空気抵抗（`antiDragYHoldTicks` / `DecayTicks`） | 100% | 0tick | 5tick |
 
 * 重力と上下方向の空気抵抗は早めに戻して高さを抑え、水平方向の空気抵抗だけ長く打ち消して横方向へ伸ばす（縦はスライムブロックなどで飛びやすいので、横に吹っ飛べることをこのフックショットの特徴にする）。
 * 反空気抵抗が下がるときの戻り先:
@@ -207,16 +207,17 @@
 | 半径 | `radiusSpring` / `maxRadialSpeed`（b/t） / `radiusIntegralGain` / `radiusIntegralLeak` / `radiusIntegralMaxSpeed`（b/t） | 0.25 / 1.5 / 0.02 / 0.98 / 0.8 |
 | 回転上限 | `maxOmega`（rad/tick） | 0.6 |
 | インパルス | `swirlImpulseGain` | 0.1 |
-| 発射 | `launchMultiplier` / `launchExponent` / `launchSpeedCap`（b/t） | 1.0 / 1.5 / 5.0 |
+| 発射 | `launchExponent` / `launchSpeedCap`（b/t） | 1.5 / 5.0 |
 | 大きさ | `sizeRefRadius` / `sizeCapRadius` / `sizeExponent` / `sizeMinFactor` | 15 / 30 / 0.2 / 0.75 |
 | 発射後の回転 | `cannonHoldTicks` / `cannonSpinFadeTicks` / `cannonCollisionRatio` | 25 / 5 / 0.5 |
-| 回転の後 | 反重力 / 水平の反空気抵抗 / 上下の反空気抵抗（直後/保持/減衰） | 1.0/0/5 / 1.0/10/25 / 1.0/0/5 |
-| バニラ物理 | `vanillaDragXZ` / `vanillaDragY` | 0.91 / 0.98 |
+| 回転の後 | 反重力 / 水平の反空気抵抗 / 上下の反空気抵抗（保持/減衰、回転直後は常に 100%） | 0/5 / 10/25 / 0/5 |
 | 高さ | `columnMinHeight` / `columnRadiusRatio` / `heightSpring` / `maxRiseSpeed` / `maxSinkSpeed` / `axialAccel` | 10 / 1.25 / 0.2 / 0.6 / 0.25 / 0.15 |
 | 地形 | `wallContactRatio` / `wallDrainRate` / `wallDetachSpeed` | 0.6 / 0.15 / 0.3 |
 | 受け止め | `fallBrake.fallCatchSpeed`（b/t） / `height` / `bottomRadius` / `topRadius` / `decelPerTick`（b/t） / `decelFadeHeight` / `successSpeed`（b/t） / `lifetimeTicks` / `cooldownTicks` | 1.0 / 50 / 1.0 / 11.0 / 0.3 / 15 / 0.5 / 60 / 60 |
 | 描画 | `pointsPerBlock` / `minPointsPerTurn` / `maxPointsPerTurn` / `spiralTurns` | 0.25 / 6 / 24 / 2.5 |
-| デバッグ（すべてオフ） | `debug.physicsReadout`（物理の順序の確認） / `debug.cannonTimingReadout`（大砲化までの予測と実際のずれ） / `debug.fallBrakeReadout`（受け止めサイクロン） | false / false / false |
+| デバッグ | `debug.fallBrakeReadout`（受け止めサイクロンの各段階をチャットに表示） | false |
+
+* バニラの重力（0.08）と空中の速度維持率（水平 0.91・上下 0.98）は調整項目ではないため、`src/lib/addon-utils` の `MINECRAFT_GRAVITY`・`MINECRAFT_DRAG` を使う。
 
 ### 8.1 オフラインシミュレーション結果（床に刺した場合）
 

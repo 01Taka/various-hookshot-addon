@@ -15,7 +15,6 @@ import {
 import { AnchorPosition, HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import {
-  calculateColumnHeight,
   calculateCycloneLimitRatio,
   calculateCycloneStateImpulse,
   calculateCurrentSpeed,
@@ -32,14 +31,6 @@ import {
   resolveCycloneSpinSign,
   stepCycloneState,
 } from "./math";
-import {
-  clearCannonTiming,
-  recordCycloneApplied,
-  reportCannonFire,
-  sampleCyclonePhysics,
-  trackCannonTiming,
-  updateCannonTiming,
-} from "./debug";
 import { startCycloneLaunch } from "./post-release";
 import {
   isCycloneOnCooldown,
@@ -270,12 +261,7 @@ export function onCycloneTick(
   _info: unknown,
   ctx: HookshotContext,
 ): boolean | void {
-  const { physics, sounds, debug } = cycloneHookshotConfig;
-
-  // 一時的なデバッグ: 物理の順序（移動 → 抵抗 か、抵抗 → 移動 か）を確かめる
-  if (debug.physicsReadout) {
-    sampleCyclonePhysics(player, state.ticksActive, debug.readoutIntervalTicks);
-  }
+  const { physics, sounds } = cycloneHookshotConfig;
 
   if (isCycloneBlockBroken(player.dimension, state.blockPos)) {
     ctx.unhook(player, { overrideSoundId: sounds.blockBrokenSoundId });
@@ -284,34 +270,11 @@ export function onCycloneTick(
 
   const frame = evaluateStateFrame(player, state);
   state.lastPerpDir = frame.radialDir;
-  // 大砲確定後は Jump／Shift を受け付けない
+  // 立ち上げ中は Jump／Shift を受け付けない
   const input =
     state.phase === "swirl"
       ? readInput(player)
       : { jump: false, sneak: false };
-
-  // 一時的なデバッグ: Shift+Jump を押し続けた場合の大砲化までの予測と実際のずれ
-  const timingParams = {
-    shrinkRatio: physics.shrinkRatio,
-    minRadius: physics.minRadius,
-    eyeEntryTolerance: physics.eyeEntryTolerance,
-    radiusSpring: physics.radiusSpring,
-    maxRadialSpeed: physics.maxRadialSpeed,
-  };
-  const targetBefore = state.targetRadius;
-  if (debug.cannonTimingReadout) {
-    updateCannonTiming(
-      player,
-      system.currentTick,
-      state.phase === "swirl",
-      input,
-      state.targetRadius,
-      frame.perpDist,
-      calculateEyeRadius(state, physics),
-      debug.cannonTimingTriggerRatio,
-      timingParams,
-    );
-  }
 
   const event = stepCycloneState(
     state,
@@ -321,24 +284,7 @@ export function onCycloneTick(
     input,
     physics,
   );
-  if (debug.cannonTimingReadout) {
-    // 大砲確定の tick は目標半径を実際の半径へ置き換えるため、「縮まなかった」とは数えない
-    trackCannonTiming(
-      player,
-      system.currentTick,
-      input.jump && event !== "cannonFire",
-      targetBefore,
-      state.targetRadius,
-      frame.perpDist,
-      physics.minRadius,
-      physics.eyeEntryTolerance,
-    );
-    if (event === "cannonFire") reportCannonFire(player, system.currentTick);
-  }
-  if (handleCycloneEvent(player, state, event, ctx)) {
-    if (debug.cannonTimingReadout) clearCannonTiming(player);
-    return false;
-  }
+  if (handleCycloneEvent(player, state, event, ctx)) return false;
 
   // 風切り音: 閾値（内部速度 / 閾値速度）に近いほど高く・速く・大きく
   if (state.phase === "swirl") {
@@ -375,18 +321,13 @@ export function calculateCycloneImpulse(
   player: Player,
   state: CycloneHookshotState,
 ): Vector3 {
-  const velocity = player.getVelocity();
-  const impulse = calculateCycloneStateImpulse(
+  return calculateCycloneStateImpulse(
     state,
     evaluateStateFrame(player, state),
-    velocity,
+    player.getVelocity(),
     state.axisNormal,
     cycloneHookshotConfig.physics,
   );
-  if (cycloneHookshotConfig.debug.physicsReadout) {
-    recordCycloneApplied(player, velocity, impulse);
-  }
-  return impulse;
 }
 
 function axisPoint(
@@ -423,8 +364,7 @@ export function renderCycloneVortex(
   const frame = evaluateStateFrame(player, state);
   const u = frame.radialDir;
   const v = frame.tangentDir;
-  const isCannon = state.phase === "cannon";
-  const topRadius = isCannon ? state.cannonRadius : state.targetRadius;
+  const topRadius = state.targetRadius;
   const phaseShift = (system.currentTick * 0.35) % (2 * Math.PI);
 
   const spawn = (
@@ -442,13 +382,13 @@ export function renderCycloneVortex(
   };
 
   // 漏斗の底（アンカー到達時）の半径 = 目（ここまで絞れば大砲になる）。
-  // 色は閾値までの近さ（HUD の閾値%と同じ値）。大砲中は確定時の回転速度で決める
-  const bottomRadius = isCannon
-    ? state.cannonRadius
-    : Math.min(topRadius, calculateEyeRadius(state, physics));
-  const limitRatio = isCannon
-    ? state.cannonSwirlSpeed / physics.critSpeed
-    : calculateCycloneLimitRatio(state, frame.perpDist, physics);
+  // 色は閾値までの近さ（HUD の閾値%と同じ値）
+  const bottomRadius = Math.min(topRadius, calculateEyeRadius(state, physics));
+  const limitRatio = calculateCycloneLimitRatio(
+    state,
+    frame.perpDist,
+    physics,
+  );
   const vortexVars = buildVortexColorVars(
     cycloneRender.vortexColorStops,
     limitRatio,
@@ -485,11 +425,9 @@ export function renderCycloneVortex(
     );
   }
 
-  // リング: 旋回中は目標高度（Jump で積み上がる）、大砲中は回転のブレーキ開始高度
-  const ringHeight = isCannon
-    ? calculateColumnHeight(state, physics)
-    : state.targetHeight;
-  const flare = isCannon ? 1 : cycloneRender.vortexTopFlare;
+  // リング: 目標高度（Jump で積み上がる）
+  const ringHeight = state.targetHeight;
+  const flare = cycloneRender.vortexTopFlare;
   for (let i = 0; i < pointsPerTurn; i++) {
     const phi = (i / pointsPerTurn) * 2 * Math.PI + phaseShift * 0.5;
     spawn(
@@ -536,13 +474,6 @@ export function formatCycloneHudText(
 ): string {
   const { physics, cycloneRender } = cycloneHookshotConfig;
   const velocity = player.getVelocity();
-
-  if (state.phase === "cannon") {
-    const axialBps = (
-      Vector3Utils.dot(velocity, state.axisNormal) * 20
-    ).toFixed(1);
-    return `§d大砲:${axialBps}m/s §f| 発射:${(state.cannonLaunchSpeed * 20).toFixed(0)}m/s §f| 回転:${(state.cannonSwirlSpeed * 20).toFixed(0)}m/s`;
-  }
 
   const frame = evaluateStateFrame(player, state);
   if (isCycloneStartingUp(state.phase)) {

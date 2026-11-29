@@ -1,6 +1,10 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Vector3 } from "@minecraft/server";
-import { calculateVelocityImpulse } from "../../../../lib/addon-utils/physics";
+import {
+  calculateVelocityImpulse,
+  MINECRAFT_DRAG,
+  MINECRAFT_GRAVITY,
+} from "../../../../lib/addon-utils/physics";
 import { EPSILON } from "../../constants";
 import {
   CycloneHookshotState,
@@ -9,6 +13,8 @@ import {
 } from "./type";
 
 const UP: Vector3 = { x: 0, y: 1, z: 0 };
+/** 速度・半径の計算に使う最小半径（0除算防止） */
+const MIN_CALC_RADIUS = 0.4;
 
 export interface CycloneFrame {
   /** アンカーから見た軸方向距離 */
@@ -33,7 +39,6 @@ export type CycloneDynamics = Pick<
   | "cannonRadius"
   | "cannonSwirlSpeed"
   | "cannonLaunchSpeed"
-  | "cannonTicks"
   | "ticksActive"
   | "startupSwirl"
   | "startupCounterSwirl"
@@ -224,7 +229,6 @@ export function createCycloneDynamics(
     cannonRadius: 0,
     cannonSwirlSpeed: 0,
     cannonLaunchSpeed: 0,
-    cannonTicks: 0,
     ticksActive: 0,
     startupSwirl: entryTangentSpeed,
     startupCounterSwirl: entryCounterSpeed,
@@ -275,7 +279,7 @@ export function beginCycloneSpin(
 // ---------------------------------------------------------------------------
 
 function calcRadius(perpDist: number, physics: CyclonePhysicsConfig): number {
-  return Math.max(physics.minCalcRadius, perpDist);
+  return Math.max(MIN_CALC_RADIUS, perpDist);
 }
 
 /** 内部の回転速度 v = L / r（上限なし。吹き飛びの判定に使う）。 */
@@ -393,7 +397,7 @@ export function calculateLaunchSpeed(
     physics.critSpeed * Math.pow(ratio, physics.launchExponent);
   return Math.min(
     physics.launchSpeedCap,
-    curvedSpeed * physics.launchMultiplier * calculateSizeFactor(state, physics),
+    curvedSpeed * calculateSizeFactor(state, physics),
   );
 }
 
@@ -427,7 +431,6 @@ function enterCycloneCannonIfInEye(
   state.cannonSwirlSpeed = speed;
   state.cannonLaunchSpeed = calculateLaunchSpeed(speed, state, physics);
   state.targetRadius = r;
-  state.cannonTicks = 0;
   return true;
 }
 
@@ -704,9 +707,9 @@ function estimateCycloneVelocity(
   if (!prev) return velocity;
   const k = Math.max(0, Math.min(1, physics.swirlImpulseGain));
   const predicted: Vector3 = {
-    x: prev.x * physics.vanillaDragXZ,
-    y: (prev.y - physics.gravityPerTick) * physics.vanillaDragY,
-    z: prev.z * physics.vanillaDragXZ,
+    x: prev.x * MINECRAFT_DRAG.air.xz,
+    y: (prev.y - MINECRAFT_GRAVITY) * MINECRAFT_DRAG.air.y,
+    z: prev.z * MINECRAFT_DRAG.air.xz,
   };
   return {
     x: predicted.x + (velocity.x - predicted.x) * k,
@@ -725,9 +728,8 @@ function calculateTrackedImpulse(
   state: CycloneDynamics,
   desired: Vector3,
   est: Vector3,
-  physics: CyclonePhysicsConfig,
 ): Vector3 {
-  const impulse = inverseVanillaPhysics(desired, est, physics);
+  const impulse = inverseVanillaPhysics(desired, est);
   state.lastAppliedVel = Vector3Utils.add(est, impulse);
   return impulse;
 }
@@ -768,7 +770,7 @@ export function calculateCycloneStateImpulse(
       keepRadius + state.startupRadialVel,
       state.startupAxialVel,
     );
-    return calculateTrackedImpulse(state, target, est, physics);
+    return calculateTrackedImpulse(state, target, est);
   }
 
   // 旋回: 接線は回転速度（上限付き）、半径はバネ、軸方向は目標高度へ
@@ -821,7 +823,7 @@ export function calculateCycloneStateImpulse(
     radial,
     axial,
   );
-  return calculateTrackedImpulse(state, target, est, physics);
+  return calculateTrackedImpulse(state, target, est);
 }
 
 // ---------------------------------------------------------------------------
@@ -861,32 +863,27 @@ export function createCycloneLaunch(
  * 物理エンジンが重力と空気抵抗を適用した後に目標速度になるよう、加えるべきインパルスを逆算します
  * （src/lib/addon-utils の calculateVelocityImpulse を使う）。
  */
-function inverseVanillaPhysics(
-  target: Vector3,
-  current: Vector3,
-  physics: CyclonePhysicsConfig,
-): Vector3 {
+function inverseVanillaPhysics(target: Vector3, current: Vector3): Vector3 {
   return calculateVelocityImpulse({
     targetVelocity: target,
     currentVelocity: current,
-    dragXZ: physics.vanillaDragXZ,
-    dragY: physics.vanillaDragY,
-    gravity: physics.gravityPerTick,
+    dragXZ: MINECRAFT_DRAG.air.xz,
+    dragY: MINECRAFT_DRAG.air.y,
+    gravity: MINECRAFT_GRAVITY,
   });
 }
 
 /**
- * 回転の後の打ち消し率（0〜1）。直後は start、holdTicks の間保持し、decayTicks かけて 0 へ線形に減衰する。
+ * 回転の後の打ち消し率（0〜1）。直後は 1（完全に打ち消す）、holdTicks の間保持し、decayTicks かけて 0 へ線形に減衰する。
  */
 export function calculateReleaseCurve(
   ticks: number,
-  start: number,
   holdTicks: number,
   decayTicks: number,
 ): number {
-  if (ticks <= holdTicks) return start;
+  if (ticks <= holdTicks) return 1;
   if (decayTicks <= 0) return 0;
-  return Math.max(0, start * (1 - (ticks - holdTicks) / decayTicks));
+  return Math.max(0, 1 - (ticks - holdTicks) / decayTicks);
 }
 
 export interface CycloneLaunchStepResult {
@@ -964,7 +961,7 @@ export function stepCycloneLaunch(
       launch.ticks = 0;
     }
     return {
-      impulse: inverseVanillaPhysics(target, velocity, physics),
+      impulse: inverseVanillaPhysics(target, velocity),
       ended: false,
       collided: false,
     };
@@ -973,36 +970,33 @@ export function stepCycloneLaunch(
   // 回転の後: 反重力・水平/上下の反空気抵抗をそれぞれ「直後の値 → 保持 → 減衰」で元へ戻す
   const antiGravity = calculateReleaseCurve(
     launch.ticks,
-    physics.antiGravityStart,
     physics.antiGravityHoldTicks,
     physics.antiGravityDecayTicks,
   );
   const antiDragXZ = calculateReleaseCurve(
     launch.ticks,
-    physics.antiDragXZStart,
     physics.antiDragXZHoldTicks,
     physics.antiDragXZDecayTicks,
   );
   const antiDragY = calculateReleaseCurve(
     launch.ticks,
-    physics.antiDragYStart,
     physics.antiDragYHoldTicks,
     physics.antiDragYDecayTicks,
   );
   if (antiGravity <= 0 && antiDragXZ <= 0 && antiDragY <= 0) {
     return { impulse: null, ended: true, collided: false };
   }
-  const minXZ = Math.max(physics.vanillaDragXZ, minRetentionXZ);
+  const minXZ = Math.max(MINECRAFT_DRAG.air.xz, minRetentionXZ);
   const retentionXZ = minXZ + (1 - minXZ) * antiDragXZ;
   const retentionY =
-    physics.vanillaDragY + (1 - physics.vanillaDragY) * antiDragY;
+    MINECRAFT_DRAG.air.y + (1 - MINECRAFT_DRAG.air.y) * antiDragY;
   const target: Vector3 = {
     x: velocity.x * retentionXZ,
-    y: velocity.y * retentionY - physics.gravityPerTick * (1 - antiGravity),
+    y: velocity.y * retentionY - MINECRAFT_GRAVITY * (1 - antiGravity),
     z: velocity.z * retentionXZ,
   };
   return {
-    impulse: inverseVanillaPhysics(target, velocity, physics),
+    impulse: inverseVanillaPhysics(target, velocity),
     ended: false,
     collided: false,
   };

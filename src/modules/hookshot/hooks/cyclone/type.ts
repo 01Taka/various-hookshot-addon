@@ -86,13 +86,12 @@ export interface CyclonePhysicsConfig {
   // ---- 回転の表現 ----
   /** 実際に動かす回転速度 = min(内部速度, これ × 半径)（rad/tick） */
   maxOmega: number;
-  /** 速度・半径の計算に使う最小半径（0除算防止） */
-  minCalcRadius: number;
 
   // ---- 大砲 ----
-  /** 発射速度 = min(上限, 閾値速度 × (確定時の回転速度 / 閾値速度)^指数 × これ × 大きさの係数) */
-  launchMultiplier: number;
-  /** 発射速度の指数。1 より大きいほど、閾値ぎりぎりの高速で撃った時に急激に強くなる（最大値は変わらない） */
+  /**
+   * 発射速度 = min(上限, 閾値速度 × (確定時の回転速度 / 閾値速度)^この指数 × 大きさの係数)。
+   * 1 より大きいほど、閾値ぎりぎりの高速で撃った時に急激に強くなる（最大値は変わらない）
+   */
   launchExponent: number;
   /** 発射速度の上限 */
   launchSpeedCap: number;
@@ -108,23 +107,17 @@ export interface CyclonePhysicsConfig {
   cannonHoldTicks: number;
   /** フェーズ1の最後のこの tick 数で回転を 0 まで弱める（軸と平行に飛び出す） */
   cannonSpinFadeTicks: number;
-  /** 回転の後の反重力: 直後の打ち消し率（1 で重力を完全に打ち消す）・保持tick・減衰tick */
-  antiGravityStart: number;
+  /** 回転の後の反重力（回転直後は重力を完全に打ち消す）: 保持tick・減衰tick */
   antiGravityHoldTicks: number;
   antiGravityDecayTicks: number;
-  /** 回転の後の水平方向の反空気抵抗: 直後の打ち消し率（1 で完全に打ち消す）・保持tick・減衰tick */
-  antiDragXZStart: number;
+  /** 回転の後の水平方向の反空気抵抗（回転直後は完全に打ち消す）: 保持tick・減衰tick */
   antiDragXZHoldTicks: number;
   antiDragXZDecayTicks: number;
-  /** 回転の後の上下方向の反空気抵抗: 直後の打ち消し率（1 で完全に打ち消す）・保持tick・減衰tick */
-  antiDragYStart: number;
+  /** 回転の後の上下方向の反空気抵抗（回転直後は完全に打ち消す）: 保持tick・減衰tick */
   antiDragYHoldTicks: number;
   antiDragYDecayTicks: number;
   /** フェーズ1中、実際の速さが意図した速さのこの割合を下回ったら衝突とみなして終了 */
   cannonCollisionRatio: number;
-  /** バニラの空中の速度維持率（水平・上下） */
-  vanillaDragXZ: number;
-  vanillaDragY: number;
 
   // ---- 高さ ----
   /** 台風の高さ（Jump で上昇できる上限）の下限 */
@@ -139,8 +132,6 @@ export interface CyclonePhysicsConfig {
   maxSinkSpeed: number;
   /** 軸方向の加速度 */
   axialAccel: number;
-  /** バニラ重力（1tickあたり） */
-  gravityPerTick: number;
   /**
    * 立ち上げ・旋回中、今の速度の推定に読み取った速度を取り込む割合（0〜1）。残りは直前に与えた速度の予測を使う。
    * 1 未満にすると、ラグで読み取った速度が遅れても補正を重ねて与えず発振しない。1 なら読み取った速度をそのまま使う
@@ -357,8 +348,6 @@ export interface CycloneHookshotState
   cannonSwirlSpeed: number;
   /** 大砲の発射速度 */
   cannonLaunchSpeed: number;
-  /** 大砲フェーズの経過tick数（0 の tick に発射インパルスを与える） */
-  cannonTicks: number;
   /** 接続後の経過Tick数 */
   ticksActive: number;
   /** 刺した瞬間の接線方向の速さ（回転方向の成分）。立ち上げの減速・待ちの間はこの速さで回り続け、初期速度の上乗せにも使う */
@@ -384,14 +373,6 @@ export interface CycloneHookshotState
 }
 
 export interface CycloneDebugConfig {
-  /** 物理の順序を確かめるため、位置の変化と速度の比較をチャットに表示する */
-  physicsReadout: boolean;
-  /** 表示の間隔（集計する tick 数） */
-  readoutIntervalTicks: number;
-  /** Shift+Jump を押し続けた場合の大砲化までの予測と、実際のずれをチャットに表示する */
-  cannonTimingReadout: boolean;
-  /** 目標半径が「目 × この倍率」以内で Shift+Jump が押されていたら計測を始める */
-  cannonTimingTriggerRatio: number;
   /** 受け止めサイクロンの各段階（発生・突入・成功・離脱）と、その後の落下ダメージ・死亡をチャットに表示する */
   fallBrakeReadout: boolean;
 }

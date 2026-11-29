@@ -57,9 +57,7 @@ export const cycloneHookshotConfig: Omit<
     bottomBreachDepth: 2,
 
     maxOmega: 0.6,
-    minCalcRadius: 0.4,
 
-    launchMultiplier: 1.0,
     launchExponent: 1.5,
     launchSpeedCap: 5.0,
     sizeRefRadius: 15,
@@ -68,18 +66,13 @@ export const cycloneHookshotConfig: Omit<
     sizeMinFactor: 0.75,
     cannonHoldTicks: 25,
     cannonSpinFadeTicks: 5,
-    antiGravityStart: 1.0,
     antiGravityHoldTicks: 0,
     antiGravityDecayTicks: 5,
-    antiDragXZStart: 1.0,
     antiDragXZHoldTicks: 10,
     antiDragXZDecayTicks: 25,
-    antiDragYStart: 1.0,
     antiDragYHoldTicks: 0,
     antiDragYDecayTicks: 5,
     cannonCollisionRatio: 0.5,
-    vanillaDragXZ: 0.91,
-    vanillaDragY: 0.98,
 
     columnMinHeight: 10,
     columnRadiusRatio: 1.25,
@@ -87,7 +80,6 @@ export const cycloneHookshotConfig: Omit<
     maxRiseSpeed: 0.6,
     maxSinkSpeed: 0.25,
     axialAccel: 0.15,
-    gravityPerTick: 0.08,
     swirlImpulseGain: 0.1,
 
     wallContactRatio: 0.6,
@@ -144,10 +136,6 @@ export const cycloneHookshotConfig: Omit<
     columnTopParticleId: "various_hookshot_addon:cyclone_column_top",
   },
   debug: {
-    physicsReadout: false,
-    readoutIntervalTicks: 20,
-    cannonTimingReadout: false,
-    cannonTimingTriggerRatio: 3.0,
     fallBrakeReadout: false,
   },
   sounds: {
