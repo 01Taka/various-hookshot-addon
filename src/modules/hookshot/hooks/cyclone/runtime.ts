@@ -27,6 +27,7 @@ import {
   CycloneTickEvent,
   evaluateCycloneFrame,
   getFallbackPerpDir,
+  isCycloneStartingUp,
   predictCycloneOutlook,
   resolveCycloneSpinSign,
   stepCycloneState,
@@ -139,11 +140,16 @@ export function customCycloneShot(
     probe.radialDir,
   );
 
-  // 刺した瞬間に初期速度と角運動量を決める（突入時の接線速度で上乗せ、動径方向は打ち消す）
+  // 刺した瞬間の速度を接線・半径・軸に分けて記録する。接線方向はそのまま回り続け（初期速度の上乗せにも使う）、
+  // 半径方向・軸方向は立ち上げの減速で少しずつ打ち消す
   const dynamics = createCycloneDynamics(
     frame.perpDist,
     frame.axialDist,
-    Vector3Utils.dot(velocity, frame.tangentDir),
+    {
+      tangent: Vector3Utils.dot(velocity, frame.tangentDir),
+      radial: Vector3Utils.dot(velocity, frame.radialDir),
+      axial: Vector3Utils.dot(velocity, axisNormal),
+    },
     physics,
   );
 
@@ -185,6 +191,9 @@ function handleCycloneEvent(
       return true;
     case "bottomBreach":
       ctx.unhook(player, { overrideSoundId: sounds.bottomBreachSoundId });
+      return true;
+    case "startupFail":
+      ctx.unhook(player, { overrideSoundId: sounds.startupFailSoundId });
       return true;
     case "cannonFire":
       // 発射した時点でフックショットとしては解除し、以降は発射後の効果（フェーズ1・2）で飛ばす
@@ -438,6 +447,14 @@ export function formatCycloneHudText(
   }
 
   const frame = evaluateStateFrame(player, state);
+  if (isCycloneStartingUp(state.phase)) {
+    const stage =
+      state.phase === "brake" ? "減速" : state.phase === "settle" ? "待機" : "加速";
+    const swirlBps = (
+      Vector3Utils.dot(velocity, frame.tangentDir) * 20
+    ).toFixed(1);
+    return `§7起動中:${stage} §f| 回転:${swirlBps}m/s`;
+  }
   const spin = calculateCurrentSpeed(state, frame.perpDist, physics);
   const limitPct = Math.round(
     calculateCycloneLimitRatio(state, frame.perpDist, physics) * 100,

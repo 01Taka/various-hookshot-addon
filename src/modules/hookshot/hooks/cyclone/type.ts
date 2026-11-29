@@ -3,8 +3,11 @@ import { BaseHookshotDefinition, BaseHookshotState } from "../../types";
 
 export const CYCLONE_HOOKSHOT_ID = "cyclone";
 
-/** 旋回フェーズ（段階A）か、大砲フェーズ（段階B: 目の範囲に入って発射確定）か */
-export type CyclonePhase = "swirl" | "cannon";
+/**
+ * 接続直後の立ち上げ（brake: 減速 → settle: 待ち → spinup: 加速）、
+ * 旋回フェーズ（段階A）、大砲フェーズ（段階B: 目の範囲に入って発射確定）
+ */
+export type CyclonePhase = "brake" | "settle" | "spinup" | "swirl" | "cannon";
 
 export interface CyclonePhysicsConfig {
   // ---- 接続 ----
@@ -21,11 +24,23 @@ export interface CyclonePhysicsConfig {
   /** 初期速度の上限（自動で縮めた時に閾値を超えないよう、閾値の 90% 未満にする） */
   initialSpeedMax: number;
 
-  // ---- 接続直後の自動動作 ----
-  /** 自動動作の長さ（tick）。この間は吹き飛び・大砲化を判定しない */
-  autoTicks: number;
+  // ---- 接続直後の立ち上げ（減速 → 待ち → 加速）。この間は Jump／Shift と各種判定を受け付けない ----
+  /** 減速: 半径方向・軸方向の速さを毎tick「速さ × (1 − これ) − 固定値」まで下げる */
+  startupBrakeRatio: number;
+  /** 減速: 毎tick下げる固定値（b/t） */
+  startupBrakeFixed: number;
+  /** 減速の最大tick数。この間に一度も startupStopSpeed 未満にならなければ強制解除 */
+  startupBrakeMaxTicks: number;
+  /** 半径方向・軸方向の速さがこれ未満になったら止まったとみなす（b/t） */
+  startupStopSpeed: number;
+  /** 最初に止まったとみなしてから回転を起動するまでの待ち（tick）。速度が戻っても数え直さない */
+  startupSettleTicks: number;
+  /** 回転の起動から目標の回転速度に達するまで（tick）。この間に半径の縮小と上昇を行う */
+  startupSpinUpTicks: number;
   /** 自動で縮める目標半径の割合（初期半径に対する比。帰着半径になる） */
   autoShrinkRatio: number;
+  /** 帰着半径へ自動で縮める速さの上限（ブロック/tick）。大きい台風で一度に縮めすぎない */
+  autoShrinkMaxPerTick: number;
   /** 自動で上げる目標高度（ブロック） */
   autoLiftHeight: number;
 
@@ -53,10 +68,8 @@ export interface CyclonePhysicsConfig {
   /** バネによる半径方向速度の上限 */
   maxRadialSpeed: number;
 
-  // ---- 接続直後の下向き速度 ----
-  /** 接続した瞬間に一度で打ち消せる、底へ向かう速度の上限 */
-  downCancelMax: number;
-  /** 台風の底（軸方向距離 0）よりこれ以上後ろへ抜けたら強制解除 */
+  // ---- 底 ----
+  /** 台風の底面（回転を起動した時に決まる）よりこれ以上後ろへ抜けたら強制解除 */
   bottomBreachDepth: number;
 
   // ---- 回転の表現 ----
@@ -216,6 +229,8 @@ export interface CycloneSoundConfig {
   wallDrainSoundId: string;
   /** 台風の底より後ろへ抜けて解除された時のSE */
   bottomBreachSoundId: string;
+  /** 立ち上げの減速で止まり切れずに解除された時のSE */
+  startupFailSoundId: string;
   blockBrokenSoundId: string;
   whirlSoundId: string;
   /** 風切りSEの再生間隔（余裕がある時 → 閾値ぎりぎりの時） */
@@ -245,7 +260,7 @@ export interface CycloneHookshotState
   lastPerpDir: Vector3;
   /** 現在のフェーズ */
   phase: CyclonePhase;
-  /** 初期半径（刺した時の回転半径） */
+  /** 初期半径（回転を起動した時の回転半径。それまでは刺した時の値） */
   initialRadius: number;
   /** 帰着半径（自動で縮めた後の半径。Jump を離すとここへ戻る） */
   homeRadius: number;
@@ -269,6 +284,18 @@ export interface CycloneHookshotState
   cannonTicks: number;
   /** 接続後の経過Tick数 */
   ticksActive: number;
+  /** 刺した瞬間の接線方向の速さ。立ち上げの減速・待ちの間はこの速さで回り続け、初期速度の上乗せにも使う */
+  startupSwirl: number;
+  /** 立ち上げ中の半径方向の速度（刺した瞬間の値から毎tick減速する。外向きが正） */
+  startupRadialVel: number;
+  /** 立ち上げ中の軸方向の速度（刺した瞬間の値から毎tick減速する） */
+  startupAxialVel: number;
+  /** 立ち上げの現在の段階（brake / settle / spinup）の経過tick */
+  startupTicks: number;
+  /** 加速を始めた時の回転速度 */
+  spinStartSwirl: number;
+  /** 台風の底面の軸方向距離（回転を起動した時点で min(0, その時の高さ) に決まる） */
+  bottomAxial: number;
   /** 風切りSEの直近再生Tick */
   lastWhirlSoundTick?: number;
 }

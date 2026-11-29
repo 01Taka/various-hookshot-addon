@@ -27,8 +27,14 @@ export const cycloneHookshotConfig: Omit<
     entrySpeedGain: 0.7,
     initialSpeedMax: 2.45,
 
-    autoTicks: 10,
+    startupBrakeRatio: 0.25,
+    startupBrakeFixed: 0.25,
+    startupBrakeMaxTicks: 10,
+    startupStopSpeed: 0.05,
+    startupSettleTicks: 3,
+    startupSpinUpTicks: 10,
     autoShrinkRatio: 0.9,
+    autoShrinkMaxPerTick: 0.3,
     autoLiftHeight: 3,
 
     critSpeed: 3.5,
@@ -44,7 +50,6 @@ export const cycloneHookshotConfig: Omit<
     radiusSpring: 0.25,
     maxRadialSpeed: 1.5,
 
-    downCancelMax: 2.0,
     bottomBreachDepth: 2,
 
     maxOmega: 0.8,
@@ -114,6 +119,7 @@ export const cycloneHookshotConfig: Omit<
     flingSoundId: "wind_charge.burst",
     wallDrainSoundId: "mob.breeze.land",
     bottomBreachSoundId: "mob.breeze.deflect",
+    startupFailSoundId: "mob.breeze.deflect",
     blockBrokenSoundId: "wind_charge.burst",
     whirlSoundId: "mob.breeze.whirl",
     whirlSlowIntervalTicks: 10,
