@@ -9,6 +9,53 @@ import {
 } from "../../math/physics-utils";
 import { AntiGravityPhysicsConfig } from "./type";
 
+/** バニラ重力の向き */
+export const VANILLA_GRAVITY_DIR: Vector3 = { x: 0, y: -1, z: 0 };
+
+/**
+ * 反重力アンカー G とワイヤーアンカー W から重力方向（G→W の単位ベクトル）を求めます。
+ * G がない、または G と W が重なっている場合はバニラ重力の向きを返します。
+ */
+export function resolveGravityDir(
+  generator: Vector3 | undefined,
+  wireAnchor: Vector3,
+): Vector3 {
+  if (!generator) return VANILLA_GRAVITY_DIR;
+  const { dir, distance } = getDirectionAndDistance(generator, wireAnchor);
+  return distance < EPSILON ? VANILLA_GRAVITY_DIR : dir;
+}
+
+/**
+ * W 解除後の重力維持中の重力方向ベクトル（長さ 0〜1 の補間結果）を求めます。
+ * 解除時点の重力方向からバニラ重力の向きへ、経過 tick に応じて線形に移り変わります。
+ */
+export function calculateResidualGravityDir(
+  gravityDir: Vector3,
+  remainingTicks: number,
+  totalTicks: number,
+): Vector3 {
+  const s = 1 - Math.max(0, Math.min(1, remainingTicks / Math.max(totalTicks, 1)));
+  return Vector3Utils.add(
+    Vector3Utils.scale(gravityDir, 1 - s),
+    Vector3Utils.scale(VANILLA_GRAVITY_DIR, s),
+  );
+}
+
+/**
+ * 任意方向の重力のもとでの自由運動の目標速度を計算します（拘束なし）。
+ * 空気抵抗は重力軸によって効き方が変わらないよう全軸共通にします。
+ */
+export function calculateFreeFallVelocity(
+  currentVelocity: Vector3,
+  gravity: Vector3,
+): Vector3 {
+  return predictTickPhysicsWithGravityVector({
+    velocity: currentVelocity,
+    gravity,
+    drag: getAirDrag(Vector3Utils.magnitude(currentVelocity)),
+  });
+}
+
 export interface AntiGravityVelocityParams {
   playerLocation: Vector3;
   currentVelocity: Vector3;
@@ -34,14 +81,10 @@ export function calculateAntiGravityVelocity({
   baumgarteFactor,
   physics,
 }: AntiGravityVelocityParams): Vector3 {
-  const speed = Vector3Utils.magnitude(currentVelocity);
-
-  // 重力軸によって減衰の効き方が変わらないよう、空気抵抗は全軸共通にする
-  const vPred = predictTickPhysicsWithGravityVector({
-    velocity: currentVelocity,
-    gravity: Vector3Utils.scale(gravityDir, physics.gravityMagnitude),
-    drag: getAirDrag(speed),
-  });
+  const vPred = calculateFreeFallVelocity(
+    currentVelocity,
+    Vector3Utils.scale(gravityDir, physics.gravityMagnitude),
+  );
 
   const { dir: radial, distance: r } = getDirectionAndDistance(
     anchor,
@@ -66,30 +109,4 @@ export function calculateAntiGravityVelocity({
         Vector3Utils.scale(radial, excess * physics.radialCorrectionGain),
       )
     : vPred;
-}
-
-/**
- * 着弾面の外向き法線から、アンカーが刺さっているブロックの座標を求めます。
- */
-export function getAnchorBlockLocation(
-  anchor: Vector3,
-  normal: Vector3,
-): Vector3 {
-  return {
-    x: Math.floor(anchor.x - normal.x * 0.5),
-    y: Math.floor(anchor.y - normal.y * 0.5),
-    z: Math.floor(anchor.z - normal.z * 0.5),
-  };
-}
-
-/**
- * 重力方向ベクトルを HUD 表示用の方角ラベルに変換します。
- */
-export function getGravityDirectionLabel(gravityDir: Vector3): string {
-  const ax = Math.abs(gravityDir.x);
-  const ay = Math.abs(gravityDir.y);
-  const az = Math.abs(gravityDir.z);
-  if (ay >= ax && ay >= az) return gravityDir.y > 0 ? "上" : "下";
-  if (ax >= az) return gravityDir.x > 0 ? "東" : "西";
-  return gravityDir.z > 0 ? "南" : "北";
 }

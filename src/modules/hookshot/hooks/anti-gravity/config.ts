@@ -8,13 +8,17 @@ import {
 export const ANTI_GRAVITY_ITEM_ID =
   "various_hookshot_addon:anti_gravity_hookshot";
 
+/** 反重力アンカー G をプレイヤーごとに保存するキー */
+export const ANTI_GRAVITY_GENERATOR_KEY = "anti_gravity_generator";
+
 export const antiGravityHookshotConfig: Omit<
   AntiGravityHookshotDefinition,
   "calculateImpulse"
 > = {
   id: ANTI_GRAVITY_HOOKSHOT_ID,
   itemTypeId: ANTI_GRAVITY_ITEM_ID,
-  maxDistance: 8,
+  // ワイヤーアンカー W の射程
+  maxDistance: 40,
   minRopeLength: 1.5,
   baumgarteFactor: 0.18,
   raycastGraceTicks: 0,
@@ -25,8 +29,15 @@ export const antiGravityHookshotConfig: Omit<
   wireStyle: ANTI_GRAVITY_WIRE_STYLE,
   physics: {
     gravityMagnitude: MINECRAFT_GRAVITY,
-    tautMargin: 0.25,
     radialCorrectionGain: 0.7,
+  },
+  generator: {
+    maxDistance: 100,
+    minWireDistance: 2,
+    residualTicks: 10,
+    missSoundId: "dig.chain",
+    markerParticleId: "various_hookshot_addon:wire_anti_gravity",
+    markerIntervalTicks: 2,
   },
   indicator: {
     particleId: "various_hookshot_addon:wire_anti_gravity",
