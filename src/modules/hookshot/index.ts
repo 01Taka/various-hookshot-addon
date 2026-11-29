@@ -9,10 +9,6 @@ import {
 } from "./hooks/cyclone";
 import { elasticHookshotDefinition } from "./hooks/elastic";
 import { magnetHookshotDefinition } from "./hooks/magnet";
-import {
-  initOrbitHookshotTracking,
-  orbitHookshotDefinition,
-} from "./hooks/orbit";
 import { redstoneHookshotDefinition } from "./hooks/redstone";
 import { rigidHookshotDefinition } from "./hooks/rigid";
 import { rodHookshotDefinition } from "./hooks/rod";
@@ -29,7 +25,6 @@ export * from "./hooks/bone";
 export * from "./hooks/cyclone";
 export * from "./hooks/elastic";
 export * from "./hooks/magnet";
-export * from "./hooks/orbit";
 export * from "./hooks/redstone";
 export * from "./hooks/rigid";
 export * from "./hooks/rod";
@@ -44,14 +39,12 @@ export * from "./math/physics-utils";
  */
 export function initHookshotSystem(): void {
   initBambooHookshotTracking();
-  initOrbitHookshotTracking();
   initCycloneHookshotTracking();
   HookshotSystem.register(bambooHookshotDefinition);
   HookshotSystem.register(boneHookshotDefinition);
   HookshotSystem.register(cycloneHookshotDefinition);
   HookshotSystem.register(elasticHookshotDefinition);
   HookshotSystem.register(magnetHookshotDefinition);
-  HookshotSystem.register(orbitHookshotDefinition);
   HookshotSystem.register(redstoneHookshotDefinition);
   HookshotSystem.register(rigidHookshotDefinition);
   HookshotSystem.register(rodHookshotDefinition);
