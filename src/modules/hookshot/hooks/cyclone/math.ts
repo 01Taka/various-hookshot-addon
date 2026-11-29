@@ -309,15 +309,22 @@ export function calculateSizeFactor(
   );
 }
 
-/** 発射速度 = min(上限, 確定時の回転速度 × 倍率 × 大きさの係数)。 */
+/**
+ * 発射速度 = min(上限, 閾値速度 × (確定時の回転速度 / 閾値速度)^指数 × 倍率 × 大きさの係数)。
+ * 閾値に対する比で n 乗するので、閾値ぎりぎりでの最大値は変わらず、低い速度ほど弱くなる
+ * （閾値ぎりぎりまで攻めるほど急激に強くなる）。
+ */
 export function calculateLaunchSpeed(
   lockSpeed: number,
   state: CycloneDynamics,
   physics: CyclonePhysicsConfig,
 ): number {
+  const ratio = Math.max(0, Math.min(1, lockSpeed / physics.critSpeed));
+  const curvedSpeed =
+    physics.critSpeed * Math.pow(ratio, physics.launchExponent);
   return Math.min(
     physics.launchSpeedCap,
-    lockSpeed * physics.launchMultiplier * calculateSizeFactor(state, physics),
+    curvedSpeed * physics.launchMultiplier * calculateSizeFactor(state, physics),
   );
 }
 

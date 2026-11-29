@@ -66,8 +66,10 @@ export interface CyclonePhysicsConfig {
   minCalcRadius: number;
 
   // ---- 大砲 ----
-  /** 発射速度 = min(上限, 確定時の回転速度 × これ × 大きさの係数) */
+  /** 発射速度 = min(上限, 閾値速度 × (確定時の回転速度 / 閾値速度)^指数 × これ × 大きさの係数) */
   launchMultiplier: number;
+  /** 発射速度の指数。1 より大きいほど、閾値ぎりぎりの高速で撃った時に急激に強くなる（最大値は変わらない） */
+  launchExponent: number;
   /** 発射速度の上限 */
   launchSpeedCap: number;
   /**
