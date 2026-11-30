@@ -1,108 +1,86 @@
 import { Vector3 } from "@minecraft/server";
-import {
-  BaseHookshotDefinition,
-  BaseHookshotState,
-  RaycastGraceCapable,
-} from "../../types";
+import { BaseHookshotDefinition, BaseHookshotState } from "../../types";
 
 export const ANTI_GRAVITY_HOOKSHOT_ID = "anti_gravity";
 
-export interface AntiGravityPhysicsConfig {
-  /** カスタム重力の大きさ (blocks/tick², 距離による減衰なし) */
+export interface AntiGravityFieldConfig {
+  /** 刺してから重力が切り替わるまでのラグ (ticks) */
+  lagTicks: number;
+  /** 逆向き（今の重力と反対）になる角度の範囲 (度)。ほぼ真下に刺した場合だけ逆向きになる */
+  reverseConeDeg: number;
+  /** 一定の強さで効く範囲 (blocks, アンカーブロック中心からの距離) */
+  fullStrengthRadius: number;
+  /** そこから強さが 0 まで弱まる距離 (blocks) */
+  fadeDistance: number;
+  /** 重力の大きさ (blocks/tick²) */
   gravityMagnitude: number;
-  /** 外向き速度クランプの適用ゲイン (0〜1) */
-  radialCorrectionGain: number;
+  /** 重力場の中での全軸共通の空気抵抗（強さに応じてバニラの水平抵抗と補間する） */
+  drag: number;
 }
 
-export interface AntiGravityGeneratorConfig {
-  /** 反重力アンカー G の射程 (blocks) */
-  maxDistance: number;
-  /** W 解除後、重力変化がそのまま残る時間 (ticks) */
-  residualHoldTicks: number;
-  /** 維持の後、バニラ重力へ線形に戻るまでの時間 (ticks) */
-  residualFadeTicks: number;
-  /** G を置けなかったときの効果音ID */
-  missSoundId: string;
-  /** G の位置に表示するマーカーのパーティクルID */
-  markerParticleId: string;
-  /** マーカーの描画間隔 (ticks) */
-  markerIntervalTicks: number;
+export interface AntiGravityCooldownConfig {
+  /** アイテムのクールダウンカテゴリ（アイテムの minecraft:cooldown と一致させる） */
+  category: string;
+  /** 撃つたびに課すクールダウン (ticks, lagTicks 以上にする) */
+  ticks: number;
 }
 
-export interface AntiGravityExtendConfig {
-  /** Shift 押下中にワイヤーを伸ばす速度 (blocks/tick) */
-  speed: number;
-  /** 伸ばせる最大の長さ (blocks, W の射程を超えてよい) */
-  maxLength: number;
-  /**
-   * ワイヤー長が実距離をこの値以上上回っている間は伸ばさない (blocks)。
-   * 落下より速く伸ばしてたるみ続けるのを防ぎ、重力方向への懸垂下降として制御させる。
-   */
-  maxSlack: number;
-  /** 伸ばしている間の効果音ID */
-  soundId: string;
-  /** 効果音の再生間隔 (ticks) */
-  soundIntervalTicks: number;
-}
-
-export interface AntiGravityIndicatorConfig {
-  /** 重力方向インジケーターのパーティクルID */
+export interface AntiGravityEffectsConfig {
+  /** アンカー・インジケーターに使うパーティクルID */
   particleId: string;
-  /** 描画間隔 (ticks) */
-  intervalTicks: number;
-  /** 胸位置から重力方向へ並べる点の数 */
-  dotCount: number;
-  /** 点同士の間隔 (blocks) */
-  dotSpacing: number;
-  /** 最初の点を胸位置から離す距離 (blocks) */
-  startOffset: number;
+  /** ラグ中のチャージ音（ピッチを上げながら鳴らす） */
+  chargeSoundId: string;
+  /** チャージ音の再生間隔 (ticks) */
+  chargeSoundIntervalTicks: number;
+  /** チャージ音の開始・終了ピッチ */
+  chargePitchFrom: number;
+  chargePitchTo: number;
+  /** 重力が切り替わった瞬間の効果音ID */
+  switchSoundId: string;
+  /** 切り替わった瞬間にはじける粒子の数 */
+  switchBurstCount: number;
+  /** 重力場の中心マーカー・重力方向インジケーターの描画間隔 (ticks) */
+  fieldRenderIntervalTicks: number;
+  /** 胸位置から重力方向へ並べる点の数・間隔・開始距離 */
+  indicatorDotCount: number;
+  indicatorDotSpacing: number;
+  indicatorStartOffset: number;
 }
 
-/**
- * 反重力アンカー G の状態。
- * W（フックショットのアクティブ状態）を外しても残るため、アクティブ状態の外にプレイヤーごとに保存する。
- */
-export interface AntiGravityGeneratorState {
-  location: Vector3;
+/** 重力場（切り替え待ち・適用中で共通） */
+export interface AntiGravityField {
   dimensionId: string;
-  /** G を置いたブロックの座標（消失検知用） */
+  /** アンカーブロックの中心 */
+  center: Vector3;
+  /** アンカーブロックの座標（消失検知用） */
   blockLocation: Vector3;
-  /** G が決める重力方向 = G を置いた面に向かう向き（面の外向き法線の逆、単位ベクトル） */
+  /** 重力の向き（6方向のいずれかの単位ベクトル） */
   gravityDir: Vector3;
-  /** W 解除後の重力維持（残留エネルギー） */
-  residual?: {
-    /** 解除時点の重力方向（単位ベクトル） */
-    gravityDir: Vector3;
-    /** 解除からの経過 tick */
-    elapsedTicks: number;
-  };
+}
+
+/** プレイヤーごとの反重力状態（エンジンのアクティブ状態とは独立） */
+export interface AntiGravityPlayerState {
+  /** 適用中の重力場 */
+  active?: AntiGravityField;
+  /** ラグ中（切り替え待ち）の重力場 */
+  pending?: AntiGravityField & { elapsedTicks: number };
   /** マーカー・インジケーター描画の経過Tick */
   renderTicks: number;
 }
 
-/** フックショットのアクティブ状態 = ワイヤーアンカー W の接続状態 */
-export interface AntiGravityHookshotState
-  extends BaseHookshotState<typeof ANTI_GRAVITY_HOOKSHOT_ID> {
-  /** 前Tickに Jump が押されていたか（Space の立ち上がり検出用） */
-  jumpHeld?: boolean;
-  /** インジケーター描画の経過Tick */
-  indicatorTicks?: number;
-  /** ワイヤーを伸ばしている間の効果音の経過Tick */
-  extendSoundTicks?: number;
-}
+/** エンジンのアクティブ状態は使わない（ワイヤー・ロッドなし）。型の整合のためだけに定義する */
+export type AntiGravityHookshotState = BaseHookshotState<
+  typeof ANTI_GRAVITY_HOOKSHOT_ID
+>;
 
 export interface AntiGravityHookshotDefinition
   extends BaseHookshotDefinition<
-      typeof ANTI_GRAVITY_HOOKSHOT_ID,
-      AntiGravityHookshotState
-    >,
-    RaycastGraceCapable {
-  /** 最小ロープ長 (blocks) */
-  minRopeLength: number;
-  /** G 設置・移動時の効果音ID */
-  gravityShiftSoundId: string;
-  physics: AntiGravityPhysicsConfig;
-  extend: AntiGravityExtendConfig;
-  generator: AntiGravityGeneratorConfig;
-  indicator: AntiGravityIndicatorConfig;
+    typeof ANTI_GRAVITY_HOOKSHOT_ID,
+    AntiGravityHookshotState
+  > {
+  /** 着弾時の効果音ID */
+  hitSoundId: string;
+  field: AntiGravityFieldConfig;
+  cooldown: AntiGravityCooldownConfig;
+  effects: AntiGravityEffectsConfig;
 }

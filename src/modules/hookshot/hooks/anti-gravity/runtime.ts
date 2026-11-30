@@ -1,234 +1,337 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, Vector3 } from "@minecraft/server";
-import {
-  getDirectionVector,
-  isInputButtonPressed,
-  isSneakButtonPressed,
-} from "../../../../lib/addon-utils";
+import { Player, system, Vector3, world } from "@minecraft/server";
+import { PlayerStateManager } from "../../../../lib/addon-utils";
 import { HookshotSystem } from "../../hookshot-system";
-import { HookshotContext, UnhookOptions } from "../../types";
-import { antiGravityHookshotConfig } from "./config";
+import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
+import { HookshotContext } from "../../types";
+import { ANTI_GRAVITY_STATE_KEY, antiGravityHookshotConfig } from "./config";
 import {
-  clearGenerator,
-  getGenerator,
-  isHoldingAntiGravityItem,
-  renderGravityIndicator,
-  setGenerator,
-} from "./generator";
-import {
-  getGravityDirectionLabel,
-  getGravityDirFromFaceNormal,
+  blendGravityDir,
+  calculateFieldStrength,
+  calculateFieldTargetVelocity,
+  decideGravityDir,
+  getDominantAxis,
   VANILLA_GRAVITY_DIR,
 } from "./math";
-import { AntiGravityHookshotState } from "./type";
+import { AntiGravityField, AntiGravityPlayerState } from "./type";
 
-function isJumpPressed(player: Player): boolean {
-  return isInputButtonPressed(player, "Jump") || player.isJumping;
-}
-
-/**
- * 現在の重力方向を返します。G があれば G を置いた面に向かう向き、なければバニラ重力の向きです。
- * W の刺さった面は重力に関係しません。
- */
-export function getAntiGravityDir(
-  player: Player,
-  state: AntiGravityHookshotState,
-): Vector3 {
-  const generator = getGenerator(player);
-  return generator && generator.dimensionId === state.anchor.dimensionId
-    ? generator.gravityDir
-    : VANILLA_GRAVITY_DIR;
-}
-
-/**
- * W 接続時: ワイヤー長の下限を適用し、G があれば即座に反重力が発動します。
- */
-export function onAntiGravityAttach(
-  player: Player,
-  state: AntiGravityHookshotState,
-  ctx: HookshotContext,
-): void {
-  state.currentLength = Math.max(
-    antiGravityHookshotConfig.minRopeLength,
-    state.currentLength,
+function getState(player: Player): AntiGravityPlayerState | null {
+  return PlayerStateManager.get<AntiGravityPlayerState | null>(
+    player.id,
+    ANTI_GRAVITY_STATE_KEY,
+    null,
   );
-  state.jumpHeld = isJumpPressed(player);
-  state.indicatorTicks = 0;
+}
 
-  const generator = getGenerator(player);
-  if (generator) {
-    // 重力維持中に W を接続した場合は、維持を打ち切って新しい接続の重力に切り替える
-    generator.residual = undefined;
-    setGenerator(player, generator);
-    ctx.playSound(player, antiGravityHookshotConfig.gravityShiftSoundId);
+function setState(player: Player, state: AntiGravityPlayerState): void {
+  PlayerStateManager.set(player.id, ANTI_GRAVITY_STATE_KEY, state);
+}
+
+function clearState(player: Player): void {
+  PlayerStateManager.delete(player.id, ANTI_GRAVITY_STATE_KEY);
+}
+
+function getChestLocation(player: Player): Vector3 {
+  return Vector3Utils.add(player.location, { x: 0, y: 1, z: 0 });
+}
+
+/** 重力場の強さ（別ディメンションなら 0） */
+function getFieldStrength(player: Player, field: AntiGravityField): number {
+  if (player.dimension.id !== field.dimensionId) return 0;
+  const distance = Vector3Utils.distance(getChestLocation(player), field.center);
+  return calculateFieldStrength(distance, antiGravityHookshotConfig.field);
+}
+
+/**
+ * 今の重力の向き（重力場とバニラ重力を合わせたものの最大成分の軸）を返します。
+ */
+function getCurrentGravityDir(
+  player: Player,
+  state: AntiGravityPlayerState | null,
+): Vector3 {
+  const active = state?.active;
+  if (!active) return VANILLA_GRAVITY_DIR;
+  const strength = getFieldStrength(player, active);
+  return getDominantAxis(
+    blendGravityDir(active.gravityDir, strength),
+    VANILLA_GRAVITY_DIR,
+  );
+}
+
+function isOnCooldown(player: Player): boolean {
+  try {
+    return (
+      player.getItemCooldown(antiGravityHookshotConfig.cooldown.category) > 0
+    );
+  } catch {
+    return false;
   }
 }
 
+/** アンカーブロックが消えた（空気・液体になった）かどうか。取得できない場合は残っているとみなす */
+function isAnchorBlockGone(player: Player, field: AntiGravityField): boolean {
+  if (player.dimension.id !== field.dimensionId) return false;
+  try {
+    const block = player.dimension.getBlock(field.blockLocation);
+    return !!block && (block.isAir || block.isLiquid);
+  } catch {
+    return false;
+  }
+}
+
+function spawnParticleSafe(player: Player, location: Vector3): void {
+  try {
+    player.dimension.spawnParticle(
+      antiGravityHookshotConfig.effects.particleId,
+      location,
+    );
+  } catch {}
+}
+
 /**
- * Space で G を設置・移動します（古い G の回収と新しい G の設置を同時に行う）。
- * 重力方向は G を置いた面で決まり、その面に向かって落ちるようになります。
- * 空振りの場合は古い G をそのまま残します。
+ * 右クリックでアンカーを撃ちます（エンジンの customShot）。
+ * 刺した瞬間に次の重力の向きを確定し、ラグの後に切り替えます。
+ * アクティブ状態（ワイヤー・ロッド）は作りません。
  */
-function placeGenerator(
+export function shootAntiGravityAnchor(
   player: Player,
-  state: AntiGravityHookshotState,
   ctx: HookshotContext,
-): void {
-  const config = antiGravityHookshotConfig.generator;
-  const head = player.getHeadLocation();
-  const viewDir = player.getViewDirection();
+): boolean {
+  const config = antiGravityHookshotConfig;
+  if (isOnCooldown(player)) return false;
+
   const hit = player.getBlockFromViewDirection({
     maxDistance: config.maxDistance,
     includeLiquidBlocks: false,
     includePassableBlocks: false,
   });
-  if (!hit) {
-    ctx.playSound(player, config.missSoundId);
-    return;
-  }
+  if (!hit) return false;
 
-  const location = HookshotSystem.calculateAnchorPosition(
-    player.dimension.id,
-    head,
-    viewDir,
-    hit,
+  const blockLocation = hit.block.location;
+  const center = {
+    x: blockLocation.x + 0.5,
+    y: blockLocation.y + 0.5,
+    z: blockLocation.z + 0.5,
+  };
+  const state = getState(player) ?? { renderTicks: 0 };
+  const gravityDir = decideGravityDir(
+    Vector3Utils.subtract(getChestLocation(player), center),
+    getCurrentGravityDir(player, state),
+    config.field.reverseConeDeg,
   );
 
-  setGenerator(player, {
-    location: { x: location.x, y: location.y, z: location.z },
+  state.pending = {
     dimensionId: player.dimension.id,
-    blockLocation: hit.block.location,
-    gravityDir: getGravityDirFromFaceNormal(getDirectionVector(hit.face)),
-    renderTicks: 0,
-  });
-  ctx.playSound(player, antiGravityHookshotConfig.gravityShiftSoundId);
-}
-
-/**
- * Shift 押下中にワイヤーを伸ばします（縮める操作はない）。
- * W の射程を超えて最大長まで伸ばせる。ワイヤー長が実距離より maxSlack 以上長い間は伸ばさず、
- * 重力方向へ制御しながら降りていく懸垂下降になるようにします。
- */
-function extendWire(
-  player: Player,
-  state: AntiGravityHookshotState,
-  ctx: HookshotContext,
-): void {
-  const { extend } = antiGravityHookshotConfig;
-  if (!isSneakButtonPressed(player)) {
-    state.extendSoundTicks = undefined;
-    return;
-  }
-
-  const distance = Vector3Utils.distance(player.location, state.anchor);
-  if (
-    state.currentLength >= extend.maxLength ||
-    state.currentLength - distance >= extend.maxSlack
-  ) {
-    return;
-  }
-
-  state.currentLength = Math.min(
-    extend.maxLength,
-    state.currentLength + extend.speed,
-  );
-
-  const soundTicks = state.extendSoundTicks;
-  if (soundTicks === undefined || soundTicks >= extend.soundIntervalTicks) {
-    ctx.playSound(player, extend.soundId);
-    state.extendSoundTicks = 1;
-  } else {
-    state.extendSoundTicks = soundTicks + 1;
-  }
-}
-
-/**
- * W 接続中の毎Tick処理: Space の立ち上がりで G を設置・移動し、Shift でワイヤーを伸ばし、
- * G があれば重力方向を表示します。
- */
-export function onAntiGravityTick(
-  player: Player,
-  state: AntiGravityHookshotState,
-  ctx: HookshotContext,
-): void {
-  if (!HookshotSystem.isStateAnchored(state)) return;
-
-  const jumpPressed = isJumpPressed(player);
-  if (jumpPressed && !state.jumpHeld) {
-    placeGenerator(player, state, ctx);
-  }
-  state.jumpHeld = jumpPressed;
-
-  extendWire(player, state, ctx);
-
-  const { indicator } = antiGravityHookshotConfig;
-  const ticks = (state.indicatorTicks ?? 0) + 1;
-  const shouldRender = ticks >= indicator.intervalTicks;
-  state.indicatorTicks = shouldRender ? 0 : ticks;
-  ctx.setActiveState(player, state);
-
-  if (shouldRender && getGenerator(player)) {
-    renderGravityIndicator(player, getAntiGravityDir(player, state));
-  }
-}
-
-/**
- * W 解除時: G が残っていれば重力維持（残留エネルギー）を開始します。
- * 持ち替えやディメンション移動による解除では G ごと解除し、重力維持は行いません。
- */
-export function onAntiGravityDetach(
-  player: Player,
-  state: AntiGravityHookshotState,
-): void {
-  const generator = getGenerator(player);
-  if (!generator) return;
-
-  if (
-    !isHoldingAntiGravityItem(player) ||
-    (state.slotIndex !== undefined &&
-      player.selectedSlotIndex !== state.slotIndex) ||
-    player.dimension.id !== state.anchor.dimensionId
-  ) {
-    clearGenerator(player);
-    return;
-  }
-
-  generator.residual = {
-    gravityDir: getAntiGravityDir(player, state),
+    center,
+    blockLocation: {
+      x: blockLocation.x,
+      y: blockLocation.y,
+      z: blockLocation.z,
+    },
+    gravityDir,
     elapsedTicks: 0,
   };
-  setGenerator(player, generator);
+  setState(player, state);
+
+  try {
+    player.startItemCooldown(config.cooldown.category, config.cooldown.ticks);
+  } catch {}
+  ctx.playSound(player, config.shotSoundId);
+  ctx.playSound(player, config.hitSoundId);
+  ctx.consumeDurability(player, config.itemTypeId, player.selectedSlotIndex);
+  return true;
+}
+
+/** ラグ中の演出（粒子が増え、音の高さが上がっていく） */
+function renderPending(
+  player: Player,
+  pending: NonNullable<AntiGravityPlayerState["pending"]>,
+): void {
+  const { field, effects } = antiGravityHookshotConfig;
+  const progress = Math.min(
+    1,
+    pending.elapsedTicks / Math.max(field.lagTicks, 1),
+  );
+  const count = 1 + Math.floor(progress * 4);
+  for (let i = 0; i < count; i++) {
+    spawnParticleSafe(player, {
+      x: pending.center.x + (Math.random() - 0.5) * 1.2,
+      y: pending.center.y + (Math.random() - 0.5) * 1.2,
+      z: pending.center.z + (Math.random() - 0.5) * 1.2,
+    });
+  }
+  if (pending.elapsedTicks % effects.chargeSoundIntervalTicks === 0) {
+    const pitch =
+      effects.chargePitchFrom +
+      (effects.chargePitchTo - effects.chargePitchFrom) * progress;
+    try {
+      player.playSound(effects.chargeSoundId, { pitch });
+    } catch {}
+  }
+}
+
+/** 切り替わった瞬間の演出（粒子がはじける） */
+function renderSwitch(player: Player, field: AntiGravityField): void {
+  const { effects } = antiGravityHookshotConfig;
+  for (let i = 0; i < effects.switchBurstCount; i++) {
+    const dir = Vector3Utils.normalize({
+      x: Math.random() - 0.5,
+      y: Math.random() - 0.5,
+      z: Math.random() - 0.5,
+    });
+    spawnParticleSafe(
+      player,
+      Vector3Utils.add(
+        field.center,
+        Vector3Utils.scale(dir, 0.8 + Math.random()),
+      ),
+    );
+  }
+  try {
+    player.playSound(effects.switchSoundId);
+  } catch {}
+}
+
+/** 重力場の中心マーカーと、胸位置から今の重力の向きへ並べる点 */
+function renderActive(
+  player: Player,
+  field: AntiGravityField,
+  gravityDir: Vector3,
+): void {
+  const { effects } = antiGravityHookshotConfig;
+  spawnParticleSafe(player, field.center);
+  const chest = getChestLocation(player);
+  for (let i = 0; i < effects.indicatorDotCount; i++) {
+    const offset =
+      effects.indicatorStartOffset + effects.indicatorDotSpacing * i;
+    spawnParticleSafe(
+      player,
+      Vector3Utils.add(chest, Vector3Utils.scale(gravityDir, offset)),
+    );
+  }
 }
 
 /**
- * W を刺したブロックが消えた（空気・液体になった）場合に解除します。
- * チャンク未ロード等でブロックを取得できない場合は接続を維持します。
+ * 重力場の中にいるプレイヤーへ、重力場とバニラ重力を混ぜた重力を適用します。
+ * - 空中: 目標速度との差をインパルスで与える
+ * - 地上: 地面の摩擦をバニラのまま残すため、バニラ重力との差分だけを加える
  */
-export function shouldAntiGravityDetach(
+function applyFieldGravity(
   player: Player,
-  state: AntiGravityHookshotState,
-): { detach: true; options?: UnhookOptions } | { detach: false } {
-  if (!state.normal) return { detach: false };
-  try {
-    const block = player.dimension.getBlock({
-      x: Math.floor(state.anchor.x - state.normal.x * 0.5),
-      y: Math.floor(state.anchor.y - state.normal.y * 0.5),
-      z: Math.floor(state.anchor.z - state.normal.z * 0.5),
-    });
-    if (block && (block.isAir || block.isLiquid)) {
-      return { detach: true };
-    }
-  } catch {}
-  return { detach: false };
+  field: AntiGravityField,
+  strength: number,
+): void {
+  const config = antiGravityHookshotConfig.field;
+  let impulse: Vector3;
+  if (player.isOnGround) {
+    impulse = Vector3Utils.scale(
+      Vector3Utils.subtract(field.gravityDir, VANILLA_GRAVITY_DIR),
+      config.gravityMagnitude * strength,
+    );
+  } else {
+    const gravity = Vector3Utils.scale(
+      blendGravityDir(field.gravityDir, strength),
+      config.gravityMagnitude,
+    );
+    const target = calculateFieldTargetVelocity(
+      player.getVelocity(),
+      gravity,
+      strength,
+      config,
+    );
+    impulse = convertTargetVelocityToImpulse(player, target);
+  }
+  if (impulse.x !== 0 || impulse.y !== 0 || impulse.z !== 0) {
+    try {
+      player.applyImpulse(impulse);
+    } catch {}
+  }
 }
 
-export function formatAntiGravityHudText(
-  player: Player,
-  state: AntiGravityHookshotState,
-  distance: number,
-): string {
-  const base = `${distance.toFixed(1)}m / ${state.currentLength.toFixed(1)}m`;
-  if (!getGenerator(player)) return base;
-  const label = getGravityDirectionLabel(getAntiGravityDir(player, state));
-  return `${base} | 重力: ${label}`;
+/**
+ * プレイヤーごとの反重力の毎Tick処理（ラグ → 切り替え → 重力場の適用・消滅）。
+ */
+function processPlayer(player: Player): void {
+  const state = getState(player);
+  if (!state) return;
+  const { field, effects } = antiGravityHookshotConfig;
+
+  // ラグ中: 今の重力場を維持したまま、時間が来たら切り替える
+  const pending = state.pending;
+  if (pending) {
+    if (
+      player.dimension.id !== pending.dimensionId ||
+      isAnchorBlockGone(player, pending)
+    ) {
+      state.pending = undefined;
+    } else {
+      pending.elapsedTicks += 1;
+      renderPending(player, pending);
+      if (pending.elapsedTicks >= field.lagTicks) {
+        const next: AntiGravityField = {
+          dimensionId: pending.dimensionId,
+          center: pending.center,
+          blockLocation: pending.blockLocation,
+          gravityDir: pending.gravityDir,
+        };
+        state.active = next;
+        state.pending = undefined;
+        state.renderTicks = 0;
+        renderSwitch(player, next);
+      }
+    }
+  }
+
+  const active = state.active;
+  if (active) {
+    const strength = getFieldStrength(player, active);
+    if (strength <= 0 || isAnchorBlockGone(player, active)) {
+      state.active = undefined;
+    } else {
+      // 別のフックショットに接続している間は、その物理と重ならないよう重力場を適用しない
+      if (HookshotSystem.getActiveState(player) === null) {
+        applyFieldGravity(player, active, strength);
+      }
+      state.renderTicks += 1;
+      if (state.renderTicks >= effects.fieldRenderIntervalTicks) {
+        state.renderTicks = 0;
+        renderActive(
+          player,
+          active,
+          getDominantAxis(
+            blendGravityDir(active.gravityDir, strength),
+            VANILLA_GRAVITY_DIR,
+          ),
+        );
+      }
+    }
+  }
+
+  if (!state.active && !state.pending) {
+    clearState(player);
+    return;
+  }
+  setState(player, state);
+}
+
+let isTrackingInitialized = false;
+
+/**
+ * 反重力の重力場の監視ループを初期化します。
+ */
+export function initAntiGravityFieldTracking(): void {
+  if (isTrackingInitialized) return;
+  isTrackingInitialized = true;
+
+  system.runInterval(() => {
+    for (const player of world.getAllPlayers()) {
+      if (!player.isValid) continue;
+      processPlayer(player);
+    }
+  });
+
+  world.afterEvents.entityDie.subscribe((event) => {
+    const entity = event.deadEntity;
+    if (entity instanceof Player) clearState(entity);
+  });
 }
