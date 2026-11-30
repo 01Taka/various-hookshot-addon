@@ -2,7 +2,7 @@
 
 > **旧仕様**。現在の実装は [cyclone-hookshot-v3-spec.md](cyclone-hookshot-v3-spec.md)（刺した瞬間に決まる角運動量・速度の閾値による結末の分岐）。
 
-> [orbit-hookshot-spec.md](orbit-hookshot-spec.md)（公転）と [cyclone-hookshot-spec.md](cyclone-hookshot-spec.md)（台風）を統合した次期仕様。
+> [orbit-hookshot-spec.md](../orbit/orbit-hookshot-spec.md)（公転）と [cyclone-hookshot-spec.md](cyclone-hookshot-spec.md)（台風）を統合した次期仕様。
 > 入りはオービットのように**刺した位置で傾いた渦**を作り、出口はサイクロンのように**接線方向（スリング）か法線方向（大砲）**を選んで飛ぶ。
 
 ## 1. コンセプト
