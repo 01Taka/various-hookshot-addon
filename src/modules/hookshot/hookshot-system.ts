@@ -69,6 +69,28 @@ export class HookshotSystem {
     this.useBlockers.push(predicate);
   }
 
+  /** プレイヤー死亡時に呼ばれる後片付け処理（解除後も動き続ける状態の破棄用） */
+  private static deathCleanups: Array<(player: Player) => void> = [];
+
+  /**
+   * プレイヤー死亡時の後片付け処理を登録します。
+   * フックの状態は死亡時の unhook（onDetach）で片付くため、ここには解除後も残る状態
+   * （発射後の効果・空中連続使用カウントなど）の破棄を登録します。
+   * アクティブなフックの有無にかかわらず、死亡時の unhook の後に呼ばれます。
+   */
+  public static registerDeathCleanup(cleanup: (player: Player) => void): void {
+    this.deathCleanups.push(cleanup);
+  }
+
+  private static handlePlayerDeath(player: Player): void {
+    this.unhook(player, { reason: "death" });
+    for (const cleanup of this.deathCleanups) {
+      try {
+        cleanup(player);
+      } catch {}
+    }
+  }
+
   private static readonly context: HookshotContext = {
     playSound: (player, soundId, pitch) =>
       this.playSoundSafe(player, soundId, pitch),
@@ -1211,6 +1233,7 @@ export class HookshotSystem {
       const state = this.getActiveState(player);
       return state !== null && this.isStateAnchored(state);
     });
+    this.registerDeathCleanup((player) => InertiaFlightSystem.stop(player));
 
     world.afterEvents.itemUse.subscribe((event) => {
       this.handleUse(event.source, event.itemStack?.typeId);
@@ -1224,7 +1247,7 @@ export class HookshotSystem {
       (event) => {
         const entity = event.deadEntity;
         if (entity instanceof Player) {
-          this.unhook(entity, { reason: "death" });
+          this.handlePlayerDeath(entity);
         }
       },
       { entityTypes: ["minecraft:player"] },

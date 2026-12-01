@@ -16,7 +16,7 @@ import {
   CYCLONE_POST_RELEASE_KEY,
   cycloneHookshotConfig,
 } from "./config";
-import { processCycloneFallBrake } from "./fall-brake";
+import { clearCycloneFallBrake, processCycloneFallBrake } from "./fall-brake";
 import { initFallBrakeDebug } from "./fall-brake-debug";
 import { evaluateCycloneFrame, stepCycloneLaunch } from "./math";
 import {
@@ -124,6 +124,12 @@ export function initCycloneHookshotTracking(): void {
   HookshotSystem.registerUseBlocker(
     (player) => getLaunch(player)?.phase === 1,
   );
+  // 発射後の効果・風の余韻・受け止めサイクロンは解除後も残るため、死亡時に破棄する
+  HookshotSystem.registerDeathCleanup((player) => {
+    PlayerStateManager.delete(player.id, CYCLONE_LAUNCH_KEY);
+    PlayerStateManager.delete(player.id, CYCLONE_POST_RELEASE_KEY);
+    clearCycloneFallBrake(player);
+  });
 
   system.runInterval(() => {
     for (const player of world.getAllPlayers()) {

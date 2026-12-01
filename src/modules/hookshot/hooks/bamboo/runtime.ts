@@ -2,6 +2,7 @@ import { Vector3Utils } from "@minecraft/math";
 import { Player, system, world } from "@minecraft/server";
 import { PlayerStateManager } from "../../../../lib/addon-utils";
 import { EPSILON } from "../../constants";
+import { HookshotSystem } from "../../hookshot-system";
 import { BAMBOO_AIR_CHAIN_KEY, bambooHookshotConfig } from "./config";
 import { BambooAirChainState, BambooHookshotState } from "./type";
 
@@ -20,6 +21,11 @@ let isTrackingInitialized = false;
 export function initBambooHookshotTracking(): void {
   if (isTrackingInitialized) return;
   isTrackingInitialized = true;
+
+  HookshotSystem.registerDeathCleanup((player) => {
+    bambooTautStates.delete(player.id);
+    PlayerStateManager.delete(player.id, BAMBOO_AIR_CHAIN_KEY);
+  });
 
   system.runInterval(() => {
     for (const player of world.getAllPlayers()) {

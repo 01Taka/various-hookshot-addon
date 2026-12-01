@@ -3,6 +3,7 @@ import { Player, system, world } from "@minecraft/server";
 import { PlayerStateManager } from "../../../../lib/addon-utils";
 import { HookRenderManager } from "../../../render";
 import { EPSILON } from "../../constants";
+import { HookshotSystem } from "../../hookshot-system";
 import { HookshotContext, ReelMode, UnhookOptions } from "../../types";
 import {
   ELASTIC_AIR_CHAIN_KEY,
@@ -19,6 +20,10 @@ let isElasticTrackingInitialized = false;
 export function initElasticHookshotTracking(): void {
   if (isElasticTrackingInitialized) return;
   isElasticTrackingInitialized = true;
+
+  HookshotSystem.registerDeathCleanup((player) => {
+    PlayerStateManager.delete(player.id, ELASTIC_AIR_CHAIN_KEY);
+  });
 
   system.runInterval(() => {
     for (const player of world.getAllPlayers()) {

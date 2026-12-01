@@ -27,6 +27,11 @@ function getFallBrake(player: Player): CycloneFallBrakeState | null {
   );
 }
 
+/** 受け止めサイクロンを破棄します（死亡時の後片付け用） */
+export function clearCycloneFallBrake(player: Player): void {
+  PlayerStateManager.delete(player.id, CYCLONE_FALL_BRAKE_KEY);
+}
+
 /** 刺した瞬間の下向き速度が、立ち上げずに強制解除する速さを超えているか */
 export function isFallingTooFastToCatch(velocity: Vector3): boolean {
   return velocity.y < -cycloneHookshotConfig.fallBrake.fallCatchSpeed;
