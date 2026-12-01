@@ -1,6 +1,6 @@
 import { Player } from "@minecraft/server";
 import { PlayerStateManager } from "../../../lib/addon-utils";
-import { AirProbingState, HookshotState, RetractState } from "../types";
+import { AirProbingState, HookshotState } from "../types";
 
 /** アクティブなフックの状態を保存する PlayerStateManager のキー */
 export const ACTIVE_HOOK_KEY = "hookshotActiveState";
@@ -30,10 +30,6 @@ export function isStateAnchored(state: HookshotState): boolean {
   return "isAnchored" in state
     ? (state as AirProbingState).isAnchored !== false
     : true;
-}
-
-export function isStateRetracting(state: HookshotState): boolean {
-  return "isRetracting" in state && !!(state as RetractState).isRetracting;
 }
 
 export function isStateAutoExtending(state: HookshotState): boolean {

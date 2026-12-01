@@ -149,21 +149,22 @@ export interface AirProbingState {
 }
 
 /**
- * 格納（縮める）アニメーション・クールダウン機能を持つフックショットの状態
+ * 格納アニメーション（余韻エフェクト "core.retract"）の data。
+ * アクティブなフックの状態とは別に持つ（格納中はアクティブなフックがない）。
  */
-export interface RetractState {
-  /** 格納（縮める）アニメーション・クールダウン中かどうか */
-  isRetracting?: boolean;
+export interface RetractEffectData {
+  /** 格納しているフックショットのID（定義の格納設定・ワイヤーの見た目を引く） */
+  hookshotId: HookshotId;
   /** 格納時に維持する方向ベクトル（単位ベクトル） */
-  retractDirection?: Vector3;
+  direction: Vector3;
   /** 格納中の現在の長さ (blocks) */
-  retractLength?: number;
+  length: number;
   /** stepCount 指定時に格納開始時点で確定した1ステップの長さ (blocks) */
-  retractStepLength?: number;
+  stepLength?: number;
   /** 格納のステップ実行／効果音再生の直近Tick */
-  lastRetractTick?: number;
+  lastTick: number;
   /** 格納開始時点の太さ・密度スコア (0.0〜1.0, 格納中に太さが変化しないように保持) */
-  retractThicknessScore?: number;
+  thicknessScore?: number;
 }
 
 /**

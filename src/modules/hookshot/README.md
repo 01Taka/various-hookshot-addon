@@ -19,7 +19,7 @@ src/modules/hookshot/
 │   ├── raycast-grace.ts    # 発射時のレイキャスト猶予
 │   ├── air-probing.ts      # 構え（未着弾・自動伸長）
 │   ├── reel.ts             # 巻き取り（入力・連続式・ステップ式・長さの適用）
-│   ├── retract.ts          # 格納アニメーション・長さを時間で進める共通処理
+│   ├── retract.ts          # 格納アニメーション（余韻エフェクト core.retract）・長さを時間で進める共通処理
 │   └── durability.ts       # 耐久値の消費・持ち替えの判定
 ├── math/                   # 共通の物理・ステアリング計算ユーティリティ
 │   ├── physics-utils.ts    # 空気抵抗・予測物理・ベクトル分解・インパルス変換
@@ -79,7 +79,7 @@ src/modules/hookshot/
 
 - 解除に伴うアクションは `reason` で絞り込みます。手動解除と同じ扱いにする理由（`manual` / `burstCharge`）は `HookshotSystem.isManualRelease(reason)` で判定します（例: cyclone の風の余韻と elastic の解除時射出はこれが true のときだけ発動）。
 - 後片付けは必ず `onDetach` に書きます。`onBeforeDetach` に書くと死亡時に実行されません。
-- 死亡時はコアが次を保証するため、フック側で `death` を判定する必要はありません: 解除拒否の無視、`onBeforeDetach`・効果音・耐久値消費・格納アニメーションの省略。格納中に死亡した場合は状態をそのまま破棄します。
+- 死亡時はコアが次を保証するため、フック側で `death` を判定する必要はありません: 解除拒否の無視、`onBeforeDetach`・効果音・耐久値消費・格納アニメーションの省略。格納中に死亡した場合は、格納アニメーションの余韻エフェクトが `reason: "death"` で終わります。
 
 ### アンカーブロックの破壊による解除
 
@@ -100,6 +100,8 @@ src/modules/hookshot/
 - `onDuplicate`: 同じ種類をもう一度開始したとき、`"replace"`（デフォルト。古い方は `reason: "replaced"`）か `"keep"`（新しい方を無視）。
 - `blocksUse` はコアの使用処理で、`suppressesInertia` はコアが1つだけ登録した慣性飛行の抑制で反映されます。
 - 毎Tickの処理順: 空中使用記録 → アクティブなフック → 余韻エフェクト（開始した順に、終了条件の判定 → `onTick` → `render`）。
+
+格納アニメーション（bamboo・bone・rod・spring の `retract`）も余韻エフェクト `core.retract` です。解除時にアクティブなフックの状態は消え、格納はアクティブなフックとは別に進みます。格納中は撃てず（`blocksUse`）、ディメンション移動・死亡で終わります。格納中かどうかは `HookshotSystem.isRetracting(player)` で判定します。
 
 ### 空中使用記録
 

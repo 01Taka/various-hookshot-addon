@@ -36,6 +36,11 @@ export class HookshotHudSystem {
   private static updatePlayerHud(player: Player): void {
     const state = HookshotSystem.getActiveState(player);
     if (!state) {
+      // 格納アニメーション中は表示しない
+      if (HookshotSystem.isRetracting(player)) {
+        this.clearDistanceUiIfActive(player);
+        return;
+      }
       const pending = HookshotSystem.getPendingRaycast(player);
       if (pending) {
         this.updatePendingRaycastUi(player, pending);
@@ -45,10 +50,7 @@ export class HookshotHudSystem {
       return;
     }
 
-    if (
-      player.dimension.id !== state.anchor.dimensionId ||
-      HookshotSystem.isStateRetracting(state)
-    ) {
+    if (player.dimension.id !== state.anchor.dimensionId) {
       this.clearDistanceUiIfActive(player);
       return;
     }

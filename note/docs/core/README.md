@@ -19,7 +19,7 @@
 | 04 | [空中使用記録](04-air-use-record.md) | 02 | ほぼなし | 中 | 実装済み（ゲーム内確認待ち） |
 | 05 | [余韻エフェクトのコア](05-after-effect-core.md) | 03（推奨） | なし | 中 | 実装済み（ゲーム内確認待ち） |
 | 06 | [cyclone の余韻エフェクト化](06-cyclone-after-effects.md) | 05 | なし | 中 | 実装済み（ゲーム内確認待ち） |
-| 07 | [格納アニメーションの余韻エフェクト化](07-retract-after-effect.md) | 05 | なし | 中〜大 | 未着手 |
+| 07 | [格納アニメーションの余韻エフェクト化](07-retract-after-effect.md) | 05 | なし | 中〜大 | 実装済み（ゲーム内確認待ち） |
 | 08 | [撃ち方と HUD の距離表示の共通化](08-shot-targeting-and-hud.md) | 03（推奨） | あり（HUD のずれが直る） | 中 | 未着手 |
 | 09 | [クールダウンの共通化](09-shared-cooldown.md) | なし | なし | 小 | 未着手 |
 | 10 | [elastic のチャージ＆リリース入力をフック側へ](10-elastic-charge-release-input.md) | 01 | なし | 小〜中 | 未着手 |

@@ -8,15 +8,13 @@ import {
 import {
   AirProbingState,
   HookshotDefinition,
+  HookshotId,
   HookshotState,
   RetractConfig,
-  RetractState,
+  RetractEffectData,
 } from "../types";
-import {
-  deleteActiveState,
-  playSoundSafe,
-  saveActiveState,
-} from "./active-state";
+import { playSoundSafe } from "./active-state";
+import { registerAfterEffect, startAfterEffect } from "./after-effect";
 
 /**
  * continuous / step 設定に基づいて長さを1Tick分進め（または縮め）、必要な効果音を再生します。
@@ -84,9 +82,36 @@ export function resolveRetractConfig(
     : retract;
 }
 
+/** 格納アニメーションの余韻エフェクトID */
+export const RETRACT_EFFECT_ID = "core.retract";
+
 /**
- * 解除時の格納（縮める）アニメーション状態へ移行します。
- * 格納するほどの長さがなければ false を返します。
+ * 格納アニメーションを余韻エフェクトとして登録します。
+ * 格納中はフックショットを撃てない。ディメンション移動・死亡で終わる。
+ */
+export function registerRetractEffect(
+  getDefinition: (id: HookshotId) => HookshotDefinition | undefined,
+): void {
+  registerAfterEffect<RetractEffectData>({
+    id: RETRACT_EFFECT_ID,
+    hookshotId: "core",
+    onTick: (player, data) => {
+      const def = getDefinition(data.hookshotId);
+      return !!def && updateRetract(player, data, def);
+    },
+    render: (player, data) => {
+      const def = getDefinition(data.hookshotId);
+      if (def) renderRetract(player, data, def);
+    },
+    endOn: { dimension: true },
+    blocksUse: () => true,
+    onDuplicate: "replace",
+  });
+}
+
+/**
+ * 解除時の格納（縮める）アニメーションを開始します。
+ * 格納するほどの長さがなければ開始せず false を返します。
  */
 export function startRetract(
   player: Player,
@@ -95,28 +120,27 @@ export function startRetract(
   wireStyle?: WireStyle,
 ): boolean {
   const probingState = state as HookshotState & AirProbingState;
-  let retractDirection: Vector3;
-  let retractLength: number;
+  let direction: Vector3;
+  let length: number;
   let initialRenderDist: number;
 
   if (probingState.isAnchored !== false) {
     const toAnchor = Vector3Utils.subtract(state.anchor, player.location);
     const dist = Vector3Utils.magnitude(toAnchor);
     if (dist <= RETRACT_START_MIN_DISTANCE) return false;
-    retractDirection = Vector3Utils.scale(toAnchor, 1 / dist);
-    retractLength = dist;
+    direction = Vector3Utils.scale(toAnchor, 1 / dist);
+    length = dist;
     initialRenderDist = Vector3Utils.magnitude(
       Vector3Utils.subtract(state.anchor, LineRenderer.getHandPosition(player)),
     );
   } else {
-    retractLength = state.currentLength;
-    if (retractLength <= RETRACT_START_MIN_DISTANCE) return false;
-    retractDirection =
-      probingState.probingDirection ?? player.getViewDirection();
-    initialRenderDist = retractLength;
+    length = state.currentLength;
+    if (length <= RETRACT_START_MIN_DISTANCE) return false;
+    direction = probingState.probingDirection ?? player.getViewDirection();
+    initialRenderDist = length;
   }
 
-  const retractThicknessScore =
+  const thicknessScore =
     wireStyle && (wireStyle.ratioSpacing || wireStyle.ringRadiusScaling)
       ? LineRenderer.calculateThicknessScore(
           wireStyle,
@@ -125,82 +149,70 @@ export function startRetract(
         )
       : undefined;
 
-  const retractState: HookshotState & AirProbingState & RetractState = {
-    ...state,
-    isAnchored: false,
-    isAutoExtending: false,
-    isReelingIn: false,
-    isRetracting: true,
-    retractDirection,
-    retractLength,
-    retractStepLength:
+  return startAfterEffect<RetractEffectData>(player, RETRACT_EFFECT_ID, {
+    hookshotId: state.hookshotId,
+    direction,
+    length,
+    stepLength:
       retract.mode === "step" && retract.stepCount
-        ? retractLength / retract.stepCount
+        ? length / retract.stepCount
         : undefined,
-    retractThicknessScore,
-    lastRetractTick:
+    thicknessScore,
+    lastTick:
       retract.mode === "step"
         ? system.currentTick - retract.intervalTicks
         : system.currentTick,
-  };
-
-  saveActiveState(player, retractState);
-  return true;
+  });
 }
 
 /**
- * 格納中（縮めるアニメーション）の毎Tick更新と描画を行います。
+ * 格納中（縮めるアニメーション）の毎Tick更新。縮めきったら false を返します。
  */
-export function updateRetractingState(
+function updateRetract(
   player: Player,
-  state: HookshotState,
+  data: RetractEffectData,
   def: HookshotDefinition,
-): void {
+): boolean {
   const retract = def.retract;
-  if (!retract) {
-    deleteActiveState(player);
-    return;
-  }
-
-  const retractState = state as HookshotState & RetractState;
-  const dir = retractState.retractDirection;
-  if (!dir) {
-    deleteActiveState(player);
-    return;
-  }
+  if (!retract) return false;
 
   const effectiveRetract: RetractConfig =
-    retract.mode === "step" && retractState.retractStepLength !== undefined
-      ? { ...retract, stepLength: retractState.retractStepLength }
+    retract.mode === "step" && data.stepLength !== undefined
+      ? { ...retract, stepLength: data.stepLength }
       : retract;
-  const { nextLength: currentLength, nextLastTick } = advanceTimedLength(
+  const { nextLength, nextLastTick } = advanceTimedLength(
     player,
-    retractState.retractLength ?? 0,
+    data.length,
     0,
     -1,
-    retractState.lastRetractTick,
+    data.lastTick,
     effectiveRetract,
   );
-  retractState.lastRetractTick = nextLastTick;
+  data.lastTick = nextLastTick;
 
-  if (currentLength <= RETRACT_END_MIN_DISTANCE) {
-    deleteActiveState(player);
-    return;
-  }
+  if (nextLength <= RETRACT_END_MIN_DISTANCE) return false;
+  data.length = nextLength;
+  return true;
+}
 
-  retractState.retractLength = currentLength;
-  saveActiveState(player, retractState);
-
+function renderRetract(
+  player: Player,
+  data: RetractEffectData,
+  def: HookshotDefinition,
+): void {
   const head = player.getHeadLocation();
-  const tip = Vector3Utils.add(head, Vector3Utils.scale(dir, currentLength));
+  const tip = Vector3Utils.add(
+    head,
+    Vector3Utils.scale(data.direction, data.length),
+  );
   HookRenderManager.renderHookshot(
     player,
     tip,
-    state.hookshotId,
+    data.hookshotId,
     def.wireStyle,
     undefined,
     undefined,
     undefined,
-    retractState.retractThicknessScore,
+    data.thicknessScore,
   );
 }

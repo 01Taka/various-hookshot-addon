@@ -6,7 +6,6 @@ import {
   BaseHookshotState,
   ReelCapable,
   RetractCapable,
-  RetractState,
   StepReelState,
 } from "../../types";
 
@@ -66,7 +65,6 @@ export interface BambooTautSoundConfig {
 export interface BambooHookshotState
   extends BaseHookshotState<typeof BAMBOO_HOOKSHOT_ID>,
     AirProbingState,
-    RetractState,
     StepReelState {
   /** ピン張り効果音の状態（着弾時に初期化する） */
   taut?: BambooTautState;

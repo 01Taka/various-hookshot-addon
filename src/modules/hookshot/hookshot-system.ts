@@ -25,7 +25,6 @@ import {
   deleteActiveState,
   getActiveState,
   isStateAnchored,
-  isStateRetracting,
   playSoundSafe,
   saveActiveState,
 } from "./system/active-state";
@@ -60,9 +59,10 @@ import {
 } from "./system/raycast-grace";
 import { handleReelInput } from "./system/reel";
 import {
+  registerRetractEffect,
   resolveRetractConfig,
+  RETRACT_EFFECT_ID,
   startRetract,
-  updateRetractingState,
 } from "./system/retract";
 import { applyHitAnchor, attachFromHit, shot } from "./system/shot";
 
@@ -124,8 +124,12 @@ export class HookshotSystem {
     return isStateAnchored(state);
   }
 
-  public static isStateRetracting(state: HookshotState): boolean {
-    return isStateRetracting(state);
+  /**
+   * 格納アニメーション（余韻エフェクト "core.retract"）の最中かどうかを判定します。
+   * 格納中はアクティブなフックがありません。
+   */
+  public static isRetracting(player: Player): boolean {
+    return getAfterEffect(player, RETRACT_EFFECT_ID) !== null;
   }
 
   /**
@@ -265,8 +269,6 @@ export class HookshotSystem {
       this.releaseOnDeath(player, state);
       return;
     }
-    if (isStateRetracting(state)) return;
-
     const def = this.definitionsById.get(state.hookshotId);
     const resolvedOptions = { ...options, reason };
 
@@ -289,17 +291,14 @@ export class HookshotSystem {
       }
     }
 
-    if (
-      def?.retract &&
-      player.dimension.id === state.anchor.dimensionId &&
+    // 格納アニメーションは余韻エフェクトとして続け、アクティブなフックの状態は消す
+    if (def?.retract && player.dimension.id === state.anchor.dimensionId) {
       startRetract(
         player,
         state,
         resolveRetractConfig(state, def),
         def.wireStyle,
-      )
-    ) {
-      return;
+      );
     }
 
     deleteActiveState(player);
@@ -308,15 +307,14 @@ export class HookshotSystem {
   /**
    * 死亡時の強制解除。各フックの判定には頼らず、コア側で次を保証します:
    * 解除拒否は無視し、onBeforeDetach・効果音・耐久値消費・格納アニメーションは行わず、
-   * クリーンアップ（onDetach）のみ実行して状態を破棄します。格納中の状態はそのまま破棄します。
+   * クリーンアップ（onDetach）のみ実行して状態を破棄します。
+   * 格納中の格納アニメーションは、余韻エフェクトとしてコアが reason: "death" で終了させます。
    */
   private static releaseOnDeath(player: Player, state: HookshotState): void {
-    if (!isStateRetracting(state)) {
-      const def = this.definitionsById.get(state.hookshotId);
-      try {
-        def?.onDetach?.(player, state, this.context, "death");
-      } catch {}
-    }
+    const def = this.definitionsById.get(state.hookshotId);
+    try {
+      def?.onDetach?.(player, state, this.context, "death");
+    } catch {}
 
     deleteActiveState(player);
   }
@@ -343,9 +341,6 @@ export class HookshotSystem {
     const currentState = getActiveState(player);
 
     if (currentState) {
-      if (isStateRetracting(currentState)) {
-        return;
-      }
       if (currentState.hookshotId === def.id) {
         if (def.onToggleWhileActive?.(player, currentState, this.context)) {
           return;
@@ -354,10 +349,8 @@ export class HookshotSystem {
         return;
       } else {
         this.unhook(player, { reason: "switchHook" });
-        const nextState = getActiveState(player);
-        if (nextState && isStateRetracting(nextState)) {
-          return;
-        }
+        // 解除で格納アニメーションなどが始まり、使用が止められていれば撃たない
+        if (isUseBlockedByAfterEffects(player)) return;
         this.shot(player, def);
         return;
       }
@@ -403,6 +396,7 @@ export class HookshotSystem {
       isInertiaSuppressedByAfterEffects(player),
     );
     this.registerDeathCleanup((player) => InertiaFlightSystem.stop(player));
+    registerRetractEffect((id) => this.definitionsById.get(id));
 
     world.afterEvents.itemUse.subscribe((event) => {
       this.handleUse(event.source, event.itemStack?.typeId);
@@ -455,11 +449,6 @@ export class HookshotSystem {
     const def = this.definitionsById.get(state.hookshotId);
     if (!def) return;
 
-    if (isStateRetracting(state)) {
-      updateRetractingState(player, state, def);
-      return;
-    }
-
     // customShot で独自に着弾するフックは、初めて着弾状態になったTickに空中使用記録へ追加する
     if (!state.airUseRecorded && isStateAnchored(state)) {
       recordAirAttach(player, state.hookshotId);
@@ -469,12 +458,8 @@ export class HookshotSystem {
 
     if (hasSwitchedItem(player, def.itemTypeId, state.slotIndex)) {
       this.unhook(player, { reason: "switchItem" });
-      // 解除後の新しい状態で判定する（格納を始めた場合、手元の state は古いまま）。
       // onBeforeDetach で拒否された場合だけ、通常どおり更新を続ける
-      const next = getActiveState(player);
-      if (!next || isStateRetracting(next)) {
-        return;
-      }
+      if (!getActiveState(player)) return;
     }
 
     const wasReelingIn = !!state.isReelingIn;
@@ -504,8 +489,7 @@ export class HookshotSystem {
       if (def.detachOnAnchorBroken && !isAnchorSupported(player, state.anchor)) {
         this.unhook(player, { reason: "anchorBroken" });
         // onBeforeDetach で拒否された場合は通常どおり更新を続け、次Tickで再判定する
-        const next = getActiveState(player);
-        if (!next || isStateRetracting(next)) return;
+        if (!getActiveState(player)) return;
       }
 
       if (def.shouldDetach) {
