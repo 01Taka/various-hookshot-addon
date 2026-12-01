@@ -93,6 +93,8 @@ export const cycloneHookshotConfig: Omit<
   },
   fallBrake: {
     fallCatchSpeed: 1.0,
+    // どこに撃っても、アンカーから高さ 50 までの間だけ減速する（以前の仕様で真下に撃った時と同じ）
+    height: 50,
     // 止めるのに必要な距離（底+15 より上）: 2.0 b/t で約 7、3.0 b/t で約 15、終端速度（約 3.9 b/t）で約 25.5 ブロック
     decelPerTick: 0.3,
     // 底から 15 ブロック以下は 1 ブロックごとに 0 まで弱める（低い所で止まって無傷、を防ぐ）

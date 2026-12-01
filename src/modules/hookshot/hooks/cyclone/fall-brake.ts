@@ -150,7 +150,8 @@ function processCycloneFallBrake(
 
   const vel = player.getVelocity();
   const h = player.location.y - st.origin.y;
-  const inside = h >= 0;
+  // 水平方向の距離は見ず、高さだけで判定する（以前の仕様で真下に刺した時と同じ）
+  const inside = h >= 0 && h <= fallBrake.height;
 
   if (inside && !st.inside) {
     try {
@@ -189,23 +190,29 @@ function processCycloneFallBrake(
   return true;
 }
 
-/** 漏斗: 底はアンカー、上端はプレイヤーの足元（中心も足元に付いてくる）。底より下にいる間は描かない */
+/**
+ * 漏斗: 中心軸はアンカーを通る垂直線。上端はプレイヤーの高さ（height より上にいる間は height で待つ）で、
+ * 半径はアンカーからの水平距離（通常使用と同じくプレイヤーが縁に乗る。真下に撃った場合はすぼめた半径）。
+ * 底より下にいる間は描かない。
+ */
 function renderCycloneFallBrake(
   player: Player,
   st: CycloneFallBrakeState,
 ): void {
   const { fallBrake } = cycloneHookshotConfig;
+  const loc = player.location;
+  const horizontalDist = Math.hypot(loc.x - st.origin.x, loc.z - st.origin.z);
   renderFallBrakeFunnel(
     player.dimension,
     st.origin,
-    player.location,
-    fallBrake.funnelTopRadius,
+    Math.min(loc.y - st.origin.y, fallBrake.height),
+    Math.max(fallBrake.funnelTopRadius, horizontalDist),
     fallBrake.funnelBottomRadius,
   );
 }
 
 /**
- * アンカーがプレイヤーと同じか高い場合: 減速はせず、アンカーから上へすぼめた漏斗を fizzleTicks だけ出し、
+ * アンカーがプレイヤーと同じか高い場合: 減速はせず、アンカーから真上へすぼめた漏斗を fizzleTicks だけ出し、
  * その間に高さと半径を 0 まで縮めて消す。
  */
 function renderCycloneFallBrakeFizzle(
@@ -220,11 +227,7 @@ function renderCycloneFallBrakeFizzle(
   renderFallBrakeFunnel(
     player.dimension,
     st.origin,
-    {
-      x: st.origin.x,
-      y: st.origin.y + fallBrake.fizzleHeight * k,
-      z: st.origin.z,
-    },
+    fallBrake.fizzleHeight * k,
     fallBrake.funnelTopRadius * k,
     fallBrake.funnelBottomRadius * k,
   );
@@ -232,19 +235,19 @@ function renderCycloneFallBrakeFizzle(
 
 /**
  * 受け止めサイクロンの漏斗を、通常時と同じ螺旋とリングで描きます。
- * 底（base）から上端（top）まで、中心を高さに比例してずらしながら、半径を bottomRadius から topRadius へ広げる。
- * 巻き数は高さに比例させ、1tick に回る量は通常時の漏斗と同じにする。
+ * 中心軸は base を通る垂直線。底（base）から高さ height の上端まで、半径を bottomRadius から topRadius へ広げる。
+ * 1周で上がる高さは funnelBlocksPerTurn と上端の半径の大きい方（細い漏斗は高さに比例して多く巻き、
+ * 広い漏斗は通常時と同じくらいの巻き数にする）。1tick に回る量は通常時の漏斗と同じにする。
  */
 function renderFallBrakeFunnel(
   dim: Dimension,
   base: Vector3,
-  top: Vector3,
+  height: number,
   topRadius: number,
   bottomRadius: number,
 ): void {
   const { fallBrake, cycloneRender } = cycloneHookshotConfig;
-  const height = top.y - base.y;
-  if (height <= 0) return;
+  if (height <= 0 || topRadius <= 0) return;
 
   const vars = new MolangVariableMap();
   vars.setFloat("variable.color_r", fallBrake.color.r);
@@ -254,14 +257,21 @@ function renderFallBrakeFunnel(
 
   const turns = Math.max(
     cycloneRender.spiralTurns,
-    height / fallBrake.funnelBlocksPerTurn,
+    height / Math.max(fallBrake.funnelBlocksPerTurn, topRadius),
+  );
+  // 1周あたりの点数: 通常時と同じく円周に比例させる（下限 funnelPointsPerTurn、上限 maxPointsPerTurn）
+  const pointsPerTurn = Math.round(
+    Math.max(
+      fallBrake.funnelPointsPerTurn,
+      Math.min(
+        cycloneRender.maxPointsPerTurn,
+        2 * Math.PI * topRadius * cycloneRender.pointsPerBlock,
+      ),
+    ),
   );
   const totalPoints = Math.max(
     1,
-    Math.min(
-      fallBrake.funnelMaxPoints,
-      Math.round(turns * fallBrake.funnelPointsPerTurn),
-    ),
+    Math.min(fallBrake.funnelMaxPoints, Math.round(turns * pointsPerTurn)),
   );
   // 通常時の漏斗（全長を funnelFlowSpeed で流れ、spiralTurns 周巻く）と同じ角速度になるよう、巻き数で割る
   const flowTurnsPerTick =
@@ -269,7 +279,7 @@ function renderFallBrakeFunnel(
   const flow = ((system.currentTick * flowTurnsPerTick) / turns) % 1;
 
   for (let i = 0; i < totalPoints; i++) {
-    // s: 0 = 上端（プレイヤーの足元）、1 = 底（アンカー）。時間とともに s が増え、アンカーへ流れていく
+    // s: 0 = 上端（プレイヤーの高さ）、1 = 底（アンカー）。時間とともに s が増え、アンカーへ流れていく
     const s = (i / totalPoints + flow) % 1;
     const radius = topRadius + (bottomRadius - topRadius) * s;
     const phi = s * turns * 2 * Math.PI;
@@ -277,9 +287,9 @@ function renderFallBrakeFunnel(
       dim.spawnParticle(
         cycloneRender.vortexParticleId,
         {
-          x: top.x + (base.x - top.x) * s + Math.cos(phi) * radius,
-          y: top.y + (base.y - top.y) * s,
-          z: top.z + (base.z - top.z) * s + Math.sin(phi) * radius,
+          x: base.x + Math.cos(phi) * radius,
+          y: base.y + height * (1 - s),
+          z: base.z + Math.sin(phi) * radius,
         },
         vars,
       );
@@ -288,15 +298,14 @@ function renderFallBrakeFunnel(
 
   // リング: 上端
   const ringRadius = topRadius * cycloneRender.vortexTopFlare;
-  if (ringRadius <= 0) return;
   const ringPhase = (system.currentTick * 0.35 * 0.5) % (2 * Math.PI);
-  for (let i = 0; i < fallBrake.funnelPointsPerTurn; i++) {
-    const phi = (i / fallBrake.funnelPointsPerTurn) * 2 * Math.PI + ringPhase;
+  for (let i = 0; i < pointsPerTurn; i++) {
+    const phi = (i / pointsPerTurn) * 2 * Math.PI + ringPhase;
     try {
       dim.spawnParticle(cycloneRender.columnTopParticleId, {
-        x: top.x + Math.cos(phi) * ringRadius,
-        y: top.y,
-        z: top.z + Math.sin(phi) * ringRadius,
+        x: base.x + Math.cos(phi) * ringRadius,
+        y: base.y + height,
+        z: base.z + Math.sin(phi) * ringRadius,
       });
     } catch {}
   }
