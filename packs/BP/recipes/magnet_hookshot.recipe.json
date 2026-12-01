@@ -6,27 +6,21 @@
     },
     "tags": ["crafting_table"],
     "pattern": [
-      "RRR",
-      "III",
-      " L "
+      " C ",
+      "CBC",
+      " C "
     ],
     "key": {
-      "R": {
-        "item": "minecraft:redstone"
+      "C": {
+        "item": "minecraft:waxed_copper_chain"
       },
-      "I": {
-        "item": "minecraft:iron_ingot"
-      },
-      "L": {
-        "item": "minecraft:lodestone"
+      "B": {
+        "item": "minecraft:copper_bulb"
       }
     },
     "unlock": [
       {
-        "item": "minecraft:lodestone"
-      },
-      {
-        "item": "minecraft:redstone"
+        "item": "minecraft:copper_bulb"
       }
     ],
     "result": {

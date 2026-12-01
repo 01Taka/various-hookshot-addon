@@ -6,16 +6,25 @@
     },
     "tags": ["crafting_table"],
     "pattern": [
-      "  #",
-      " # ",
-      "#  "
+      " CP",
+      "CC ",
+      "D  "
     ],
     "key": {
-      "#": {
+      "P": {
+        "item": "minecraft:iron_spear"
+      },
+      "C": {
         "item": "minecraft:iron_chain"
+      },
+      "D": {
+        "item": "minecraft:dispenser"
       }
     },
     "unlock": [
+      {
+        "item": "minecraft:iron_spear"
+      },
       {
         "item": "minecraft:iron_chain"
       }

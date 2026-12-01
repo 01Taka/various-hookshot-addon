@@ -24,8 +24,8 @@
       "minecraft:repairable": {
         "repair_items": [
           {
-            "items": ["minecraft:amethyst_shard", "minecraft:redstone"],
-            "repair_amount": 43
+            "items": ["minecraft:amethyst_shard"],
+            "repair_amount": 64
           }
         ]
       },

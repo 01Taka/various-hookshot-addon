@@ -1,5 +1,5 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player } from "@minecraft/server";
+import { Player, system, Vector3 } from "@minecraft/server";
 import {
   getDirectionVector,
   isInputButtonPressed,
@@ -7,33 +7,45 @@ import {
 } from "../../../../lib/addon-utils";
 import { LineRenderer } from "../../../render/line-renderer";
 import { BONE_WIRE_STYLE } from "../../../render/wire-styles";
-import { getDirectionAndDistance } from "../../math/physics-utils";
+import { EPSILON } from "../../constants";
+import { HookshotSystem } from "../../hookshot-system";
 import { HookshotContext } from "../../types";
-import { BONE_MAX_DISTANCE, BONE_MIN_TOTAL_LEN } from "./config";
+import { BONE_CONFIG, BONE_COUNT, BONE_ITEM_ID, BONE_MAX_DISTANCE } from "./config";
 import {
-  BoneInputState,
-  computeBoneJoints,
-  computeUPlaneNormal,
-  getPlayerChestPosition,
-  updateRodStackStage,
-  updateUBendSign,
+  getBonePivot,
+  layOutStraightBones,
+  rotateFreeBones,
+  trySetLockCount,
 } from "./math";
-import { BONE_HOOKSHOT_ID, BoneHookshotState } from "./type";
+import { BONE_HOOKSHOT_ID, BoneHookshotState, BoneLockCount } from "./type";
 
-export function readBoneInput(player: Player): BoneInputState {
-  let jumpPressed = false;
-  let sneakPressed = false;
+function readInput(player: Player): { jump: boolean; sneak: boolean } {
   try {
-    jumpPressed = isInputButtonPressed(player, "Jump") || player.isJumping;
-    sneakPressed = isSneakButtonPressed(player);
+    return {
+      jump: isInputButtonPressed(player, "Jump") || player.isJumping,
+      sneak: isSneakButtonPressed(player),
+    };
   } catch {
-    return { jumpPressed: false, sneakPressed: false };
+    return { jump: false, sneak: false };
   }
-  return { jumpPressed, sneakPressed };
+}
+
+/** アンカー → プレイヤー方向の単位ベクトル（重なっている場合は着弾面法線） */
+function directionFromAnchor(
+  state: BoneHookshotState,
+  playerLocation: Vector3,
+): { dir: Vector3; distance: number } {
+  const diff = Vector3Utils.subtract(playerLocation, state.anchor);
+  const distance = Vector3Utils.magnitude(diff);
+  const dir =
+    distance > EPSILON
+      ? Vector3Utils.scale(diff, 1 / distance)
+      : (state.normal ?? { x: 0, y: 1, z: 0 });
+  return { dir, distance };
 }
 
 /**
- * 即着弾発射処理：ヒット地点までの実距離を全長 (1:2:1 分割) として即座に接続します。
+ * 即着弾発射。骨1本 b = max(d, M)/3 を確定し、次の関節位置までの骨を即座に展開します。
  */
 export function handleBoneCustomShot(
   player: Player,
@@ -46,87 +58,192 @@ export function handleBoneCustomShot(
   });
   if (!hit) return false;
 
-  const anchorPoint = Vector3Utils.add(hit.block.location, hit.faceLocation);
-  const chest = getPlayerChestPosition(player);
-  const { dir: rawDir, distance } = getDirectionAndDistance(chest, anchorPoint);
-  const toAnchor =
-    distance > 0.0001 ? rawDir : Vector3Utils.normalize(player.getViewDirection());
-
-  const totalLength = Math.max(BONE_MIN_TOTAL_LEN, distance);
   const normal = getDirectionVector(hit.face);
-  const velocity = player.getVelocity();
-  const mode = "u" as const;
-  const bendPlaneNormal = computeUPlaneNormal(toAnchor, velocity);
+  const anchor = HookshotSystem.calculateAnchorPosition(
+    player.dimension.id,
+    player.getHeadLocation(),
+    player.getViewDirection(),
+    hit,
+    normal,
+  );
+  const d = Vector3Utils.distance(player.location, anchor);
+  const boneLength = Math.max(d, BONE_CONFIG.minRange) / BONE_COUNT;
+  // ちょうど関節の距離にいる場合は押し出さない（浮動小数の誤差を許容）
+  const deployedBones = Math.min(
+    BONE_COUNT,
+    Math.max(1, Math.ceil(d / boneLength - 1e-3)),
+  );
+  const input = readInput(player);
 
   const state: BoneHookshotState = {
     hookshotId: BONE_HOOKSHOT_ID,
     slotIndex: player.selectedSlotIndex,
-    anchor: {
-      dimensionId: player.dimension.id,
-      x: anchorPoint.x,
-      y: anchorPoint.y,
-      z: anchorPoint.z,
-    },
+    anchor,
     normal,
-    currentLength: totalLength,
-    totalLength,
-    mode,
-    rodStage: 0,
-    bendPlaneNormal,
-    uBendSign: 1,
-    storedEnergy: 0,
-    wasTaut: true,
+    currentLength: boneLength * deployedBones,
+    jumpConsumed: input.jump,
+    sneakConsumed: input.sneak,
+    boneLength,
+    deployedBones,
+    isDeploying: true,
+    lastDeployTick: system.currentTick,
+    lastDistance: d,
+    stuckTicks: 0,
+    lockCount: 0,
+    j1: anchor,
+    j2: anchor,
+    tip: anchor,
+    chord: 0,
   };
-
-  if (mode === "u") {
-    updateUBendSign(velocity, toAnchor, state);
-  }
+  layOutStraightBones(state, directionFromAnchor(state, player.location).dir);
 
   ctx.setActiveState(player, state);
-  ctx.playSound(player, "block.bone_block.place", 1.15);
+  ctx.playSound(player, BONE_CONFIG.deploySoundId, 1.15);
   return true;
 }
 
 /**
- * 毎Tick更新：伸びきり再判定、Z字平面更新、コの字スタック更新を行います。
+ * 骨が折れて強制解除します（巻き取りなしで即消滅、耐久消費は通常どおり1）。
+ */
+function breakBones(
+  player: Player,
+  state: BoneHookshotState,
+  ctx: HookshotContext,
+): void {
+  const points: Vector3[] = [state.anchor, state.tip];
+  if (state.deployedBones >= 2) points.push(state.j1);
+  if (state.deployedBones >= 3) points.push(state.j2);
+  for (const point of points) {
+    try {
+      player.dimension.spawnParticle(BONE_CONFIG.breakParticleId, point);
+    } catch {}
+  }
+  ctx.playSound(player, BONE_CONFIG.breakSoundId);
+  ctx.consumeDurability(player, BONE_ITEM_ID, state.slotIndex);
+  ctx.clearActiveState(player);
+}
+
+/**
+ * 設置中の更新：骨の段階展開と骨折れ判定。
+ * 戻り値 false は骨が折れて状態が消えたことを示します。
+ */
+function updateDeploying(
+  player: Player,
+  state: BoneHookshotState,
+  ctx: HookshotContext,
+): boolean {
+  const now = system.currentTick;
+  const { dir, distance } = directionFromAnchor(state, player.location);
+  const rodLength = state.boneLength * state.deployedBones;
+  const unreached = rodLength - distance >= BONE_CONFIG.stuckGap;
+  const progressed =
+    distance - state.lastDistance >= BONE_CONFIG.stuckProgress;
+  const inGrace = now - state.lastDeployTick <= BONE_CONFIG.stuckGraceTicks;
+
+  if (unreached && !progressed && !inGrace) {
+    state.stuckTicks += 1;
+    if (state.stuckTicks >= BONE_CONFIG.stuckTicksToBreak) {
+      breakBones(player, state, ctx);
+      return false;
+    }
+  } else {
+    state.stuckTicks = 0;
+  }
+  state.lastDistance = distance;
+
+  if (
+    state.deployedBones < BONE_COUNT &&
+    now - state.lastDeployTick >= BONE_CONFIG.deployIntervalTicks
+  ) {
+    state.deployedBones += 1;
+    state.lastDeployTick = now;
+    state.stuckTicks = 0;
+    ctx.playSound(player, BONE_CONFIG.deploySoundId, 1.0 + state.deployedBones * 0.1);
+  } else if (state.deployedBones >= BONE_COUNT && !unreached) {
+    state.isDeploying = false;
+  }
+
+  layOutStraightBones(state, dir);
+  return true;
+}
+
+/**
+ * Jump / Shift の押下（立ち上がり）で関節の固定・解除を行います。
+ * 設置中は入力を受け付けません（押しっぱなしは設置後に発火しない）。
+ */
+function handleLockInput(
+  player: Player,
+  state: BoneHookshotState,
+  ctx: HookshotContext,
+): void {
+  const input = readInput(player);
+  const jumpEdge = input.jump && !state.jumpConsumed;
+  const sneakEdge = input.sneak && !state.sneakConsumed;
+  state.jumpConsumed = input.jump;
+  state.sneakConsumed = input.sneak;
+
+  if (state.isDeploying) return;
+
+  if (jumpEdge && state.lockCount < 3) {
+    if (trySetLockCount(state, (state.lockCount + 1) as BoneLockCount)) {
+      ctx.playSound(player, BONE_CONFIG.lockSoundId, 1.0 + state.lockCount * 0.15);
+    }
+  } else if (sneakEdge && state.lockCount > 0) {
+    if (trySetLockCount(state, (state.lockCount - 1) as BoneLockCount)) {
+      ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.2);
+    }
+  }
+}
+
+/**
+ * 毎Tick更新：設置の進行、固定・解除入力、支点より先の骨の剛体回転。
  */
 export function handleBoneTick(
   player: Player,
   state: BoneHookshotState,
   ctx: HookshotContext,
 ): boolean | void {
-  const chest = getPlayerChestPosition(player);
-  const { dir: rawDir, distance } = getDirectionAndDistance(chest, state.anchor);
-  const toAnchor =
-    distance > 0.0001 ? rawDir : Vector3Utils.normalize(player.getViewDirection());
-  const velocity = player.getVelocity();
-
-  const isTaut = distance >= state.totalLength - 0.05;
-  if (state.wasTaut && !isTaut) {
-    state.mode = "u";
-    state.rodStage = 0;
-    state.j1Direction = undefined;
-    state.j2Direction = undefined;
-    state.storedEnergy = 0;
-    state.bendPlaneNormal = computeUPlaneNormal(
-      toAnchor,
-      velocity,
-      state.bendPlaneNormal,
-    );
+  if (state.isDeploying && !updateDeploying(player, state, ctx)) {
+    return false;
   }
-  state.wasTaut = isTaut;
 
-  if (state.rodStage === 0) {
-    updateUBendSign(velocity, toAnchor, state);
+  handleLockInput(player, state, ctx);
+
+  if (!state.isDeploying) {
+    rotateFreeBones(state, player.location);
   }
-  updateRodStackStage(chest, state.anchor, state);
+  state.currentLength = state.chord;
 
   ctx.setActiveState(player, state);
   return true;
 }
 
 /**
- * 3節（P -> J2 -> J1 -> A）を描画します。
+ * 設置中（全展開して実距離が追いつくまで）は解除できません。
+ */
+export function handleBoneBeforeDetach(
+  _player: Player,
+  state: BoneHookshotState,
+): boolean {
+  return !state.isDeploying;
+}
+
+/**
+ * 設置中は他のフックショットの使用もブロックします（解除不可の抜け道を塞ぐ）。
+ */
+export function initBoneHookshotTracking(): void {
+  HookshotSystem.registerUseBlocker((player) => {
+    const state = HookshotSystem.getActiveState(player);
+    return (
+      state?.hookshotId === BONE_HOOKSHOT_ID &&
+      !HookshotSystem.isStateRetracting(state) &&
+      !!(state as BoneHookshotState).isDeploying
+    );
+  });
+}
+
+/**
+ * 骨（A → J1 → J2 → 手元）を描画し、今動いている関節（支点 J_k）だけをハイライトします。
  */
 export function renderBoneHookshot(
   player: Player,
@@ -134,27 +251,29 @@ export function renderBoneHookshot(
 ): void {
   if (!player.isValid) return;
 
-  const hand = LineRenderer.getHandPosition(player);
-  const joints = computeBoneJoints(hand, state.anchor, state);
+  const points: Vector3[] = [state.anchor];
+  if (state.deployedBones >= 2) points.push(state.j1);
+  if (state.deployedBones >= 3) points.push(state.j2);
+  // 先端の骨は手元へつなぐ（k=3 は空間に固定された先端位置）
+  points.push(
+    state.lockCount === 3 ? state.tip : LineRenderer.getHandPosition(player),
+  );
 
-  LineRenderer.drawWire(player.dimension, {
-    dimensionId: player.dimension.id,
-    start: joints.p,
-    end: joints.j2,
-    style: BONE_WIRE_STYLE,
-  });
-  LineRenderer.drawWire(player.dimension, {
-    dimensionId: player.dimension.id,
-    start: joints.j2,
-    end: joints.j1,
-    style: BONE_WIRE_STYLE,
-  });
-  LineRenderer.drawWire(player.dimension, {
-    dimensionId: player.dimension.id,
-    start: joints.j1,
-    end: joints.a,
-    style: BONE_WIRE_STYLE,
-  });
+  for (let i = 0; i < points.length - 1; i++) {
+    LineRenderer.drawWire(player.dimension, {
+      dimensionId: player.dimension.id,
+      start: points[i + 1],
+      end: points[i],
+      style: BONE_WIRE_STYLE,
+    });
+  }
+
+  const pivot = getBonePivot(state);
+  if (pivot) {
+    try {
+      player.dimension.spawnParticle(BONE_CONFIG.highlightParticleId, pivot);
+    } catch {}
+  }
 }
 
 /**
@@ -163,13 +282,11 @@ export function renderBoneHookshot(
 export function formatBoneHudText(
   _player: Player,
   state: BoneHookshotState,
-  distance: number,
+  _distance: number,
 ): string {
-  const modeLabel =
-    state.mode === "z"
-      ? "Z字"
-      : state.rodStage === 0
-        ? "コの字"
-        : `コの字(段階${state.rodStage})`;
-  return `[${modeLabel}] ${distance.toFixed(1)}m / ${state.totalLength.toFixed(1)}m`;
+  if (state.isDeploying) {
+    return `[展開 ${state.deployedBones}/${BONE_COUNT}] ${state.chord.toFixed(1)}m`;
+  }
+  const label = state.lockCount === 3 ? "完全固定" : `固定 ${state.lockCount}`;
+  return `[${label}] ${state.chord.toFixed(1)}m`;
 }

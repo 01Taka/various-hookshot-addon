@@ -6,9 +6,9 @@
     },
     "tags": ["crafting_table"],
     "pattern": [
-      "R  ",
+      "  R",
       "ARA",
-      "  R"
+      "R  "
     ],
     "key": {
       "R": {

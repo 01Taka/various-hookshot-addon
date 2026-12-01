@@ -624,6 +624,10 @@ export class HookshotSystem {
       isRetracting: true,
       retractDirection,
       retractLength,
+      retractStepLength:
+        retract.mode === "step" && retract.stepCount
+          ? retractLength / retract.stepCount
+          : undefined,
       retractThicknessScore,
       lastRetractTick:
         retract.mode === "step"
@@ -656,6 +660,10 @@ export class HookshotSystem {
       return;
     }
 
+    const effectiveRetract: RetractConfig =
+      retract.mode === "step" && retractState.retractStepLength !== undefined
+        ? { ...retract, stepLength: retractState.retractStepLength }
+        : retract;
     const { nextLength: currentLength, nextLastTick } =
       this.advanceTimedLength(
         player,
@@ -663,7 +671,7 @@ export class HookshotSystem {
         0,
         -1,
         retractState.lastRetractTick,
-        retract,
+        effectiveRetract,
       );
     retractState.lastRetractTick = nextLastTick;
 

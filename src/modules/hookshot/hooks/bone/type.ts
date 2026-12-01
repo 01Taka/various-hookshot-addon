@@ -1,52 +1,43 @@
 import { Vector3 } from "@minecraft/server";
-import { BaseHookshotDefinition, BaseHookshotState } from "../../types";
+import {
+  BaseHookshotDefinition,
+  BaseHookshotState,
+  RetractCapable,
+} from "../../types";
 
 export const BONE_HOOKSHOT_ID = "bone" as const;
 
-export type BoneMode = "z" | "u";
-export type BoneRodStage = 0 | 1 | 2 | 3;
-
-export interface BoneJoints {
-  /** プレイヤー側手元（終端） */
-  p: Vector3;
-  /** 第2関節（2本目と3本目の間） */
-  j2: Vector3;
-  /** 第1関節（1本目と2本目の間） */
-  j1: Vector3;
-  /** アンカー側（始点） */
-  a: Vector3;
-}
-
-export interface BoneSegmentLengths {
-  total: number;
-  seg1: number;
-  seg2: number;
-  seg3: number;
-}
+/** 根元から空間に固定された骨の本数 (0〜3) */
+export type BoneLockCount = 0 | 1 | 2 | 3;
 
 export interface BoneHookshotState
   extends BaseHookshotState<typeof BONE_HOOKSHOT_ID> {
-  /** 着弾時に決定された全長 (1:2:1 に分割される基準長) */
-  totalLength: number;
-  /** 現在のモード ("z": Z字, "u": コの字) */
-  mode: BoneMode;
-  /** コの字モードにおける着弾平面スタック段階 (0〜3) */
-  rodStage: BoneRodStage;
-  /** 折れ曲がり平面の法線（単位ベクトル） */
-  bendPlaneNormal: Vector3;
-  /** コの字モードの膨らむ向き符号 (1 または -1) */
-  uBendSign: 1 | -1;
-  /** コの字モードで蓄えた曲がりエネルギー */
-  storedEnergy: number;
-  /** 前Tickで伸びきり状態（d >= totalLength）だったか */
-  wasTaut: boolean;
-  /** 段階1〜3における1本目の着弾平面上単位ベクトル (A -> J1) */
-  j1Direction?: Vector3;
-  /** 段階2〜3における2本目の着弾平面上単位ベクトル (J1 -> J2) */
-  j2Direction?: Vector3;
+  /** 骨1本の長さ b = max(d, M) / 3 */
+  boneLength: number;
+  /** 展開済みの骨の本数 (1〜3) */
+  deployedBones: number;
+  /** 設置中（全展開して実距離が追いつくまで）かどうか。設置中は解除不可 */
+  isDeploying: boolean;
+  /** 直近で骨を伸ばしたTick */
+  lastDeployTick: number;
+  /** 前Tickのアンカー〜プレイヤー実距離 */
+  lastDistance: number;
+  /** 詰まり（未到達かつ前進なし）の連続Tick数 */
+  stuckTicks: number;
+  /** 固定数 k */
+  lockCount: BoneLockCount;
+  /** 第1関節 J1（1本目の先） */
+  j1: Vector3;
+  /** 第2関節 J2（2本目の先） */
+  j2: Vector3;
+  /** 骨の先端（プレイヤー側の端） */
+  tip: Vector3;
+  /** 支点 J_k 〜 先端の弦長（剛体ロッド長） */
+  chord: number;
 }
 
 export type BoneHookshotDefinition = BaseHookshotDefinition<
   typeof BONE_HOOKSHOT_ID,
   BoneHookshotState
->;
+> &
+  RetractCapable;
