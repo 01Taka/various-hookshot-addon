@@ -58,7 +58,8 @@ export function shotMagnet(
 
   if (!hit) {
     if (isAlreadyActive) {
-      ctx.unhook(player);
+      // 接続中に何もない所へ再使用したら、プレイヤーによる手動解除として扱う
+      ctx.unhook(player, { reason: "manual" });
     } else {
       ctx.playSound(player, def.missSoundId);
     }
