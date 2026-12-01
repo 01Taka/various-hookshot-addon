@@ -24,8 +24,8 @@
       "minecraft:repairable": {
         "repair_items": [
           {
-            "items": ["minecraft:string"],
-            "repair_amount": 64
+            "items": ["minecraft:ender_eye"],
+            "repair_amount": 96
           }
         ]
       },

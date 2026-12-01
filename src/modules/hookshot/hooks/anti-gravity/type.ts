@@ -4,13 +4,18 @@ import { BaseHookshotDefinition, BaseHookshotState } from "../../types";
 export const ANTI_GRAVITY_HOOKSHOT_ID = "anti_gravity";
 
 export interface AntiGravityFieldConfig {
-  /** 刺してから重力が切り替わるまでのラグ (ticks) */
+  /**
+   * 刺してから重力が切り替わるまでのラグ (ticks)。
+   * クールダウンも同じ長さにし、クールダウン表示が消える瞬間に重力が切り替わるようにする。
+   */
   lagTicks: number;
   /** 逆向き（今の重力と反対）になる角度の範囲 (度)。ほぼ真下に刺した場合だけ逆向きになる */
   reverseConeDeg: number;
-  /** 一定の強さで効く範囲 (blocks, アンカーブロック中心からの距離) */
-  fullStrengthRadius: number;
-  /** そこから強さが 0 まで弱まる距離 (blocks) */
+  /** 最大の強さで効く円柱の半径 (blocks)。円柱の軸はアンカーブロック中心から重力の向きへ伸びる */
+  cylinderRadius: number;
+  /** 最大の強さで効く円柱の長さ (blocks) */
+  cylinderLength: number;
+  /** 円柱の表面から強さが 0 まで弱まる距離 (blocks) */
   fadeDistance: number;
   /** 重力の大きさ (blocks/tick²) */
   gravityMagnitude: number;
@@ -21,13 +26,23 @@ export interface AntiGravityFieldConfig {
 export interface AntiGravityCooldownConfig {
   /** アイテムのクールダウンカテゴリ（アイテムの minecraft:cooldown と一致させる） */
   category: string;
-  /** 撃つたびに課すクールダウン (ticks, lagTicks 以上にする) */
-  ticks: number;
 }
 
 export interface AntiGravityEffectsConfig {
-  /** アンカー・インジケーターに使うパーティクルID */
+  /** 軸の直線・胸の重力方向インジケーターに使うパーティクルID（短寿命） */
   particleId: string;
+  /** 円柱の範囲を示す円に使うパーティクルID（描画間隔の間残る寿命） */
+  ringParticleId: string;
+  /** 軸の直線の粒子間隔 (blocks) */
+  lineSpacing: number;
+  /** 軸の直線の描画間隔 (ticks) */
+  lineIntervalTicks: number;
+  /** 円を置く軸方向の間隔 (blocks) */
+  ringSpacing: number;
+  /** 1つの円の粒子数 */
+  ringPointCount: number;
+  /** 円の描画間隔 (ticks) */
+  ringIntervalTicks: number;
   /** ラグ中のチャージ音（ピッチを上げながら鳴らす） */
   chargeSoundId: string;
   /** チャージ音の再生間隔 (ticks) */
@@ -37,24 +52,21 @@ export interface AntiGravityEffectsConfig {
   chargePitchTo: number;
   /** 重力が切り替わった瞬間の効果音ID */
   switchSoundId: string;
-  /** 切り替わった瞬間にはじける粒子の数 */
-  switchBurstCount: number;
-  /** 重力場の中心マーカー・重力方向インジケーターの描画間隔 (ticks) */
-  fieldRenderIntervalTicks: number;
-  /** 胸位置から重力方向へ並べる点の数・間隔・開始距離 */
+  /** 胸位置から重力方向へ並べる点の数・間隔・開始距離・描画間隔 */
   indicatorDotCount: number;
   indicatorDotSpacing: number;
   indicatorStartOffset: number;
+  indicatorIntervalTicks: number;
 }
 
 /** 重力場（切り替え待ち・適用中で共通） */
 export interface AntiGravityField {
   dimensionId: string;
-  /** アンカーブロックの中心 */
+  /** アンカーブロックの中心（円柱の軸の始点） */
   center: Vector3;
   /** アンカーブロックの座標（消失検知用） */
   blockLocation: Vector3;
-  /** 重力の向き（6方向のいずれかの単位ベクトル） */
+  /** 重力の向き（6方向のいずれかの単位ベクトル）。円柱の軸の向きでもある */
   gravityDir: Vector3;
 }
 
@@ -64,7 +76,7 @@ export interface AntiGravityPlayerState {
   active?: AntiGravityField;
   /** ラグ中（切り替え待ち）の重力場 */
   pending?: AntiGravityField & { elapsedTicks: number };
-  /** マーカー・インジケーター描画の経過Tick */
+  /** 演出の経過Tick */
   renderTicks: number;
 }
 

@@ -1,6 +1,9 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, system, Vector3, world } from "@minecraft/server";
-import { PlayerStateManager } from "../../../../lib/addon-utils";
+import {
+  getMainhandItem,
+  PlayerStateManager,
+} from "../../../../lib/addon-utils";
 import { HookshotSystem } from "../../hookshot-system";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { HookshotContext } from "../../types";
@@ -11,6 +14,7 @@ import {
   calculateFieldTargetVelocity,
   decideGravityDir,
   getDominantAxis,
+  getPerpendicularBasis,
   VANILLA_GRAVITY_DIR,
 } from "./math";
 import { AntiGravityField, AntiGravityPlayerState } from "./type";
@@ -35,11 +39,21 @@ function getChestLocation(player: Player): Vector3 {
   return Vector3Utils.add(player.location, { x: 0, y: 1, z: 0 });
 }
 
-/** 重力場の強さ（別ディメンションなら 0） */
+function isHoldingAntiGravityItem(player: Player): boolean {
+  return (
+    getMainhandItem(player)?.typeId === antiGravityHookshotConfig.itemTypeId
+  );
+}
+
+/** 重力場の強さ（円柱の内側で 1、別ディメンションなら 0） */
 function getFieldStrength(player: Player, field: AntiGravityField): number {
   if (player.dimension.id !== field.dimensionId) return 0;
-  const distance = Vector3Utils.distance(getChestLocation(player), field.center);
-  return calculateFieldStrength(distance, antiGravityHookshotConfig.field);
+  return calculateFieldStrength(
+    getChestLocation(player),
+    field.center,
+    field.gravityDir,
+    antiGravityHookshotConfig.field,
+  );
 }
 
 /**
@@ -79,18 +93,20 @@ function isAnchorBlockGone(player: Player, field: AntiGravityField): boolean {
   }
 }
 
-function spawnParticleSafe(player: Player, location: Vector3): void {
+function spawnParticleSafe(
+  player: Player,
+  particleId: string,
+  location: Vector3,
+): void {
   try {
-    player.dimension.spawnParticle(
-      antiGravityHookshotConfig.effects.particleId,
-      location,
-    );
+    player.dimension.spawnParticle(particleId, location);
   } catch {}
 }
 
 /**
  * 右クリックでアンカーを撃ちます（エンジンの customShot）。
  * 刺した瞬間に次の重力の向きを確定し、ラグの後に切り替えます。
+ * クールダウンはラグと同じ長さで、クールダウン表示が消える瞬間に重力が切り替わります。
  * アクティブ状態（ワイヤー・ロッド）は作りません。
  */
 export function shootAntiGravityAnchor(
@@ -131,10 +147,11 @@ export function shootAntiGravityAnchor(
     gravityDir,
     elapsedTicks: 0,
   };
+  state.renderTicks = 0;
   setState(player, state);
 
   try {
-    player.startItemCooldown(config.cooldown.category, config.cooldown.ticks);
+    player.startItemCooldown(config.cooldown.category, config.field.lagTicks);
   } catch {}
   ctx.playSound(player, config.shotSoundId);
   ctx.playSound(player, config.hitSoundId);
@@ -142,7 +159,79 @@ export function shootAntiGravityAnchor(
   return true;
 }
 
-/** ラグ中の演出（粒子が増え、音の高さが上がっていく） */
+/**
+ * アンカーブロックから重力の向きへ、円柱の長さまで直線を描きます。
+ * 刺した瞬間に向きは確定しているため、予告ではなく確定した結果の表示です。
+ */
+function renderAxisLine(player: Player, field: AntiGravityField): void {
+  const { field: fieldConfig, effects } = antiGravityHookshotConfig;
+  const count = Math.floor(fieldConfig.cylinderLength / effects.lineSpacing);
+  for (let i = 0; i <= count; i++) {
+    spawnParticleSafe(
+      player,
+      effects.particleId,
+      Vector3Utils.add(
+        field.center,
+        Vector3Utils.scale(field.gravityDir, i * effects.lineSpacing),
+      ),
+    );
+  }
+}
+
+/**
+ * 軸に沿って一定間隔で、最大の強さで効く円柱の範囲を示す円を描きます。
+ */
+function renderRings(
+  player: Player,
+  field: AntiGravityField,
+  radius: number,
+): void {
+  if (radius <= 0) return;
+  const { field: fieldConfig, effects } = antiGravityHookshotConfig;
+  const [u, v] = getPerpendicularBasis(field.gravityDir);
+  for (
+    let along = effects.ringSpacing;
+    along <= fieldConfig.cylinderLength + 0.001;
+    along += effects.ringSpacing
+  ) {
+    const ringCenter = Vector3Utils.add(
+      field.center,
+      Vector3Utils.scale(field.gravityDir, along),
+    );
+    for (let i = 0; i < effects.ringPointCount; i++) {
+      const angle = (i / effects.ringPointCount) * Math.PI * 2;
+      const offset = Vector3Utils.add(
+        Vector3Utils.scale(u, Math.cos(angle) * radius),
+        Vector3Utils.scale(v, Math.sin(angle) * radius),
+      );
+      spawnParticleSafe(
+        player,
+        effects.ringParticleId,
+        Vector3Utils.add(ringCenter, offset),
+      );
+    }
+  }
+}
+
+/** 胸位置から今の重力の向きへ点を並べます */
+function renderGravityIndicator(player: Player, gravityDir: Vector3): void {
+  const { effects } = antiGravityHookshotConfig;
+  const chest = getChestLocation(player);
+  for (let i = 0; i < effects.indicatorDotCount; i++) {
+    const offset =
+      effects.indicatorStartOffset + effects.indicatorDotSpacing * i;
+    spawnParticleSafe(
+      player,
+      effects.particleId,
+      Vector3Utils.add(chest, Vector3Utils.scale(gravityDir, offset)),
+    );
+  }
+}
+
+/**
+ * ラグ中の演出: 直線を出し、円が半径 0 から円柱の半径まで広がっていく。チャージ音の高さが上がる。
+ * 円が広がりきった瞬間に重力が切り替わる。
+ */
 function renderPending(
   player: Player,
   pending: NonNullable<AntiGravityPlayerState["pending"]>,
@@ -152,13 +241,9 @@ function renderPending(
     1,
     pending.elapsedTicks / Math.max(field.lagTicks, 1),
   );
-  const count = 1 + Math.floor(progress * 4);
-  for (let i = 0; i < count; i++) {
-    spawnParticleSafe(player, {
-      x: pending.center.x + (Math.random() - 0.5) * 1.2,
-      y: pending.center.y + (Math.random() - 0.5) * 1.2,
-      z: pending.center.z + (Math.random() - 0.5) * 1.2,
-    });
+  if (pending.elapsedTicks % effects.lineIntervalTicks === 0) {
+    renderAxisLine(player, pending);
+    renderRings(player, pending, field.cylinderRadius * progress);
   }
   if (pending.elapsedTicks % effects.chargeSoundIntervalTicks === 0) {
     const pitch =
@@ -167,47 +252,6 @@ function renderPending(
     try {
       player.playSound(effects.chargeSoundId, { pitch });
     } catch {}
-  }
-}
-
-/** 切り替わった瞬間の演出（粒子がはじける） */
-function renderSwitch(player: Player, field: AntiGravityField): void {
-  const { effects } = antiGravityHookshotConfig;
-  for (let i = 0; i < effects.switchBurstCount; i++) {
-    const dir = Vector3Utils.normalize({
-      x: Math.random() - 0.5,
-      y: Math.random() - 0.5,
-      z: Math.random() - 0.5,
-    });
-    spawnParticleSafe(
-      player,
-      Vector3Utils.add(
-        field.center,
-        Vector3Utils.scale(dir, 0.8 + Math.random()),
-      ),
-    );
-  }
-  try {
-    player.playSound(effects.switchSoundId);
-  } catch {}
-}
-
-/** 重力場の中心マーカーと、胸位置から今の重力の向きへ並べる点 */
-function renderActive(
-  player: Player,
-  field: AntiGravityField,
-  gravityDir: Vector3,
-): void {
-  const { effects } = antiGravityHookshotConfig;
-  spawnParticleSafe(player, field.center);
-  const chest = getChestLocation(player);
-  for (let i = 0; i < effects.indicatorDotCount; i++) {
-    const offset =
-      effects.indicatorStartOffset + effects.indicatorDotSpacing * i;
-    spawnParticleSafe(
-      player,
-      Vector3Utils.add(chest, Vector3Utils.scale(gravityDir, offset)),
-    );
   }
 }
 
@@ -256,6 +300,13 @@ function processPlayer(player: Player): void {
   if (!state) return;
   const { field, effects } = antiGravityHookshotConfig;
 
+  // 持ち替えたら重力場（適用中・切り替え待ちとも）を消し、即座にバニラ重力へ戻す。
+  // クールダウンはそのまま続く。
+  if (!isHoldingAntiGravityItem(player)) {
+    clearState(player);
+    return;
+  }
+
   // ラグ中: 今の重力場を維持したまま、時間が来たら切り替える
   const pending = state.pending;
   if (pending) {
@@ -268,16 +319,17 @@ function processPlayer(player: Player): void {
       pending.elapsedTicks += 1;
       renderPending(player, pending);
       if (pending.elapsedTicks >= field.lagTicks) {
-        const next: AntiGravityField = {
+        state.active = {
           dimensionId: pending.dimensionId,
           center: pending.center,
           blockLocation: pending.blockLocation,
           gravityDir: pending.gravityDir,
         };
-        state.active = next;
         state.pending = undefined;
         state.renderTicks = 0;
-        renderSwitch(player, next);
+        try {
+          player.playSound(effects.switchSoundId);
+        } catch {}
       }
     }
   }
@@ -292,18 +344,27 @@ function processPlayer(player: Player): void {
       if (HookshotSystem.getActiveState(player) === null) {
         applyFieldGravity(player, active, strength);
       }
-      state.renderTicks += 1;
-      if (state.renderTicks >= effects.fieldRenderIntervalTicks) {
-        state.renderTicks = 0;
-        renderActive(
+
+      // 切り替え待ちの演出と重ならないよう、適用中の直線・円は次のアンカーがない間だけ描く
+      const ticks = state.renderTicks;
+      if (!state.pending) {
+        if (ticks % effects.lineIntervalTicks === 0) {
+          renderAxisLine(player, active);
+        }
+        if (ticks % effects.ringIntervalTicks === 0) {
+          renderRings(player, active, field.cylinderRadius);
+        }
+      }
+      if (ticks % effects.indicatorIntervalTicks === 0) {
+        renderGravityIndicator(
           player,
-          active,
           getDominantAxis(
             blendGravityDir(active.gravityDir, strength),
             VANILLA_GRAVITY_DIR,
           ),
         );
       }
+      state.renderTicks = ticks + 1;
     }
   }
 

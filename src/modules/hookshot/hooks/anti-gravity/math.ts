@@ -23,16 +23,56 @@ export function getDominantAxis(v: Vector3, fallback: Vector3): Vector3 {
 }
 
 /**
- * アンカーブロック中心からの距離に応じた重力場の強さ (0〜1) を返します。
- * fullStrengthRadius までは 1、そこから fadeDistance かけて 0 まで線形に弱まります。
+ * 最大の強さで効く円柱（軸はアンカーブロック中心 center から axisDir へ長さ length）の
+ * 外側にある点 point について、円柱の表面からの距離を返します。円柱の内側なら 0 です。
+ */
+export function distanceOutsideCylinder(
+  point: Vector3,
+  center: Vector3,
+  axisDir: Vector3,
+  radius: number,
+  length: number,
+): number {
+  const rel = Vector3Utils.subtract(point, center);
+  const along = Vector3Utils.dot(rel, axisDir);
+  const radial = Vector3Utils.magnitude(
+    Vector3Utils.subtract(rel, Vector3Utils.scale(axisDir, along)),
+  );
+  const outRadial = Math.max(0, radial - radius);
+  const outAxial = along < 0 ? -along : Math.max(0, along - length);
+  return Math.hypot(outRadial, outAxial);
+}
+
+/**
+ * 重力場の強さ (0〜1) を返します。
+ * 円柱の内側は 1、円柱の表面から fadeDistance かけて 0 まで線形に弱まります。
  */
 export function calculateFieldStrength(
-  distance: number,
+  point: Vector3,
+  center: Vector3,
+  axisDir: Vector3,
   config: AntiGravityFieldConfig,
 ): number {
-  if (distance <= config.fullStrengthRadius) return 1;
-  const t = (distance - config.fullStrengthRadius) / Math.max(config.fadeDistance, EPSILON);
-  return Math.max(0, 1 - t);
+  const outside = distanceOutsideCylinder(
+    point,
+    center,
+    axisDir,
+    config.cylinderRadius,
+    config.cylinderLength,
+  );
+  if (outside <= 0) return 1;
+  return Math.max(0, 1 - outside / Math.max(config.fadeDistance, EPSILON));
+}
+
+/**
+ * 軸 axisDir に垂直な単位ベクトル2本（円を描くための基底）を返します。
+ */
+export function getPerpendicularBasis(axisDir: Vector3): [Vector3, Vector3] {
+  const helper =
+    Math.abs(axisDir.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+  const u = Vector3Utils.normalize(Vector3Utils.cross(axisDir, helper));
+  const v = Vector3Utils.normalize(Vector3Utils.cross(axisDir, u));
+  return [u, v];
 }
 
 /**

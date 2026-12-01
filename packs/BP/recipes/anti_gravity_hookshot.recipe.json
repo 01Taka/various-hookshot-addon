@@ -6,16 +6,16 @@
     },
     "tags": ["crafting_table"],
     "pattern": [
-      "  S",
-      " # ",
-      "#  "
+      " S ",
+      "SES",
+      " S "
     ],
     "key": {
-      "#": {
-        "item": "minecraft:iron_chain"
-      },
       "S": {
         "item": "minecraft:shulker_shell"
+      },
+      "E": {
+        "item": "minecraft:ender_eye"
       }
     },
     "unlock": [
