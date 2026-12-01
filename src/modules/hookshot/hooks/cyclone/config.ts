@@ -104,7 +104,7 @@ export const cycloneHookshotConfig: Omit<
     cooldownTicks: 60,
     funnelTopRadius: 2.5,
     // 真下に撃って見下ろした時に、アンカーの1点へ吸い込まれて見えるよう細くする
-    funnelBottomRadius: 0.5,
+    funnelBottomRadius: 0.1,
     funnelBlocksPerTurn: 5,
     funnelPointsPerTurn: 8,
     funnelMaxPoints: 96,

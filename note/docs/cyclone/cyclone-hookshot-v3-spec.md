@@ -99,7 +99,8 @@
 * **中心軸はアンカーを通る垂直線**。台風が勢いを与えるのは法線方向（減速 = 上向き）と接線方向だけなので、軸をプレイヤーの方へ傾けない。
 * **漏斗の底はアンカー**、**上端はプレイヤーの高さ**（$\min(h, 50)$）。上端の半径はアンカーからプレイヤーまでの水平距離にし、通常使用と同じく**プレイヤーが漏斗の縁に乗っている**見た目にする。
   * 上端の半径の下限は `funnelTopRadius`（2.5）。真下に撃った場合は、`Jump` で絞った後のようなすぼめた漏斗になる。
-  * 底の半径は `funnelBottomRadius`（0.5）。真下を向いてタイミングを見ながら真下に撃つことが多いので、底を細くして、見下ろした時に漏斗がアンカーの1点へ吸い込まれて見えるようにする。
+  * 底の半径は `funnelBottomRadius`（0.1）。真下を向いてタイミングを見ながら真下に撃つことが多いので、底を細くして、見下ろした時に漏斗がアンカーの1点へ吸い込まれて見えるようにする。
+    * 0.5 では真下に撃った時に螺旋だと分かりにくかったため 0.1 にした。ただし見下ろすと遠い点ほど画面の中心に寄るので、変わるのは中心の奥のわずかな部分だけ。それでも分かりにくければ、`funnelBlocksPerTurn` を大きくして巻き数を減らす方が効く。
   * リングは上端の半径 × `vortexTopFlare`。
 * 50 より上にいる間は、高さ 50 までの漏斗を出して待つ（上端の半径はその時の水平距離）。50 より下では、プレイヤーが落ちるにつれて漏斗が短くなり、台風に乗って降りていくように見える。
 * 色は通常時の「水色」（`fallBrake.color`、閾値の 40% の色）を基本にする（閾値までの近さは関係しないため）。
@@ -267,7 +268,7 @@
 | 高さ | `columnMinHeight` / `columnRadiusRatio` / `heightSpring` / `maxRiseSpeed` / `maxSinkSpeed` / `axialAccel` | 10 / 1.25 / 0.2 / 0.6 / 0.25 / 0.15 |
 | 地形 | `wallContactRatio` / `wallDrainRate` / `wallDetachSpeed` | 0.6 / 0.15 / 0.3 |
 | 受け止め | `fallBrake.fallCatchSpeed`（b/t） / `height` / `decelPerTick`（b/t） / `decelFadeHeight` / `successSpeed`（b/t） / `lifetimeTicks` / `cooldownTicks` | 1.0 / 50 / 0.3 / 15 / 0.5 / 60 / 60 |
-| 受け止めの描画 | `fallBrake.funnelTopRadius` / `funnelBottomRadius` / `funnelBlocksPerTurn` / `funnelPointsPerTurn` / `funnelMaxPoints` / `fizzleRadius` / `fizzleFunnelHeight` / `fizzleTicks` | 2.5 / 0.5 / 5 / 8 / 96 / 15 / 2 / 8 |
+| 受け止めの描画 | `fallBrake.funnelTopRadius` / `funnelBottomRadius` / `funnelBlocksPerTurn` / `funnelPointsPerTurn` / `funnelMaxPoints` / `fizzleRadius` / `fizzleFunnelHeight` / `fizzleTicks` | 2.5 / 0.1 / 5 / 8 / 96 / 15 / 2 / 8 |
 | 受け止めの色 | `fallBrake.color` / `fadeColor`（RGBA） | (0.22, 0.85, 1.0, 0.9) / (0.85, 0.97, 1.0, 0.9) |
 | 描画 | `pointsPerBlock` / `minPointsPerTurn` / `maxPointsPerTurn` / `spiralTurns` | 0.25 / 6 / 24 / 2.5 |
 | デバッグ | `debug.fallBrakeReadout`（受け止めサイクロンの各段階をチャットに表示） | false |
