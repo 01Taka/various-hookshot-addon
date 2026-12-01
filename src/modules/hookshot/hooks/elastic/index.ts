@@ -15,7 +15,7 @@ export * from "./type";
 export * from "./config";
 export * from "./math";
 export {
-  initElasticHookshotTracking,
+  ELASTIC_AIR_LAUNCH_TAG,
   isElasticAirChainActive,
   markElasticAirLaunch,
 } from "./runtime-tick";

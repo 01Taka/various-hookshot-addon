@@ -1,8 +1,5 @@
 import { antiGravityHookshotDefinition } from "./hooks/anti-gravity";
-import {
-  bambooHookshotDefinition,
-  initBambooHookshotTracking,
-} from "./hooks/bamboo";
+import { bambooHookshotDefinition } from "./hooks/bamboo";
 import { boneHookshotDefinition } from "./hooks/bone";
 import {
   cycloneHookshotDefinition,
@@ -20,6 +17,11 @@ import { HookshotSystem } from "./hookshot-system";
 export * from "./constants";
 export * from "./types";
 export * from "./hookshot-system";
+export {
+  countAirAttaches,
+  getConsecutiveAttaches,
+  hasAirEvent,
+} from "./system/air-use";
 
 export * from "./hooks/anti-gravity";
 export * from "./hooks/bamboo";
@@ -40,7 +42,6 @@ export * from "./math/physics-utils";
  * フックショットシステムを標準定義とともに初期化します。
  */
 export function initHookshotSystem(): void {
-  initBambooHookshotTracking();
   initCycloneHookshotTracking();
   HookshotSystem.register(antiGravityHookshotDefinition);
   HookshotSystem.register(bambooHookshotDefinition);

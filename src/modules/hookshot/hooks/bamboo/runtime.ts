@@ -1,83 +1,23 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, system, world } from "@minecraft/server";
-import {
-  isGroundedForHookshot,
-  PlayerStateManager,
-} from "../../../../lib/addon-utils";
+import { Player } from "@minecraft/server";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
-import { BAMBOO_AIR_CHAIN_KEY, bambooHookshotConfig } from "./config";
-import { BambooAirChainState, BambooHookshotState } from "./type";
-
-interface BambooTautState {
-  hasCompressed: boolean;
-  isTaut: boolean;
-}
-
-const bambooTautStates = new Map<string, BambooTautState>();
-
-let isTrackingInitialized = false;
-
-/**
- * 竹フックショットの空中連続使用状態追跡（着地監視ループ）を初期化します。
- */
-export function initBambooHookshotTracking(): void {
-  if (isTrackingInitialized) return;
-  isTrackingInitialized = true;
-
-  HookshotSystem.registerDeathCleanup((player) => {
-    bambooTautStates.delete(player.id);
-    PlayerStateManager.delete(player.id, BAMBOO_AIR_CHAIN_KEY);
-  });
-
-  system.runInterval(() => {
-    for (const player of world.getAllPlayers()) {
-      if (!player.isValid) continue;
-
-      const chain = PlayerStateManager.get<BambooAirChainState | null>(
-        player.id,
-        BAMBOO_AIR_CHAIN_KEY,
-        null,
-      );
-      if (!chain) continue;
-
-      const isGrounded =
-        isGroundedForHookshot(player);
-
-      if (!isGrounded) {
-        if (!chain.hasBeenAirborne) {
-          chain.hasBeenAirborne = true;
-          PlayerStateManager.set(player.id, BAMBOO_AIR_CHAIN_KEY, chain);
-        }
-      } else {
-        if (chain.isHooked && !chain.hasBeenAirborne) {
-          continue;
-        }
-        PlayerStateManager.delete(player.id, BAMBOO_AIR_CHAIN_KEY);
-      }
-    }
-  });
-}
-
-initBambooHookshotTracking();
+import { countAirAttaches } from "../../system/air-use";
+import { bambooHookshotConfig } from "./config";
+import { BAMBOO_HOOKSHOT_ID, BambooHookshotState } from "./type";
 
 /**
  * 圧縮状態から伸び切り（ピンと張った状態）へ移行した瞬間にSEを再生します。
  */
 export function updateBambooTautSound(
-  player: {
-    id: string;
-    location: { x: number; y: number; z: number };
-    playSound: (id: string, opts?: { volume?: number; pitch?: number }) => void;
-  },
-  anchor: { x: number; y: number; z: number },
-  currentLength: number,
+  player: Player,
+  state: BambooHookshotState,
 ): void {
-  const taut = bambooTautStates.get(player.id);
+  const taut = state.taut;
   if (!taut) return;
 
-  const dist = Vector3Utils.distance(player.location, anchor);
-  if (dist < currentLength) {
+  const dist = Vector3Utils.distance(player.location, state.anchor);
+  if (dist < state.currentLength) {
     taut.hasCompressed = true;
     taut.isTaut = false;
     return;
@@ -98,12 +38,11 @@ export function onBambooAttach(
   player: Player,
   state: BambooHookshotState,
 ): void {
-  const chain = PlayerStateManager.get<BambooAirChainState | null>(
-    player.id,
-    BAMBOO_AIR_CHAIN_KEY,
-    null,
+  // 今回の着弾はまだ記録されていない（コアは onAttach の後に記録する）
+  const airUses = countAirAttaches(
+    HookshotSystem.getAirUse(player),
+    BAMBOO_HOOKSHOT_ID,
   );
-  const airUses = chain?.count ?? 0;
 
   const vel = player.getVelocity();
   const toAnchor = Vector3Utils.subtract(state.anchor, player.location);
@@ -146,32 +85,5 @@ export function onBambooAttach(
     }
   }
 
-  bambooTautStates.set(player.id, {
-    hasCompressed: false,
-    isTaut: false,
-  });
-  PlayerStateManager.set(player.id, BAMBOO_AIR_CHAIN_KEY, {
-    count: airUses + 1,
-    isHooked: true,
-    hasBeenAirborne: !player.isOnGround,
-  });
-}
-
-export function onBambooDetach(player: Player): void {
-  bambooTautStates.delete(player.id);
-  const chain = PlayerStateManager.get<BambooAirChainState | null>(
-    player.id,
-    BAMBOO_AIR_CHAIN_KEY,
-    null,
-  );
-  if (chain) {
-    chain.isHooked = false;
-    const isGrounded =
-      isGroundedForHookshot(player);
-    if (chain.hasBeenAirborne && isGrounded) {
-      PlayerStateManager.delete(player.id, BAMBOO_AIR_CHAIN_KEY);
-    } else {
-      PlayerStateManager.set(player.id, BAMBOO_AIR_CHAIN_KEY, chain);
-    }
-  }
+  state.taut = { hasCompressed: false, isTaut: false };
 }

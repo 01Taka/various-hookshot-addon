@@ -1,6 +1,6 @@
 # 04. 空中使用記録
 
-> **状態**: 未着手
+> **状態**: 実装済み（ゲーム内確認待ち）
 > **依存**: 02（接地の判定 `isGroundedForHookshot` を使う）
 > **挙動の変化**: ほぼなし（bamboo に小さな差。§未決事項）
 > **規模**: 中
@@ -119,12 +119,12 @@ hasAirEvent(record: AirUseRecord | null, tag: string): boolean;
 
 ## 完了目標
 
-- [ ] コアに `getAirUse`・`markAirEvent`・`countAirAttaches`・`getConsecutiveAttaches`・`hasAirEvent` があり、型が公開されている。
-- [ ] 標準の着弾と `customShot` の着弾の両方で、刺した記録が1回ずつ追加される。
-- [ ] 着地（2つの条件）・死亡・ディメンション移動で記録が消える。
-- [ ] bamboo・elastic の独自の着地監視ループ、専用の状態キー、`registerDeathCleanup` の登録が消えている。
-- [ ] bamboo のピン張り状態がアクティブなフックの状態に移り、モジュール内の `Map` が消えている。
-- [ ] 型チェックが通る。
+- [x] コアに `getAirUse`・`markAirEvent`・`countAirAttaches`・`getConsecutiveAttaches`・`hasAirEvent` があり、型が公開されている。
+- [x] 標準の着弾と `customShot` の着弾の両方で、刺した記録が1回ずつ追加される。
+- [x] 着地（2つの条件）・死亡・ディメンション移動で記録が消える。
+- [x] bamboo・elastic の独自の着地監視ループ、専用の状態キー、`registerDeathCleanup` の登録が消えている。
+- [x] bamboo のピン張り状態がアクティブなフックの状態に移り、モジュール内の `Map` が消えている。
+- [x] 型チェックが通る。
 - [ ] ゲーム内確認: bamboo の空中連続使用でしなりボーナスが弱まる挙動と、着地でリセットされる挙動が変わっていない。
 - [ ] ゲーム内確認: elastic の射出後にチャージ速度が上がる挙動と、着地・猶予でのリセットが変わっていない。
 - [ ] ゲーム内確認: 別のフックショットを挟んでも、bamboo の回数が今と同じ数え方（bamboo の分だけ）になっている。
@@ -136,3 +136,11 @@ hasAirEvent(record: AirUseRecord | null, tag: string): boolean;
    * 案A: この差を受け入れる（地上で10tick以内に刺し直す場面は少ない）。
    * 案B: 猶予tickをフックショットごと（または出来事ごと）に設定できるようにする。
    * **推奨: 案A。** 差が出る場面が限られており、設定を増やすほどの利点がない。
+
+## 実装メモ
+
+* コアの実装は `system/air-use.ts`。`HookshotSystem.getAirUse`・`HookshotSystem.markAirEvent` と、集計関数 `countAirAttaches`・`getConsecutiveAttaches`・`hasAirEvent`（`index.ts` から公開）がある。型 `AirUseEntry`・`AirUseRecord` は `types.ts`。
+* ディメンション移動を判定するため、`AirUseRecord` に `dimensionId`（記録を始めたディメンション）を足した。
+* `customShot` の着弾の記録には、アクティブ状態の `airUseRecorded` フラグを使う。
+* 未決事項 2 は推奨どおり案A（共通の猶予 10tick）で実装した。
+* elastic の挙動の小さな差: 今までは「射出から10tick後に接地していれば、フック中でも消す」だったが、共通のリセット条件は「アクティブなフックがない」ことを求める。地上で射出して飛ばずにフックが刺さったままのときは、外すまで（外してから10tick）チャージ速度の上昇が残る。

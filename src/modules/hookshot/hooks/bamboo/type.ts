@@ -33,10 +33,10 @@ export interface BambooPhysicsParams extends BambooPhysicsConfig {
   surfaceNormal?: Vector3;
 }
 
-export interface BambooAirChainState {
-  count: number;
-  isHooked: boolean;
-  hasBeenAirborne: boolean;
+/** 圧縮から伸び切り（ピンと張った状態）への移行を検出するための状態 */
+export interface BambooTautState {
+  hasCompressed: boolean;
+  isTaut: boolean;
 }
 
 /**
@@ -67,7 +67,10 @@ export interface BambooHookshotState
   extends BaseHookshotState<typeof BAMBOO_HOOKSHOT_ID>,
     AirProbingState,
     RetractState,
-    StepReelState {}
+    StepReelState {
+  /** ピン張り効果音の状態（着弾時に初期化する） */
+  taut?: BambooTautState;
+}
 
 export interface BambooHookshotDefinition
   extends BaseHookshotDefinition<

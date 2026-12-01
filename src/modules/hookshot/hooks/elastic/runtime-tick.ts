@@ -1,9 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, system, world } from "@minecraft/server";
-import {
-  isGroundedForHookshot,
-  PlayerStateManager,
-} from "../../../../lib/addon-utils";
+import { Player, system } from "@minecraft/server";
+import { isGroundedForHookshot } from "../../../../lib/addon-utils";
 import { HookRenderManager } from "../../../render";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
@@ -13,78 +10,19 @@ import {
   UnhookOptions,
   UnhookReason,
 } from "../../types";
-import {
-  ELASTIC_AIR_CHAIN_KEY,
-  ELASTIC_CHARGE_COLORS,
-  elasticHookshotConfig,
-} from "./config";
-import { ElasticAirChainState, ElasticHookshotState } from "./type";
+import { hasAirEvent } from "../../system/air-use";
+import { ELASTIC_CHARGE_COLORS, elasticHookshotConfig } from "./config";
+import { ELASTIC_HOOKSHOT_ID, ElasticHookshotState } from "./type";
 
-let isElasticTrackingInitialized = false;
-
-/**
- * 伸縮ロープフックの空中連続発動状態追跡（着地監視ループ）を初期化します。
- */
-export function initElasticHookshotTracking(): void {
-  if (isElasticTrackingInitialized) return;
-  isElasticTrackingInitialized = true;
-
-  HookshotSystem.registerDeathCleanup((player) => {
-    PlayerStateManager.delete(player.id, ELASTIC_AIR_CHAIN_KEY);
-  });
-
-  system.runInterval(() => {
-    for (const player of world.getAllPlayers()) {
-      if (!player.isValid) continue;
-
-      const chain = PlayerStateManager.get<ElasticAirChainState | null>(
-        player.id,
-        ELASTIC_AIR_CHAIN_KEY,
-        null,
-      );
-      if (!chain) continue;
-
-      const isGrounded =
-        isGroundedForHookshot(player);
-
-      if (!isGrounded) {
-        if (!chain.hasBeenAirborne) {
-          chain.hasBeenAirborne = true;
-          PlayerStateManager.set(player.id, ELASTIC_AIR_CHAIN_KEY, chain);
-        }
-      } else if (
-        chain.hasBeenAirborne ||
-        system.currentTick - chain.launchTick >= 10
-      ) {
-        PlayerStateManager.delete(player.id, ELASTIC_AIR_CHAIN_KEY);
-      }
-    }
-  }, 1);
-}
-
-initElasticHookshotTracking();
+/** elastic の解除時射出を空中使用記録に残すときの出来事の名前 */
+export const ELASTIC_AIR_LAUNCH_TAG = "elastic.airLaunch";
 
 export function markElasticAirLaunch(player: Player): void {
-  const isGrounded =
-    isGroundedForHookshot(player);
-  PlayerStateManager.set<ElasticAirChainState>(
-    player.id,
-    ELASTIC_AIR_CHAIN_KEY,
-    {
-      hasBeenAirborne: !isGrounded,
-      launchTick: system.currentTick,
-    },
-  );
+  HookshotSystem.markAirEvent(player, ELASTIC_HOOKSHOT_ID, ELASTIC_AIR_LAUNCH_TAG);
 }
 
 export function isElasticAirChainActive(player: Player): boolean {
-  return (
-    PlayerStateManager.get<ElasticAirChainState | null>(
-      player.id,
-      ELASTIC_AIR_CHAIN_KEY,
-      null,
-    ) !== null
-  );
+  return hasAirEvent(HookshotSystem.getAirUse(player), ELASTIC_AIR_LAUNCH_TAG);
 }
 
 /**

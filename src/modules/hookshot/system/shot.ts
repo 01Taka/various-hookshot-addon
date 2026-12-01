@@ -15,6 +15,7 @@ import {
 } from "../types";
 import { playSoundSafe, saveActiveState } from "./active-state";
 import { enterProbingState } from "./air-probing";
+import { recordAirAttach } from "./air-use";
 import { calculateAnchorPosition } from "./anchor";
 import { clearPendingRaycast, startPendingRaycast } from "./raycast-grace";
 
@@ -150,8 +151,11 @@ export function applyHitAnchor(
 
   if (def.onAttach) {
     def.onAttach(player, state, { initialDirection, distance }, ctx);
-    saveActiveState(player, state);
   }
+  // onAttach の後に記録する（onAttach の中で読むと、今回を含まない記録が得られる）
+  recordAirAttach(player, def.id);
+  state.airUseRecorded = true;
+  saveActiveState(player, state);
 
   const hitSound = def.hitSoundId ?? def.airProbing?.hitSoundId;
   playSoundSafe(player, hitSound);

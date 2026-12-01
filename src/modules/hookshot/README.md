@@ -12,6 +12,7 @@ src/modules/hookshot/
 ├── index.ts                # エントリーポイント（定義登録・初期化・公開エクスポート）
 ├── system/                 # hookshot-system.ts から呼ばれる機能ごとの処理（関数）
 │   ├── active-state.ts     # アクティブなフックの状態の保存・取得・判定、効果音の安全な再生
+│   ├── air-use.ts          # 空中使用記録（最後に着地してから刺したフックショットと出来事の順序付きの記録）
 │   ├── shot.ts             # 標準の発射・着弾（基本状態の作成・アンカー確定・onAttach）
 │   ├── anchor.ts           # アンカー座標の計算・アンカー点の支えの判定
 │   ├── raycast-grace.ts    # 発射時のレイキャスト猶予
@@ -88,6 +89,15 @@ src/modules/hookshot/
 - 有効: rigid・rod・spring・bamboo・elastic・bone。独自に破壊判定する cyclone・magnet・zipline・redstone・anti-gravity は無効のままです。
 - `onBeforeDetach` で拒否された場合は通常どおり更新を続け、次Tickで再判定します。
 
+### 空中使用記録
+
+「最後に着地してから、どのフックショットをどの順番で刺したか」を、全フックショットで共有する記録としてコアが持ちます（`system/air-use.ts`）。
+
+- 着弾したとき、コアが自動で `kind: "attach"` を追加します。標準の着弾では `onAttach` の**後**に追加するので、`onAttach` の中で読むと今回を含まない記録が得られます。`customShot` のフックは、初めて着弾状態になったTickに追加します。
+- 刺した記録とは別の出来事（elastic の解除時射出など）は `HookshotSystem.markAirEvent(player, hookshotId, tag)` で追加します。
+- 読むときは `HookshotSystem.getAirUse(player)` と、集計関数 `countAirAttaches`（回数。ID 指定で絞り込み）・`getConsecutiveAttaches`（末尾から同じフックショットが続けて刺さった回数）・`hasAirEvent`（出来事の有無）を使います。
+- 記録は次のときに消えます: 一度空中に出た後の着地／空中に出ないまま、アクティブなフックがなく、最後の記録から `AIR_USE_GROUND_GRACE_TICKS`（10tick）が過ぎた／ディメンション移動／死亡。要素数は `AIR_USE_MAX_ENTRIES`（256）まで。
+
 ### 解除後も残る状態の後片付け
 
 フックの解除後も動き続ける状態（発射後の効果、空中連続使用カウントなど）は `onDetach` の対象外です。こうした状態を持つモジュールは `HookshotSystem.registerDeathCleanup(fn)` で破棄処理を登録します。登録した処理は、アクティブなフックの有無にかかわらず、死亡時の `unhook` の後に呼ばれます。
@@ -95,8 +105,6 @@ src/modules/hookshot/
 | 登録元                        | 破棄する状態                                         |
 | ----------------------------- | ---------------------------------------------------- |
 | `hooks/cyclone/post-release.ts` | 大砲の発射後の効果・風の余韻・受け止めサイクロン   |
-| `hooks/bamboo/runtime.ts`     | 空中連続使用カウント・ピン張り状態                   |
-| `hooks/elastic/runtime-tick.ts` | 空中連続使用カウント                               |
 | `hookshot-system.ts`          | 慣性飛行（`InertiaFlightSystem`）                    |
 
 ---
@@ -121,13 +129,13 @@ src/modules/hookshot/
 - **`hooks/rod/`**（最小構成）
   - `type.ts`, `config.ts`, `math.ts`, `index.ts` — 固有ランタイム処理を持たない双方向剛体棒。
 - **`hooks/bamboo/`**（標準構成）
-  - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `index.ts` — `runtime.ts` で空中連続使用の着地監視、着弾時の速度しなりボーナス、ピン張り SE を管理。
+  - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `index.ts` — `runtime.ts` で着弾時の速度しなりボーナス（空中使用記録の bamboo の着弾回数で弱める）、ピン張り SE を管理。
 - **`hooks/rigid/`**（標準構成）
   - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `index.ts` — `runtime.ts` で着弾直後の高速自動巻き取り（`autoTakeUp`）、失速停止（`stallReelStop`）、アンカー上滞在減衰、HUD 整形を管理。
 - **`hooks/spring/`**（標準構成）
   - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `index.ts` — `runtime.ts` で `minRopeLength` 未満着弾時の自動伸長、圧縮ブレーキ、外向き追従伸長、曲げ基準軸解決、HUD 整形を管理。
 - **`hooks/elastic/`**（フェーズ分割）
-  - `type.ts`, `config.ts`, `math.ts`, `runtime-tick.ts`, `index.ts` — `runtime-tick.ts` で空中チェイン監視、パチンコ射出ステートマシン、追加チャージ、マイルストーン SE、HUD 整形を管理。
+  - `type.ts`, `config.ts`, `math.ts`, `runtime-tick.ts`, `index.ts` — `runtime-tick.ts` で空中使用記録への射出の記録（`elastic.airLaunch`）、パチンコ射出ステートマシン、追加チャージ、マイルストーン SE、HUD 整形を管理。
 - **`hooks/magnet/`**（フェーズ分割）
   - `type.ts`, `config.ts`, `math.ts`, `runtime-shot.ts`, `runtime-tick.ts`, `runtime-render.ts`, `index.ts` — 発射磁化（`runtime-shot.ts`）、ブロック破断監視・吸引/反発・吸着固定・HUD 整形（`runtime-tick.ts`）、ガイド点・ブロック枠線・帯電パーティクル描画（`runtime-render.ts`）に分割。
 - **`hooks/redstone/`**（フェーズ分割）

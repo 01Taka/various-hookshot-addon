@@ -65,11 +65,6 @@ export interface ElasticRopeParams
   release: ElasticReleaseConfig;
 }
 
-export interface ElasticAirChainState {
-  hasBeenAirborne: boolean;
-  launchTick: number;
-}
-
 export interface ElasticHookshotState
   extends BaseHookshotState<typeof ELASTIC_HOOKSHOT_ID>,
     ContinuousReelState {

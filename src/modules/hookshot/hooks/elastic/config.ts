@@ -2,7 +2,6 @@ import { ELASTIC_WIRE_STYLE, WireColor } from "../../../render";
 import { ELASTIC_HOOKSHOT_ID, ElasticHookshotDefinition } from "./type";
 
 export const ELASTIC_ITEM_ID = "various_hookshot_addon:elastic_hookshot";
-export const ELASTIC_AIR_CHAIN_KEY = "elasticAirChainState";
 
 /** chargeMilestoneSound の各段階に同期したゴム色（通常 -> 第1音..第6音） */
 export const ELASTIC_CHARGE_COLORS: ReadonlyArray<WireColor> = [

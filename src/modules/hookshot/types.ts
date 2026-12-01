@@ -103,6 +103,35 @@ export interface BaseHookshotState<TId extends HookshotId = HookshotId> {
   sneakConsumed?: boolean;
   /** 短縮（巻き取り）入力中かどうか */
   isReelingIn?: boolean;
+  /** このフックの着弾を空中使用記録へ追加済みかどうか（コアが管理する） */
+  airUseRecorded?: boolean;
+}
+
+/**
+ * 空中使用記録の1要素。
+ * - attach: フックが刺さった（コアが着弾時に自動で追加する）
+ * - event: 射出などの出来事（各フックショットが markAirEvent で追加する）
+ */
+export interface AirUseEntry {
+  kind: "attach" | "event";
+  hookshotId: HookshotId;
+  /** kind: "event" のときの出来事の名前（例: "elastic.airLaunch"） */
+  tag?: string;
+  /** 記録したtick */
+  tick: number;
+}
+
+/**
+ * 最後に着地してから、どのフックショットをどの順番で刺したか（と出来事）の記録。
+ * 全フックショットで共有する。
+ */
+export interface AirUseRecord {
+  /** 古い順 */
+  entries: AirUseEntry[];
+  /** 最後に記録してから、一度空中に出たか */
+  hasBeenAirborne: boolean;
+  /** 記録を始めたディメンション（移動したら記録を消す） */
+  dimensionId: string;
 }
 
 /**

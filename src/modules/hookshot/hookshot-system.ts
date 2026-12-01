@@ -10,6 +10,7 @@ import { getDirectionVector, PlayerStateManager } from "../../lib/addon-utils";
 import { HookRenderManager } from "../render";
 import { InertiaFlightSystem } from "../inertia-flight";
 import {
+  AirUseRecord,
   AnchorPosition,
   HookshotContext,
   HookshotDefinition,
@@ -27,6 +28,13 @@ import {
   saveActiveState,
 } from "./system/active-state";
 import { updateProbingState } from "./system/air-probing";
+import {
+  clearAirUse,
+  getAirUse,
+  markAirEvent,
+  recordAirAttach,
+  tickAirUse,
+} from "./system/air-use";
 import { calculateAnchorPosition, isAnchorSupported } from "./system/anchor";
 import {
   consumeHookshotDurability,
@@ -86,6 +94,7 @@ export class HookshotSystem {
 
   private static handlePlayerDeath(player: Player): void {
     this.unhook(player, { reason: "death" });
+    clearAirUse(player);
     for (const cleanup of this.deathCleanups) {
       try {
         cleanup(player);
@@ -177,6 +186,25 @@ export class HookshotSystem {
     normal: Vector3 = getDirectionVector(hit.face),
   ): AnchorPosition {
     return calculateAnchorPosition(dimensionId, origin, direction, hit, normal);
+  }
+
+  /**
+   * 空中使用記録（最後に着地してから、どのフックショットをどの順番で刺したか）を取得します。
+   * 着地中（記録なし）なら null。集計には countAirAttaches などを使います。
+   */
+  public static getAirUse(player: Player): AirUseRecord | null {
+    return getAirUse(player);
+  }
+
+  /**
+   * 刺した記録とは別の出来事（elastic の解除時射出など）を空中使用記録に追加します。
+   */
+  public static markAirEvent(
+    player: Player,
+    hookshotId: HookshotId,
+    tag: string,
+  ): void {
+    markAirEvent(player, hookshotId, tag);
   }
 
   public static getPendingRaycast(player: Player): PendingRaycastState | null {
@@ -353,6 +381,7 @@ export class HookshotSystem {
 
     system.runInterval(() => {
       for (const player of world.getAllPlayers()) {
+        tickAirUse(player, getActiveState(player) !== null);
         this.tickActiveHook(player);
       }
     });
@@ -383,6 +412,13 @@ export class HookshotSystem {
     if (isStateRetracting(state)) {
       updateRetractingState(player, state, def);
       return;
+    }
+
+    // customShot で独自に着弾するフックは、初めて着弾状態になったTickに空中使用記録へ追加する
+    if (!state.airUseRecorded && isStateAnchored(state)) {
+      recordAirAttach(player, state.hookshotId);
+      state.airUseRecorded = true;
+      saveActiveState(player, state);
     }
 
     if (hasSwitchedItem(player, def.itemTypeId, state.slotIndex)) {
