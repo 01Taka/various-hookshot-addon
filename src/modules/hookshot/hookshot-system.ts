@@ -183,6 +183,27 @@ export class HookshotSystem {
     PlayerStateManager.delete(player.id, ACTIVE_HOOK_KEY);
   }
 
+  /**
+   * 死亡などでフックを即座に強制解除します。
+   * 解除拒否（onBeforeDetach）・解除時の発射/ペナルティ・効果音・耐久値消費・格納アニメーションは行わず、
+   * 固有のクリーンアップ（onDetach）のみ実行して状態を破棄します。
+   */
+  public static forceRelease(player: Player): void {
+    this.clearPendingRaycast(player);
+
+    const state = this.getActiveState(player);
+    if (!state) return;
+
+    if (!this.isStateRetracting(state)) {
+      const def = this.definitionsById.get(state.hookshotId);
+      try {
+        def?.onDetach?.(player, state, this.context);
+      } catch {}
+    }
+
+    PlayerStateManager.delete(player.id, ACTIVE_HOOK_KEY);
+  }
+
   public static getPendingRaycast(player: Player): PendingRaycastState | null {
     return PlayerStateManager.get<PendingRaycastState | null>(
       player.id,
@@ -1192,6 +1213,16 @@ export class HookshotSystem {
     world.afterEvents.itemStartUseOn.subscribe((event) => {
       this.handleUse(event.source, event.itemStack?.typeId);
     });
+
+    world.afterEvents.entityDie.subscribe(
+      (event) => {
+        const entity = event.deadEntity;
+        if (entity instanceof Player) {
+          this.forceRelease(entity);
+        }
+      },
+      { entityTypes: ["minecraft:player"] },
+    );
 
     system.runInterval(() => {
       for (const player of world.getAllPlayers()) {
