@@ -22,7 +22,7 @@
 | 07 | [格納アニメーションの余韻エフェクト化](07-retract-after-effect.md) | 05 | なし | 中〜大 | 実装済み（ゲーム内確認待ち） |
 | 08 | [撃ち方と HUD の距離表示の共通化](08-shot-targeting-and-hud.md) | 03（推奨） | あり（HUD のずれが直る） | 中 | 実装済み（ゲーム内確認待ち） |
 | 09 | [クールダウンの共通化](09-shared-cooldown.md) | なし | なし | 小 | 実装済み（ゲーム内確認待ち） |
-| 10 | [elastic のチャージ＆リリース入力をフック側へ](10-elastic-charge-release-input.md) | 01 | なし | 小〜中 | 未着手 |
+| 10 | [elastic のチャージ＆リリース入力をフック側へ](10-elastic-charge-release-input.md) | 01 | なし | 小〜中 | 実装済み（ゲーム内確認待ち） |
 | 11 | [anti-gravity の重力場の残り](11-anti-gravity-residual-field.md) | 05・仕様書 | あり（新しい仕様） | 中 | 仕様待ち |
 
 ### この順番にした理由

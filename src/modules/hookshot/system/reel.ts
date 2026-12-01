@@ -62,15 +62,17 @@ export function handleReelInput(
     return null;
   }
 
-  const hasChargeRelease = !!def.hasChargeRelease;
-  const isChargeReleasing =
-    hasChargeRelease &&
-    "isChargeReleasing" in state &&
-    !!(state as { isChargeReleasing?: boolean }).isChargeReleasing;
-  const effectiveJumpPressed = jumpPressed && !isChargeReleasing;
+  // 入力の解釈はフック側で調整できる（例: elastic のチャージ＆リリース）
+  const adjusted = def.adjustReelInput?.(player, state, {
+    jumpPressed,
+    sneakPressed,
+  });
+  const effectiveJumpPressed = adjusted?.jumpPressed ?? jumpPressed;
+  const effectiveSneakPressed = adjusted?.sneakPressed ?? sneakPressed;
+  const keepReelingIn = !!adjusted?.keepReelingIn;
 
-  if (effectiveJumpPressed && sneakPressed) {
-    if (!hasChargeRelease && state.isReelingIn) {
+  if (effectiveJumpPressed && effectiveSneakPressed) {
+    if (!keepReelingIn && state.isReelingIn) {
       state.isReelingIn = false;
       stateDirty = true;
     }
@@ -86,8 +88,8 @@ export function handleReelInput(
   const baseMode = def.reelMode ?? "shorten";
   const reverseMode = baseMode === "extend" ? "shorten" : "extend";
 
-  if (sneakPressed) {
-    if (!hasChargeRelease && state.isReelingIn) {
+  if (effectiveSneakPressed) {
+    if (!keepReelingIn && state.isReelingIn) {
       state.isReelingIn = false;
       stateDirty = true;
     }

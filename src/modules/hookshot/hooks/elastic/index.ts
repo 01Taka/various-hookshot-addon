@@ -47,7 +47,12 @@ export const elasticHookshotDefinition: ElasticHookshotDefinition = {
       ...elasticParams,
     });
   },
-  hasChargeRelease: true,
+  // チャージ＆リリース型の入力: 射出中はジャンプを無視し、スニーク・同時押しではチャージを維持する
+  adjustReelInput: (_player, state, input) => ({
+    jumpPressed: input.jumpPressed && !state.isChargeReleasing,
+    sneakPressed: input.sneakPressed,
+    keepReelingIn: true,
+  }),
   render: (player, state) => renderElasticWire(player, state),
   onBeforeDetach: (player, state, options, ctx) =>
     onElasticBeforeDetach(

@@ -390,8 +390,16 @@ export interface BaseHookshotDefinition<
   getRetractStepCount?: (state: TState) => number | undefined;
   /** 標準の入力伸縮処理を許可するかどうかの判定 */
   canHandleReelInput?: (player: Player, state: TState) => boolean;
-  /** チャージ＆リリース型（両押し/シフト押下で isReelingIn を維持）かどうか */
-  hasChargeRelease?: boolean;
+  /**
+   * 巻き取り入力をコアが処理する前に呼ばれ、入力の解釈を調整する。
+   * 返した値でジャンプ・スニークの押下を上書きできる（押下の消費フラグの更新には元の入力を使う）。
+   * keepReelingIn: true なら、スニーク押下・同時押しのときに isReelingIn を解除しない（チャージの維持）。
+   */
+  adjustReelInput?: (
+    player: Player,
+    state: TState,
+    input: { jumpPressed: boolean; sneakPressed: boolean },
+  ) => { jumpPressed: boolean; sneakPressed: boolean; keepReelingIn?: boolean };
   /** 短縮・伸長入力が固有条件でブロックされているかの判定 */
   isReelBlocked?: (
     player: Player,
