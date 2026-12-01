@@ -1,12 +1,11 @@
 import { bambooHookshotConfig } from "./config";
 import { calculateBambooHookshot } from "./math";
-import { onBambooAttach, onBambooDetach, updateBambooTautSound } from "./runtime";
+import { onBambooAttach, updateBambooTautSound } from "./runtime";
 import { BambooHookshotDefinition } from "./type";
 
 export * from "./type";
 export * from "./config";
 export * from "./math";
-export { initBambooHookshotTracking } from "./runtime";
 
 /**
  * 竹（minecraft:bamboo）を使用した弾性圧縮ポール（しなる棒）フックショットの定義
@@ -14,7 +13,7 @@ export { initBambooHookshotTracking } from "./runtime";
 export const bambooHookshotDefinition: BambooHookshotDefinition = {
   ...bambooHookshotConfig,
   calculateImpulse: (player, state) => {
-    updateBambooTautSound(player, state.anchor, state.currentLength);
+    updateBambooTautSound(player, state);
 
     return calculateBambooHookshot(player, state.anchor, {
       naturalLength: state.currentLength,
@@ -28,5 +27,4 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
       ? { detach: true }
       : { detach: false },
   onAttach: (player, state) => onBambooAttach(player, state),
-  onDetach: (player) => onBambooDetach(player),
 };

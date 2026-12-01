@@ -2,7 +2,6 @@ import { BAMBOO_WIRE_STYLE } from "../../../render";
 import { BAMBOO_HOOKSHOT_ID, BambooHookshotDefinition } from "./type";
 
 export const BAMBOO_ITEM_ID = "various_hookshot_addon:bamboo_hookshot";
-export const BAMBOO_AIR_CHAIN_KEY = "bambooAirChainState";
 
 export const bambooHookshotConfig: Omit<
   BambooHookshotDefinition,
@@ -22,6 +21,7 @@ export const bambooHookshotConfig: Omit<
   reelMode: "extend",
   minRopeLength: 2.0,
   maxOverstretchDistance: 2.5,
+  detachOnAnchorBroken: true,
   shotSoundId: "block.bamboo.step",
   detachSoundId: "block.bamboo.break",
   airProbing: {
@@ -60,7 +60,7 @@ export const bambooHookshotConfig: Omit<
     speedFlexBonusFactorXZ: 16.0,
     speedFlexBonusFactorY: 1.0,
     maxSpeedFlexBonus: 12.0,
-    consecutiveAirBonusDecayRate: 0.5,
+    repeatAirHookBonusMultiplier: 0.5,
   },
   tautSound: {
     soundId: "block.bamboo.hit",

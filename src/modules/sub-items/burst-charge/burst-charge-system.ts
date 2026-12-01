@@ -6,7 +6,11 @@ import {
   Player,
   world,
 } from "@minecraft/server";
-import { getMainhandItem } from "../../../lib/addon-utils";
+import {
+  getMainhandItem,
+  isItemOnCooldown,
+  startItemCooldownSafe,
+} from "../../../lib/addon-utils";
 import { HookshotSystem } from "../../hookshot";
 
 /** バーストチャージ用消費アイテムID */
@@ -105,7 +109,7 @@ export class BurstChargeSystem {
   ): void {
     if (!player.isValid) return;
 
-    if (player.getItemCooldown(BURST_CHARGE_COOLDOWN_CATEGORY) > 0) {
+    if (isItemOnCooldown(player, BURST_CHARGE_COOLDOWN_CATEGORY)) {
       return;
     }
 
@@ -118,7 +122,8 @@ export class BurstChargeSystem {
       return;
     }
 
-    player.startItemCooldown(
+    startItemCooldownSafe(
+      player,
       BURST_CHARGE_COOLDOWN_CATEGORY,
       BURST_CHARGE_COOLDOWN_TICKS,
     );
@@ -160,7 +165,7 @@ export class BurstChargeSystem {
    * バーストチャージを実行
    */
   private static executeBurst(player: Player, remainingAmount: number): void {
-    HookshotSystem.unhook(player);
+    HookshotSystem.unhook(player, { reason: "burstCharge" });
 
     const loc = player.location;
     const dimension = player.dimension;

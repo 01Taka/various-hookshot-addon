@@ -219,30 +219,6 @@ export function handleBoneTick(
 }
 
 /**
- * 設置中（全展開して実距離が追いつくまで）は解除できません。
- */
-export function handleBoneBeforeDetach(
-  _player: Player,
-  state: BoneHookshotState,
-): boolean {
-  return !state.isDeploying;
-}
-
-/**
- * 設置中は他のフックショットの使用もブロックします（解除不可の抜け道を塞ぐ）。
- */
-export function initBoneHookshotTracking(): void {
-  HookshotSystem.registerUseBlocker((player) => {
-    const state = HookshotSystem.getActiveState(player);
-    return (
-      state?.hookshotId === BONE_HOOKSHOT_ID &&
-      !HookshotSystem.isStateRetracting(state) &&
-      !!(state as BoneHookshotState).isDeploying
-    );
-  });
-}
-
-/**
  * 骨（A → J1 → J2 → 手元）を描画し、今動いている関節（支点 J_k）だけをハイライトします。
  */
 export function renderBoneHookshot(

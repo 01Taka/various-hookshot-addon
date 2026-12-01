@@ -374,11 +374,7 @@ export function onRedstoneBeforeDetach(
   ctx: HookshotContext,
 ): void {
   if (state.phase === "flying") {
-    try {
-      player.startItemCooldown(def.cooldownCategory, def.cancelPenaltyTicks);
-    } catch {
-      // クールダウン付与失敗は無視
-    }
+    ctx.startCooldown(player, def.id, def.cancelPenaltyTicks);
     ctx.playSound(player, def.penaltySoundId);
   }
 }

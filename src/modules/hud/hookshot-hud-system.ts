@@ -15,6 +15,9 @@ const UI_ACTIVE_KEY = "hookshotUiActive";
 /** 構え前プレビュー距離UIの最小レイキャスト距離 (blocks) */
 const PREVIEW_MIN_RAYCAST_DISTANCE = 250;
 
+/** 狙い先が validateTarget を満たさない（撃っても着弾しない）ときの表示の接頭辞 */
+const PREVIEW_INVALID_PREFIX = "§c[着弾不可]§r ";
+
 /**
  * フックショットのアクションバーHUD表示を独立して管理するシステム。
  * フックショット本体（HookshotSystem）の公開状態を読み取って表示のみを担当します。
@@ -36,6 +39,11 @@ export class HookshotHudSystem {
   private static updatePlayerHud(player: Player): void {
     const state = HookshotSystem.getActiveState(player);
     if (!state) {
+      // 格納アニメーション中は表示しない
+      if (HookshotSystem.isRetracting(player)) {
+        this.clearDistanceUiIfActive(player);
+        return;
+      }
       const pending = HookshotSystem.getPendingRaycast(player);
       if (pending) {
         this.updatePendingRaycastUi(player, pending);
@@ -45,10 +53,7 @@ export class HookshotHudSystem {
       return;
     }
 
-    if (
-      player.dimension.id !== state.anchor.dimensionId ||
-      HookshotSystem.isStateRetracting(state)
-    ) {
+    if (player.dimension.id !== state.anchor.dimensionId) {
       this.clearDistanceUiIfActive(player);
       return;
     }
@@ -98,28 +103,24 @@ export class HookshotHudSystem {
     const maxDistance = def.maxDistance;
     const raycastDistance = Math.max(maxDistance, PREVIEW_MIN_RAYCAST_DISTANCE);
 
-    const hit = player.getBlockFromViewDirection({
-      maxDistance: raycastDistance,
-      includeLiquidBlocks: false,
-      includePassableBlocks: false,
-    });
+    // 発射と同じ判定（anchorMode・validateTarget・previewAnchor）で狙い先を求める
+    const preview = HookshotSystem.findPreviewAnchor(
+      player,
+      def,
+      raycastDistance,
+    );
 
-    if (!hit) {
+    if (!preview) {
       this.clearDistanceUiIfActive(player);
       return;
     }
 
-    const anchor = HookshotSystem.calculateAnchorPosition(
-      player.dimension.id,
-      player.getHeadLocation(),
-      player.getViewDirection(),
-      hit,
-    );
-    const distance = Vector3Utils.distance(player.location, anchor);
+    const distance = Vector3Utils.distance(player.location, preview.anchor);
+    const prefix = preview.valid ? "" : PREVIEW_INVALID_PREFIX;
 
     try {
       player.onScreenDisplay.setActionBar(
-        `${distance.toFixed(1)}m / ${maxDistance.toFixed(1)}m`,
+        `${prefix}${distance.toFixed(1)}m / ${maxDistance.toFixed(1)}m`,
       );
       PlayerStateManager.set(player.id, UI_ACTIVE_KEY, true);
     } catch {

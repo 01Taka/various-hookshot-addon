@@ -1,10 +1,12 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
 import {
+  isBlockGone,
   isInputButtonPressed,
   isSneakButtonPressed,
 } from "../../../../lib/addon-utils";
 import { EPSILON } from "../../constants";
+import { HookshotSystem } from "../../hookshot-system";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { HookshotContext } from "../../types";
 import { antiGravityHookshotConfig } from "./config";
@@ -71,24 +73,9 @@ function getCurrentGravityDir(state: AntiGravityHookshotState | null): Vector3 {
   return state?.active?.gravityDir ?? VANILLA_GRAVITY_DIR;
 }
 
-function isOnCooldown(player: Player): boolean {
-  try {
-    return (
-      player.getItemCooldown(antiGravityHookshotConfig.cooldown.category) > 0
-    );
-  } catch {
-    return false;
-  }
-}
-
 /** アンカーブロックが消えた（空気・液体になった）かどうか。取得できない場合は残っているとみなす */
 function isAnchorBlockGone(player: Player, field: AntiGravityField): boolean {
-  try {
-    const block = player.dimension.getBlock(field.blockLocation);
-    return !!block && (block.isAir || block.isLiquid);
-  } catch {
-    return false;
-  }
+  return isBlockGone(player.dimension, field.blockLocation);
 }
 
 function spawnParticleSafe(
@@ -119,21 +106,13 @@ export function shootAntiGravityAnchor(
   ctx: HookshotContext,
 ): boolean {
   const config = antiGravityHookshotConfig;
-  if (isOnCooldown(player)) return false;
+  // クールダウン（ラグ）中かどうかはコアが撃つ前に確認する（cooldownCategory）
 
-  const hit = player.getBlockFromViewDirection({
-    maxDistance: config.maxDistance,
-    includeLiquidBlocks: false,
-    includePassableBlocks: false,
-  });
-  if (!hit) return false;
+  const target = HookshotSystem.findShotTarget(player, config);
+  if (!target || !target.valid) return false;
 
-  const blockLocation = hit.block.location;
-  const center = {
-    x: blockLocation.x + 0.5,
-    y: blockLocation.y + 0.5,
-    z: blockLocation.z + 0.5,
-  };
+  const blockLocation = target.blockPos;
+  const center = { x: target.anchor.x, y: target.anchor.y, z: target.anchor.z };
   const gravityDir = decideGravityDir(
     Vector3Utils.subtract(getChestLocation(player), center),
     getCurrentGravityDir(current),
@@ -162,9 +141,7 @@ export function shootAntiGravityAnchor(
   };
   ctx.setActiveState(player, state);
 
-  try {
-    player.startItemCooldown(config.cooldown.category, config.field.lagTicks);
-  } catch {}
+  ctx.startCooldown(player, ANTI_GRAVITY_HOOKSHOT_ID, config.field.lagTicks);
   ctx.playSound(player, config.shotSoundId);
   ctx.playSound(player, config.hitSoundId);
   ctx.consumeDurability(player, config.itemTypeId, player.selectedSlotIndex);

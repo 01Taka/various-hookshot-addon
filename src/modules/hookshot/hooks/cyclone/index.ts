@@ -3,6 +3,7 @@ import {
   calculateCycloneImpulse,
   customCycloneShot,
   formatCycloneHudText,
+  isWithinCycloneCaptureRadius,
   onCycloneTick,
   renderCycloneVortex,
 } from "./runtime";
@@ -20,6 +21,8 @@ export { initCycloneHookshotTracking } from "./post-release";
  */
 export const cycloneHookshotDefinition: CycloneHookshotDefinition = {
   ...cycloneHookshotConfig,
+  validateTarget: (player, _hit, anchor) =>
+    isWithinCycloneCaptureRadius(player, anchor),
   customShot: (player, ctx) => customCycloneShot(player, ctx),
   onTick: (player, state, info, ctx) => onCycloneTick(player, state, info, ctx),
   onBeforeDetach: (player, state, options, ctx) => {

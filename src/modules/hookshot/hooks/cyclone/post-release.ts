@@ -1,40 +1,32 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, system, world } from "@minecraft/server";
+import { Player } from "@minecraft/server";
 import {
   calculateVelocityImpulse,
   MINECRAFT_DRAG,
   MINECRAFT_GRAVITY,
-  PlayerStateManager,
 } from "../../../../lib/addon-utils";
-import { InertiaFlightSystem } from "../../../inertia-flight";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
-import { HookshotContext, UnhookOptions } from "../../types";
-import {
-  CYCLONE_LAUNCH_KEY,
-  CYCLONE_POST_RELEASE_KEY,
-  cycloneHookshotConfig,
-} from "./config";
-import { processCycloneFallBrake } from "./fall-brake";
+import { HookshotContext, UnhookOptions, UnhookReason } from "../../types";
+import { cycloneHookshotConfig } from "./config";
+import { registerCycloneFallBrakeEffect } from "./fall-brake";
 import { initFallBrakeDebug } from "./fall-brake-debug";
 import { evaluateCycloneFrame, stepCycloneLaunch } from "./math";
 import {
+  CYCLONE_HOOKSHOT_ID,
   CycloneHookshotState,
   CycloneLaunchState,
   CyclonePostReleaseState,
 } from "./type";
 
-/** 発射直後、着地判定を行わない猶予tick（地面近くで発射しても即終了しないように） */
-const LAUNCH_GROUND_ARM_TICKS = 2;
+/** 大砲の発射後の効果の余韻エフェクトID */
+export const CYCLONE_LAUNCH_EFFECT_ID = "cyclone.launch";
+/** 手動解除後の「風の余韻」の余韻エフェクトID */
+export const CYCLONE_SLING_EFFECT_ID = "cyclone.sling";
 
-function getLaunch(player: Player): CycloneLaunchState | null {
-  return PlayerStateManager.get<CycloneLaunchState | null>(
-    player.id,
-    CYCLONE_LAUNCH_KEY,
-    null,
-  );
-}
+/** 発射直後、着地判定を行わない猶予（更新回数。地面近くで発射しても即終了しないように） */
+const LAUNCH_GROUND_ARM_TICKS = 2;
 
 /**
  * 大砲の発射後の効果を開始します（フックショットとしては解除済みとして扱う）。
@@ -43,36 +35,19 @@ export function startCycloneLaunch(
   player: Player,
   launch: CycloneLaunchState,
 ): void {
-  PlayerStateManager.delete(player.id, CYCLONE_POST_RELEASE_KEY);
-  PlayerStateManager.set(player.id, CYCLONE_LAUNCH_KEY, launch);
+  HookshotSystem.endAfterEffect(player, CYCLONE_SLING_EFFECT_ID);
+  HookshotSystem.startAfterEffect(player, CYCLONE_LAUNCH_EFFECT_ID, launch);
 }
 
 /**
- * 発射後の効果を1tick進めます。
- * - フェーズ1: 目による回転と法線方向の速度を維持。この間はフックショットを撃てない。
- * - フェーズ2・3: 重力、続いて空気抵抗を元へ戻す。フックショットを撃てるが、着弾したら即終了する。
+ * 発射後の効果を1tick進めます。false を返すと終了します。
+ * - フェーズ1: 目による回転と法線方向の速度を維持。この間はフックショットを撃てない（blocksUse）。
+ * - フェーズ2・3: 重力、続いて空気抵抗を元へ戻す。フックショットを撃てるが、撃ったら即終了する（endOn.newHook）。
  */
-function processCycloneLaunch(player: Player): void {
-  const launch = getLaunch(player);
-  if (!launch) return;
-  const { physics } = cycloneHookshotConfig;
-
-  const grounded =
-    (launch.phase !== 1 || launch.ticks >= LAUNCH_GROUND_ARM_TICKS) &&
-    player.isOnGround;
-  if (
-    grounded ||
-    player.isInWater ||
-    player.isClimbing ||
-    player.isGliding ||
-    player.isFlying ||
-    player.dimension.id !== launch.dimensionId ||
-    (launch.phase !== 1 && HookshotSystem.getActiveState(player) !== null)
-  ) {
-    PlayerStateManager.delete(player.id, CYCLONE_LAUNCH_KEY);
-    return;
-  }
-
+function processCycloneLaunch(
+  player: Player,
+  launch: CycloneLaunchState,
+): boolean {
   const vestRetention =
     AeroVestSystem.getEquippedVestInfo(player)?.options.retentionXZ;
   const result = stepCycloneLaunch(
@@ -80,32 +55,63 @@ function processCycloneLaunch(player: Player): void {
     player.location,
     player.getVelocity(),
     vestRetention ?? MINECRAFT_DRAG.air.xz,
-    physics,
+    cycloneHookshotConfig.physics,
   );
-  if (result.ended) {
-    PlayerStateManager.delete(player.id, CYCLONE_LAUNCH_KEY);
-    return;
-  }
+  if (result.ended) return false;
   if (result.impulse) {
     try {
       player.applyImpulse(result.impulse);
     } catch {}
   }
-  PlayerStateManager.set(player.id, CYCLONE_LAUNCH_KEY, launch);
+  return true;
+}
+
+/**
+ * 風の余韻を1tick進めます。残りtickが 0 なら false を返して終了します。
+ * 余韻は線形に弱まり、最後はバニラ（またはエアロベスト）の空気抵抗へ戻る。
+ */
+function processCycloneSling(
+  player: Player,
+  post: CyclonePostReleaseState,
+): boolean {
+  if (post.remainingTicks <= 0) return false;
+
+  const vestRetention =
+    AeroVestSystem.getEquippedVestInfo(player)?.options.retentionXZ;
+  const minRetention = Math.max(
+    MINECRAFT_DRAG.air.xz,
+    vestRetention ?? MINECRAFT_DRAG.air.xz,
+  );
+  const startRetention = Math.max(minRetention, post.initialRetentionXZ);
+  const t = post.remainingTicks / Math.max(1, post.totalTicks);
+  const targetRetention = minRetention + (startRetention - minRetention) * t;
+
+  if (targetRetention > MINECRAFT_DRAG.air.xz + EPSILON) {
+    const vel = player.getVelocity();
+    const impulse = calculateVelocityImpulse({
+      targetVelocity: {
+        x: vel.x * targetRetention,
+        y: null,
+        z: vel.z * targetRetention,
+      },
+      currentVelocity: vel,
+      dragXZ: MINECRAFT_DRAG.air.xz,
+      dragY: MINECRAFT_DRAG.air.y,
+      gravity: MINECRAFT_GRAVITY,
+    });
+    if (impulse.x !== 0 || impulse.z !== 0) {
+      player.applyImpulse({ x: impulse.x, y: 0, z: impulse.z });
+    }
+  }
+
+  post.remainingTicks -= 1;
+  return true;
 }
 
 let isCycloneTrackingInitialized = false;
 
-function getPostRelease(player: Player): CyclonePostReleaseState | null {
-  return PlayerStateManager.get<CyclonePostReleaseState | null>(
-    player.id,
-    CYCLONE_POST_RELEASE_KEY,
-    null,
-  );
-}
-
 /**
- * 手動解除後の「風の余韻」（水平方向の空気抵抗軽減）の監視を初期化します。
+ * cyclone の余韻エフェクト（大砲の発射後の効果・風の余韻・受け止めサイクロン）を登録します。
  */
 export function initCycloneHookshotTracking(): void {
   if (isCycloneTrackingInitialized) return;
@@ -113,89 +119,55 @@ export function initCycloneHookshotTracking(): void {
 
   initFallBrakeDebug();
 
-  InertiaFlightSystem.init();
-  InertiaFlightSystem.registerSuppressor((player) => {
-    const post = getPostRelease(player);
-    return (
-      (post !== null && post.remainingTicks > 0) || getLaunch(player) !== null
-    );
+  HookshotSystem.registerAfterEffect<CycloneLaunchState>({
+    id: CYCLONE_LAUNCH_EFFECT_ID,
+    hookshotId: CYCLONE_HOOKSHOT_ID,
+    onTick: (player, launch) => processCycloneLaunch(player, launch),
+    endOn: {
+      ground: { armTicks: LAUNCH_GROUND_ARM_TICKS },
+      water: true,
+      climbing: true,
+      gliding: true,
+      flying: true,
+      dimension: true,
+      newHook: (launch) => launch.phase !== 1,
+    },
+    blocksUse: (_player, launch) => launch.phase === 1,
+    suppressesInertia: true,
   });
-  // 大砲のフェーズ1中はフックショットを撃てない
-  HookshotSystem.registerUseBlocker(
-    (player) => getLaunch(player)?.phase === 1,
-  );
 
-  system.runInterval(() => {
-    for (const player of world.getAllPlayers()) {
-      if (!player.isValid) continue;
-      processCycloneLaunch(player);
-      processCycloneFallBrake(player);
-      const post = getPostRelease(player);
-      if (!post) continue;
-
-      if (
-        HookshotSystem.getActiveState(player) !== null ||
-        player.isOnGround ||
-        player.isInWater ||
-        player.isClimbing ||
-        player.isGliding ||
-        player.isFlying ||
-        post.remainingTicks <= 0
-      ) {
-        PlayerStateManager.delete(player.id, CYCLONE_POST_RELEASE_KEY);
-        continue;
-      }
-
-      // 余韻は線形に弱まり、最後はバニラ（またはエアロベスト）の空気抵抗へ戻る
-      const vestRetention =
-        AeroVestSystem.getEquippedVestInfo(player)?.options.retentionXZ;
-      const minRetention = Math.max(
-        MINECRAFT_DRAG.air.xz,
-        vestRetention ?? MINECRAFT_DRAG.air.xz,
-      );
-      const startRetention = Math.max(minRetention, post.initialRetentionXZ);
-      const t = post.remainingTicks / Math.max(1, post.totalTicks);
-      const targetRetention =
-        minRetention + (startRetention - minRetention) * t;
-
-      if (targetRetention > MINECRAFT_DRAG.air.xz + EPSILON) {
-        const vel = player.getVelocity();
-        const impulse = calculateVelocityImpulse({
-          targetVelocity: {
-            x: vel.x * targetRetention,
-            y: null,
-            z: vel.z * targetRetention,
-          },
-          currentVelocity: vel,
-          dragXZ: MINECRAFT_DRAG.air.xz,
-          dragY: MINECRAFT_DRAG.air.y,
-          gravity: MINECRAFT_GRAVITY,
-        });
-        if (impulse.x !== 0 || impulse.z !== 0) {
-          player.applyImpulse({ x: impulse.x, y: 0, z: impulse.z });
-        }
-      }
-
-      post.remainingTicks -= 1;
-      PlayerStateManager.set(player.id, CYCLONE_POST_RELEASE_KEY, post);
-    }
+  HookshotSystem.registerAfterEffect<CyclonePostReleaseState>({
+    id: CYCLONE_SLING_EFFECT_ID,
+    hookshotId: CYCLONE_HOOKSHOT_ID,
+    onTick: (player, post) => processCycloneSling(player, post),
+    endOn: {
+      ground: true,
+      water: true,
+      climbing: true,
+      gliding: true,
+      flying: true,
+      newHook: true,
+    },
+    suppressesInertia: (_player, post) => post.remainingTicks > 0,
   });
+
+  registerCycloneFallBrakeEffect();
 }
 
 /**
- * 解除直前に呼ばれ、旋回フェーズ中の手動解除（アイテム再使用）かつ十分な旋回速度があれば
+ * 解除直前に呼ばれ、旋回フェーズ中の手動解除（アイテム再使用・バーストチャージ）かつ十分な旋回速度があれば
  * 旋回速度に比例した「風の余韻」を付与します（接線スリング）。
- * 遠心力による飛び出し・風柱離脱・支点破壊（overrideSoundId 付き）や持ち替えでは付与しません。
+ * 手動解除（HookshotSystem.isManualRelease）以外（遠心力による飛び出し・風柱離脱・支点破壊・
+ * 持ち替えなど）では付与しません。
  */
 export function onCycloneBeforeDetach(
   player: Player,
   state: CycloneHookshotState,
-  options: UnhookOptions | undefined,
+  options: UnhookOptions & { reason: UnhookReason },
   ctx: HookshotContext,
 ): void {
   const { physics, sounds } = cycloneHookshotConfig;
-  if (options?.overrideSoundId) return;
-  if (player.selectedSlotIndex !== state.slotIndex) return;
+  if (!HookshotSystem.isManualRelease(options.reason)) return;
   if (player.dimension.id !== state.anchor.dimensionId) return;
   // 大砲フェーズの手動解除は法線方向の勢いのまま飛ぶだけ（余韻なし）
   if (state.phase !== "swirl") return;
@@ -224,11 +196,15 @@ export function onCycloneBeforeDetach(
     MINECRAFT_DRAG.air.xz +
     (physics.slingMaxRetentionXZ - MINECRAFT_DRAG.air.xz) * strength;
 
-  PlayerStateManager.set(player.id, CYCLONE_POST_RELEASE_KEY, {
-    remainingTicks: totalTicks,
-    totalTicks,
-    initialRetentionXZ,
-  } satisfies CyclonePostReleaseState);
+  HookshotSystem.startAfterEffect<CyclonePostReleaseState>(
+    player,
+    CYCLONE_SLING_EFFECT_ID,
+    {
+      remainingTicks: totalTicks,
+      totalTicks,
+      initialRetentionXZ,
+    },
+  );
 
   // 5.1: 余韻の強さを音の高さで知らせる
   ctx.playSound(player, sounds.slingReleaseSoundId, 0.8 + strength * 0.6);

@@ -7,7 +7,6 @@ import {
   ContinuousReelState,
   ReelCapable,
   RetractCapable,
-  RetractState,
 } from "../../types";
 
 export const SPRING_HOOKSHOT_ID = "spring";
@@ -43,7 +42,6 @@ export interface SpringRopeParams
 export interface SpringHookshotState
   extends BaseHookshotState<typeof SPRING_HOOKSHOT_ID>,
     AirProbingState,
-    RetractState,
     ContinuousReelState {
   initialDirection?: Vector3;
   isAutoExtendingToMin?: boolean;

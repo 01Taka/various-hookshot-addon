@@ -33,3 +33,12 @@ export const RETRACT_START_MIN_DISTANCE = 0.1;
 
 /** 格納アニメーションを完了とみなす最小残り距離閾値 (blocks) */
 export const RETRACT_END_MIN_DISTANCE = 0.05;
+
+/** アンカー点がブロック境界上にあるとみなす座標の許容誤差 */
+export const ANCHOR_CONTACT_EPSILON = 1e-4;
+
+/** 空中使用記録に残す要素数の上限（超えたら古い要素から捨てる） */
+export const AIR_USE_MAX_ENTRIES = 256;
+
+/** 空中に出ないまま、最後の記録からこのTick数が過ぎたら空中使用記録を消す */
+export const AIR_USE_GROUND_GRACE_TICKS = 10;

@@ -8,8 +8,20 @@
 src/modules/hookshot/
 ├── constants.ts            # モジュール全体で共有する物理・判定・サウンド定数
 ├── types.ts                # 最小限の共通型、ケーパビリティ定義、ライフサイクルフック型
-├── hookshot-system.ts      # 汎用フックショットエンジン（個別IDに依存しない）
+├── hookshot-system.ts      # 汎用フックショットエンジンの調整役（登録・入力・解除・毎Tickループ）
 ├── index.ts                # エントリーポイント（定義登録・初期化・公開エクスポート）
+├── system/                 # hookshot-system.ts から呼ばれる機能ごとの処理（関数）
+│   ├── active-state.ts     # アクティブなフックの状態の保存・取得・判定、効果音の安全な再生
+│   ├── after-effect.ts     # 余韻エフェクト（外れた後も続く効果）の登録・開始・終了条件・毎Tick更新
+│   ├── air-use.ts          # 空中使用記録（最後に着地してから刺したフックショットと出来事の順序付きの記録）
+│   ├── shot.ts             # 標準の発射・着弾（基本状態の作成・アンカー確定・onAttach）
+│   ├── targeting.ts        # 視線の先の狙い先（anchorMode・validateTarget）。発射と HUD の距離表示で共通
+│   ├── anchor.ts           # アンカー座標の計算・アンカー点の支えの判定
+│   ├── raycast-grace.ts    # 発射時のレイキャスト猶予
+│   ├── air-probing.ts      # 構え（未着弾・自動伸長）
+│   ├── reel.ts             # 巻き取り（入力・連続式・ステップ式・長さの適用）
+│   ├── retract.ts          # 格納アニメーション（余韻エフェクト core.retract）・長さを時間で進める共通処理
+│   └── durability.ts       # 耐久値の消費・持ち替えの判定
 ├── math/                   # 共通の物理・ステアリング計算ユーティリティ
 │   ├── physics-utils.ts    # 空気抵抗・予測物理・ベクトル分解・インパルス変換
 │   └── steering-math.ts    # 視線ステアリング・振り子ポンプ・減衰計算
@@ -32,8 +44,9 @@ src/modules/hookshot/
 | ファイル             | 役割                                                                                                                                                                                                                          |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `constants.ts`       | 許容誤差 `EPSILON`、空気抵抗・重力補正、格納距離閾値、効果音間隔などの共通定数。                                                                                                                                              |
-| `types.ts`           | `BaseHookshotState` / `BaseHookshotDefinition` などの最小共通型、`ReelCapable` / `AirProbingCapable` / `RetractCapable` / `RaycastGraceCapable` ケーパビリティ、および `HookshotContext` と各種ライフサイクルフックの型定義。 |
-| `hookshot-system.ts` | フック定義の登録、入力（使用・伸縮）、レイキャスト猶予、構え（`AirProbing`）、格納アニメーション（`Retract`）、耐久値消費、毎Tickの更新ループを管理する汎用エンジン。                                                         |
+| `types.ts`           | `BaseHookshotState` / `BaseHookshotDefinition` などの最小共通型、`ReelCapable` / `AirProbingCapable` / `RetractCapable` / `RaycastGraceCapable` ケーパビリティ、および `HookshotContext`・解除理由 `UnhookReason` と各種ライフサイクルフックの型定義。 |
+| `hookshot-system.ts` | フック定義の登録、使用入力とトグル、解除（死亡時の強制解除と後片付けを含む）、毎Tickの更新ループを受け持つ調整役。発射・巻き取り・構え・格納などは `system/` の関数へ委譲する。公開メソッドは `system/` への委譲として残している。 |
+| `system/*.ts`        | `HookshotSystem` の private メソッドだった処理を機能ごとに分けた関数群。状態の保存は `active-state.ts`、定義側へ渡す操作は引数の `HookshotContext` で受け取る。 |
 | `index.ts`           | 7種類のフックショットを `HookshotSystem` へ登録する `initHookshotSystem()` と、外部モジュール向けの再エクスポートを提供。                                                                                                     |
 
 ## 共通計算 (`math/`)
@@ -42,6 +55,87 @@ src/modules/hookshot/
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `math/physics-utils.ts` | 方向・距離取得、法線成分分解、1Tick自由運動予測、外向き速度クランプ、目標速度から `applyImpulse` 用ベクトルへの変換。  |
 | `math/steering-math.ts` | エアロベスト判定（`canUseGazeSteering`）、視線ステアリング加速度・遠心力による巻き取り減速・アンカー上滞在減衰の計算。 |
+
+## 狙い先（発射と HUD の距離表示）
+
+視線の先から狙い先を求める判定は `system/targeting.ts` にまとめてあり、標準の発射・`customShot`・HUD の距離表示で同じものを使います。
+
+| 定義の項目       | 役割                                                                                           |
+| ---------------- | ---------------------------------------------------------------------------------------------- |
+| `anchorMode`     | 刺す位置。`"surface"`（デフォルト。視線とブロック表面の交点）か `"blockCenter"`（ブロックの中心。cyclone・magnet・anti-gravity） |
+| `validateTarget` | 着弾できるかの追加条件。`false` なら空振り扱いで、HUD は `[着弾不可]` を付けて表示する（cyclone の底面半径）           |
+| `previewAnchor`  | HUD の距離表示用の狙い先を独自に返す（撃ち方そのものが独自なフック向け。未設定ならコアの判定）                        |
+
+`customShot` のフックは `HookshotSystem.findShotTarget(player, def)` で狙い先（`hit`・`anchor`・`blockPos`・`valid`）を受け取り、状態の作り方だけを独自に書きます。
+
+## クールダウン
+
+定義に `cooldownCategory`（アイテムの `minecraft:cooldown` のカテゴリ）を設定すると、クールダウン中はコアが撃たせません。確認はコアの発射（`shot`。`customShot` を含む）と `onToggleWhileActive` の前に行い、`cooldownBlockedSoundId` があれば鳴らします（redstone の中断ペナルティ）。クールダウンの開始は `ctx.startCooldown(player, hookshotId, ticks)` で行います（anti-gravity のラグ、cyclone の受け止めサイクロン、redstone の中断ペナルティ）。フックショット以外からは `addon-utils` の `isItemOnCooldown`・`startItemCooldownSafe` を使います（burst-charge）。
+
+## 解除と死亡時の後片付け
+
+フックの解除はすべて `HookshotSystem.unhook(player, options)`（フック定義内からは `ctx.unhook`）を通ります。`options.reason` に解除の呼び出しソース（`UnhookReason`）を渡します。他モジュールから解除する場合は、`burstCharge` のように専用の理由を追加します。
+
+| `reason`     | 呼び出し元                                                               |
+| ------------ | ------------------------------------------------------------------------ |
+| `manual`     | 同じフックショットの再使用による手動解除                                 |
+| `switchHook` | 別のフックショットを使用したことによる解除                               |
+| `switchItem` | スロット変更・アイテム持ち替えによる解除                                 |
+| `dimension`  | ディメンション移動による解除                                             |
+| `hook`       | フック定義側の条件（`shouldDetach` / `ctx.unhook`）による解除。省略時の値 |
+| `anchorBroken` | アンカー点に接するブロックがすべて空気・液体になったことによる解除    |
+| `burstCharge` | バーストチャージによる解除（解除時アクションは手動解除と同じ扱い）     |
+| `death`      | プレイヤー死亡による強制解除（コアが `entityDie` で発行）                |
+
+### ライフサイクルフックの使い分け
+
+| フック           | 用途                                                       | 死亡時                     |
+| ---------------- | ---------------------------------------------------------- | -------------------------- |
+| `onBeforeDetach` | 解除に伴うアクション（射出・余韻・ペナルティ）。`false` で解除を拒否 | 呼ばれない                 |
+| `onDetach`       | 後片付け。第4引数で `reason` を受け取る                    | 呼ばれる（`reason: "death"`） |
+
+- 解除に伴うアクションは `reason` で絞り込みます。手動解除と同じ扱いにする理由（`manual` / `burstCharge`）は `HookshotSystem.isManualRelease(reason)` で判定します（例: cyclone の風の余韻と elastic の解除時射出はこれが true のときだけ発動）。
+- 後片付けは必ず `onDetach` に書きます。`onBeforeDetach` に書くと死亡時に実行されません。
+- 死亡時はコアが次を保証するため、フック側で `death` を判定する必要はありません: 解除拒否の無視、`onBeforeDetach`・効果音・耐久値消費・格納アニメーションの省略。格納中に死亡した場合は、格納アニメーションの余韻エフェクトが `reason: "death"` で終わります。
+
+### アンカーブロックの破壊による解除
+
+定義で `detachOnAnchorBroken: true` にすると、着弾中に毎Tick `HookshotSystem.isAnchorSupported` でアンカー点を調べ、点に接するブロックがすべて空気・液体になったら `reason: "anchorBroken"` で解除します。
+
+- どのブロックに刺さっているかを1つに決めず、「点にまだ何か触れているか」で判定します。面の中央なら刺したブロック1つ、辺や角ならそこに接するすべてのブロックを壊すと外れます。
+- ハーフブロックやフェンスなどもアンカーは1ブロック分の立方体の面上に置かれ、残っている限り刺さったままです。ブロックを取得できない（チャンク未読み込みなど）場合も残っているとみなします。
+- 有効: rigid・rod・spring・bamboo・elastic・bone。独自に破壊判定する cyclone・magnet・zipline・redstone・anti-gravity は無効のままです。
+- `onBeforeDetach` で拒否された場合は通常どおり更新を続け、次Tickで再判定します。
+
+### 余韻エフェクト（after-effect）
+
+フックが外れた後も続く効果は、余韻エフェクトとしてコアがプレイヤーごとに管理します（`system/after-effect.ts`）。アクティブなフックとは別のリストで持ち、新しく撃ったフックと同時に存在できます。
+
+- 種類を `HookshotSystem.registerAfterEffect(type)` で登録し、`startAfterEffect`・`getAfterEffect`・`endAfterEffect` で扱います。`data` は `PlayerStateManager` に保存されるので、ログアウトで一緒に消えます。
+- 共通の終了条件（`endOn`）: 接地（`armTicks` で開始直後は判定しない）・水中・登攀・滑空・飛行・ディメンション移動・新しいフック（アクティブ状態の有無）・時間切れ。宣言で書けない条件は `onTick` で `false` を返して終わらせます（`reason: "completed"`）。
+- 死亡時はコアがすべての余韻エフェクトを `reason: "death"` で終了させます（宣言不要）。`onEnd` はどの理由でも必ず呼ばれます（ログアウトを除く）。
+- `onDuplicate`: 同じ種類をもう一度開始したとき、`"replace"`（デフォルト。古い方は `reason: "replaced"`）か `"keep"`（新しい方を無視）。
+- `blocksUse` はコアの使用処理で、`suppressesInertia` はコアが1つだけ登録した慣性飛行の抑制で反映されます。
+- 毎Tickの処理順: 空中使用記録 → アクティブなフック → 余韻エフェクト（開始した順に、終了条件の判定 → `onTick` → `render`）。
+
+格納アニメーション（bamboo・bone・rod・spring の `retract`）も余韻エフェクト `core.retract` です。解除時にアクティブなフックの状態は消え、格納はアクティブなフックとは別に進みます。格納中は撃てず（`blocksUse`）、ディメンション移動・死亡で終わります。格納中かどうかは `HookshotSystem.isRetracting(player)` で判定します。
+
+### 空中使用記録
+
+「最後に着地してから、どのフックショットをどの順番で刺したか」を、全フックショットで共有する記録としてコアが持ちます（`system/air-use.ts`）。
+
+- 着弾したとき、コアが自動で `kind: "attach"` を追加します。標準の着弾では `onAttach` の**後**に追加するので、`onAttach` の中で読むと今回を含まない記録が得られます。`customShot` のフックは、初めて着弾状態になったTickに追加します。
+- 刺した記録とは別の出来事（elastic の解除時射出など）は `HookshotSystem.markAirEvent(player, hookshotId, tag)` で追加します。
+- 読むときは `HookshotSystem.getAirUse(player)` と、集計関数 `countAirAttaches`（回数。ID 指定で絞り込み）・`getConsecutiveAttaches`（末尾から同じフックショットが続けて刺さった回数）・`hasAirEvent`（出来事の有無）を使います。
+- 記録は次のときに消えます: 一度空中に出た後の着地／空中に出ないまま、アクティブなフックがなく、最後の記録から `AIR_USE_GROUND_GRACE_TICKS`（10tick）が過ぎた／ディメンション移動／死亡。要素数は `AIR_USE_MAX_ENTRIES`（256）まで。
+
+### 解除後も残る状態の後片付け
+
+フックの解除後も動き続ける状態は、できるだけ余韻エフェクト（死亡時にコアが自動で終了させる）か空中使用記録（死亡時にコアが消す）で持ちます。それ以外の状態を持つモジュールは `HookshotSystem.registerDeathCleanup(fn)` で破棄処理を登録します。登録した処理は、アクティブなフックの有無にかかわらず、死亡時の `unhook` と余韻エフェクトの終了の後に呼ばれます。
+
+| 登録元               | 破棄する状態                      |
+| -------------------- | --------------------------------- |
+| `hookshot-system.ts` | 慣性飛行（`InertiaFlightSystem`） |
 
 ---
 
@@ -65,13 +159,13 @@ src/modules/hookshot/
 - **`hooks/rod/`**（最小構成）
   - `type.ts`, `config.ts`, `math.ts`, `index.ts` — 固有ランタイム処理を持たない双方向剛体棒。
 - **`hooks/bamboo/`**（標準構成）
-  - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `index.ts` — `runtime.ts` で空中連続使用の着地監視、着弾時の速度しなりボーナス、ピン張り SE を管理。
+  - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `index.ts` — `runtime.ts` で着弾時の速度しなりボーナス（空中使用記録の bamboo の着弾回数で弱める）、ピン張り SE を管理。
 - **`hooks/rigid/`**（標準構成）
   - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `index.ts` — `runtime.ts` で着弾直後の高速自動巻き取り（`autoTakeUp`）、失速停止（`stallReelStop`）、アンカー上滞在減衰、HUD 整形を管理。
 - **`hooks/spring/`**（標準構成）
   - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `index.ts` — `runtime.ts` で `minRopeLength` 未満着弾時の自動伸長、圧縮ブレーキ、外向き追従伸長、曲げ基準軸解決、HUD 整形を管理。
 - **`hooks/elastic/`**（フェーズ分割）
-  - `type.ts`, `config.ts`, `math.ts`, `runtime-tick.ts`, `index.ts` — `runtime-tick.ts` で空中チェイン監視、パチンコ射出ステートマシン、追加チャージ、マイルストーン SE、HUD 整形を管理。
+  - `type.ts`, `config.ts`, `math.ts`, `runtime-tick.ts`, `index.ts` — `runtime-tick.ts` で空中使用記録への射出の記録（`elastic.airLaunch`）、パチンコ射出ステートマシン、追加チャージ、マイルストーン SE、HUD 整形を管理。
 - **`hooks/magnet/`**（フェーズ分割）
   - `type.ts`, `config.ts`, `math.ts`, `runtime-shot.ts`, `runtime-tick.ts`, `runtime-render.ts`, `index.ts` — 発射磁化（`runtime-shot.ts`）、ブロック破断監視・吸引/反発・吸着固定・HUD 整形（`runtime-tick.ts`）、ガイド点・ブロック枠線・帯電パーティクル描画（`runtime-render.ts`）に分割。
 - **`hooks/redstone/`**（フェーズ分割）

@@ -1,83 +1,38 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, system, world } from "@minecraft/server";
-import { PlayerStateManager } from "../../../../lib/addon-utils";
+import { Player, system } from "@minecraft/server";
+import { isGroundedForHookshot } from "../../../../lib/addon-utils";
 import { HookRenderManager } from "../../../render";
 import { EPSILON } from "../../constants";
-import { HookshotContext, ReelMode, UnhookOptions } from "../../types";
+import { HookshotSystem } from "../../hookshot-system";
 import {
-  ELASTIC_AIR_CHAIN_KEY,
-  ELASTIC_CHARGE_COLORS,
-  elasticHookshotConfig,
-} from "./config";
-import { ElasticAirChainState, ElasticHookshotState } from "./type";
+  HookshotContext,
+  ReelMode,
+  UnhookOptions,
+  UnhookReason,
+} from "../../types";
+import { hasAirEvent } from "../../system/air-use";
+import { ELASTIC_CHARGE_COLORS, elasticHookshotConfig } from "./config";
+import { ELASTIC_HOOKSHOT_ID, ElasticHookshotState } from "./type";
 
-let isElasticTrackingInitialized = false;
-
-/**
- * 伸縮ロープフックの空中連続発動状態追跡（着地監視ループ）を初期化します。
- */
-export function initElasticHookshotTracking(): void {
-  if (isElasticTrackingInitialized) return;
-  isElasticTrackingInitialized = true;
-
-  system.runInterval(() => {
-    for (const player of world.getAllPlayers()) {
-      if (!player.isValid) continue;
-
-      const chain = PlayerStateManager.get<ElasticAirChainState | null>(
-        player.id,
-        ELASTIC_AIR_CHAIN_KEY,
-        null,
-      );
-      if (!chain) continue;
-
-      const isGrounded =
-        player.isOnGround || player.isInWater || player.isClimbing;
-
-      if (!isGrounded) {
-        if (!chain.hasBeenAirborne) {
-          chain.hasBeenAirborne = true;
-          PlayerStateManager.set(player.id, ELASTIC_AIR_CHAIN_KEY, chain);
-        }
-      } else if (
-        chain.hasBeenAirborne ||
-        system.currentTick - chain.launchTick >= 10
-      ) {
-        PlayerStateManager.delete(player.id, ELASTIC_AIR_CHAIN_KEY);
-      }
-    }
-  }, 1);
-}
-
-initElasticHookshotTracking();
+/** elastic の解除時射出を空中使用記録に残すときの出来事の名前 */
+export const ELASTIC_AIR_LAUNCH_TAG = "elastic.airLaunch";
 
 export function markElasticAirLaunch(player: Player): void {
-  const isGrounded =
-    player.isOnGround || player.isInWater || player.isClimbing;
-  PlayerStateManager.set<ElasticAirChainState>(
-    player.id,
-    ELASTIC_AIR_CHAIN_KEY,
-    {
-      hasBeenAirborne: !isGrounded,
-      launchTick: system.currentTick,
-    },
-  );
+  HookshotSystem.markAirEvent(player, ELASTIC_HOOKSHOT_ID, ELASTIC_AIR_LAUNCH_TAG);
 }
 
 export function isElasticAirChainActive(player: Player): boolean {
-  return (
-    PlayerStateManager.get<ElasticAirChainState | null>(
-      player.id,
-      ELASTIC_AIR_CHAIN_KEY,
-      null,
-    ) !== null
-  );
+  return hasAirEvent(HookshotSystem.getAirUse(player), ELASTIC_AIR_LAUNCH_TAG);
 }
 
+/**
+ * 解除直前に呼ばれ、チャージ中の手動解除（再使用・バーストチャージ。HookshotSystem.isManualRelease）で
+ * 十分に伸びていれば射出します。持ち替え・伸ばしすぎによる切断などでは射出しません。
+ */
 export function onElasticBeforeDetach(
   player: Player,
   state: ElasticHookshotState,
-  options: UnhookOptions | undefined,
+  options: UnhookOptions & { reason: UnhookReason },
   calculateImpulse: (player: Player, state: ElasticHookshotState) => {
     x: number;
     y: number;
@@ -86,7 +41,7 @@ export function onElasticBeforeDetach(
   ctx: HookshotContext,
 ): void {
   if (
-    !options?.skipReleaseShot &&
+    HookshotSystem.isManualRelease(options.reason) &&
     state.isReelingIn &&
     player.dimension.id === state.anchor.dimensionId
   ) {
@@ -115,6 +70,17 @@ export function modifyElasticReelSpeed(
 ): number {
   if (mode !== "shorten") return baseSpeed;
   const distance = Vector3Utils.distance(player.location, state.anchor);
+
+  // たるみ（自然長 - 距離）に応じて、reel.speed から slackReelSpeed まで補間する
+  const { slackReelSpeed } = elasticHookshotConfig;
+  const slack = state.currentLength - distance;
+  if (slack >= 0) {
+    baseSpeed =
+      slack >= slackReelSpeed
+        ? slackReelSpeed
+        : slack + (1 - slack / slackReelSpeed) * baseSpeed;
+  }
+
   const { minDistance, maxDistance, maxSpeed } =
     elasticHookshotConfig.distanceReelSpeed;
   const span = Math.max(EPSILON, maxDistance - minDistance);
@@ -247,7 +213,7 @@ export function onElasticTick(
       const isStoppedOrPassed =
         state.releaseStallTicks >= elasticHookshotConfig.release.maxStallTicks;
       const isGrounded =
-        player.isOnGround || player.isInWater || player.isClimbing;
+        isGroundedForHookshot(player);
       const isTimedOut =
         elapsedTicks >= elasticHookshotConfig.release.maxReleaseTicks;
 

@@ -1,9 +1,6 @@
 import { ROD_WIRE_STYLE } from "../../../render";
 import { CYCLONE_HOOKSHOT_ID, CycloneHookshotDefinition } from "./type";
 
-export const CYCLONE_POST_RELEASE_KEY = "cycloneHookshotPostRelease";
-export const CYCLONE_LAUNCH_KEY = "cycloneHookshotLaunch";
-
 export const cycloneHookshotConfig: Omit<
   CycloneHookshotDefinition,
   | "calculateImpulse"
@@ -13,6 +10,8 @@ export const cycloneHookshotConfig: Omit<
   | "formatHudText"
 > = {
   id: CYCLONE_HOOKSHOT_ID,
+  anchorMode: "blockCenter",
+  cooldownCategory: "cyclone_hookshot",
   itemTypeId: "various_hookshot_addon:cyclone_hookshot",
   maxDistance: 80,
   wireStyle: ROD_WIRE_STYLE,
@@ -94,24 +93,31 @@ export const cycloneHookshotConfig: Omit<
   },
   fallBrake: {
     fallCatchSpeed: 1.0,
+    // どこに撃っても、アンカーから高さ 50 までの間だけ減速する（以前の仕様で真下に撃った時と同じ）
     height: 50,
-    bottomRadius: 1.0,
-    // 高さ 25 で半径 6 だった時と同じ傾き（高さ 1 あたり 0.2）。下半分の形は変えずに上へ伸ばしている
-    topRadius: 11.0,
-    // 止めるのに中にいる必要がある距離: 2.0 b/t で約 7、3.0 b/t で約 15、終端速度（約 3.9 b/t）で約 25.5 ブロック
+    // 止めるのに必要な距離（底+15 より上）: 2.0 b/t で約 7、3.0 b/t で約 15、終端速度（約 3.9 b/t）で約 25.5 ブロック
     decelPerTick: 0.3,
     // 底から 15 ブロック以下は 1 ブロックごとに 0 まで弱める（低い所で止まって無傷、を防ぐ）
     decelFadeHeight: 15,
-    successSpeed: 0.5,
+    // 0.5 では境目のすぐ外側の失敗がほぼ止まりかけた速さで着地して違和感があったため 0.7 にした
+    successSpeed: 0.7,
     lifetimeTicks: 60,
     cooldownTicks: 60,
-    cooldownCategory: "cyclone_hookshot",
-    // 7段（底〜上端、約 8.3 ブロック間隔）で合計約78点/tick
-    renderLevels: 6,
-    renderTopPoints: 20,
-    renderSpinSpeed: 0.3,
-    particleId: "various_hookshot_addon:cyclone_vortex",
-    color: { r: 0.85, g: 0.97, b: 1.0, a: 0.9 },
+    funnelTopRadius: 2.5,
+    // 真下に撃って見下ろした時に、アンカーの1点へ吸い込まれて見えるよう細くする
+    funnelBottomRadius: 0.1,
+    funnelBlocksPerTurn: 5,
+    funnelPointsPerTurn: 8,
+    funnelMaxPoints: 96,
+    // 上に撃った場合は、起動したことだけ伝えるために、すぼめずに展開しきった平たい台風を一瞬出す。
+    // 撃った距離に合わせて広げると下から見て螺旋の間隔が広すぎたので、半径は固定にする
+    fizzleRadius: 15,
+    fizzleFunnelHeight: 2,
+    fizzleTicks: 8,
+    // 通常時の漏斗の「水色」（vortexColorStops の ratio 0.4）
+    color: { r: 0.22, g: 0.85, b: 1.0, a: 0.9 },
+    // 底から 15 以下で減速が弱まる所を、白っぽい水色へ近づけて示す（底で減速 0）
+    fadeColor: { r: 0.85, g: 0.97, b: 1.0, a: 0.9 },
     catchFailSoundId: "mob.breeze.deflect",
     spawnSoundId: "mob.breeze.shoot",
     enterSoundId: "mob.breeze.whirl",

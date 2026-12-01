@@ -13,7 +13,7 @@ import { MagnetHookshotDefinition } from "./type";
 export * from "./type";
 export * from "./config";
 export * from "./math";
-export { createMagnetStateFromHit } from "./runtime-shot";
+export { createMagnetState } from "./runtime-shot";
 export { stepMagnetState } from "./runtime-tick";
 export { renderMagnetHookshot } from "./runtime-render";
 

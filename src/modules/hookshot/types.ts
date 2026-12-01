@@ -1,4 +1,4 @@
-import { Player, Vector3 } from "@minecraft/server";
+import { BlockRaycastHit, Player, Vector3 } from "@minecraft/server";
 import { WireStyle } from "../render/types";
 
 export type HookshotId = string;
@@ -24,8 +24,6 @@ export type ReelConfig =
       mode: "continuous";
       /** 継続的な長さ変更速度 (blocks/tick, 単一数値または { shorten, extend } で指定可能) */
       speed: number | { shorten: number; extend: number };
-      /** 距離が自然長以下（たるみ中）のときの短縮速度 (blocks/tick, 省略時は speed と同じ) */
-      slackSpeed?: number;
       /** ボタンを押した瞬間に追加で一気に変更する瞬間変化量 (blocks, 単一数値または { shorten?, extend? } で指定可能) */
       initialDelta?: number | { shorten?: number; extend?: number };
     } & ContinuousSoundConfig)
@@ -105,6 +103,35 @@ export interface BaseHookshotState<TId extends HookshotId = HookshotId> {
   sneakConsumed?: boolean;
   /** 短縮（巻き取り）入力中かどうか */
   isReelingIn?: boolean;
+  /** このフックの着弾を空中使用記録へ追加済みかどうか（コアが管理する） */
+  airUseRecorded?: boolean;
+}
+
+/**
+ * 空中使用記録の1要素。
+ * - attach: フックが刺さった（コアが着弾時に自動で追加する）
+ * - event: 射出などの出来事（各フックショットが markAirEvent で追加する）
+ */
+export interface AirUseEntry {
+  kind: "attach" | "event";
+  hookshotId: HookshotId;
+  /** kind: "event" のときの出来事の名前（例: "elastic.airLaunch"） */
+  tag?: string;
+  /** 記録したtick */
+  tick: number;
+}
+
+/**
+ * 最後に着地してから、どのフックショットをどの順番で刺したか（と出来事）の記録。
+ * 全フックショットで共有する。
+ */
+export interface AirUseRecord {
+  /** 古い順 */
+  entries: AirUseEntry[];
+  /** 最後に記録してから、一度空中に出たか */
+  hasBeenAirborne: boolean;
+  /** 記録を始めたディメンション（移動したら記録を消す） */
+  dimensionId: string;
 }
 
 /**
@@ -122,21 +149,22 @@ export interface AirProbingState {
 }
 
 /**
- * 格納（縮める）アニメーション・クールダウン機能を持つフックショットの状態
+ * 格納アニメーション（余韻エフェクト "core.retract"）の data。
+ * アクティブなフックの状態とは別に持つ（格納中はアクティブなフックがない）。
  */
-export interface RetractState {
-  /** 格納（縮める）アニメーション・クールダウン中かどうか */
-  isRetracting?: boolean;
+export interface RetractEffectData {
+  /** 格納しているフックショットのID（定義の格納設定・ワイヤーの見た目を引く） */
+  hookshotId: HookshotId;
   /** 格納時に維持する方向ベクトル（単位ベクトル） */
-  retractDirection?: Vector3;
+  direction: Vector3;
   /** 格納中の現在の長さ (blocks) */
-  retractLength?: number;
+  length: number;
   /** stepCount 指定時に格納開始時点で確定した1ステップの長さ (blocks) */
-  retractStepLength?: number;
+  stepLength?: number;
   /** 格納のステップ実行／効果音再生の直近Tick */
-  lastRetractTick?: number;
+  lastTick: number;
   /** 格納開始時点の太さ・密度スコア (0.0〜1.0, 格納中に太さが変化しないように保持) */
-  retractThicknessScore?: number;
+  thicknessScore?: number;
 }
 
 /**
@@ -175,10 +203,38 @@ export interface HookshotContext {
   ) => void;
   setActiveState: (player: Player, state: BaseHookshotState) => void;
   clearActiveState: (player: Player) => void;
+  /** 定義の cooldownCategory で、アイテムのクールダウンを開始する（失敗は無視） */
+  startCooldown: (player: Player, hookshotId: HookshotId, ticks: number) => void;
 }
 
+/**
+ * フック解除の呼び出しソース。
+ * 他モジュールから解除する場合は、burstCharge のように専用の理由を追加する。
+ * - manual: 同じフックショットの再使用による手動解除
+ * - switchHook: 別のフックショットを使用したことによる解除
+ * - switchItem: スロット変更・アイテム持ち替えによる解除
+ * - dimension: ディメンション移動による解除
+ * - hook: フックショット定義側の条件（shouldDetach / ctx.unhook）による解除
+ * - anchorBroken: アンカー点に接するブロックがすべて空気・液体になったことによる解除
+ *   （detachOnAnchorBroken を有効にした定義のみ）
+ * - burstCharge: バーストチャージによる解除。解除時アクションは手動解除と同じ扱い
+ *   （HookshotSystem.isManualRelease が true を返す）
+ * - death: プレイヤー死亡による強制解除。onBeforeDetach（解除拒否・解除時アクション）、
+ *   効果音、耐久値消費、格納アニメーションは行われず、onDetach のみ呼ばれる
+ */
+export type UnhookReason =
+  | "manual"
+  | "switchHook"
+  | "switchItem"
+  | "dimension"
+  | "hook"
+  | "anchorBroken"
+  | "burstCharge"
+  | "death";
+
 export interface UnhookOptions {
-  skipReleaseShot?: boolean;
+  /** 解除の呼び出しソース（省略時は "hook"） */
+  reason?: UnhookReason;
   overrideSoundId?: string;
 }
 
@@ -255,10 +311,39 @@ export interface BaseHookshotDefinition<
   shotSoundId: string;
   /** 解除時の効果音ID */
   detachSoundId?: string;
+  /**
+   * アイテムのクールダウンのカテゴリ（アイテムの minecraft:cooldown と一致させる）。
+   * 設定すると、クールダウン中は撃てない（コアの発射と onToggleWhileActive の前に確認する）。
+   */
+  cooldownCategory?: string;
+  /** クールダウン中に撃とうとしたときの効果音ID（省略時は何も鳴らさない） */
+  cooldownBlockedSoundId?: string;
   /** 解除時に耐久値を消費するかどうか（デフォルト: true） */
   consumeDurabilityOnDetach?: boolean;
+  /**
+   * 着弾中、アンカー点に接するブロック（辺・角では複数）がすべて空気・液体になったら
+   * reason: "anchorBroken" で解除するかどうか（デフォルト: false）。
+   * アンカーをブロック表面に置くフック向け。独自に破壊判定するフックや空中に固定するフックでは無効のままにする。
+   */
+  detachOnAnchorBroken?: boolean;
   /** 毎Tickの物理インパルス計算 */
   calculateImpulse: (player: Player, state: TState) => Vector3;
+
+  // --- 狙い先（発射と HUD の距離表示で共通） ---
+  /**
+   * 刺す位置（デフォルト: "surface"）。
+   * - surface: 視線とブロック表面の交点
+   * - blockCenter: 当たったブロックの中心
+   */
+  anchorMode?: "surface" | "blockCenter";
+  /** 着弾できるかの追加条件。false なら空振り扱い（HUD は着弾できない表示になる） */
+  validateTarget?: (
+    player: Player,
+    hit: BlockRaycastHit,
+    anchor: AnchorPosition,
+  ) => boolean;
+  /** HUD の距離表示用に、狙い先のアンカーを返す（独自の撃ち方のフック向け。省略時はコアの判定を使う） */
+  previewAnchor?: (player: Player) => Vector3 | null;
 
   // --- ライフサイクルフック（個別仕様の移譲先） ---
   /** 標準のレイキャスト発射を置き換えるカスタム発射処理 */
@@ -269,8 +354,6 @@ export interface BaseHookshotDefinition<
     state: TState,
     ctx: HookshotContext,
   ) => boolean;
-  /** 初期状態の追加初期化フック */
-  onCreateState?: (player: Player, state: TState) => void;
   /** アンカー確定（着弾）時のフック */
   onAttach?: (
     player: Player,
@@ -278,19 +361,45 @@ export interface BaseHookshotDefinition<
     info: { initialDirection: Vector3; distance: number },
     ctx: HookshotContext,
   ) => void;
-  /** 解除処理の開始直前（耐久消費や格納アニメーション前）のフック。false を返すと解除を中断する */
+  /**
+   * 解除処理の開始直前（耐久消費や格納アニメーション前）のフック。false を返すと解除を中断する。
+   * 解除に伴うアクション（射出・ペナルティ等）用。死亡時（reason: "death"）は呼ばれない。
+   * options.reason は常に解決済みの値が入る。
+   */
   onBeforeDetach?: (
     player: Player,
     state: TState,
-    options: UnhookOptions | undefined,
+    options: UnhookOptions & { reason: UnhookReason },
     ctx: HookshotContext,
   ) => boolean | void;
-  /** 解除時のクリーンアップフック */
-  onDetach?: (player: Player, state: TState, ctx: HookshotContext) => void;
+  /**
+   * 解除時のクリーンアップフック。死亡時を含むすべての解除理由で必ず呼ばれる
+   * （格納中の状態が破棄される場合を除く）。後片付けはここに書く。
+   */
+  onDetach?: (
+    player: Player,
+    state: TState,
+    ctx: HookshotContext,
+    reason: UnhookReason,
+  ) => void;
+  /**
+   * ステップ式の格納（retract.mode: "step"）で、格納を始める時点の状態に応じたステップ数を返す。
+   * 返した値は retract.stepCount より優先される（格納時間はステップ数 × intervalTicks）。
+   * undefined を返すと retract.stepCount のまま。
+   */
+  getRetractStepCount?: (state: TState) => number | undefined;
   /** 標準の入力伸縮処理を許可するかどうかの判定 */
   canHandleReelInput?: (player: Player, state: TState) => boolean;
-  /** チャージ＆リリース型（両押し/シフト押下で isReelingIn を維持）かどうか */
-  hasChargeRelease?: boolean;
+  /**
+   * 巻き取り入力をコアが処理する前に呼ばれ、入力の解釈を調整する。
+   * 返した値でジャンプ・スニークの押下を上書きできる（押下の消費フラグの更新には元の入力を使う）。
+   * keepReelingIn: true なら、スニーク押下・同時押しのときに isReelingIn を解除しない（チャージの維持）。
+   */
+  adjustReelInput?: (
+    player: Player,
+    state: TState,
+    input: { jumpPressed: boolean; sneakPressed: boolean },
+  ) => { jumpPressed: boolean; sneakPressed: boolean; keepReelingIn?: boolean };
   /** 短縮・伸長入力が固有条件でブロックされているかの判定 */
   isReelBlocked?: (
     player: Player,
@@ -348,8 +457,6 @@ export interface BaseHookshotDefinition<
   render?: (player: Player, state: TState) => void;
   /** 標準描画時に渡すワイヤー軸解決フック */
   getWireAxis?: (state: TState) => Vector3 | undefined;
-  /** 標準描画時に渡す追加チャージ量取得フック */
-  getRenderExtraCharge?: (state: TState) => number | undefined;
   /** アクションバーHUDの距離・状態テキスト整形フック */
   formatHudText?: (player: Player, state: TState, distance: number) => string;
 }
@@ -362,3 +469,84 @@ export type HookshotDefinition = BaseHookshotDefinition<string, any> &
   Partial<
     ReelCapable & AirProbingCapable & RetractCapable & RaycastGraceCapable
   >;
+
+/**
+ * 余韻エフェクトの終了理由。
+ * - completed: onTick が false を返した
+ * - ground / water / climbing / gliding / flying / dimension / newHook / timeout: 共通の終了条件（endOn）
+ * - replaced: 同じ種類を開始して置き換えられた（onDuplicate: "replace"）
+ * - manual: endAfterEffect で明示的に終了した
+ * - death: プレイヤー死亡（宣言不要。コアが常にすべてを終了させる）
+ */
+export type AfterEffectEndReason =
+  | "completed"
+  | "ground"
+  | "water"
+  | "climbing"
+  | "gliding"
+  | "flying"
+  | "dimension"
+  | "newHook"
+  | "timeout"
+  | "replaced"
+  | "manual"
+  | "death";
+
+/** 余韻エフェクトの onTick に渡す情報 */
+export interface AfterEffectContext {
+  /** 開始したtick */
+  startTick: number;
+  /** これまでに更新した回数（最初の更新で 0。開始したTickには更新しないので、最初の更新は開始の次のTick） */
+  elapsedTicks: number;
+}
+
+/**
+ * コアが判定する余韻エフェクトの共通の終了条件。
+ * 宣言で書けない特殊な条件は、onTick で false を返して終わらせる。
+ */
+export interface AfterEffectEndConditions<TData> {
+  /** 接地（isOnGround）で終了。最初の armTicks 回の更新では判定しない（地面近くで開始しても即終了しないように） */
+  ground?: boolean | { armTicks?: number };
+  water?: boolean;
+  climbing?: boolean;
+  gliding?: boolean;
+  flying?: boolean;
+  /** 開始時と違うディメンションに移動したら終了 */
+  dimension?: boolean;
+  /**
+   * アクティブなフックが存在したら終了（data を見て条件付きにできる）。
+   * 構え中・格納中を含むアクティブ状態の有無で判定する
+   */
+  newHook?: boolean | ((data: TData) => boolean);
+  /** 指定回数の更新を終えたら、次の更新の前に終了 */
+  timeoutTicks?: number;
+}
+
+/**
+ * 余韻エフェクト（フックが外れた後も続く効果）の種類の定義。
+ * プレイヤーごとに複数持てて、新しく撃ったアクティブなフックと同時に存在できる。
+ */
+export interface AfterEffectType<TData> {
+  /** 種類のID（例: "cyclone.launch"）。フックショットIDを接頭辞にする */
+  id: string;
+  /** 由来するフックショットID */
+  hookshotId: HookshotId;
+  /** 毎Tickの更新。false を返すと終了（reason: "completed"）。data の書き換えはコアが保存する */
+  onTick?: (
+    player: Player,
+    data: TData,
+    ctx: AfterEffectContext,
+  ) => boolean | void;
+  /** 毎Tickの描画（onTick の後） */
+  render?: (player: Player, data: TData) => void;
+  /** 終了時の後片付け。どの理由で終わっても必ず呼ばれる（ログアウトを除く） */
+  onEnd?: (player: Player, data: TData, reason: AfterEffectEndReason) => void;
+  /** コアが判定する共通の終了条件 */
+  endOn?: AfterEffectEndConditions<TData>;
+  /** 同じ種類をもう一度開始したときの扱い（デフォルト: "replace"） */
+  onDuplicate?: "replace" | "keep";
+  /** true の間はフックショットを撃てない */
+  blocksUse?: (player: Player, data: TData) => boolean;
+  /** true の間は慣性飛行を止める */
+  suppressesInertia?: boolean | ((player: Player, data: TData) => boolean);
+}

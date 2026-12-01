@@ -15,7 +15,7 @@ export * from "./type";
 export * from "./config";
 export * from "./math";
 export {
-  initElasticHookshotTracking,
+  ELASTIC_AIR_LAUNCH_TAG,
   isElasticAirChainActive,
   markElasticAirLaunch,
 } from "./runtime-tick";
@@ -47,9 +47,13 @@ export const elasticHookshotDefinition: ElasticHookshotDefinition = {
       ...elasticParams,
     });
   },
-  hasChargeRelease: true,
+  // チャージ＆リリース型の入力: 射出中はジャンプを無視し、スニーク・同時押しではチャージを維持する
+  adjustReelInput: (_player, state, input) => ({
+    jumpPressed: input.jumpPressed && !state.isChargeReleasing,
+    sneakPressed: input.sneakPressed,
+    keepReelingIn: true,
+  }),
   render: (player, state) => renderElasticWire(player, state),
-  getRenderExtraCharge: (state) => state.extraCharge,
   onBeforeDetach: (player, state, options, ctx) =>
     onElasticBeforeDetach(
       player,
@@ -71,7 +75,6 @@ export const elasticHookshotDefinition: ElasticHookshotDefinition = {
       return {
         detach: true,
         options: {
-          skipReleaseShot: true,
           overrideSoundId: elasticHookshotConfig.overstretchSoundId,
         },
       };

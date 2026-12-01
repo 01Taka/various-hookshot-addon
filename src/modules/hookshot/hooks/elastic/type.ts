@@ -65,11 +65,6 @@ export interface ElasticRopeParams
   release: ElasticReleaseConfig;
 }
 
-export interface ElasticAirChainState {
-  hasBeenAirborne: boolean;
-  launchTick: number;
-}
-
 export interface ElasticHookshotState
   extends BaseHookshotState<typeof ELASTIC_HOOKSHOT_ID>,
     ContinuousReelState {
@@ -103,6 +98,8 @@ export interface ElasticHookshotDefinition
     ReelCapable,
     RaycastGraceCapable {
   maxExtraCharge?: number;
+  /** たるみ中（距離が自然長以下）の短縮速度の上限 (blocks/tick)。たるみ量に応じて reel.speed から補間する */
+  slackReelSpeed: number;
   maxOverstretchDistance: number;
   overstretchSoundId: string;
   distanceReelSpeed: ElasticDistanceReelSpeedConfig;

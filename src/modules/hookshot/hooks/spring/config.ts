@@ -50,6 +50,7 @@ export const springHookshotConfig: Omit<
     horizontalBendingMaxAccel: 0.24,
     surfacePenetrationMultiplier: 1.5,
   },
+  detachOnAnchorBroken: true,
   shotSoundId: "mob.slime.jump",
   airProbing: {
     initialLength: 2.0,

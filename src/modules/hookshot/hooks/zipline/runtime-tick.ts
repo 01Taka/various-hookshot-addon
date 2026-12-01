@@ -1,21 +1,16 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Dimension, Player, system, Vector3 } from "@minecraft/server";
-import { isInputButtonPressed, isSneakButtonPressed } from "../../../../lib/addon-utils";
+import { Player, system } from "@minecraft/server";
+import {
+  isBlockGone,
+  isInputButtonPressed,
+  isSneakButtonPressed,
+  resetFallDistance,
+} from "../../../../lib/addon-utils";
 import { TICKS_PER_SECOND } from "../../constants";
 import { HookshotContext } from "../../types";
 import { ziplineHookshotConfig } from "./config";
 import { stepZiplineRailAnchor } from "./math";
 import { ZiplineHookshotState } from "./type";
-
-function isSupportBlockBroken(dimension: Dimension, blockPos: Vector3): boolean {
-  try {
-    const block = dimension.getBlock(blockPos);
-    if (!block) return false;
-    return block.isAir || block.isLiquid;
-  } catch {
-    return false;
-  }
-}
 
 function updateZiplineFallProtection(
   player: Player,
@@ -52,12 +47,7 @@ function updateZiplineFallProtection(
     return;
   }
 
-  try {
-    player.addEffect("slow_falling", 1, {
-      amplifier: 0,
-      showParticles: false,
-    });
-  } catch {}
+  resetFallDistance(player);
   state.lastSlowFallTick = system.currentTick;
 }
 
@@ -67,8 +57,8 @@ export function onZiplineTick(
   ctx: HookshotContext,
 ): boolean | void {
   if (
-    isSupportBlockBroken(player.dimension, state.startSupportBlock) ||
-    isSupportBlockBroken(player.dimension, state.endSupportBlock)
+    isBlockGone(player.dimension, state.startSupportBlock) ||
+    isBlockGone(player.dimension, state.endSupportBlock)
   ) {
     ctx.unhook(player);
     return false;

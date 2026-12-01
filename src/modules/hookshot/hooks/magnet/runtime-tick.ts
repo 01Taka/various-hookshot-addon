@@ -1,6 +1,11 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Dimension, Player, system, Vector3 } from "@minecraft/server";
-import { isInputButtonPressed, isSneakButtonPressed } from "../../../../lib/addon-utils";
+import { Player, system, Vector3 } from "@minecraft/server";
+import {
+  isBlockGone,
+  isInputButtonPressed,
+  isSneakButtonPressed,
+  resetFallDistance,
+} from "../../../../lib/addon-utils";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import {
   MAGNET_HEAD_STICK_RADIUS,
@@ -22,16 +27,6 @@ import {
   MagnetHookshotState,
   MagnetSoundPlayer,
 } from "./type";
-
-function isMagnetBlockBroken(dimension: Dimension, blockPos: Vector3): boolean {
-  try {
-    const block = dimension.getBlock(blockPos);
-    if (!block) return false;
-    return block.isAir || block.isLiquid;
-  } catch {
-    return false;
-  }
-}
 
 function resolveDesiredMagnetMode(player: Player): MagnetForceMode {
   let jumpPressed = false;
@@ -176,7 +171,7 @@ export function stepMagnetState(
   if (state.anchor.dimensionId !== player.dimension.id) {
     return false;
   }
-  if (isMagnetBlockBroken(player.dimension, state.blockPos)) {
+  if (isBlockGone(player.dimension, state.blockPos)) {
     return false;
   }
 
@@ -248,12 +243,7 @@ export function onMagnetImpulseApplied(
     state.isModeEntryTick &&
     impulse.y >= magnetHookshotConfig.physics.repelSlowFallMinImpulseY
   ) {
-    try {
-      player.addEffect("slow_falling", 1, {
-        amplifier: 0,
-        showParticles: false,
-      });
-    } catch {}
+    resetFallDistance(player);
   }
 }
 

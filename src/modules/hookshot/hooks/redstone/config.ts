@@ -38,6 +38,7 @@ export const redstoneHookshotConfig: Omit<
   detachSoundId: "note.bass",
   tpSoundId: "mob.endermen.portal",
   penaltySoundId: "random.break",
+  cooldownBlockedSoundId: "random.break",
   conductionSound: {
     soundId: "note.hat",
     intervalTicks: 2,

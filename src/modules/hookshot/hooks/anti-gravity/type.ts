@@ -28,11 +28,6 @@ export interface AntiGravityFieldConfig {
   redirectTicks: number;
 }
 
-export interface AntiGravityCooldownConfig {
-  /** アイテムのクールダウンカテゴリ（アイテムの minecraft:cooldown と一致させる） */
-  category: string;
-}
-
 export interface AntiGravityEffectsConfig {
   /** 軸の直線・胸の重力方向インジケーターに使うパーティクルID（短寿命） */
   particleId: string;
@@ -110,6 +105,5 @@ export interface AntiGravityHookshotDefinition
   /** 着弾時の効果音ID */
   hitSoundId: string;
   field: AntiGravityFieldConfig;
-  cooldown: AntiGravityCooldownConfig;
   effects: AntiGravityEffectsConfig;
 }
