@@ -13,6 +13,7 @@ export const antiGravityHookshotConfig: Omit<
   "calculateImpulse"
 > = {
   id: ANTI_GRAVITY_HOOKSHOT_ID,
+  anchorMode: "blockCenter",
   itemTypeId: ANTI_GRAVITY_ITEM_ID,
   // 重力の効く範囲が実質の射程になるため、射程自体は長くしても強さに影響しない
   maxDistance: 150,

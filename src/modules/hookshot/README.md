@@ -15,6 +15,7 @@ src/modules/hookshot/
 │   ├── after-effect.ts     # 余韻エフェクト（外れた後も続く効果）の登録・開始・終了条件・毎Tick更新
 │   ├── air-use.ts          # 空中使用記録（最後に着地してから刺したフックショットと出来事の順序付きの記録）
 │   ├── shot.ts             # 標準の発射・着弾（基本状態の作成・アンカー確定・onAttach）
+│   ├── targeting.ts        # 視線の先の狙い先（anchorMode・validateTarget）。発射と HUD の距離表示で共通
 │   ├── anchor.ts           # アンカー座標の計算・アンカー点の支えの判定
 │   ├── raycast-grace.ts    # 発射時のレイキャスト猶予
 │   ├── air-probing.ts      # 構え（未着弾・自動伸長）
@@ -54,6 +55,18 @@ src/modules/hookshot/
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `math/physics-utils.ts` | 方向・距離取得、法線成分分解、1Tick自由運動予測、外向き速度クランプ、目標速度から `applyImpulse` 用ベクトルへの変換。  |
 | `math/steering-math.ts` | エアロベスト判定（`canUseGazeSteering`）、視線ステアリング加速度・遠心力による巻き取り減速・アンカー上滞在減衰の計算。 |
+
+## 狙い先（発射と HUD の距離表示）
+
+視線の先から狙い先を求める判定は `system/targeting.ts` にまとめてあり、標準の発射・`customShot`・HUD の距離表示で同じものを使います。
+
+| 定義の項目       | 役割                                                                                           |
+| ---------------- | ---------------------------------------------------------------------------------------------- |
+| `anchorMode`     | 刺す位置。`"surface"`（デフォルト。視線とブロック表面の交点）か `"blockCenter"`（ブロックの中心。cyclone・magnet・anti-gravity） |
+| `validateTarget` | 着弾できるかの追加条件。`false` なら空振り扱いで、HUD は `[着弾不可]` を付けて表示する（cyclone の底面半径）           |
+| `previewAnchor`  | HUD の距離表示用の狙い先を独自に返す（撃ち方そのものが独自なフック向け。未設定ならコアの判定）                        |
+
+`customShot` のフックは `HookshotSystem.findShotTarget(player, def)` で狙い先（`hit`・`anchor`・`blockPos`・`valid`）を受け取り、状態の作り方だけを独自に書きます。
 
 ## 解除と死亡時の後片付け
 

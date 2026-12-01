@@ -22,6 +22,7 @@ export const magnetHookshotConfig: Omit<
   "calculateImpulse"
 > = {
   id: MAGNET_HOOKSHOT_ID,
+  anchorMode: "blockCenter",
   itemTypeId: MAGNET_ITEM_ID,
   maxDistance: 100,
   consumeDurabilityOnDetach: false,

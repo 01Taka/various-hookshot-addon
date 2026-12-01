@@ -1,4 +1,5 @@
-import { BlockRaycastHit, Player, Vector3 } from "@minecraft/server";
+import { Player, Vector3 } from "@minecraft/server";
+import { HookshotSystem } from "../../hookshot-system";
 import { AnchorPosition, HookshotContext } from "../../types";
 import { magnetHookshotConfig } from "./config";
 import {
@@ -8,23 +9,13 @@ import {
 } from "./type";
 
 /**
- * ブロックヒット情報からマグネットフックの初期状態を生成します。
+ * 狙い先（ブロックの中心のアンカーとブロック座標）からマグネットフックの初期状態を生成します。
  */
-export function createMagnetStateFromHit(
+export function createMagnetState(
   player: Player,
-  hit: BlockRaycastHit,
+  anchor: AnchorPosition,
+  blockPos: Vector3,
 ): MagnetHookshotState {
-  const bx = Math.floor(hit.block.x);
-  const by = Math.floor(hit.block.y);
-  const bz = Math.floor(hit.block.z);
-  const blockPos: Vector3 = { x: bx, y: by, z: bz };
-  const anchor: AnchorPosition = {
-    dimensionId: player.dimension.id,
-    x: bx + 0.5,
-    y: by + 0.5,
-    z: bz + 0.5,
-  };
-
   return {
     hookshotId: MAGNET_HOOKSHOT_ID,
     slotIndex: player.selectedSlotIndex,
@@ -45,18 +36,8 @@ export function shotMagnet(
 ): boolean {
   if (!player.isValid) return false;
 
-  let hit: BlockRaycastHit | undefined;
-  try {
-    hit = player.getBlockFromViewDirection({
-      maxDistance: def.maxDistance,
-      includeLiquidBlocks: false,
-      includePassableBlocks: false,
-    });
-  } catch {
-    hit = undefined;
-  }
-
-  if (!hit) {
+  const target = HookshotSystem.findShotTarget(player, def);
+  if (!target || !target.valid) {
     if (isAlreadyActive) {
       // 接続中に何もない所へ再使用したら、プレイヤーによる手動解除として扱う
       ctx.unhook(player, { reason: "manual" });
@@ -66,7 +47,7 @@ export function shotMagnet(
     return false;
   }
 
-  const newState = createMagnetStateFromHit(player, hit);
+  const newState = createMagnetState(player, target.anchor, target.blockPos);
   ctx.setActiveState(player, newState);
   ctx.playSound(player, def.shotSoundId);
   ctx.playSound(player, def.hitSoundId);

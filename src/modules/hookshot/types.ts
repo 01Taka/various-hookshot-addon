@@ -1,4 +1,4 @@
-import { Player, Vector3 } from "@minecraft/server";
+import { BlockRaycastHit, Player, Vector3 } from "@minecraft/server";
 import { WireStyle } from "../render/types";
 
 export type HookshotId = string;
@@ -319,6 +319,22 @@ export interface BaseHookshotDefinition<
   detachOnAnchorBroken?: boolean;
   /** 毎Tickの物理インパルス計算 */
   calculateImpulse: (player: Player, state: TState) => Vector3;
+
+  // --- 狙い先（発射と HUD の距離表示で共通） ---
+  /**
+   * 刺す位置（デフォルト: "surface"）。
+   * - surface: 視線とブロック表面の交点
+   * - blockCenter: 当たったブロックの中心
+   */
+  anchorMode?: "surface" | "blockCenter";
+  /** 着弾できるかの追加条件。false なら空振り扱い（HUD は着弾できない表示になる） */
+  validateTarget?: (
+    player: Player,
+    hit: BlockRaycastHit,
+    anchor: AnchorPosition,
+  ) => boolean;
+  /** HUD の距離表示用に、狙い先のアンカーを返す（独自の撃ち方のフック向け。省略時はコアの判定を使う） */
+  previewAnchor?: (player: Player) => Vector3 | null;
 
   // --- ライフサイクルフック（個別仕様の移譲先） ---
   /** 標準のレイキャスト発射を置き換えるカスタム発射処理 */

@@ -10,6 +10,7 @@ export const cycloneHookshotConfig: Omit<
   | "formatHudText"
 > = {
   id: CYCLONE_HOOKSHOT_ID,
+  anchorMode: "blockCenter",
   itemTypeId: "various_hookshot_addon:cyclone_hookshot",
   maxDistance: 80,
   wireStyle: ROD_WIRE_STYLE,

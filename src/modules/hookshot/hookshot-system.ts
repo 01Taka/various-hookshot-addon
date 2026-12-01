@@ -65,8 +65,14 @@ import {
   startRetract,
 } from "./system/retract";
 import { applyHitAnchor, attachFromHit, shot } from "./system/shot";
+import {
+  findPreviewAnchor,
+  findShotTarget,
+  ShotTarget,
+  TargetingDefinition,
+} from "./system/targeting";
 
-export type { PendingRaycastState };
+export type { PendingRaycastState, ShotTarget, TargetingDefinition };
 
 const LAST_USE_TICK_KEY = "hookshotLastUseTick";
 
@@ -249,6 +255,29 @@ export class HookshotSystem {
     reason?: AfterEffectEndReason,
   ): void {
     endAfterEffect(player, typeId, reason);
+  }
+
+  /**
+   * 視線の先から狙い先を求めます（anchorMode・validateTarget を反映）。
+   * customShot のフックも、レイキャストとアンカー計算はこれを使います。
+   */
+  public static findShotTarget(
+    player: Player,
+    def: TargetingDefinition,
+    maxDistance?: number,
+  ): ShotTarget | null {
+    return findShotTarget(player, def, maxDistance);
+  }
+
+  /**
+   * HUD の距離表示用に、狙い先のアンカーと着弾できるかを求めます（previewAnchor があればそれを使う）。
+   */
+  public static findPreviewAnchor(
+    player: Player,
+    def: TargetingDefinition,
+    maxDistance: number,
+  ): { anchor: Vector3; valid: boolean } | null {
+    return findPreviewAnchor(player, def, maxDistance);
   }
 
   public static getPendingRaycast(player: Player): PendingRaycastState | null {

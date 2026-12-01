@@ -15,7 +15,8 @@ import {
   BlockOutlineRenderer,
   CYCLONE_BLOCK_OUTLINE_STYLE,
 } from "../../../render";
-import { AnchorPosition, HookshotContext } from "../../types";
+import { HookshotSystem } from "../../hookshot-system";
+import { HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import {
   calculateCycloneLimitRatio,
@@ -91,43 +92,43 @@ function readInput(player: Player): { jump: boolean; sneak: boolean } {
   }
 }
 
+/**
+ * 狙い先が渦の底面半径（captureMaxRadius）の内側かどうか（cyclone の validateTarget）。
+ */
+export function isWithinCycloneCaptureRadius(
+  player: Player,
+  anchor: Vector3,
+): boolean {
+  const rel = Vector3Utils.subtract(player.location, anchor);
+  return (
+    Vector3Utils.magnitude(rel) <=
+    cycloneHookshotConfig.physics.captureMaxRadius
+  );
+}
+
 export function customCycloneShot(
   player: Player,
   ctx: HookshotContext,
 ): boolean {
-  const { maxDistance, physics, sounds, shotSoundId, fallBrake } =
-    cycloneHookshotConfig;
+  const { physics, sounds, shotSoundId, fallBrake } = cycloneHookshotConfig;
 
   if (isCycloneOnCooldown(player)) {
     return false;
   }
 
-  const hit = player.getBlockFromViewDirection({
-    maxDistance,
-    includeLiquidBlocks: false,
-    includePassableBlocks: false,
-  });
-  if (!hit) {
+  // 狙い先の判定（anchorMode・validateTarget）は登録済みの定義を使う（HUD と同じ判定）
+  const def = HookshotSystem.getDefinitionById(CYCLONE_HOOKSHOT_ID);
+  const target = def ? HookshotSystem.findShotTarget(player, def) : null;
+  if (!target) {
     return false;
   }
-
-  const bx = Math.floor(hit.block.x);
-  const by = Math.floor(hit.block.y);
-  const bz = Math.floor(hit.block.z);
-  const blockPos: Vector3 = { x: bx, y: by, z: bz };
-  const anchor: AnchorPosition = {
-    dimensionId: player.dimension.id,
-    x: bx + 0.5,
-    y: by + 0.5,
-    z: bz + 0.5,
-  };
-
-  // ルール1: 底面半径の外なら接続しない
-  const rel = Vector3Utils.subtract(player.location, anchor);
-  if (Vector3Utils.magnitude(rel) > physics.captureMaxRadius) {
+  // ルール1: 底面半径の外なら接続しない（validateTarget: isWithinCycloneCaptureRadius）
+  if (!target.valid) {
     ctx.playSound(player, sounds.missSoundId, 0.85);
     return false;
   }
+  const { hit, anchor, blockPos } = target;
+  const rel = Vector3Utils.subtract(player.location, anchor);
 
   // ルール2: 仰角 θ で傾ける（どの面に刺しても軸は常に上向き）
   const viewDir = player.getViewDirection();
@@ -191,7 +192,7 @@ export function customCycloneShot(
     ctx.unhook(player, { overrideSoundId: fallBrake.catchFailSoundId });
     startCycloneFallBrake(player, {
       x: anchor.x,
-      y: hit.face === Direction.Up ? by + 1 : anchor.y,
+      y: hit.face === Direction.Up ? blockPos.y + 1 : anchor.y,
       z: anchor.z,
     });
     return true;

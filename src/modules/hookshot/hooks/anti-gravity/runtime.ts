@@ -5,6 +5,7 @@ import {
   isInputButtonPressed,
   isSneakButtonPressed,
 } from "../../../../lib/addon-utils";
+import { HookshotSystem } from "../../hookshot-system";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { HookshotContext } from "../../types";
 import { antiGravityHookshotConfig } from "./config";
@@ -94,19 +95,11 @@ export function shootAntiGravityAnchor(
   const config = antiGravityHookshotConfig;
   if (isOnCooldown(player)) return false;
 
-  const hit = player.getBlockFromViewDirection({
-    maxDistance: config.maxDistance,
-    includeLiquidBlocks: false,
-    includePassableBlocks: false,
-  });
-  if (!hit) return false;
+  const target = HookshotSystem.findShotTarget(player, config);
+  if (!target || !target.valid) return false;
 
-  const blockLocation = hit.block.location;
-  const center = {
-    x: blockLocation.x + 0.5,
-    y: blockLocation.y + 0.5,
-    z: blockLocation.z + 0.5,
-  };
+  const blockLocation = target.blockPos;
+  const center = { x: target.anchor.x, y: target.anchor.y, z: target.anchor.z };
   const gravityDir = decideGravityDir(
     Vector3Utils.subtract(getChestLocation(player), center),
     getCurrentGravityDir(player, current),

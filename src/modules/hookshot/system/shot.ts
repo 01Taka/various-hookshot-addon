@@ -18,6 +18,7 @@ import { enterProbingState } from "./air-probing";
 import { recordAirAttach } from "./air-use";
 import { calculateAnchorPosition } from "./anchor";
 import { clearPendingRaycast, startPendingRaycast } from "./raycast-grace";
+import { findShotTarget } from "./targeting";
 
 /**
  * フックを発射・接続します。
@@ -41,12 +42,8 @@ export function shot(
     return true;
   }
 
-  const hit = player.getBlockFromViewDirection({
-    maxDistance: def.maxDistance,
-    includeLiquidBlocks: false,
-    includePassableBlocks: false,
-  });
-  if (!hit) {
+  const target = findShotTarget(player, def);
+  if (!target || !target.valid) {
     if (startPendingRaycast(player, def)) {
       playSoundSafe(player, def.shotSoundId);
       return true;
@@ -55,7 +52,7 @@ export function shot(
   }
 
   playSoundSafe(player, def.shotSoundId);
-  attachFromHit(player, def, hit, ctx);
+  attachFromHit(player, def, target.hit, ctx);
   return true;
 }
 
