@@ -6,7 +6,9 @@
 >
 > **コンセプト**:
 > * 「**外れる（detach）**」と「**完全に終わる（end）**」を分ける。外れた後に続く効果を **余韻エフェクト（after-effect）** としてコアがプレイヤーごとに管理する。
-> * 「最後に着地してからフックショットを何回使ったか」を **空中使用記録（air-use record）** として、すべてのフックショットで共有する。
+> * 「最後に着地してから、どのフックショットをどの順番で刺したか」を **空中使用記録（air-use record）** として、すべてのフックショットで共有する。
+>
+> **§8** では、この設計と合わせて進めたい「共通化した方がいいもの」と「共通に置いてあるが、フック側に戻した方がいいもの」もまとめる。
 
 ---
 
@@ -40,7 +42,7 @@
 | **アクティブなフック** | 今刺さっている（または構え中の）フック。プレイヤーにつき最大1つ。今の `ACTIVE_HOOK_KEY` |
 | **外れる（detach）** | アクティブなフックが支点から離れること。今の `unhook` と `onDetach` |
 | **余韻エフェクト（after-effect）** | 外れた後も続く効果。プレイヤーごとに複数持てる。**新しく撃ったアクティブなフックと同時に存在できる** |
-| **空中使用記録（air-use record）** | 最後に着地してからのフックショットの使用回数と出来事。すべてのフックショットで共有し、余韻エフェクトとは別にコアが常に管理する（§4.6） |
+| **空中使用記録（air-use record）** | 最後に着地してから、どのフックショットをどの順番で刺したか（と、射出などの出来事）を時系列に並べた記録。すべてのフックショットで共有し、余韻エフェクトとは別にコアが常に管理する（§4.6） |
 | **完全に終わる（end）** | あるフックショットに由来するアクティブなフックと余韻エフェクトがすべてなくなった状態 |
 
 ---
@@ -56,7 +58,7 @@
 5. 同じ種類の余韻エフェクトを重ねて出したときの扱い（置き換え・維持）を宣言できる。
 6. 毎Tickの処理順をコアが決める。
 7. 既存の挙動を変えずに、段階的に移行できる。
-8. 最後に着地してからのフックショットの使用回数を、すべてのフックショットで共有して数える。フックショットごとの回数と、射出などの出来事も記録できる。
+8. 最後に着地してから、どのフックショットをどの順番で刺したかを、すべてのフックショットで共有して記録する。射出などの出来事も同じ時系列に記録できる。
 
 ### 対象外
 
@@ -182,42 +184,75 @@ onFinish?: (player: Player, reason: AfterEffectEndReason | UnhookReason) => void
 
 ### 4.6 空中使用記録
 
-「最後に着地してからフックショットを何回使ったか」を、すべてのフックショットで共有する記録としてコアが持つ。余韻エフェクトとは違い、フックの有無にかかわらず常に1つだけ存在する（着地中は空）。
+「最後に着地してから、どのフックショットをどの順番で刺したか」を、すべてのフックショットで共有する記録としてコアが持つ。余韻エフェクトとは違い、フックの有無にかかわらず常に1つだけ存在する（着地中は空）。
+
+回数ではなく**順序付きの配列**で持つ。合計・フックショットごとの数・連続使用は、すべて配列から求められる。
 
 ```ts
+interface AirUseEntry {
+  /** attach: フックが刺さった / event: 射出などの出来事 */
+  kind: "attach" | "event";
+  hookshotId: HookshotId;
+  /** kind: "event" のときの出来事の名前（例: "elastic.airLaunch"） */
+  tag?: string;
+  /** 記録したtick */
+  tick: number;
+}
+
 interface AirUseRecord {
-  /** 最後に着地してからの使用回数（全フックショットの合計） */
-  total: number;
-  /** フックショットごとの使用回数 */
-  byHook: Partial<Record<HookshotId, number>>;
-  /** 最後に着地してから起きた出来事（例: "elastic.airLaunch"） */
-  tags: string[];
-  /** 最後に数えて（または出来事を記録して）から、一度空中に出たか */
+  /** 古い順 */
+  entries: AirUseEntry[];
+  /** 最後に記録してから、一度空中に出たか */
   hasBeenAirborne: boolean;
-  /** 最後に数えた（または出来事を記録した）tick */
-  lastUseTick: number;
 }
 
 /** 着地中（記録なし）なら null */
 HookshotSystem.getAirUse(player): AirUseRecord | null;
-/** 回数とは別の出来事を記録する（elastic の解除時射出など） */
-HookshotSystem.markAirEvent(player, tag: string): void;
+/** 刺した記録とは別の出来事を記録する（elastic の解除時射出など） */
+HookshotSystem.markAirEvent(player, hookshotId: HookshotId, tag: string): void;
 ```
 
-#### 数えるタイミング
+* **tick を持たせる理由**: 「前回から何tick空いたか」で判定する仕様が書ける（素早い連続使用だけにボーナスを付ける、など）。最後に記録したtickも最後の要素から求められる。
+* **出来事を同じ配列に入れる理由**: 刺した記録と出来事が1本の時系列になり、「射出の後にまた刺したか」のような前後関係も判定できる。
 
-* **アンカーが確定したとき**（着弾したとき）に、コアが自動で数える。各フックショットは何もしなくてよい。
-  * 標準の着弾（`applyHitAnchor`）では、`onAttach` の**後**に数える。`onAttach` の中で読むと「今回を含まない回数」が得られる（今の bamboo と同じ）。
-  * `customShot` で独自に着弾するフックショットは、アクティブ状態が初めて着弾状態になったTickに数える（アクティブ状態に「数えた」フラグを持つ）。
-* 空振り・構え中は数えない。
-* 記録がなければ（着地中なら）、数える時点で新しく作る。`hasBeenAirborne` はそのときに空中にいるかで初期化する。
+#### よく使う判定
+
+各フックショットが毎回フィルターを書くと、少しずつ違う書き方が増える。よく使うものはコアに関数として用意する。特殊な判定が必要なときは `entries` を直接読む。
+
+```ts
+/** 刺した回数。hookshotId を省略すると全フックショットの合計 */
+countAirAttaches(record: AirUseRecord | null, hookshotId?: HookshotId): number;
+/** 末尾から、同じフックショットが続けて刺さっている回数（{ hookshotId, count }） */
+getConsecutiveAttaches(record: AirUseRecord | null): { hookshotId: HookshotId; count: number } | null;
+/** 出来事が記録されているか */
+hasAirEvent(record: AirUseRecord | null, tag: string): boolean;
+```
+
+* 「連続」には2つの意味がある。用途ごとに選ぶ。
+  * **同じフックショットを続けて刺した回数**: `getConsecutiveAttaches`（別のフックショットを挟むと途切れる）
+  * **別のフックショットを挟んでも、同じフックショットの合計回数**: `countAirAttaches(record, hookshotId)`（今の bamboo はこちら）
+
+#### 記録するタイミング
+
+* **アンカーが確定したとき**（着弾したとき）に、コアが自動で `kind: "attach"` を追加する。各フックショットは何もしなくてよい。
+  * 標準の着弾（`applyHitAnchor`）では、`onAttach` の**後**に追加する。`onAttach` の中で読むと「今回を含まない記録」が得られる（今の bamboo と同じ）。
+  * `customShot` で独自に着弾するフックショットは、アクティブ状態が初めて着弾状態になったTickに追加する（アクティブ状態に「記録した」フラグを持つ）。
+* 空振り・構え中は記録しない。
+* 記録がなければ（着地中なら）、追加する時点で新しく作る。`hasBeenAirborne` はそのときに空中にいるかで初期化する。
+* `markAirEvent` も同じく、記録がなければ新しく作り、`hasBeenAirborne` を初期化する。
+
+#### 上限
+
+* 着地すれば空になるので、普通は短いままになる。ただし anti-gravity は空中で何度も撃ち直せるため、長く飛び続けると要素が増え続ける。
+* 念のため上限（`AIR_USE_MAX_ENTRIES` = 256）を設け、超えたら古い要素から捨てる。
+* 上限に達すると、配列の長さは正確な合計ではなくなる。現実的な遊び方では届かない数なので許容する。
 
 #### リセット（着地）
 
 コアの毎Tick処理で、次のどちらかを満たしたら記録を消す。
 
 * **一度空中に出た後に着地した**: `hasBeenAirborne` が true で、接地している。
-* **空中に出ないまま一定時間が過ぎた**: アクティブなフックがなく、接地していて、`lastUseTick` から `AIR_USE_GROUND_GRACE_TICKS`（10tick）以上たった。
+* **空中に出ないまま一定時間が過ぎた**: アクティブなフックがなく、接地していて、最後の要素の `tick` から `AIR_USE_GROUND_GRACE_TICKS`（10tick）以上たった。
 
 * 「接地」は今の bamboo・elastic と同じく `isOnGround || isInWater || isClimbing`。
 * 空中にいるTickには `hasBeenAirborne` を true にする。
@@ -228,8 +263,8 @@ HookshotSystem.markAirEvent(player, tag: string): void;
 #### 共有する利点
 
 * bamboo・elastic の独自の着地監視ループと、死亡時の後片付けの登録が不要になる。
-* フックショットをまたいだ連続使用を扱える。たとえば今は竹 → 糸 → 竹と使うと、竹の回数は「2回目」として数えられない。`total` を使えば、交互に使う連続使用もまとめて扱える。
-* 新しいフックショットで「空中での連続使用を制限する」「ボーナスを付ける」といった仕様を、`getAirUse` の参照だけで書ける。
+* フックショットをまたいだ連続使用を扱える。たとえば今は竹 → 糸 → 竹と使うと、竹の回数は「2回目」として数えられない。合計や順番を使えば、交互に使う連続使用もまとめて扱える。
+* 新しいフックショットで「空中での連続使用を制限する」「同じフックショットの連続だけにボーナスを付ける」「直前に別のフックショットを使ったら効果を変える」といった仕様を、記録の参照だけで書ける。
 
 ---
 
@@ -276,12 +311,12 @@ HookshotSystem.markAirEvent(player, tag: string): void;
 余韻エフェクトではなく、空中使用記録に移す。**最初の移行では、各フックショットは自分の分だけを読み、今の挙動を変えない。**
 
 * **bamboo**（`BAMBOO_AIR_CHAIN_KEY`）
-  * `onBambooAttach` の空中使用回数を `getAirUse(player)?.byHook[BAMBOO_HOOKSHOT_ID] ?? 0` に置き換える（`onAttach` は数える前に呼ばれるので、今回を含まない回数になる）。
+  * `onBambooAttach` の空中使用回数を `countAirAttaches(getAirUse(player), BAMBOO_HOOKSHOT_ID)` に置き換える（`onAttach` は記録の前に呼ばれるので、今回を含まない回数になる）。
   * `isHooked` は不要になる（リセット条件の「アクティブなフックがない」で代わる）。
   * ピン張り状態（モジュール内の `Map`）は、アクティブなフックの状態に移す。
 * **elastic**（`ELASTIC_AIR_CHAIN_KEY`）
-  * `markElasticAirLaunch` を `markAirEvent(player, "elastic.airLaunch")` に置き換える。
-  * `isElasticAirChainActive` を `getAirUse(player)?.tags.includes("elastic.airLaunch")` に置き換える。
+  * `markElasticAirLaunch` を `markAirEvent(player, ELASTIC_HOOKSHOT_ID, "elastic.airLaunch")` に置き換える。
+  * `isElasticAirChainActive` を `hasAirEvent(getAirUse(player), "elastic.airLaunch")` に置き換える。
   * elastic の記録は「刺さった回数」ではなく「解除時の射出」という出来事なので、回数ではなく出来事として扱う。
 * どちらも独自の着地監視ループと `registerDeathCleanup` の登録を削除する。
 * 今の挙動との差: 「空中に出ないままの記録」の消え方が bamboo では少し変わる（§7）。
@@ -306,8 +341,8 @@ HookshotSystem.markAirEvent(player, tag: string): void;
    * `cyclone.launch` / `cyclone.sling` / `cyclone.fallBrake`。
    * `post-release.ts` の独自ループ、`registerUseBlocker`・`registerSuppressor`・`registerDeathCleanup` の個別登録を削除。
 3. **空中使用記録を追加し、空中連続使用カウントを移す**（bamboo・elastic）
-   * コアに `getAirUse` / `markAirEvent` と、数える処理・着地のリセットを追加。
-   * bamboo は `byHook`、elastic は `tags` を読むように置き換え、独自の着地監視ループを削除。bamboo のピン張り `Map` をアクティブ状態へ。
+   * コアに `getAirUse` / `markAirEvent`・判定関数（`countAirAttaches` / `getConsecutiveAttaches` / `hasAirEvent`）と、記録する処理・着地のリセットを追加。
+   * bamboo は自分の刺した回数、elastic は射出の出来事を読むように置き換え、独自の着地監視ループを削除。bamboo のピン張り `Map` をアクティブ状態へ。
    * 余韻エフェクトとは独立しているので、1・2より先に行ってもよい。
 4. **格納アニメーションを移す**
    * `isRetracting` をアクティブ状態から外す。HUD・bone・`toggleHook` を書き換える。
@@ -321,7 +356,7 @@ HookshotSystem.markAirEvent(player, tag: string): void;
    * 案A: 終了条件を関数でも書けるようにする（`ground: (player, data) => boolean`）。
    * 案B: 宣言で書けないものは `onTick` で `false` を返して終わらせる。
    * **推奨: 案B。** 宣言は共通のものだけにして、特殊な条件は各エフェクトの `onTick` に残す。宣言の仕組みが複雑になりすぎない。
-2. **bamboo・elastic を合計（`total`）に切り替えるか**: 最初の移行では各フックショットの分（`byHook`・`tags`）だけを読み、挙動を変えない。合計に切り替えると、たとえば他のフックショットを使った後の竹のしなりボーナスが弱くなるなど、ゲームバランスが変わる。移行後に別途決める。
+2. **bamboo・elastic を合計や連続に切り替えるか**: 最初の移行では各フックショットの分（自分の刺した回数・自分の出来事）だけを読み、挙動を変えない。合計（`countAirAttaches(record)`）や同じフックショットの連続（`getConsecutiveAttaches`）に切り替えると、たとえば他のフックショットを使った後の竹のしなりボーナスが弱くなるなど、ゲームバランスが変わる。移行後に別途決める。
 3. **空中に出ないままの記録の消え方**: 今の bamboo は、地上で刺して空中に出ないまま外すと、その場ですぐ記録を消す。共通のリセット条件では、外してから 10tick（`AIR_USE_GROUND_GRACE_TICKS`）たつまで残る。その間に地上でもう一度刺すと「2回目」として数えられる。
    * 案A: この差を受け入れる（地上で 10tick 以内に刺し直す場面は少ない）。
    * 案B: 猶予tickをフックショットごと（または出来事ごと）に設定できるようにする。
@@ -329,3 +364,88 @@ HookshotSystem.markAirEvent(player, tag: string): void;
 4. **処理順の細部**: 余韻エフェクト同士の順番は「開始した順」でよいか。衝撃が重なる組み合わせ（大砲発射と風の余韻は同時に存在しない。受け止めサイクロンと他は重なりうる）を確認する。
 5. **`onFinish` を最初から入れるか**: 使い道が HUD とデバッグだけなら後回しにする。
 6. **`registerDeathCleanup` を残すか**: 余韻エフェクトと空中使用記録以外で死亡時に消すものが慣性飛行だけになるなら、慣性飛行システム側で `entityDie` を購読させて `registerDeathCleanup` を削除してもよい。
+
+---
+
+## 8. 関連する整理（共通化・フック側への移動）
+
+この設計とは独立に進められるが、合わせて整理したいもの。共通システムのオプションを、実際にどのフックショットが使っているかを数えて洗い出した。
+
+### 8.1 共通化した方がいいもの
+
+#### A1. 撃ち方（狙い先の決め方）と HUD の距離表示（優先度: 中〜高）
+
+* 全11種類のうち6つ（cyclone・magnet・anti-gravity・bone・zipline・redstone）は独自の撃ち方（`customShot`）を使い、次の処理をそれぞれ書いている。
+  * レイキャスト（`getBlockFromViewDirection`）と、失敗時の例外処理
+  * 空振りの効果音
+  * 状態の保存と、発射の効果音
+* **ブロックの中心に刺す**処理は、cyclone・magnet・anti-gravity の3つにほぼ同じコードがある。
+* **HUD の距離表示がずれている。** HUD（`hud/hookshot-hud-system.ts` の `updatePreviewDistanceUi`）は、全フックショット共通で「ブロック表面に刺す」前提で距離を計算している。そのため次のフックショットでは表示が実際と少しずれる。
+  * 中心に刺すフックショット（cyclone・magnet・anti-gravity）
+  * 独自の条件で狙うフックショット（cyclone の半径の条件、zipline など）
+* **提案**: 定義に次を追加し、コアの撃ち方と HUD の距離表示で同じ判定を使う。
+  * `anchorMode: "surface" | "blockCenter"`（刺す位置）
+  * `validateTarget?: (player, hit) => boolean`（着弾できるかの追加条件）
+* zipline・redstone・bone は撃ち方そのものが独自なので、`customShot` のまま残す。HUD の距離表示も、必要ならそれぞれが上書きできるようにする。
+
+#### A2. クールダウン（優先度: 低〜中）
+
+* anti-gravity・cyclone（受け止めサイクロン）・redstone・burst-charge が、それぞれ次を自分で書いている。
+  * `getItemCooldown` / `startItemCooldown` を例外処理で包む
+  * 撃つ前のクールダウン確認
+* **提案**: 定義に `cooldownCategory` を追加し、撃つ前の確認をコアの使用処理（`handleUse`）でまとめて行う。クールダウンの開始は `ctx.startCooldown(player, ticks)` で呼べるようにする。
+
+#### A3. 細かいユーティリティ（優先度: 低）
+
+| 処理 | 今ある場所 | 提案 |
+| --- | --- | --- |
+| 落下ダメージのリセット（低速落下を1tick付与） | zipline・magnet・cyclone 受け止めサイクロン | `resetFallDistance(player)` にまとめる |
+| 接地の判定（`isOnGround \|\| isInWater \|\| isClimbing`） | 7か所 | 空中使用記録（§4.6）と同じ関数にまとめる |
+| ブロックが壊れたかの判定（空気・液体なら壊れた） | cyclone・magnet・zipline・anti-gravity | ブロックのユーティリティにまとめる（`anchorSupport` の設計で扱う） |
+
+### 8.2 共通に置いてあるが、フック側に戻した方がいいもの
+
+#### B1. elastic 専用の巻き取り処理（優先度: 中）
+
+コアの巻き取り処理の中に、elastic のためだけの分岐がある。
+
+| オプション | 使っているフック | 提案 |
+| --- | --- | --- |
+| `slackSpeed`（ロープのたるみで巻き取り速度を変える） | elastic のみ | elastic の `modifyReelSpeed` に移す。**挙動を変えずに消せる** |
+| `hasChargeRelease`（チャージ＆リリース型の入力） | elastic のみ | コアの入力処理が `"isChargeReleasing" in state` で elastic の状態を直接のぞいている。入力の扱いを `canHandleReelInput` などの汎用フックで表せるようにして、elastic 側へ寄せる |
+| `customApplyLengthDelta`（長さの変え方を丸ごと差し替え） | elastic のみ | 正当な拡張口なので残す |
+
+#### B2. 使われていないオプション（優先度: 高、リスクほぼなし）
+
+| オプション | 状況 | 提案 |
+| --- | --- | --- |
+| `onCreateState` | 使っているフックショットがない | 削除 |
+| `getRenderExtraCharge` | elastic だけが設定しているが、elastic は独自の描画（`render`）を持つため、コアの標準描画を通らず一度も呼ばれない | 削除 |
+
+#### B3. 格納アニメーションのフラグ
+
+* アクティブ状態の `isRetracting` は、§5.4 のとおり余韻エフェクト（`core.retract`）に移す。
+
+#### B4. フック側に戻すのではなく、ファイルを分けたいもの
+
+* `hookshot-system.ts` は約1,400行ある。そのうち巻き取り関連の約400行（入力・連続式・ステップ式・長さの適用）を使っているのは、bamboo・elastic・rigid・rod・spring の5つだけ。
+* 共通のまま `reel.ts` のような専用ファイルに切り出す。構え（`airProbing`）とレイキャスト猶予も同じように分けられる。
+* 余韻エフェクトの実装でも `hookshot-system.ts` に手を入れるので、同時に進めると効率がよい。
+
+#### 共通のままでよいもの
+
+使っているフックショットは1〜2個だが、考え方として汎用的なのでそのままにする。
+
+| オプション | 使っているフック |
+| --- | --- |
+| `getWireAxis` | spring |
+| `isReelBlocked` | rigid |
+| `onToggleWhileActive` | anti-gravity・magnet |
+| `reelLengthDiffLimit` | rigid・rod |
+
+### 8.3 進める順番
+
+1. **B2 と B1 の `slackSpeed`**: 挙動が変わらず小さい変更なので最初に片付ける。
+2. **A1**: 撃ち方と HUD の距離表示を共通化する。HUD のずれも直る。
+3. **B4**: `hookshot-system.ts` を分割する。§6 の移行計画（余韻エフェクトの追加）と同時に進める。
+4. **B1 の `hasChargeRelease`・A2・A3**: 余裕があるときに進める。
