@@ -6,7 +6,12 @@ import {
   Vector3,
   world,
 } from "@minecraft/server";
-import { getDirectionVector, PlayerStateManager } from "../../lib/addon-utils";
+import {
+  getDirectionVector,
+  isItemOnCooldown,
+  PlayerStateManager,
+  startItemCooldownSafe,
+} from "../../lib/addon-utils";
 import { HookRenderManager } from "../render";
 import { InertiaFlightSystem } from "../inertia-flight";
 import {
@@ -116,7 +121,24 @@ export class HookshotSystem {
       consumeHookshotDurability(player, expectedItemTypeId, slotIndex),
     setActiveState: (player, state) => saveActiveState(player, state),
     clearActiveState: (player) => deleteActiveState(player),
+    startCooldown: (player, hookshotId, ticks) => {
+      const category = this.definitionsById.get(hookshotId)?.cooldownCategory;
+      if (category) startItemCooldownSafe(player, category, ticks);
+    },
   };
+
+  /**
+   * 定義の cooldownCategory がクールダウン中なら、効果音を鳴らして true を返します。
+   */
+  private static isBlockedByCooldown(
+    player: Player,
+    def: HookshotDefinition,
+  ): boolean {
+    if (!def.cooldownCategory) return false;
+    if (!isItemOnCooldown(player, def.cooldownCategory)) return false;
+    playSoundSafe(player, def.cooldownBlockedSoundId);
+    return true;
+  }
 
   /**
    * 解除理由が「手動解除と同じ解除時アクション（射出・余韻など）を発動する」ものかを判定します。
@@ -352,6 +374,7 @@ export class HookshotSystem {
    * フックを発射・接続します。
    */
   public static shot(player: Player, def: HookshotDefinition): boolean {
+    if (this.isBlockedByCooldown(player, def)) return false;
     return shot(player, def, this.context);
   }
 
@@ -371,8 +394,11 @@ export class HookshotSystem {
 
     if (currentState) {
       if (currentState.hookshotId === def.id) {
-        if (def.onToggleWhileActive?.(player, currentState, this.context)) {
-          return;
+        if (def.onToggleWhileActive) {
+          if (this.isBlockedByCooldown(player, def)) return;
+          if (def.onToggleWhileActive(player, currentState, this.context)) {
+            return;
+          }
         }
         this.unhook(player, { reason: "manual" });
         return;

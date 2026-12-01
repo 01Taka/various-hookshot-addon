@@ -7,7 +7,7 @@ import {
 } from "@minecraft/server";
 import { resetFallDistance } from "../../../../lib/addon-utils";
 import { HookshotSystem } from "../../hookshot-system";
-import { AfterEffectEndReason } from "../../types";
+import { AfterEffectEndReason, HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import { CYCLONE_HOOKSHOT_ID, CycloneFallBrakeState } from "./type";
 import {
@@ -61,24 +61,15 @@ export function isFallingTooFastToCatch(velocity: Vector3): boolean {
   return velocity.y < -cycloneHookshotConfig.fallBrake.fallCatchSpeed;
 }
 
-/** 強制解除のクールタイム中か */
-export function isCycloneOnCooldown(player: Player): boolean {
-  try {
-    return (
-      player.getItemCooldown(
-        cycloneHookshotConfig.fallBrake.cooldownCategory,
-      ) > 0
-    );
-  } catch {
-    return false;
-  }
-}
-
 /**
  * 落下速度超過で強制解除した時に呼び、着弾点に受け止めサイクロンを発生させてアイテムにクールタイムを課します。
  * サイクロンはプレイヤーごとに1つで、新しく出すと前のものは消えます。
  */
-export function startCycloneFallBrake(player: Player, origin: Vector3): void {
+export function startCycloneFallBrake(
+  player: Player,
+  origin: Vector3,
+  ctx: HookshotContext,
+): void {
   const { fallBrake } = cycloneHookshotConfig;
   HookshotSystem.startAfterEffect<CycloneFallBrakeState>(
     player,
@@ -89,12 +80,7 @@ export function startCycloneFallBrake(player: Player, origin: Vector3): void {
       insideTicks: 0,
     },
   );
-  try {
-    player.startItemCooldown(
-      fallBrake.cooldownCategory,
-      fallBrake.cooldownTicks,
-    );
-  } catch {}
+  ctx.startCooldown(player, CYCLONE_HOOKSHOT_ID, fallBrake.cooldownTicks);
   try {
     player.dimension.playSound(fallBrake.spawnSoundId, origin);
   } catch {}

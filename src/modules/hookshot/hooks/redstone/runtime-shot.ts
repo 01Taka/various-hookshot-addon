@@ -234,14 +234,7 @@ export function shotRedstone(
 ): boolean {
   if (!player.isValid) return false;
 
-  try {
-    if (player.getItemCooldown(def.cooldownCategory) > 0) {
-      ctx.playSound(player, def.penaltySoundId);
-      return false;
-    }
-  } catch {
-    // クールダウン取得失敗時は続行
-  }
+  // 中断ペナルティのクールダウン中かどうかはコアが撃つ前に確認する（cooldownCategory）
 
   const originFoot = { ...player.location };
   const head = player.getHeadLocation();

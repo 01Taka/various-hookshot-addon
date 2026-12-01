@@ -68,6 +68,10 @@ src/modules/hookshot/
 
 `customShot` のフックは `HookshotSystem.findShotTarget(player, def)` で狙い先（`hit`・`anchor`・`blockPos`・`valid`）を受け取り、状態の作り方だけを独自に書きます。
 
+## クールダウン
+
+定義に `cooldownCategory`（アイテムの `minecraft:cooldown` のカテゴリ）を設定すると、クールダウン中はコアが撃たせません。確認はコアの発射（`shot`。`customShot` を含む）と `onToggleWhileActive` の前に行い、`cooldownBlockedSoundId` があれば鳴らします（redstone の中断ペナルティ）。クールダウンの開始は `ctx.startCooldown(player, hookshotId, ticks)` で行います（anti-gravity のラグ、cyclone の受け止めサイクロン、redstone の中断ペナルティ）。フックショット以外からは `addon-utils` の `isItemOnCooldown`・`startItemCooldownSafe` を使います（burst-charge）。
+
 ## 解除と死亡時の後片付け
 
 フックの解除はすべて `HookshotSystem.unhook(player, options)`（フック定義内からは `ctx.unhook`）を通ります。`options.reason` に解除の呼び出しソース（`UnhookReason`）を渡します。他モジュールから解除する場合は、`burstCharge` のように専用の理由を追加します。

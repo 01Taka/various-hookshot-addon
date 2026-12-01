@@ -11,6 +11,7 @@ export const cycloneHookshotConfig: Omit<
 > = {
   id: CYCLONE_HOOKSHOT_ID,
   anchorMode: "blockCenter",
+  cooldownCategory: "cyclone_hookshot",
   itemTypeId: "various_hookshot_addon:cyclone_hookshot",
   maxDistance: 80,
   wireStyle: ROD_WIRE_STYLE,
@@ -103,7 +104,6 @@ export const cycloneHookshotConfig: Omit<
     successSpeed: 0.5,
     lifetimeTicks: 60,
     cooldownTicks: 60,
-    cooldownCategory: "cyclone_hookshot",
     // 7段（底〜上端、約 8.3 ブロック間隔）で合計約78点/tick
     renderLevels: 6,
     renderTopPoints: 20,

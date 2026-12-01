@@ -203,6 +203,8 @@ export interface HookshotContext {
   ) => void;
   setActiveState: (player: Player, state: BaseHookshotState) => void;
   clearActiveState: (player: Player) => void;
+  /** 定義の cooldownCategory で、アイテムのクールダウンを開始する（失敗は無視） */
+  startCooldown: (player: Player, hookshotId: HookshotId, ticks: number) => void;
 }
 
 /**
@@ -309,6 +311,13 @@ export interface BaseHookshotDefinition<
   shotSoundId: string;
   /** 解除時の効果音ID */
   detachSoundId?: string;
+  /**
+   * アイテムのクールダウンのカテゴリ（アイテムの minecraft:cooldown と一致させる）。
+   * 設定すると、クールダウン中は撃てない（コアの発射と onToggleWhileActive の前に確認する）。
+   */
+  cooldownCategory?: string;
+  /** クールダウン中に撃とうとしたときの効果音ID（省略時は何も鳴らさない） */
+  cooldownBlockedSoundId?: string;
   /** 解除時に耐久値を消費するかどうか（デフォルト: true） */
   consumeDurabilityOnDetach?: boolean;
   /**

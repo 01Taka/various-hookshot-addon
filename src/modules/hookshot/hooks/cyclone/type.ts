@@ -220,8 +220,6 @@ export interface CycloneFallBrakeConfig {
   lifetimeTicks: number;
   /** 強制解除した時にアイテムへ課すクールタイム（tick） */
   cooldownTicks: number;
-  /** アイテムのクールタイムのカテゴリ（アイテムの minecraft:cooldown と一致させる） */
-  cooldownCategory: string;
   /** 描画: 高さ方向の輪の段数 */
   renderLevels: number;
   /** 描画: 上端の輪の点数（下の段は半径に比例して減らす） */

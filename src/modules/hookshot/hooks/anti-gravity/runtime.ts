@@ -56,16 +56,6 @@ function getCurrentGravityDir(
   );
 }
 
-function isOnCooldown(player: Player): boolean {
-  try {
-    return (
-      player.getItemCooldown(antiGravityHookshotConfig.cooldown.category) > 0
-    );
-  } catch {
-    return false;
-  }
-}
-
 /** アンカーブロックが消えた（空気・液体になった）かどうか。取得できない場合は残っているとみなす */
 function isAnchorBlockGone(player: Player, field: AntiGravityField): boolean {
   return isBlockGone(player.dimension, field.blockLocation);
@@ -93,7 +83,7 @@ export function shootAntiGravityAnchor(
   ctx: HookshotContext,
 ): boolean {
   const config = antiGravityHookshotConfig;
-  if (isOnCooldown(player)) return false;
+  // クールダウン（ラグ）中かどうかはコアが撃つ前に確認する（cooldownCategory）
 
   const target = HookshotSystem.findShotTarget(player, config);
   if (!target || !target.valid) return false;
@@ -128,9 +118,7 @@ export function shootAntiGravityAnchor(
   };
   ctx.setActiveState(player, state);
 
-  try {
-    player.startItemCooldown(config.cooldown.category, config.field.lagTicks);
-  } catch {}
+  ctx.startCooldown(player, ANTI_GRAVITY_HOOKSHOT_ID, config.field.lagTicks);
   ctx.playSound(player, config.shotSoundId);
   ctx.playSound(player, config.hitSoundId);
   ctx.consumeDurability(player, config.itemTypeId, player.selectedSlotIndex);

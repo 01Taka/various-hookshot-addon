@@ -37,7 +37,6 @@ import {
 } from "./math";
 import { startCycloneLaunch } from "./post-release";
 import {
-  isCycloneOnCooldown,
   isFallingTooFastToCatch,
   startCycloneFallBrake,
 } from "./fall-brake";
@@ -112,9 +111,7 @@ export function customCycloneShot(
 ): boolean {
   const { physics, sounds, shotSoundId, fallBrake } = cycloneHookshotConfig;
 
-  if (isCycloneOnCooldown(player)) {
-    return false;
-  }
+  // 強制解除のクールタイム中かどうかはコアが撃つ前に確認する（cooldownCategory）
 
   // 狙い先の判定（anchorMode・validateTarget）は登録済みの定義を使う（HUD と同じ判定）
   const def = HookshotSystem.getDefinitionById(CYCLONE_HOOKSHOT_ID);
@@ -194,7 +191,7 @@ export function customCycloneShot(
       x: anchor.x,
       y: hit.face === Direction.Up ? blockPos.y + 1 : anchor.y,
       z: anchor.z,
-    });
+    }, ctx);
     return true;
   }
 
