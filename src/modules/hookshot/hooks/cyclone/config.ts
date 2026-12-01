@@ -99,7 +99,8 @@ export const cycloneHookshotConfig: Omit<
     decelPerTick: 0.3,
     // 底から 15 ブロック以下は 1 ブロックごとに 0 まで弱める（低い所で止まって無傷、を防ぐ）
     decelFadeHeight: 15,
-    successSpeed: 0.5,
+    // 0.5 では境目のすぐ外側の失敗がほぼ止まりかけた速さで着地して違和感があったため 0.7 にした
+    successSpeed: 0.7,
     lifetimeTicks: 60,
     cooldownTicks: 60,
     funnelTopRadius: 2.5,

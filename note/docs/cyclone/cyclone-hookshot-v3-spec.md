@@ -78,7 +78,10 @@
   * 50 より上で撃った場合は、50 まで落ちてきた時点で減速が始まる。
 * 中にいる間は毎tick、下向きの速度を `decelPerTick`（0.3 b/t）ずつ差し引く。
   * 底から `decelFadeHeight`（15）ブロック以下では、1ブロックごとに減速を 0 まで弱める（地面すれすれで止まって無傷、をできないようにする）。
-  * 下向きの速さが `successSpeed`（0.5 b/t）を下回ったら成功し、落下ダメージの蓄積を消し、サイクロンを消す。高い所で止まった場合は、そこから落ち直す分のダメージは受ける。
+  * 下向きの速さが `successSpeed`（0.7 b/t）を下回ったら成功し、落下ダメージの蓄積を消し、サイクロンを消す。高い所で止まった場合は、そこから落ち直す分のダメージは受ける。
+    * 成功か全ダメージかの二択は狙ったもの（ギリギリを狙うほど成功時のダメージが減り、失敗すると全部受ける）。
+    * 以前は 0.5 b/t だったが、境目のすぐ外側の失敗が 0.7 b/t 前後のほぼ止まりかけた速さで着地し、ゆっくり降りて死ぬ違和感があったため 0.7 にした（0.89 b/t は止まった状態から約 6.4 ブロック落ちた速さ）。
+    * 0.5 と比べた影響（高さ 100m から落ちて真下に撃った場合）: 成功する一番低い撃つ高さが 21.0 → 20.25m、同じ高さで撃った時の成功時のダメージが 0.3〜0.5 増える、境目の外側で一番遅い着地が 0.71 → 0.89 b/t、生き残れる撃つ高さ（ダメージ 20 未満）の幅はほぼ同じ（21.0〜33.5 → 20.25〜33.0m）。60m・150m から落ちた場合も同じ傾向。
   * 減速しきる前に着地・着水したら失敗。$y_{base}$ より下へ抜けた後は減速しない。プレイヤーごとに1つで、新しく出すと前のものは消える。
 * **効果時間** `lifetimeTicks`（60tick）は撃った次の tick から数え、50 より上で減速していない間も減る。射程が 80 なので待つのは最長 30 ブロック分で、時間切れにはならない（下のシミュレーション）。
 
@@ -267,7 +270,7 @@
 | 回転の後 | 反重力 / 水平の反空気抵抗 / 上下の反空気抵抗（保持/減衰、回転直後は常に 100%） | 0/5 / 10/25 / 0/5 |
 | 高さ | `columnMinHeight` / `columnRadiusRatio` / `heightSpring` / `maxRiseSpeed` / `maxSinkSpeed` / `axialAccel` | 10 / 1.25 / 0.2 / 0.6 / 0.25 / 0.15 |
 | 地形 | `wallContactRatio` / `wallDrainRate` / `wallDetachSpeed` | 0.6 / 0.15 / 0.3 |
-| 受け止め | `fallBrake.fallCatchSpeed`（b/t） / `height` / `decelPerTick`（b/t） / `decelFadeHeight` / `successSpeed`（b/t） / `lifetimeTicks` / `cooldownTicks` | 1.0 / 50 / 0.3 / 15 / 0.5 / 60 / 60 |
+| 受け止め | `fallBrake.fallCatchSpeed`（b/t） / `height` / `decelPerTick`（b/t） / `decelFadeHeight` / `successSpeed`（b/t） / `lifetimeTicks` / `cooldownTicks` | 1.0 / 50 / 0.3 / 15 / 0.7 / 60 / 60 |
 | 受け止めの描画 | `fallBrake.funnelTopRadius` / `funnelBottomRadius` / `funnelBlocksPerTurn` / `funnelPointsPerTurn` / `funnelMaxPoints` / `fizzleRadius` / `fizzleFunnelHeight` / `fizzleTicks` | 2.5 / 0.1 / 5 / 8 / 96 / 15 / 2 / 8 |
 | 受け止めの色 | `fallBrake.color` / `fadeColor`（RGBA） | (0.22, 0.85, 1.0, 0.9) / (0.85, 0.97, 1.0, 0.9) |
 | 描画 | `pointsPerBlock` / `minPointsPerTurn` / `maxPointsPerTurn` / `spiralTurns` | 0.25 / 6 / 24 / 2.5 |
