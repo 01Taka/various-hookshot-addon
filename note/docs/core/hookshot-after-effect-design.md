@@ -2,9 +2,11 @@
 
 > **状態**: 設計案（未実装）
 >
-> **目的**: フックが支点から外れた後も続く処理（格納アニメーション、cyclone の大砲発射・風の余韻・受け止めサイクロン、空中連続使用カウントなど）を、フックごとの独自実装からコアの共通の仕組みへまとめる。
+> **目的**: フックが支点から外れた後も続く処理（格納アニメーション、cyclone の大砲発射・風の余韻・受け止めサイクロンなど）と、複数回のフックにまたがる空中連続使用カウントを、フックごとの独自実装からコアの共通の仕組みへまとめる。
 >
-> **コンセプト**: 「**外れる（detach）**」と「**完全に終わる（end）**」を分ける。外れた後に続く効果を **余韻エフェクト（after-effect）** としてコアがプレイヤーごとに管理する。
+> **コンセプト**:
+> * 「**外れる（detach）**」と「**完全に終わる（end）**」を分ける。外れた後に続く効果を **余韻エフェクト（after-effect）** としてコアがプレイヤーごとに管理する。
+> * 「最後に着地してからフックショットを何回使ったか」を **空中使用記録（air-use record）** として、すべてのフックショットで共有する。
 
 ---
 
@@ -38,7 +40,7 @@
 | **アクティブなフック** | 今刺さっている（または構え中の）フック。プレイヤーにつき最大1つ。今の `ACTIVE_HOOK_KEY` |
 | **外れる（detach）** | アクティブなフックが支点から離れること。今の `unhook` と `onDetach` |
 | **余韻エフェクト（after-effect）** | 外れた後も続く効果。プレイヤーごとに複数持てる。**新しく撃ったアクティブなフックと同時に存在できる** |
-| **記録（record）** | 効果は持たず、複数回のフックにまたがって覚えておく値（空中連続使用カウントなど）。余韻エフェクトの一種として扱う（§5.6） |
+| **空中使用記録（air-use record）** | 最後に着地してからのフックショットの使用回数と出来事。すべてのフックショットで共有し、余韻エフェクトとは別にコアが常に管理する（§4.6） |
 | **完全に終わる（end）** | あるフックショットに由来するアクティブなフックと余韻エフェクトがすべてなくなった状態 |
 
 ---
@@ -54,6 +56,7 @@
 5. 同じ種類の余韻エフェクトを重ねて出したときの扱い（置き換え・維持）を宣言できる。
 6. 毎Tickの処理順をコアが決める。
 7. 既存の挙動を変えずに、段階的に移行できる。
+8. 最後に着地してからのフックショットの使用回数を、すべてのフックショットで共有して数える。フックショットごとの回数と、射出などの出来事も記録できる。
 
 ### 対象外
 
@@ -112,7 +115,7 @@ HookshotSystem.endAfterEffect(player, typeId, reason?);
 ```ts
 interface AfterEffectEndConditions<TData> {
   /** 接地で終了。armTicks の間は判定しない（地面近くで発射しても即終了しないように） */
-  ground?: boolean | { armTicks?: number; requireAirborneFirst?: boolean };
+  ground?: boolean | { armTicks?: number };
   water?: boolean;
   climbing?: boolean;
   gliding?: boolean;
@@ -130,7 +133,6 @@ interface AfterEffectEndConditions<TData> {
 ```
 
 * **死亡は宣言不要。** コアが常にすべての余韻エフェクトを `reason: "death"` で終了させる。
-* `requireAirborneFirst` は空中連続使用カウント用（「一度空中に出た後の着地」で終わる）。
 * 終了理由は次のとおり。
 
 ```ts
@@ -164,6 +166,7 @@ type AfterEffectEndReason =
 | 慣性飛行の抑制 | `InertiaFlightSystem.registerSuppressor` を各モジュールが登録 | コアが1つだけ登録し、`suppressesInertia` を持つ余韻エフェクトがあれば抑制 |
 | 死亡時の後片付け | `registerDeathCleanup` を各モジュールが登録 | 余韻エフェクトはコアが自動で終了。`registerDeathCleanup` は余韻エフェクト以外の状態（慣性飛行など）にだけ残す |
 | ログアウト | `PlayerStateManager` の自動クリーンアップ（`Map` は残る） | `data` が `PlayerStateManager` にあるので一緒に消える |
+| 着地の監視 | bamboo・elastic がそれぞれ独自ループで監視 | コアが空中使用記録として1か所で監視（§4.6） |
 
 ### 4.5 「完全に終わる」の通知
 
@@ -176,6 +179,57 @@ onFinish?: (player: Player, reason: AfterEffectEndReason | UnhookReason) => void
 
 * HUD の表示を消すタイミングや、デバッグ記録の確定に使う。
 * 必須ではない。最初の実装では入れず、使い道が出てから追加してもよい。
+
+### 4.6 空中使用記録
+
+「最後に着地してからフックショットを何回使ったか」を、すべてのフックショットで共有する記録としてコアが持つ。余韻エフェクトとは違い、フックの有無にかかわらず常に1つだけ存在する（着地中は空）。
+
+```ts
+interface AirUseRecord {
+  /** 最後に着地してからの使用回数（全フックショットの合計） */
+  total: number;
+  /** フックショットごとの使用回数 */
+  byHook: Partial<Record<HookshotId, number>>;
+  /** 最後に着地してから起きた出来事（例: "elastic.airLaunch"） */
+  tags: string[];
+  /** 最後に数えて（または出来事を記録して）から、一度空中に出たか */
+  hasBeenAirborne: boolean;
+  /** 最後に数えた（または出来事を記録した）tick */
+  lastUseTick: number;
+}
+
+/** 着地中（記録なし）なら null */
+HookshotSystem.getAirUse(player): AirUseRecord | null;
+/** 回数とは別の出来事を記録する（elastic の解除時射出など） */
+HookshotSystem.markAirEvent(player, tag: string): void;
+```
+
+#### 数えるタイミング
+
+* **アンカーが確定したとき**（着弾したとき）に、コアが自動で数える。各フックショットは何もしなくてよい。
+  * 標準の着弾（`applyHitAnchor`）では、`onAttach` の**後**に数える。`onAttach` の中で読むと「今回を含まない回数」が得られる（今の bamboo と同じ）。
+  * `customShot` で独自に着弾するフックショットは、アクティブ状態が初めて着弾状態になったTickに数える（アクティブ状態に「数えた」フラグを持つ）。
+* 空振り・構え中は数えない。
+* 記録がなければ（着地中なら）、数える時点で新しく作る。`hasBeenAirborne` はそのときに空中にいるかで初期化する。
+
+#### リセット（着地）
+
+コアの毎Tick処理で、次のどちらかを満たしたら記録を消す。
+
+* **一度空中に出た後に着地した**: `hasBeenAirborne` が true で、接地している。
+* **空中に出ないまま一定時間が過ぎた**: アクティブなフックがなく、接地していて、`lastUseTick` から `AIR_USE_GROUND_GRACE_TICKS`（10tick）以上たった。
+
+* 「接地」は今の bamboo・elastic と同じく `isOnGround || isInWater || isClimbing`。
+* 空中にいるTickには `hasBeenAirborne` を true にする。
+* 1つめの条件で、地上で刺した場合も空中に出るまでは消えない（今の bamboo の「フック中は消さない」）。
+* 2つめの条件で、地上で射出して飛ばなかった場合も記録が残り続けない（今の elastic の 10tick の猶予）。
+* 死亡とディメンション移動でも消す。ログアウトでは `PlayerStateManager` の自動クリーンアップで消える。
+
+#### 共有する利点
+
+* bamboo・elastic の独自の着地監視ループと、死亡時の後片付けの登録が不要になる。
+* フックショットをまたいだ連続使用を扱える。たとえば今は竹 → 糸 → 竹と使うと、竹の回数は「2回目」として数えられない。`total` を使えば、交互に使う連続使用もまとめて扱える。
+* 新しいフックショットで「空中での連続使用を制限する」「ボーナスを付ける」といった仕様を、`getAirUse` の参照だけで書ける。
 
 ---
 
@@ -217,13 +271,20 @@ onFinish?: (player: Player, reason: AfterEffectEndReason | UnhookReason) => void
 * `endOn`: `dimension`、`newHook`、`timeoutTicks`。アンカーブロックが消えたら `onTick` で `false`。
 * **仕様（残す時間・減衰のしかた・どの解除理由で残すか）は anti-gravity の仕様書で決める。** この設計では「書けるようになる」ことだけを保証する。
 
-### 5.6 空中連続使用カウント → `bamboo.airChain` / `elastic.airChain`（記録）
+### 5.6 空中連続使用カウント → 空中使用記録（§4.6）
 
-* 効果は持たず、`data` に回数やフラグを持つだけの余韻エフェクトとして扱う。
-* `endOn`: `ground: { requireAirborneFirst: true }`。elastic は「発射から 10tick 経過後の接地」も条件なので、`onTick` で判定するか、`ground` に条件を足す。
-* 参照は `HookshotSystem.getAfterEffect(player, "bamboo.airChain")`。
-* bamboo は「フック中は着地しても消さない」（`isHooked && !hasBeenAirborne`）条件がある。`ground` を関数で書けるようにするか、`onTick` で判定する。
-* bamboo のピン張り状態（モジュール内 `Map`）は、アクティブなフックの状態に移す。
+余韻エフェクトではなく、空中使用記録に移す。**最初の移行では、各フックショットは自分の分だけを読み、今の挙動を変えない。**
+
+* **bamboo**（`BAMBOO_AIR_CHAIN_KEY`）
+  * `onBambooAttach` の空中使用回数を `getAirUse(player)?.byHook[BAMBOO_HOOKSHOT_ID] ?? 0` に置き換える（`onAttach` は数える前に呼ばれるので、今回を含まない回数になる）。
+  * `isHooked` は不要になる（リセット条件の「アクティブなフックがない」で代わる）。
+  * ピン張り状態（モジュール内の `Map`）は、アクティブなフックの状態に移す。
+* **elastic**（`ELASTIC_AIR_CHAIN_KEY`）
+  * `markElasticAirLaunch` を `markAirEvent(player, "elastic.airLaunch")` に置き換える。
+  * `isElasticAirChainActive` を `getAirUse(player)?.tags.includes("elastic.airLaunch")` に置き換える。
+  * elastic の記録は「刺さった回数」ではなく「解除時の射出」という出来事なので、回数ではなく出来事として扱う。
+* どちらも独自の着地監視ループと `registerDeathCleanup` の登録を削除する。
+* 今の挙動との差: 「空中に出ないままの記録」の消え方が bamboo では少し変わる（§7）。
 
 ### 5.7 慣性飛行
 
@@ -244,8 +305,10 @@ onFinish?: (player: Player, reason: AfterEffectEndReason | UnhookReason) => void
 2. **cyclone を移す**（効果が一番大きく、構造がはっきりしている）
    * `cyclone.launch` / `cyclone.sling` / `cyclone.fallBrake`。
    * `post-release.ts` の独自ループ、`registerUseBlocker`・`registerSuppressor`・`registerDeathCleanup` の個別登録を削除。
-3. **空中連続使用カウントを移す**（bamboo・elastic）
-   * 独自の着地監視ループを削除。bamboo のピン張り `Map` をアクティブ状態へ。
+3. **空中使用記録を追加し、空中連続使用カウントを移す**（bamboo・elastic）
+   * コアに `getAirUse` / `markAirEvent` と、数える処理・着地のリセットを追加。
+   * bamboo は `byHook`、elastic は `tags` を読むように置き換え、独自の着地監視ループを削除。bamboo のピン張り `Map` をアクティブ状態へ。
+   * 余韻エフェクトとは独立しているので、1・2より先に行ってもよい。
 4. **格納アニメーションを移す**
    * `isRetracting` をアクティブ状態から外す。HUD・bone・`toggleHook` を書き換える。
 5. **anti-gravity の重力場の残りを追加する**（新しい仕様。仕様書が決まってから）
@@ -258,8 +321,11 @@ onFinish?: (player: Player, reason: AfterEffectEndReason | UnhookReason) => void
    * 案A: 終了条件を関数でも書けるようにする（`ground: (player, data) => boolean`）。
    * 案B: 宣言で書けないものは `onTick` で `false` を返して終わらせる。
    * **推奨: 案B。** 宣言は共通のものだけにして、特殊な条件は各エフェクトの `onTick` に残す。宣言の仕組みが複雑になりすぎない。
-2. **記録を余韻エフェクトに含めるか**: 空中連続使用カウントは効果を持たない。
-   * **推奨: 含める。** 終了条件（着地・死亡）とログアウト時の掃除を共通化できる利点が大きい。`onTick` を持たない種類として扱う。
-3. **処理順の細部**: 余韻エフェクト同士の順番は「開始した順」でよいか。衝撃が重なる組み合わせ（大砲発射と風の余韻は同時に存在しない。受け止めサイクロンと他は重なりうる）を確認する。
-4. **`onFinish` を最初から入れるか**: 使い道が HUD とデバッグだけなら後回しにする。
-5. **`registerDeathCleanup` を残すか**: 余韻エフェクト以外で死亡時に消すものが慣性飛行だけになるなら、慣性飛行システム側で `entityDie` を購読させて `registerDeathCleanup` を削除してもよい。
+2. **bamboo・elastic を合計（`total`）に切り替えるか**: 最初の移行では各フックショットの分（`byHook`・`tags`）だけを読み、挙動を変えない。合計に切り替えると、たとえば他のフックショットを使った後の竹のしなりボーナスが弱くなるなど、ゲームバランスが変わる。移行後に別途決める。
+3. **空中に出ないままの記録の消え方**: 今の bamboo は、地上で刺して空中に出ないまま外すと、その場ですぐ記録を消す。共通のリセット条件では、外してから 10tick（`AIR_USE_GROUND_GRACE_TICKS`）たつまで残る。その間に地上でもう一度刺すと「2回目」として数えられる。
+   * 案A: この差を受け入れる（地上で 10tick 以内に刺し直す場面は少ない）。
+   * 案B: 猶予tickをフックショットごと（または出来事ごと）に設定できるようにする。
+   * **推奨: 案A。** 差が出る場面が限られており、設定を増やすほどの利点がない。
+4. **処理順の細部**: 余韻エフェクト同士の順番は「開始した順」でよいか。衝撃が重なる組み合わせ（大砲発射と風の余韻は同時に存在しない。受け止めサイクロンと他は重なりうる）を確認する。
+5. **`onFinish` を最初から入れるか**: 使い道が HUD とデバッグだけなら後回しにする。
+6. **`registerDeathCleanup` を残すか**: 余韻エフェクトと空中使用記録以外で死亡時に消すものが慣性飛行だけになるなら、慣性飛行システム側で `entityDie` を購読させて `registerDeathCleanup` を削除してもよい。
