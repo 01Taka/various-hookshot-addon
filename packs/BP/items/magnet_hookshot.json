@@ -24,8 +24,8 @@
       "minecraft:repairable": {
         "repair_items": [
           {
-            "items": ["minecraft:iron_ingot"],
-            "repair_amount": 66
+            "items": ["minecraft:copper_bulb"],
+            "repair_amount": 96
           }
         ]
       }
