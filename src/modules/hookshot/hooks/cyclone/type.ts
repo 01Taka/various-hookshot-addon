@@ -243,11 +243,8 @@ export interface CycloneFallBrakeConfig {
 
 /** 受け止めサイクロンの状態（プレイヤーごとに1つ） */
 export interface CycloneFallBrakeState {
-  dimensionId: string;
   /** 逆円錐の頂点側（底の中心、着弾点の高さ） */
   origin: Vector3;
-  /** 発生からの経過tick */
-  ticks: number;
   /** 中にいるか（直前の tick） */
   inside: boolean;
   /** 中にいた合計tick */

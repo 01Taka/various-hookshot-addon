@@ -1,9 +1,6 @@
 import { ROD_WIRE_STYLE } from "../../../render";
 import { CYCLONE_HOOKSHOT_ID, CycloneHookshotDefinition } from "./type";
 
-export const CYCLONE_POST_RELEASE_KEY = "cycloneHookshotPostRelease";
-export const CYCLONE_LAUNCH_KEY = "cycloneHookshotLaunch";
-
 export const cycloneHookshotConfig: Omit<
   CycloneHookshotDefinition,
   | "calculateImpulse"

@@ -79,18 +79,6 @@ export class HookshotSystem {
   private static definitionsByItem = new Map<string, HookshotDefinition>();
   private static definitionsById = new Map<HookshotId, HookshotDefinition>();
   private static isInitialized = false;
-  /** フックショットの使用（発射・解除）を一時的に禁止する判定関数 */
-  private static useBlockers: Array<(player: Player) => boolean> = [];
-
-  /**
-   * フックショットの使用を一時的に禁止する判定関数を登録します（例: 大砲の発射直後）。
-   */
-  public static registerUseBlocker(
-    predicate: (player: Player) => boolean,
-  ): void {
-    this.useBlockers.push(predicate);
-  }
-
   /** プレイヤー死亡時に呼ばれる後片付け処理（解除後も動き続ける状態の破棄用） */
   private static deathCleanups: Array<(player: Player) => void> = [];
 
@@ -386,7 +374,6 @@ export class HookshotSystem {
 
     const def = this.definitionsByItem.get(itemTypeId);
     if (!def) return;
-    if (this.useBlockers.some((blocked) => blocked(player))) return;
     if (isUseBlockedByAfterEffects(player)) return;
 
     const lastTick = PlayerStateManager.get<number | null>(
