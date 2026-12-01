@@ -59,9 +59,8 @@ export interface AntiGravityEffectsConfig {
   indicatorIntervalTicks: number;
 }
 
-/** 重力場（切り替え待ち・適用中で共通） */
+/** 重力場（切り替え待ち・適用中で共通）。ディメンションはエンジンの状態の anchor が持つ */
 export interface AntiGravityField {
-  dimensionId: string;
   /** アンカーブロックの中心（円柱の軸の始点） */
   center: Vector3;
   /** アンカーブロックの座標（消失検知用） */
@@ -70,20 +69,19 @@ export interface AntiGravityField {
   gravityDir: Vector3;
 }
 
-/** プレイヤーごとの反重力状態（エンジンのアクティブ状態とは独立） */
-export interface AntiGravityPlayerState {
+/**
+ * エンジンのアクティブ状態として保持する反重力の状態。
+ * anchor は最後に撃ったアンカーブロックの中心（HUD の距離表示・ディメンション判定に使う）。
+ */
+export interface AntiGravityHookshotState
+  extends BaseHookshotState<typeof ANTI_GRAVITY_HOOKSHOT_ID> {
   /** 適用中の重力場 */
   active?: AntiGravityField;
   /** ラグ中（切り替え待ち）の重力場 */
   pending?: AntiGravityField & { elapsedTicks: number };
-  /** 演出の経過Tick */
+  /** 適用中の重力場の演出の経過Tick */
   renderTicks: number;
 }
-
-/** エンジンのアクティブ状態は使わない（ワイヤー・ロッドなし）。型の整合のためだけに定義する */
-export type AntiGravityHookshotState = BaseHookshotState<
-  typeof ANTI_GRAVITY_HOOKSHOT_ID
->;
 
 export interface AntiGravityHookshotDefinition
   extends BaseHookshotDefinition<

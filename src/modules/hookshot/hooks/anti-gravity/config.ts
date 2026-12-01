@@ -8,9 +8,6 @@ import {
 export const ANTI_GRAVITY_ITEM_ID =
   "various_hookshot_addon:anti_gravity_hookshot";
 
-/** 反重力の状態をプレイヤーごとに保存するキー */
-export const ANTI_GRAVITY_STATE_KEY = "anti_gravity_field";
-
 export const antiGravityHookshotConfig: Omit<
   AntiGravityHookshotDefinition,
   "calculateImpulse"
