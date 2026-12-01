@@ -13,6 +13,8 @@ interface AfterEffectInstance {
   typeId: string;
   data: unknown;
   startTick: number;
+  /** これまでに更新（onTick）した回数 */
+  updates: number;
   dimensionId: string;
 }
 
@@ -82,6 +84,7 @@ export function startAfterEffect<TData>(
     typeId,
     data,
     startTick: system.currentTick,
+    updates: 0,
     dimensionId: player.dimension.id,
   });
   saveInstances(player, list);
@@ -124,7 +127,7 @@ function findEndReason(
   endOn: AfterEffectEndConditions<unknown>,
   hasActiveHook: boolean,
 ): AfterEffectEndReason | null {
-  const elapsed = system.currentTick - instance.startTick;
+  const elapsed = instance.updates;
 
   if (endOn.dimension && player.dimension.id !== instance.dimensionId) {
     return "dimension";
@@ -154,12 +157,14 @@ function findEndReason(
 /**
  * 余韻エフェクトを1Tick進めます（アクティブなフックの更新の後に呼ぶ）。
  * 開始した順に、共通の終了条件の判定 → onTick → render を行います。
+ * 開始したTickには更新せず、次のTickから更新します（移行前の各モジュールの独自ループと同じタイミング）。
  */
 export function tickAfterEffects(player: Player, hasActiveHook: boolean): void {
   const snapshot = [...getInstances(player)];
   for (const instance of snapshot) {
     // 他のエフェクトの onTick・onEnd で終了していたら飛ばす
     if (!getInstances(player).includes(instance)) continue;
+    if (instance.startTick === system.currentTick) continue;
 
     const type = types.get(instance.typeId);
     if (!type) {
@@ -180,7 +185,7 @@ export function tickAfterEffects(player: Player, hasActiveHook: boolean): void {
       try {
         keep = type.onTick(player, instance.data, {
           startTick: instance.startTick,
-          elapsedTicks: system.currentTick - instance.startTick,
+          elapsedTicks: instance.updates,
         });
       } catch {
         keep = false;
@@ -192,6 +197,7 @@ export function tickAfterEffects(player: Player, hasActiveHook: boolean): void {
     }
 
     if (!getInstances(player).includes(instance)) continue;
+    instance.updates += 1;
     saveInstances(player, getInstances(player));
 
     try {

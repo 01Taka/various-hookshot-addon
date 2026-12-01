@@ -131,7 +131,7 @@ type AfterEffectEndReason =
 3. **余韻エフェクトの `onTick` と `render`**（開始した順）
 
 * アクティブなフックを先にするのは、「新しいフックを撃ったら終わる」（`newHook`）を同じTickで判定するため。
-* 同じTickに `unhook` から開始された余韻エフェクトは、そのTickから更新する（今の cyclone の大砲発射と同じタイミング）。
+* 開始したTickには更新せず、次のTickから更新する。移行前の cyclone の独自ループはコアのループより先に登録されていて、コアのループ（`unhook`）で開始した効果は次のTickから更新されていたため、それに合わせる（実装時に訂正）。
 
 ### 横断的な処理の集約
 
@@ -175,7 +175,7 @@ onFinish?: (player: Player, reason: AfterEffectEndReason | UnhookReason) => void
 ## 実装メモ
 
 * 実装は `system/after-effect.ts`。`HookshotSystem` に `registerAfterEffect`・`startAfterEffect`・`getAfterEffect`・`endAfterEffect` を追加した。型は `types.ts`。
-* `onTick` の第3引数 `AfterEffectContext` は `{ startTick, elapsedTicks }`（開始したTickは `elapsedTicks: 0`）。
+* `onTick` の第3引数 `AfterEffectContext` は `{ startTick, elapsedTicks }`。`elapsedTicks` はそれまでに更新した回数（最初の更新で 0）。`ground.armTicks`・`timeoutTicks` もこの更新回数で数える。
 * `startAfterEffect` は開始したら `true` を返す（`onDuplicate: "keep"` で無視したときは `false`）。
 * 終了条件の判定順: ディメンション → 時間切れ → 接地 → 水中 → 登攀 → 滑空 → 飛行 → 新しいフック。
 * 未決事項 1 は推奨どおり案B（宣言は共通のものだけ。特殊な条件は `onTick` で `false`）。未決事項 3 の `onFinish` は入れていない。

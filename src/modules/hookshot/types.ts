@@ -462,7 +462,7 @@ export type AfterEffectEndReason =
 export interface AfterEffectContext {
   /** 開始したtick */
   startTick: number;
-  /** 開始してから経過したtick（開始したTickは 0） */
+  /** これまでに更新した回数（最初の更新で 0。開始したTickには更新しないので、最初の更新は開始の次のTick） */
   elapsedTicks: number;
 }
 
@@ -471,7 +471,7 @@ export interface AfterEffectContext {
  * 宣言で書けない特殊な条件は、onTick で false を返して終わらせる。
  */
 export interface AfterEffectEndConditions<TData> {
-  /** 接地（isOnGround）で終了。armTicks の間（開始からのtick）は判定しない */
+  /** 接地（isOnGround）で終了。最初の armTicks 回の更新では判定しない（地面近くで開始しても即終了しないように） */
   ground?: boolean | { armTicks?: number };
   water?: boolean;
   climbing?: boolean;
@@ -484,7 +484,7 @@ export interface AfterEffectEndConditions<TData> {
    * 構え中・格納中を含むアクティブ状態の有無で判定する
    */
   newHook?: boolean | ((data: TData) => boolean);
-  /** 開始から指定tickで終了 */
+  /** 指定回数の更新を終えたら、次の更新の前に終了 */
   timeoutTicks?: number;
 }
 
