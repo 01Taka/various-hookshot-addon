@@ -189,10 +189,10 @@ export function initCycloneHookshotTracking(): void {
 }
 
 /**
- * 解除直前に呼ばれ、旋回フェーズ中の手動解除（アイテム再使用）かつ十分な旋回速度があれば
+ * 解除直前に呼ばれ、旋回フェーズ中の手動解除（アイテム再使用・バーストチャージ）かつ十分な旋回速度があれば
  * 旋回速度に比例した「風の余韻」を付与します（接線スリング）。
- * 手動解除（reason: "manual"）以外（遠心力による飛び出し・風柱離脱・支点破壊・持ち替え・
- * 他モジュールからの解除など）では付与しません。
+ * 手動解除（HookshotSystem.isManualRelease）以外（遠心力による飛び出し・風柱離脱・支点破壊・
+ * 持ち替え・その他の他モジュールからの解除など）では付与しません。
  */
 export function onCycloneBeforeDetach(
   player: Player,
@@ -201,7 +201,7 @@ export function onCycloneBeforeDetach(
   ctx: HookshotContext,
 ): void {
   const { physics, sounds } = cycloneHookshotConfig;
-  if (options.reason !== "manual") return;
+  if (!HookshotSystem.isManualRelease(options.reason)) return;
   if (player.dimension.id !== state.anchor.dimensionId) return;
   // 大砲フェーズの手動解除は法線方向の勢いのまま飛ぶだけ（余韻なし）
   if (state.phase !== "swirl") return;

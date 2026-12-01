@@ -54,7 +54,8 @@ src/modules/hookshot/
 | `switchItem` | スロット変更・アイテム持ち替えによる解除                                 |
 | `dimension`  | ディメンション移動による解除                                             |
 | `hook`       | フック定義側の条件（`shouldDetach` / `ctx.unhook`）による解除。省略時の値 |
-| `external`   | 他モジュール（サブアイテム等）からの解除                                 |
+| `burstCharge` | バーストチャージによる解除（解除時アクションは手動解除と同じ扱い）     |
+| `external`   | その他の他モジュールからの解除                                           |
 | `death`      | プレイヤー死亡による強制解除（コアが `entityDie` で発行）                |
 
 ### ライフサイクルフックの使い分け
@@ -64,7 +65,7 @@ src/modules/hookshot/
 | `onBeforeDetach` | 解除に伴うアクション（射出・余韻・ペナルティ）。`false` で解除を拒否 | 呼ばれない                 |
 | `onDetach`       | 後片付け。第4引数で `reason` を受け取る                    | 呼ばれる（`reason: "death"`） |
 
-- 解除に伴うアクションは `reason` で絞り込みます（例: cyclone の風の余韻と elastic の解除時射出は `reason === "manual"` のときだけ発動）。
+- 解除に伴うアクションは `reason` で絞り込みます。手動解除と同じ扱いにする理由（`manual` / `burstCharge`）は `HookshotSystem.isManualRelease(reason)` で判定します（例: cyclone の風の余韻と elastic の解除時射出はこれが true のときだけ発動）。
 - 後片付けは必ず `onDetach` に書きます。`onBeforeDetach` に書くと死亡時に実行されません。
 - 死亡時はコアが次を保証するため、フック側で `death` を判定する必要はありません: 解除拒否の無視、`onBeforeDetach`・効果音・耐久値消費・格納アニメーションの省略。格納中に死亡した場合は状態をそのまま破棄します。
 

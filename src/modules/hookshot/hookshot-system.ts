@@ -40,6 +40,7 @@ import {
   RetractState,
   StepReelState,
   UnhookOptions,
+  UnhookReason,
 } from "./types";
 
 const ACTIVE_HOOK_KEY = "hookshotActiveState";
@@ -102,6 +103,14 @@ export class HookshotSystem {
     clearActiveState: (player) =>
       PlayerStateManager.delete(player.id, ACTIVE_HOOK_KEY),
   };
+
+  /**
+   * 解除理由が「手動解除と同じ解除時アクション（射出・余韻など）を発動する」ものかを判定します。
+   * 手動解除（manual）と、プレイヤーが意図して使うバーストチャージ（burstCharge）が該当します。
+   */
+  public static isManualRelease(reason: UnhookReason): boolean {
+    return reason === "manual" || reason === "burstCharge";
+  }
 
   public static isStateAnchored(state: HookshotState): boolean {
     return "isAnchored" in state
