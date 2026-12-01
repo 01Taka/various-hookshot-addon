@@ -151,14 +151,25 @@ export class HookshotSystem {
     this.clearPendingRaycast(player);
 
     const state = this.getActiveState(player);
-    if (!state || this.isStateRetracting(state)) return;
+    if (!state) return;
 
-    const def = this.definitionsById.get(state.hookshotId);
-
-    if (def?.onBeforeDetach?.(player, state, options, this.context) === false) {
+    const reason = options?.reason ?? "hook";
+    if (reason === "death") {
+      this.releaseOnDeath(player, state);
       return;
     }
-    def?.onDetach?.(player, state, this.context);
+    if (this.isStateRetracting(state)) return;
+
+    const def = this.definitionsById.get(state.hookshotId);
+    const resolvedOptions = { ...options, reason };
+
+    if (
+      def?.onBeforeDetach?.(player, state, resolvedOptions, this.context) ===
+      false
+    ) {
+      return;
+    }
+    def?.onDetach?.(player, state, this.context, reason);
 
     const isAnchored = this.isStateAnchored(state);
     if (def && isAnchored) {
@@ -184,20 +195,15 @@ export class HookshotSystem {
   }
 
   /**
-   * 死亡などでフックを即座に強制解除します。
-   * 解除拒否（onBeforeDetach）・解除時の発射/ペナルティ・効果音・耐久値消費・格納アニメーションは行わず、
-   * 固有のクリーンアップ（onDetach）のみ実行して状態を破棄します。
+   * 死亡時の強制解除。各フックの判定には頼らず、コア側で次を保証します:
+   * 解除拒否は無視し、onBeforeDetach・効果音・耐久値消費・格納アニメーションは行わず、
+   * クリーンアップ（onDetach）のみ実行して状態を破棄します。格納中の状態はそのまま破棄します。
    */
-  public static forceRelease(player: Player): void {
-    this.clearPendingRaycast(player);
-
-    const state = this.getActiveState(player);
-    if (!state) return;
-
+  private static releaseOnDeath(player: Player, state: HookshotState): void {
     if (!this.isStateRetracting(state)) {
       const def = this.definitionsById.get(state.hookshotId);
       try {
-        def?.onDetach?.(player, state, this.context);
+        def?.onDetach?.(player, state, this.context, "death");
       } catch {}
     }
 
@@ -755,10 +761,10 @@ export class HookshotSystem {
         if (def.onToggleWhileActive?.(player, currentState, this.context)) {
           return;
         }
-        this.unhook(player);
+        this.unhook(player, { reason: "manual" });
         return;
       } else {
-        this.unhook(player);
+        this.unhook(player, { reason: "switchHook" });
         const nextState = this.getActiveState(player);
         if (nextState && this.isStateRetracting(nextState)) {
           return;
@@ -1218,7 +1224,7 @@ export class HookshotSystem {
       (event) => {
         const entity = event.deadEntity;
         if (entity instanceof Player) {
-          this.forceRelease(entity);
+          this.unhook(entity, { reason: "death" });
         }
       },
       { entityTypes: ["minecraft:player"] },
@@ -1233,7 +1239,7 @@ export class HookshotSystem {
         }
 
         if (player.dimension.id !== state.anchor.dimensionId) {
-          this.unhook(player);
+          this.unhook(player, { reason: "dimension" });
           continue;
         }
 
@@ -1246,7 +1252,7 @@ export class HookshotSystem {
         }
 
         if (this.hasSwitchedItem(player, def.itemTypeId, state.slotIndex)) {
-          this.unhook(player);
+          this.unhook(player, { reason: "switchItem" });
           if (!this.getActiveState(player) || this.isStateRetracting(state)) {
             continue;
           }

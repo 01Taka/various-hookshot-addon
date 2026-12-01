@@ -177,7 +177,29 @@ export interface HookshotContext {
   clearActiveState: (player: Player) => void;
 }
 
+/**
+ * フック解除の呼び出しソース。
+ * - manual: 同じフックショットの再使用による手動解除
+ * - switchHook: 別のフックショットを使用したことによる解除
+ * - switchItem: スロット変更・アイテム持ち替えによる解除
+ * - dimension: ディメンション移動による解除
+ * - hook: フックショット定義側の条件（shouldDetach / ctx.unhook）による解除
+ * - external: 他モジュール（サブアイテム等）からの解除
+ * - death: プレイヤー死亡による強制解除。onBeforeDetach（解除拒否・解除時アクション）、
+ *   効果音、耐久値消費、格納アニメーションは行われず、onDetach のみ呼ばれる
+ */
+export type UnhookReason =
+  | "manual"
+  | "switchHook"
+  | "switchItem"
+  | "dimension"
+  | "hook"
+  | "external"
+  | "death";
+
 export interface UnhookOptions {
+  /** 解除の呼び出しソース（省略時は "hook"） */
+  reason?: UnhookReason;
   skipReleaseShot?: boolean;
   overrideSoundId?: string;
 }
@@ -278,15 +300,27 @@ export interface BaseHookshotDefinition<
     info: { initialDirection: Vector3; distance: number },
     ctx: HookshotContext,
   ) => void;
-  /** 解除処理の開始直前（耐久消費や格納アニメーション前）のフック。false を返すと解除を中断する */
+  /**
+   * 解除処理の開始直前（耐久消費や格納アニメーション前）のフック。false を返すと解除を中断する。
+   * 解除に伴うアクション（射出・ペナルティ等）用。死亡時（reason: "death"）は呼ばれない。
+   * options.reason は常に解決済みの値が入る。
+   */
   onBeforeDetach?: (
     player: Player,
     state: TState,
-    options: UnhookOptions | undefined,
+    options: UnhookOptions & { reason: UnhookReason },
     ctx: HookshotContext,
   ) => boolean | void;
-  /** 解除時のクリーンアップフック */
-  onDetach?: (player: Player, state: TState, ctx: HookshotContext) => void;
+  /**
+   * 解除時のクリーンアップフック。死亡時を含むすべての解除理由で必ず呼ばれる
+   * （格納中の状態が破棄される場合を除く）。後片付けはここに書く。
+   */
+  onDetach?: (
+    player: Player,
+    state: TState,
+    ctx: HookshotContext,
+    reason: UnhookReason,
+  ) => void;
   /** 標準の入力伸縮処理を許可するかどうかの判定 */
   canHandleReelInput?: (player: Player, state: TState) => boolean;
   /** チャージ＆リリース型（両押し/シフト押下で isReelingIn を維持）かどうか */

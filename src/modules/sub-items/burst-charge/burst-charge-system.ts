@@ -160,7 +160,7 @@ export class BurstChargeSystem {
    * バーストチャージを実行
    */
   private static executeBurst(player: Player, remainingAmount: number): void {
-    HookshotSystem.unhook(player);
+    HookshotSystem.unhook(player, { reason: "external" });
 
     const loc = player.location;
     const dimension = player.dimension;
