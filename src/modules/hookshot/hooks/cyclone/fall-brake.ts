@@ -9,7 +9,11 @@ import { resetFallDistance } from "../../../../lib/addon-utils";
 import { HookshotSystem } from "../../hookshot-system";
 import { AfterEffectEndReason, HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
-import { CYCLONE_HOOKSHOT_ID, CycloneFallBrakeState } from "./type";
+import {
+  CYCLONE_HOOKSHOT_ID,
+  CycloneFallBrakeFizzleState,
+  CycloneFallBrakeState,
+} from "./type";
 import {
   debugFallBrakeEnter,
   debugFallBrakeExit,
@@ -21,23 +25,38 @@ import {
 
 /** 受け止めサイクロンの余韻エフェクトID */
 export const CYCLONE_FALL_BRAKE_EFFECT_ID = "cyclone.fallBrake";
+/** アンカーが高い場合に一瞬出す漏斗の余韻エフェクトID */
+export const CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID = "cyclone.fallBrakeFizzle";
 
 /**
- * 受け止めサイクロンを余韻エフェクトとして登録します。
- * 1人1つで、新しく出すと前のものは置き換わる。着地・水中・ディメンション移動・時間切れで消える。
+ * 受け止めサイクロンと、アンカーが高い場合に一瞬出す漏斗を余韻エフェクトとして登録します。
+ * どちらか1人1つで、新しく出すと前のものは置き換わる。
+ * 受け止めサイクロンは着地・水中・ディメンション移動・時間切れで消える。
+ * 一瞬出す漏斗は、着地しても fizzleTicks まで出しておく（ディメンション移動では消える）。
  */
 export function registerCycloneFallBrakeEffect(): void {
+  const { fallBrake } = cycloneHookshotConfig;
   HookshotSystem.registerAfterEffect<CycloneFallBrakeState>({
     id: CYCLONE_FALL_BRAKE_EFFECT_ID,
     hookshotId: CYCLONE_HOOKSHOT_ID,
     onTick: (player, st) => processCycloneFallBrake(player, st),
-    render: (player, st) => renderFallBrake(player.dimension, st.origin),
+    render: (player, st) => renderCycloneFallBrake(player, st),
     onEnd: (player, st, reason) => onCycloneFallBrakeEnd(player, st, reason),
     endOn: {
       ground: true,
       water: true,
       dimension: true,
-      timeoutTicks: cycloneHookshotConfig.fallBrake.lifetimeTicks,
+      timeoutTicks: fallBrake.lifetimeTicks,
+    },
+    onDuplicate: "replace",
+  });
+  HookshotSystem.registerAfterEffect<CycloneFallBrakeFizzleState>({
+    id: CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID,
+    hookshotId: CYCLONE_HOOKSHOT_ID,
+    render: (player, st) => renderCycloneFallBrakeFizzle(player, st),
+    endOn: {
+      dimension: true,
+      timeoutTicks: fallBrake.fizzleTicks,
     },
     onDuplicate: "replace",
   });
@@ -62,38 +81,44 @@ export function isFallingTooFastToCatch(velocity: Vector3): boolean {
 }
 
 /**
- * 落下速度超過で強制解除した時に呼び、着弾点に受け止めサイクロンを発生させてアイテムにクールタイムを課します。
+ * 落下速度超過で強制解除した時に呼び、受け止めサイクロンを発生させてアイテムにクールタイムを課します。
+ * どこに刺しても起動し、底の高さは一律でアンカーの y とする。アンカーがプレイヤーと同じか高い場合は
+ * 減速できる高さがないので、エフェクトだけ一瞬出して消す（クールタイムはどちらでも付く）。
  * サイクロンはプレイヤーごとに1つで、新しく出すと前のものは消えます。
  */
 export function startCycloneFallBrake(
   player: Player,
-  origin: Vector3,
+  anchor: Vector3,
   ctx: HookshotContext,
 ): void {
   const { fallBrake } = cycloneHookshotConfig;
-  HookshotSystem.startAfterEffect<CycloneFallBrakeState>(
+  const origin = { x: anchor.x, y: anchor.y, z: anchor.z };
+  const fizzle = player.location.y <= anchor.y;
+
+  // 受け止めと一瞬の漏斗は合わせて1人1つ
+  HookshotSystem.endAfterEffect(
     player,
-    CYCLONE_FALL_BRAKE_EFFECT_ID,
-    {
-      origin: { x: origin.x, y: origin.y, z: origin.z },
-      inside: false,
-      insideTicks: 0,
-    },
+    fizzle ? CYCLONE_FALL_BRAKE_EFFECT_ID : CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID,
+    "replaced",
   );
+  if (fizzle) {
+    HookshotSystem.startAfterEffect<CycloneFallBrakeFizzleState>(
+      player,
+      CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID,
+      { origin, startTick: system.currentTick },
+    );
+  } else {
+    HookshotSystem.startAfterEffect<CycloneFallBrakeState>(
+      player,
+      CYCLONE_FALL_BRAKE_EFFECT_ID,
+      { origin, inside: false, insideTicks: 0 },
+    );
+  }
   ctx.startCooldown(player, CYCLONE_HOOKSHOT_ID, fallBrake.cooldownTicks);
   try {
-    player.dimension.playSound(fallBrake.spawnSoundId, origin);
+    player.dimension.playSound(fallBrake.spawnSoundId, anchor);
   } catch {}
-  debugFallBrakeStart(player, origin.y, player.getVelocity().y);
-}
-
-/** 高さ h（底からの高さ）での逆円錐の半径 */
-function coneRadiusAt(h: number): number {
-  const { fallBrake } = cycloneHookshotConfig;
-  const k = Math.max(0, Math.min(1, h / fallBrake.height));
-  return (
-    fallBrake.bottomRadius + (fallBrake.topRadius - fallBrake.bottomRadius) * k
-  );
+  debugFallBrakeStart(player, anchor.y, player.getVelocity().y, fizzle);
 }
 
 /**
@@ -112,8 +137,9 @@ function decelAt(h: number): number {
 
 /**
  * 受け止めサイクロンを1tick進めます。false を返すと終了します。
- * 中にいる間は毎tick下向きの速度を decelPerTick ずつ差し引く。下向きの速さが successSpeed を
- * 下回ったら成功し、低速落下を1tick与えて（落下ダメージの蓄積を 0 にして）サイクロンを解除する。
+ * 減速は「真上にいる」とみなし、水平方向の距離は見ずに、底（アンカーの y）より上にいる間は毎tick
+ * 下向きの速度を decelPerTick ずつ差し引く。下向きの速さが successSpeed を下回ったら成功し、
+ * 落下ダメージの蓄積を 0 にしてサイクロンを解除する。
  * 減速しきる前に着地したら失敗（endOn.ground / water）。lifetimeTicks を過ぎたら消える（endOn.timeoutTicks）。
  */
 function processCycloneFallBrake(
@@ -123,32 +149,33 @@ function processCycloneFallBrake(
   const { fallBrake } = cycloneHookshotConfig;
 
   const vel = player.getVelocity();
-  const loc = player.location;
-  const h = loc.y - st.origin.y;
-  const r = Math.hypot(loc.x - st.origin.x, loc.z - st.origin.z);
-  const coneR = coneRadiusAt(h);
-  const inside = h >= 0 && h <= fallBrake.height && r <= coneR;
+  const h = player.location.y - st.origin.y;
+  const inside = h >= 0;
 
   if (inside && !st.inside) {
     try {
       player.playSound(fallBrake.enterSoundId);
     } catch {}
-    debugFallBrakeEnter(player, { h, r, coneR, vy: vel.y });
+    debugFallBrakeEnter(player, { h, vy: vel.y });
   } else if (!inside && st.inside) {
-    debugFallBrakeExit(player, { h, r, coneR, vy: vel.y });
+    debugFallBrakeExit(player, { h, vy: vel.y });
   }
   st.inside = inside;
 
   if (inside) {
     st.insideTicks += 1;
     if (-vel.y <= fallBrake.successSpeed) {
-      // 減速しきった: 低速落下で落下ダメージの蓄積を 0 にしてサイクロンを解除する。
+      // 減速しきった: 落下ダメージの蓄積を 0 にしてサイクロンを解除する。
       // 着地までの保証はないので、高い所で止まるとそこから落ち直す分のダメージを受ける
       resetFallDistance(player);
       try {
         player.playSound(fallBrake.successSoundId);
       } catch {}
-      debugFallBrakeSuccess(player, { h, vy: vel.y, insideTicks: st.insideTicks });
+      debugFallBrakeSuccess(player, {
+        h,
+        vy: vel.y,
+        insideTicks: st.insideTicks,
+      });
       return false;
     }
     const decel = decelAt(h);
@@ -162,38 +189,115 @@ function processCycloneFallBrake(
   return true;
 }
 
-/** 逆円錐を、高さ方向に等間隔の回転する輪で描きます（点数は半径に比例） */
-function renderFallBrake(dim: Dimension, origin: Vector3): void {
+/** 漏斗: 底はアンカー、上端はプレイヤーの足元（中心も足元に付いてくる）。底より下にいる間は描かない */
+function renderCycloneFallBrake(
+  player: Player,
+  st: CycloneFallBrakeState,
+): void {
   const { fallBrake } = cycloneHookshotConfig;
+  renderFallBrakeFunnel(
+    player.dimension,
+    st.origin,
+    player.location,
+    fallBrake.funnelTopRadius,
+    fallBrake.funnelBottomRadius,
+  );
+}
+
+/**
+ * アンカーがプレイヤーと同じか高い場合: 減速はせず、アンカーから上へすぼめた漏斗を fizzleTicks だけ出し、
+ * その間に高さと半径を 0 まで縮めて消す。
+ */
+function renderCycloneFallBrakeFizzle(
+  player: Player,
+  st: CycloneFallBrakeFizzleState,
+): void {
+  const { fallBrake } = cycloneHookshotConfig;
+  // 開始した tick の次から描くので、最初の描画で k = 1
+  const elapsed = system.currentTick - st.startTick - 1;
+  const k = 1 - elapsed / fallBrake.fizzleTicks;
+  if (k <= 0) return;
+  renderFallBrakeFunnel(
+    player.dimension,
+    st.origin,
+    {
+      x: st.origin.x,
+      y: st.origin.y + fallBrake.fizzleHeight * k,
+      z: st.origin.z,
+    },
+    fallBrake.funnelTopRadius * k,
+    fallBrake.funnelBottomRadius * k,
+  );
+}
+
+/**
+ * 受け止めサイクロンの漏斗を、通常時と同じ螺旋とリングで描きます。
+ * 底（base）から上端（top）まで、中心を高さに比例してずらしながら、半径を bottomRadius から topRadius へ広げる。
+ * 巻き数は高さに比例させ、1tick に回る量は通常時の漏斗と同じにする。
+ */
+function renderFallBrakeFunnel(
+  dim: Dimension,
+  base: Vector3,
+  top: Vector3,
+  topRadius: number,
+  bottomRadius: number,
+): void {
+  const { fallBrake, cycloneRender } = cycloneHookshotConfig;
+  const height = top.y - base.y;
+  if (height <= 0) return;
+
   const vars = new MolangVariableMap();
   vars.setFloat("variable.color_r", fallBrake.color.r);
   vars.setFloat("variable.color_g", fallBrake.color.g);
   vars.setFloat("variable.color_b", fallBrake.color.b);
   vars.setFloat("variable.color_a", fallBrake.color.a);
 
-  const spin = system.currentTick * fallBrake.renderSpinSpeed;
-  for (let k = 0; k <= fallBrake.renderLevels; k++) {
-    const h = (fallBrake.height * k) / fallBrake.renderLevels;
-    const radius = coneRadiusAt(h);
-    const points = Math.max(
-      3,
-      Math.round(fallBrake.renderTopPoints * (radius / fallBrake.topRadius)),
-    );
-    // 段ごとに位相をずらして、螺旋状に見せる
-    const offset = spin + k * 0.6;
-    for (let i = 0; i < points; i++) {
-      const phi = (i / points) * 2 * Math.PI + offset;
-      try {
-        dim.spawnParticle(
-          fallBrake.particleId,
-          {
-            x: origin.x + Math.cos(phi) * radius,
-            y: origin.y + h,
-            z: origin.z + Math.sin(phi) * radius,
-          },
-          vars,
-        );
-      } catch {}
-    }
+  const turns = Math.max(
+    cycloneRender.spiralTurns,
+    height / fallBrake.funnelBlocksPerTurn,
+  );
+  const totalPoints = Math.max(
+    1,
+    Math.min(
+      fallBrake.funnelMaxPoints,
+      Math.round(turns * fallBrake.funnelPointsPerTurn),
+    ),
+  );
+  // 通常時の漏斗（全長を funnelFlowSpeed で流れ、spiralTurns 周巻く）と同じ角速度になるよう、巻き数で割る
+  const flowTurnsPerTick =
+    cycloneRender.funnelFlowSpeed * cycloneRender.spiralTurns;
+  const flow = ((system.currentTick * flowTurnsPerTick) / turns) % 1;
+
+  for (let i = 0; i < totalPoints; i++) {
+    // s: 0 = 上端（プレイヤーの足元）、1 = 底（アンカー）。時間とともに s が増え、アンカーへ流れていく
+    const s = (i / totalPoints + flow) % 1;
+    const radius = topRadius + (bottomRadius - topRadius) * s;
+    const phi = s * turns * 2 * Math.PI;
+    try {
+      dim.spawnParticle(
+        cycloneRender.vortexParticleId,
+        {
+          x: top.x + (base.x - top.x) * s + Math.cos(phi) * radius,
+          y: top.y + (base.y - top.y) * s,
+          z: top.z + (base.z - top.z) * s + Math.sin(phi) * radius,
+        },
+        vars,
+      );
+    } catch {}
+  }
+
+  // リング: 上端
+  const ringRadius = topRadius * cycloneRender.vortexTopFlare;
+  if (ringRadius <= 0) return;
+  const ringPhase = (system.currentTick * 0.35 * 0.5) % (2 * Math.PI);
+  for (let i = 0; i < fallBrake.funnelPointsPerTurn; i++) {
+    const phi = (i / fallBrake.funnelPointsPerTurn) * 2 * Math.PI + ringPhase;
+    try {
+      dim.spawnParticle(cycloneRender.columnTopParticleId, {
+        x: top.x + Math.cos(phi) * ringRadius,
+        y: top.y,
+        z: top.z + Math.sin(phi) * ringRadius,
+      });
+    } catch {}
   }
 }

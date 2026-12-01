@@ -17,7 +17,8 @@ type Stage =
   | "exited"
   | "succeeded"
   | "groundedFail"
-  | "expired";
+  | "expired"
+  | "fizzled";
 
 interface FallBrakeDebugRecord {
   startTick: number;
@@ -69,7 +70,9 @@ function describeStage(rec: FallBrakeDebugRecord): string {
     case "braking":
       return `§c減速中§r（突入から${since}tick）`;
     case "exited":
-      return `§c減速しきる前に外へ出た後§r（${since}tick後）`;
+      return `§c減速しきる前に底より下へ抜けた後§r（${since}tick後）`;
+    case "fizzled":
+      return `§cアンカーが高く不発だった後§r（${since}tick後）`;
     case "succeeded":
       return `§e成功の後§r（成功時の高さ 底+${f(
         (rec.successY ?? 0) - rec.originY,
@@ -85,44 +88,40 @@ export function debugFallBrakeStart(
   player: Player,
   originY: number,
   vy: number,
+  fizzle: boolean,
 ): void {
   if (!enabled()) return;
   records.set(player.id, {
     startTick: system.currentTick,
     originY,
-    stage: "beforeEnter",
+    stage: fizzle ? "fizzled" : "beforeEnter",
     stageTick: system.currentTick,
   });
   send(
     player,
-    `強制解除・発生 vy=${f(vy)} 足元=底+${f(player.location.y - originY)}`,
+    `強制解除・発生${fizzle ? "§c（アンカーが高く不発）§r" : ""} vy=${f(vy)} 足元=底+${f(
+      player.location.y - originY,
+    )}`,
   );
 }
 
-interface ConeInfo {
+interface BrakeInfo {
   h: number;
-  r: number;
-  coneR: number;
   vy: number;
 }
 
-export function debugFallBrakeEnter(player: Player, info: ConeInfo): void {
+export function debugFallBrakeEnter(player: Player, info: BrakeInfo): void {
   if (!enabled()) return;
   setStage(player, "braking");
-  send(
-    player,
-    `突入 底+${f(info.h)} 中心から=${f(info.r)}/${f(info.coneR)} vy=${f(info.vy)}`,
-  );
+  send(player, `減速開始 底+${f(info.h)} vy=${f(info.vy)}`);
 }
 
-export function debugFallBrakeExit(player: Player, info: ConeInfo): void {
+export function debugFallBrakeExit(player: Player, info: BrakeInfo): void {
   if (!enabled()) return;
   setStage(player, "exited");
   send(
     player,
-    `§c離脱（減速しきれず）§r 底+${f(info.h)} 中心から=${f(info.r)}/${f(
-      info.coneR,
-    )} vy=${f(info.vy)}`,
+    `§c底より下へ抜けた（減速しきれず）§r 底+${f(info.h)} vy=${f(info.vy)}`,
   );
 }
 

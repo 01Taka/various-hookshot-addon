@@ -1,6 +1,5 @@
 import { Vector3Utils } from "@minecraft/math";
 import {
-  Direction,
   MolangVariableMap,
   Player,
   system,
@@ -184,14 +183,11 @@ export function customCycloneShot(
   ctx.setActiveState(player, state);
   ctx.playSound(player, shotSoundId, 1.05);
 
-  // 下向きに速く落ちながら刺した場合は立ち上げずに強制解除し、着弾点に受け止めサイクロンを出す
+  // 下向きに速く落ちながら刺した場合は立ち上げずに強制解除し、受け止めサイクロンを出す
+  // （どこに刺しても起動し、底の高さは着弾面に関わらずアンカーの y）
   if (isFallingTooFastToCatch(velocity)) {
     ctx.unhook(player, { overrideSoundId: fallBrake.catchFailSoundId });
-    startCycloneFallBrake(player, {
-      x: anchor.x,
-      y: hit.face === Direction.Up ? blockPos.y + 1 : anchor.y,
-      z: anchor.z,
-    }, ctx);
+    startCycloneFallBrake(player, { x: anchor.x, y: anchor.y, z: anchor.z }, ctx);
     return true;
   }
 

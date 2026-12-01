@@ -195,22 +195,17 @@ export interface CyclonePostReleaseState {
 
 /**
  * 落下中に刺した時の「受け止めサイクロン」（落下ダメージ無効化）の設定。
- * 下向きに速く落ちながら刺すと立ち上げずに強制解除され、着弾点に逆円錐のサイクロンが発生する。
- * サイクロンの中にいる間は毎tick下向きの速度を一定量ずつ差し引き、下向きの速さが successSpeed を
- * 下回った時点で成功。低速落下を1tick与えて落下ダメージの蓄積を 0 にし、サイクロンを解除する
+ * 下向きに速く落ちながら刺すと立ち上げずに強制解除され、アンカーからプレイヤーの足元まで伸びる
+ * すぼめた台風が発生する。どこに刺しても起動し、減速は「真上にいる」とみなして高さだけで判定する。
+ * 底（アンカーの y）より上にいる間は毎tick下向きの速度を一定量ずつ差し引き、下向きの速さが
+ * successSpeed を下回った時点で成功。低速落下を1tick与えて落下ダメージの蓄積を 0 にし、サイクロンを解除する
  * （着地までの保証はない。高い所で止まるほど、そこから落ち直す分のダメージを受ける）。
- * 逆円錐なので中心に近いほど長く中にいられ、減速しきりやすい。減速しきる前に外へ出るか着地すると失敗。
+ * アンカーがプレイヤーと同じか高い場合は、エフェクトだけ一瞬出して消える。どちらでもクールタイムは付く。
  */
 export interface CycloneFallBrakeConfig {
   /** 刺した瞬間の下向き速度がこれを超えたら立ち上げずに強制解除し、受け止めサイクロンを出す（b/t） */
   fallCatchSpeed: number;
-  /** サイクロンの高さ（ブロック、着弾点から上へ） */
-  height: number;
-  /** 底（着弾点の高さ）の半径（ブロック） */
-  bottomRadius: number;
-  /** 上端の半径（ブロック）。高さに比例して底の半径から広がる */
-  topRadius: number;
-  /** 中にいる間、毎tick下向きの速度から差し引く量（b/t） */
+  /** 底（アンカーの y）より上にいる間、毎tick下向きの速度から差し引く量（b/t） */
   decelPerTick: number;
   /** この高さ（底から、ブロック）以下では、減速量を1ブロックごとに 0 まで線形に弱める */
   decelFadeHeight: number;
@@ -218,20 +213,27 @@ export interface CycloneFallBrakeConfig {
   successSpeed: number;
   /** サイクロンが消えるまでの最大tick（一度も入らなかった場合など） */
   lifetimeTicks: number;
-  /** 強制解除した時にアイテムへ課すクールタイム（tick） */
+  /** 発動した時にアイテムへ課すクールタイム（tick）。アンカーの高さに関わらず付く */
   cooldownTicks: number;
-  /** 描画: 高さ方向の輪の段数 */
-  renderLevels: number;
-  /** 描画: 上端の輪の点数（下の段は半径に比例して減らす） */
-  renderTopPoints: number;
-  /** 描画: 回転の速さ（rad/tick） */
-  renderSpinSpeed: number;
-  /** パーティクル（漏斗と同じもの。色は Molang の variable.color_r/g/b/a） */
-  particleId: string;
+  /** 描画: 漏斗の上端（プレイヤーの足元）の半径（ブロック）。Jump で絞った後のようにすぼめておく */
+  funnelTopRadius: number;
+  /** 描画: 漏斗の底（アンカー）の半径（ブロック） */
+  funnelBottomRadius: number;
+  /** 描画: 螺旋が1周する高さ（ブロック）。巻き数は高さに比例（下限は cycloneRender.spiralTurns） */
+  funnelBlocksPerTurn: number;
+  /** 描画: 螺旋1周あたりの点数 */
+  funnelPointsPerTurn: number;
+  /** 描画: 螺旋の合計点数の上限 */
+  funnelMaxPoints: number;
+  /** アンカーが高い場合に一瞬出す漏斗の高さ（ブロック） */
+  fizzleHeight: number;
+  /** アンカーが高い場合に漏斗を出しておく tick（その間に高さと半径を 0 まで縮める） */
+  fizzleTicks: number;
+  /** 漏斗の色（通常時の水色で固定。Molang の variable.color_r/g/b/a） */
   color: { r: number; g: number; b: number; a: number };
   /** 落下速度超過で強制解除した時のSE */
   catchFailSoundId: string;
-  /** サイクロンが発生した時のSE（着弾点で鳴らす） */
+  /** サイクロンが発生した時のSE（アンカーで鳴らす） */
   spawnSoundId: string;
   /** 中に入った時のSE */
   enterSoundId: string;
@@ -241,12 +243,23 @@ export interface CycloneFallBrakeConfig {
 
 /** 受け止めサイクロンの状態（プレイヤーごとに1つ） */
 export interface CycloneFallBrakeState {
-  /** 逆円錐の頂点側（底の中心、着弾点の高さ） */
+  /** 漏斗の底（アンカーの位置。y が減速の底の高さ） */
   origin: Vector3;
   /** 中にいるか（直前の tick） */
   inside: boolean;
   /** 中にいた合計tick */
   insideTicks: number;
+}
+
+/**
+ * アンカーがプレイヤーと同じか高い場合に一瞬出す漏斗の状態。
+ * 着地しても消えずに fizzleTicks まで出しておくため、受け止めサイクロンとは別の余韻エフェクトにしている。
+ */
+export interface CycloneFallBrakeFizzleState {
+  /** 漏斗の底（アンカーの位置） */
+  origin: Vector3;
+  /** 発生した tick */
+  startTick: number;
 }
 
 /** 漏斗の色の1点（閾値までの近さ ratio でのRGBA。各成分 0〜1） */

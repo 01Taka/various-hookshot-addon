@@ -93,23 +93,23 @@ export const cycloneHookshotConfig: Omit<
   },
   fallBrake: {
     fallCatchSpeed: 1.0,
-    height: 50,
-    bottomRadius: 1.0,
-    // 高さ 25 で半径 6 だった時と同じ傾き（高さ 1 あたり 0.2）。下半分の形は変えずに上へ伸ばしている
-    topRadius: 11.0,
-    // 止めるのに中にいる必要がある距離: 2.0 b/t で約 7、3.0 b/t で約 15、終端速度（約 3.9 b/t）で約 25.5 ブロック
+    // 止めるのに必要な距離（底+15 より上）: 2.0 b/t で約 7、3.0 b/t で約 15、終端速度（約 3.9 b/t）で約 25.5 ブロック
     decelPerTick: 0.3,
     // 底から 15 ブロック以下は 1 ブロックごとに 0 まで弱める（低い所で止まって無傷、を防ぐ）
     decelFadeHeight: 15,
     successSpeed: 0.5,
     lifetimeTicks: 60,
     cooldownTicks: 60,
-    // 7段（底〜上端、約 8.3 ブロック間隔）で合計約78点/tick
-    renderLevels: 6,
-    renderTopPoints: 20,
-    renderSpinSpeed: 0.3,
-    particleId: "various_hookshot_addon:cyclone_vortex",
-    color: { r: 0.85, g: 0.97, b: 1.0, a: 0.9 },
+    funnelTopRadius: 2.5,
+    // 真下に撃って見下ろした時に、アンカーの1点へ吸い込まれて見えるよう細くする
+    funnelBottomRadius: 0.5,
+    funnelBlocksPerTurn: 5,
+    funnelPointsPerTurn: 8,
+    funnelMaxPoints: 96,
+    fizzleHeight: 4,
+    fizzleTicks: 8,
+    // 通常時の漏斗の「水色」（vortexColorStops の ratio 0.4）
+    color: { r: 0.22, g: 0.85, b: 1.0, a: 0.9 },
     catchFailSoundId: "mob.breeze.deflect",
     spawnSoundId: "mob.breeze.shoot",
     enterSoundId: "mob.breeze.whirl",
