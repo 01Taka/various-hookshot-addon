@@ -59,7 +59,12 @@ export type AirProbingExtendConfig =
       soundId?: string;
     };
 
-export type RetractConfig = AirProbingExtendConfig;
+export type RetractConfig =
+  | Extract<AirProbingExtendConfig, { mode: "continuous" }>
+  | (Extract<AirProbingExtendConfig, { mode: "step" }> & {
+      /** 指定時は格納開始時の長さをこの回数で等分した長さを1ステップとする（stepLength より優先） */
+      stepCount?: number;
+    });
 
 export interface AirProbingConfig {
   /** 発射直後の初期長 (blocks) */
@@ -126,6 +131,8 @@ export interface RetractState {
   retractDirection?: Vector3;
   /** 格納中の現在の長さ (blocks) */
   retractLength?: number;
+  /** stepCount 指定時に格納開始時点で確定した1ステップの長さ (blocks) */
+  retractStepLength?: number;
   /** 格納のステップ実行／効果音再生の直近Tick */
   lastRetractTick?: number;
   /** 格納開始時点の太さ・密度スコア (0.0〜1.0, 格納中に太さが変化しないように保持) */

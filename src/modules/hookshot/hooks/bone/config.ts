@@ -6,13 +6,8 @@ export const BONE_ITEM_ID = "various_hookshot_addon:bone_hookshot";
 /** 最大射程 (m) */
 export const BONE_MAX_DISTANCE = 80;
 
-/** 着弾時の最小全長ガード (m) */
-export const BONE_MIN_TOTAL_LEN = 1.0;
-
-/** 3節の分割比率 (1 : 2 : 1) */
-export const BONE_SEG1_RATIO = 0.25;
-export const BONE_SEG2_RATIO = 0.5;
-export const BONE_SEG3_RATIO = 0.25;
+/** 骨の本数 */
+export const BONE_COUNT = 3;
 
 export const boneHookshotConfig: Omit<
   BoneHookshotDefinition,
@@ -23,36 +18,46 @@ export const boneHookshotConfig: Omit<
   maxDistance: BONE_MAX_DISTANCE,
   baumgarteFactor: 0.2,
   wireStyle: BONE_WIRE_STYLE,
-  shotSoundId: "block.bone_block.place",
-  detachSoundId: "block.bone_block.break",
+  shotSoundId: "place.bone_block",
+  detachSoundId: "dig.bone_block",
   consumeDurabilityOnDetach: true,
+  // 骨1本あたり 2tick の巻き取り × 3本 = 6tick の硬直
+  retract: {
+    mode: "step",
+    stepLength: 1,
+    stepCount: BONE_COUNT,
+    intervalTicks: 2,
+    soundId: "hit.bone_block",
+  },
 };
 
-export const BONE_PHYSICS_CONFIG = {
-  /** 急激な反発が立ち上がる全長比閾値 (55%) */
-  repulsionThresholdRatio: 0.55,
-  /** Jump時のZ字目標全長比 (92.5%) */
-  zJumpTargetRatio: 0.925,
-  /** 無入力時・閾値未満での急激な反発剛性 */
-  reboundStiffness: 0.14,
-  /** Z字Jump時の強い反発剛性 */
-  zJumpStiffness: 0.18,
-  /** 最大反発加速度 (blocks/tick) */
-  maxRepulsionSpeed: 2.2,
-  /** コの字Shift時の曲げる力（エネルギー蓄積速度） */
-  uShiftChargeRate: 0.08,
-  /** コの字の最大蓄積エネルギー */
-  uMaxStoredEnergy: 1.8,
-  /** コの字無入力時の自然解放（開き）速度 */
-  uPassiveReleaseRate: 0.02,
-  /** コの字Jump時の接線加速倍率 */
-  uJumpTangentialBoost: 1.45,
-  /** コの字Jump時の外向き開き推力 */
-  uJumpOpenBoost: 0.55,
-  /** 段階1〜3の壁沿い3D時の関節回転推力 */
-  wallRodTorqueBoost: 0.28,
-  /** 空中復帰時にZ字とみなすジグザグ内積閾値 */
-  zigzagRestoreThreshold: -0.35,
-  /** 段階間のヒステリシス余裕 (blocks) */
-  wallPlaneTolerance: 0.15,
+export const BONE_CONFIG = {
+  /** 最小射程 M (m)。これ未満で撃つと骨1本 = M/3 で段階的に押し出す */
+  minRange: 9,
+  /** 設置中、次の骨を伸ばすまでの間隔 (ticks) */
+  deployIntervalTicks: 5,
+  /** 「未到達」とみなすロッド長と実距離の差 (m) */
+  stuckGap: 0.5,
+  /** 「前進なし」とみなす1tickあたりの実距離の増加量 (m) */
+  stuckProgress: 0.05,
+  /** 詰まりがこのtick数連続したら骨が折れる */
+  stuckTicksToBreak: 3,
+  /** 骨を伸ばした直後、押し出しが反映されるまで詰まり判定をしないtick数 */
+  stuckGraceTicks: 1,
+  /** 固定・解除後の支点〜先端の最小弦長 (m)。これ未満になる操作は無視する */
+  minChord: 1.5,
+  /** 完全固定 (k=3) 時の位置保持ゲイン */
+  holdGain: 0.5,
+  /** 支点ハイライトのパーティクル */
+  highlightParticleId: "minecraft:villager_happy",
+  /** 骨折れ時のパーティクル */
+  breakParticleId: "minecraft:critical_hit_emitter",
+  /** 骨を伸ばしたときの効果音 */
+  deploySoundId: "place.bone_block",
+  /** 関節を固定したときの効果音 */
+  lockSoundId: "hit.bone_block",
+  /** 関節の固定を解除したときの効果音 */
+  unlockSoundId: "step.bone_block",
+  /** 骨折れ時の効果音 */
+  breakSoundId: "random.break",
 } as const;
