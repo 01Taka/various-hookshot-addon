@@ -86,7 +86,7 @@ export function isElasticAirChainActive(player: Player): boolean {
 
 /**
  * 解除直前に呼ばれ、チャージ中の手動解除（再使用・バーストチャージ。HookshotSystem.isManualRelease）で
- * 十分に伸びていれば射出します。持ち替え・伸ばしすぎによる切断・その他の他モジュールからの解除などでは射出しません。
+ * 十分に伸びていれば射出します。持ち替え・伸ばしすぎによる切断などでは射出しません。
  */
 export function onElasticBeforeDetach(
   player: Player,

@@ -45,7 +45,7 @@ src/modules/hookshot/
 
 ## 解除と死亡時の後片付け
 
-フックの解除はすべて `HookshotSystem.unhook(player, options)`（フック定義内からは `ctx.unhook`）を通ります。`options.reason` に解除の呼び出しソース（`UnhookReason`）を渡します。
+フックの解除はすべて `HookshotSystem.unhook(player, options)`（フック定義内からは `ctx.unhook`）を通ります。`options.reason` に解除の呼び出しソース（`UnhookReason`）を渡します。他モジュールから解除する場合は、`burstCharge` のように専用の理由を追加します。
 
 | `reason`     | 呼び出し元                                                               |
 | ------------ | ------------------------------------------------------------------------ |
@@ -55,7 +55,6 @@ src/modules/hookshot/
 | `dimension`  | ディメンション移動による解除                                             |
 | `hook`       | フック定義側の条件（`shouldDetach` / `ctx.unhook`）による解除。省略時の値 |
 | `burstCharge` | バーストチャージによる解除（解除時アクションは手動解除と同じ扱い）     |
-| `external`   | その他の他モジュールからの解除                                           |
 | `death`      | プレイヤー死亡による強制解除（コアが `entityDie` で発行）                |
 
 ### ライフサイクルフックの使い分け

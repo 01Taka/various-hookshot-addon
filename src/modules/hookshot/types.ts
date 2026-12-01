@@ -179,6 +179,7 @@ export interface HookshotContext {
 
 /**
  * フック解除の呼び出しソース。
+ * 他モジュールから解除する場合は、burstCharge のように専用の理由を追加する。
  * - manual: 同じフックショットの再使用による手動解除
  * - switchHook: 別のフックショットを使用したことによる解除
  * - switchItem: スロット変更・アイテム持ち替えによる解除
@@ -186,7 +187,6 @@ export interface HookshotContext {
  * - hook: フックショット定義側の条件（shouldDetach / ctx.unhook）による解除
  * - burstCharge: バーストチャージによる解除。解除時アクションは手動解除と同じ扱い
  *   （HookshotSystem.isManualRelease が true を返す）
- * - external: その他の他モジュールからの解除
  * - death: プレイヤー死亡による強制解除。onBeforeDetach（解除拒否・解除時アクション）、
  *   効果音、耐久値消費、格納アニメーションは行われず、onDetach のみ呼ばれる
  */
@@ -197,7 +197,6 @@ export type UnhookReason =
   | "dimension"
   | "hook"
   | "burstCharge"
-  | "external"
   | "death";
 
 export interface UnhookOptions {
