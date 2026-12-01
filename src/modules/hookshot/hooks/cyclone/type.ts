@@ -227,9 +227,14 @@ export interface CycloneFallBrakeConfig {
   funnelPointsPerTurn: number;
   /** 描画: 螺旋の合計点数の上限 */
   funnelMaxPoints: number;
-  /** アンカーが高い場合に一瞬出す漏斗の高さ（ブロック） */
-  fizzleHeight: number;
-  /** アンカーが高い場合に漏斗を出しておく tick（その間に高さと半径を 0 まで縮める） */
+  /**
+   * アンカーが高い場合に一瞬出す、展開しきった台風の上端の半径の下限（ブロック）。
+   * 半径は max(これ, 着弾した時のアンカーとの距離)
+   */
+  fizzleMinRadius: number;
+  /** アンカーが高い場合に一瞬出す台風の漏斗の高さ（ブロック。通常時の漏斗の高さの下限と同じ） */
+  fizzleFunnelHeight: number;
+  /** アンカーが高い場合に台風を出しておく tick（大きさを保ったまま出し、時間が来たら消す） */
   fizzleTicks: number;
   /** 漏斗の色（通常時の水色で固定。Molang の variable.color_r/g/b/a） */
   color: { r: number; g: number; b: number; a: number };
@@ -254,14 +259,14 @@ export interface CycloneFallBrakeState {
 }
 
 /**
- * アンカーがプレイヤーと同じか高い場合に一瞬出す漏斗の状態。
+ * アンカーがプレイヤーと同じか高い場合に一瞬出す、すぼめずに展開しきった台風の状態。
  * 着地しても消えずに fizzleTicks まで出しておくため、受け止めサイクロンとは別の余韻エフェクトにしている。
  */
 export interface CycloneFallBrakeFizzleState {
   /** 漏斗の底（アンカーの位置） */
   origin: Vector3;
-  /** 発生した tick */
-  startTick: number;
+  /** 上端の半径（max(fizzleMinRadius, 着弾した時のアンカーとの距離)） */
+  radius: number;
 }
 
 /** 漏斗の色の1点（閾値までの近さ ratio でのRGBA。各成分 0〜1） */

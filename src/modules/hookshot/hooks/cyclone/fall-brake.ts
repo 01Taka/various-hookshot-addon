@@ -102,10 +102,15 @@ export function startCycloneFallBrake(
     "replaced",
   );
   if (fizzle) {
+    const shotDistance = Math.hypot(
+      player.location.x - anchor.x,
+      player.location.y - anchor.y,
+      player.location.z - anchor.z,
+    );
     HookshotSystem.startAfterEffect<CycloneFallBrakeFizzleState>(
       player,
       CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID,
-      { origin, startTick: system.currentTick },
+      { origin, radius: Math.max(fallBrake.fizzleMinRadius, shotDistance) },
     );
   } else {
     HookshotSystem.startAfterEffect<CycloneFallBrakeState>(
@@ -212,24 +217,25 @@ function renderCycloneFallBrake(
 }
 
 /**
- * アンカーがプレイヤーと同じか高い場合: 減速はせず、アンカーから真上へすぼめた漏斗を fizzleTicks だけ出し、
- * その間に高さと半径を 0 まで縮めて消す。
+ * アンカーがプレイヤーと同じか高い場合: 減速はせず、起動したことだけ伝えるために、すぼめずに展開しきった
+ * 平たい台風（通常時にアンカーを水平に撃った直後と同じ形）を fizzleTicks だけ出す。大きさは保ったまま。
+ * 軸はアンカーを通る垂直線で、底の半径は通常時と同じ目の半径。
  */
 function renderCycloneFallBrakeFizzle(
   player: Player,
   st: CycloneFallBrakeFizzleState,
 ): void {
-  const { fallBrake } = cycloneHookshotConfig;
-  // 開始した tick の次から描くので、最初の描画で k = 1
-  const elapsed = system.currentTick - st.startTick - 1;
-  const k = 1 - elapsed / fallBrake.fizzleTicks;
-  if (k <= 0) return;
+  const { fallBrake, physics } = cycloneHookshotConfig;
+  const eyeRadius = Math.min(
+    physics.eyeMaxRadius,
+    Math.max(physics.eyeMinRadius, physics.eyeRatio * st.radius),
+  );
   renderFallBrakeFunnel(
     player.dimension,
     st.origin,
-    fallBrake.fizzleHeight * k,
-    fallBrake.funnelTopRadius * k,
-    fallBrake.funnelBottomRadius * k,
+    fallBrake.fizzleFunnelHeight,
+    st.radius,
+    Math.min(st.radius, eyeRadius),
   );
 }
 
