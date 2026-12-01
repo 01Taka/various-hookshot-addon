@@ -28,6 +28,7 @@ export const rigidHookshotConfig: Omit<
     restoreDiff: 4.0,
   },
   raycastGraceTicks: 10,
+  detachOnAnchorBroken: true,
   shotSoundId: "crossbow.shoot",
   hitSoundId: "place.chain",
   missSoundId: "dig.chain",

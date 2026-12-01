@@ -45,6 +45,7 @@ export const elasticHookshotConfig: Omit<
     airChainMaxSpeed: 5.2,
   },
   raycastGraceTicks: 10,
+  detachOnAnchorBroken: true,
   shotSoundId: "armor.equip_leather",
   hitSoundId: "leashknot.place",
   missSoundId: "leashknot.break",

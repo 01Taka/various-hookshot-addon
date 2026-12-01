@@ -54,6 +54,7 @@ src/modules/hookshot/
 | `switchItem` | スロット変更・アイテム持ち替えによる解除                                 |
 | `dimension`  | ディメンション移動による解除                                             |
 | `hook`       | フック定義側の条件（`shouldDetach` / `ctx.unhook`）による解除。省略時の値 |
+| `anchorBroken` | アンカー点に接するブロックがすべて空気・液体になったことによる解除    |
 | `burstCharge` | バーストチャージによる解除（解除時アクションは手動解除と同じ扱い）     |
 | `death`      | プレイヤー死亡による強制解除（コアが `entityDie` で発行）                |
 
@@ -67,6 +68,15 @@ src/modules/hookshot/
 - 解除に伴うアクションは `reason` で絞り込みます。手動解除と同じ扱いにする理由（`manual` / `burstCharge`）は `HookshotSystem.isManualRelease(reason)` で判定します（例: cyclone の風の余韻と elastic の解除時射出はこれが true のときだけ発動）。
 - 後片付けは必ず `onDetach` に書きます。`onBeforeDetach` に書くと死亡時に実行されません。
 - 死亡時はコアが次を保証するため、フック側で `death` を判定する必要はありません: 解除拒否の無視、`onBeforeDetach`・効果音・耐久値消費・格納アニメーションの省略。格納中に死亡した場合は状態をそのまま破棄します。
+
+### アンカーブロックの破壊による解除
+
+定義で `detachOnAnchorBroken: true` にすると、着弾中に毎Tick `HookshotSystem.isAnchorSupported` でアンカー点を調べ、点に接するブロックがすべて空気・液体になったら `reason: "anchorBroken"` で解除します。
+
+- どのブロックに刺さっているかを1つに決めず、「点にまだ何か触れているか」で判定します。面の中央なら刺したブロック1つ、辺や角ならそこに接するすべてのブロックを壊すと外れます。
+- ハーフブロックやフェンスなどもアンカーは1ブロック分の立方体の面上に置かれ、残っている限り刺さったままです。ブロックを取得できない（チャンク未読み込みなど）場合も残っているとみなします。
+- 有効: rigid・rod・spring・bamboo・elastic・bone。独自に破壊判定する cyclone・magnet・zipline・redstone・anti-gravity は無効のままです。
+- `onBeforeDetach` で拒否された場合（bone の設置中）は通常どおり更新を続け、次Tickで再判定します。
 
 ### 解除後も残る状態の後片付け
 

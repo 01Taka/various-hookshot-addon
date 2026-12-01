@@ -21,6 +21,7 @@ import {
 import { HookRenderManager, LineRenderer, WireStyle } from "../render";
 import { InertiaFlightSystem } from "../inertia-flight";
 import {
+  ANCHOR_CONTACT_EPSILON,
   PROJECTION_FALLBACK_DISTANCE,
   RETRACT_END_MIN_DISTANCE,
   RETRACT_START_MIN_DISTANCE,
@@ -173,6 +174,35 @@ export class HookshotSystem {
       ACTIVE_HOOK_KEY,
       null,
     );
+  }
+
+  /**
+   * アンカー点に接するブロック（点を境界または内部に含むブロック。面上で1つ、辺で2つ以上、角で最大8つ）
+   * のうち、空気・液体でないものが1つでも残っているかを判定します。
+   * どのブロックに刺さっているかを1つに決めず、「点にまだ何か触れているか」で判断します。
+   * ブロックを取得できない（チャンク未読み込みなど）場合は残っているとみなします。
+   */
+  public static isAnchorSupported(player: Player, anchor: Vector3): boolean {
+    const axisCandidates = (value: number): number[] => {
+      const base = Math.floor(value);
+      if (value - base <= ANCHOR_CONTACT_EPSILON) return [base, base - 1];
+      if (base + 1 - value <= ANCHOR_CONTACT_EPSILON) return [base, base + 1];
+      return [base];
+    };
+
+    for (const x of axisCandidates(anchor.x)) {
+      for (const y of axisCandidates(anchor.y)) {
+        for (const z of axisCandidates(anchor.z)) {
+          try {
+            const block = player.dimension.getBlock({ x, y, z });
+            if (!block || (!block.isAir && !block.isLiquid)) return true;
+          } catch {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   /**
@@ -1312,6 +1342,16 @@ export class HookshotSystem {
         }
 
         if (this.isStateAnchored(state)) {
+          if (
+            def.detachOnAnchorBroken &&
+            !this.isAnchorSupported(player, state.anchor)
+          ) {
+            this.unhook(player, { reason: "anchorBroken" });
+            // onBeforeDetach で拒否された場合（例: bone の設置中）は通常どおり更新を続け、次Tickで再判定する
+            const next = this.getActiveState(player);
+            if (!next || this.isStateRetracting(next)) continue;
+          }
+
           if (def.shouldDetach) {
             const distance = Vector3Utils.distance(player.location, state.anchor);
             const detachResult = def.shouldDetach(player, state, distance);

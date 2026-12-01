@@ -23,6 +23,7 @@ export const rodHookshotConfig: Omit<RodHookshotDefinition, "calculateImpulse"> 
       outward: 4.0,
       inward: 4.0,
     },
+    detachOnAnchorBroken: true,
     shotSoundId: "step.wood",
     airProbing: {
       initialLength: 2.0,

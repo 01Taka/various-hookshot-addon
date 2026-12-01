@@ -185,6 +185,8 @@ export interface HookshotContext {
  * - switchItem: スロット変更・アイテム持ち替えによる解除
  * - dimension: ディメンション移動による解除
  * - hook: フックショット定義側の条件（shouldDetach / ctx.unhook）による解除
+ * - anchorBroken: アンカー点に接するブロックがすべて空気・液体になったことによる解除
+ *   （detachOnAnchorBroken を有効にした定義のみ）
  * - burstCharge: バーストチャージによる解除。解除時アクションは手動解除と同じ扱い
  *   （HookshotSystem.isManualRelease が true を返す）
  * - death: プレイヤー死亡による強制解除。onBeforeDetach（解除拒否・解除時アクション）、
@@ -196,6 +198,7 @@ export type UnhookReason =
   | "switchItem"
   | "dimension"
   | "hook"
+  | "anchorBroken"
   | "burstCharge"
   | "death";
 
@@ -280,6 +283,12 @@ export interface BaseHookshotDefinition<
   detachSoundId?: string;
   /** 解除時に耐久値を消費するかどうか（デフォルト: true） */
   consumeDurabilityOnDetach?: boolean;
+  /**
+   * 着弾中、アンカー点に接するブロック（辺・角では複数）がすべて空気・液体になったら
+   * reason: "anchorBroken" で解除するかどうか（デフォルト: false）。
+   * アンカーをブロック表面に置くフック向け。独自に破壊判定するフックや空中に固定するフックでは無効のままにする。
+   */
+  detachOnAnchorBroken?: boolean;
   /** 毎Tickの物理インパルス計算 */
   calculateImpulse: (player: Player, state: TState) => Vector3;
 

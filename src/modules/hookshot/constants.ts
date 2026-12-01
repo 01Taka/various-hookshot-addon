@@ -33,3 +33,6 @@ export const RETRACT_START_MIN_DISTANCE = 0.1;
 
 /** 格納アニメーションを完了とみなす最小残り距離閾値 (blocks) */
 export const RETRACT_END_MIN_DISTANCE = 0.05;
+
+/** アンカー点がブロック境界上にあるとみなす座標の許容誤差 */
+export const ANCHOR_CONTACT_EPSILON = 1e-4;

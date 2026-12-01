@@ -18,6 +18,7 @@ export const boneHookshotConfig: Omit<
   maxDistance: BONE_MAX_DISTANCE,
   baumgarteFactor: 0.2,
   wireStyle: BONE_WIRE_STYLE,
+  detachOnAnchorBroken: true,
   shotSoundId: "place.bone_block",
   detachSoundId: "dig.bone_block",
   consumeDurabilityOnDetach: true,

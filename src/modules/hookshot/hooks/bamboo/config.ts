@@ -22,6 +22,7 @@ export const bambooHookshotConfig: Omit<
   reelMode: "extend",
   minRopeLength: 2.0,
   maxOverstretchDistance: 2.5,
+  detachOnAnchorBroken: true,
   shotSoundId: "block.bamboo.step",
   detachSoundId: "block.bamboo.break",
   airProbing: {
