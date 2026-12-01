@@ -200,7 +200,6 @@ export type UnhookReason =
 export interface UnhookOptions {
   /** 解除の呼び出しソース（省略時は "hook"） */
   reason?: UnhookReason;
-  skipReleaseShot?: boolean;
   overrideSoundId?: string;
 }
 

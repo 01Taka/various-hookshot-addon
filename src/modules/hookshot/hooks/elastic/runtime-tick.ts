@@ -4,7 +4,12 @@ import { PlayerStateManager } from "../../../../lib/addon-utils";
 import { HookRenderManager } from "../../../render";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
-import { HookshotContext, ReelMode, UnhookOptions } from "../../types";
+import {
+  HookshotContext,
+  ReelMode,
+  UnhookOptions,
+  UnhookReason,
+} from "../../types";
 import {
   ELASTIC_AIR_CHAIN_KEY,
   ELASTIC_CHARGE_COLORS,
@@ -79,10 +84,14 @@ export function isElasticAirChainActive(player: Player): boolean {
   );
 }
 
+/**
+ * 解除直前に呼ばれ、チャージ中の手動解除（reason: "manual"）で十分に伸びていれば射出します。
+ * 持ち替え・伸ばしすぎによる切断・他モジュールからの解除などでは射出しません。
+ */
 export function onElasticBeforeDetach(
   player: Player,
   state: ElasticHookshotState,
-  options: UnhookOptions | undefined,
+  options: UnhookOptions & { reason: UnhookReason },
   calculateImpulse: (player: Player, state: ElasticHookshotState) => {
     x: number;
     y: number;
@@ -91,7 +100,7 @@ export function onElasticBeforeDetach(
   ctx: HookshotContext,
 ): void {
   if (
-    !options?.skipReleaseShot &&
+    options.reason === "manual" &&
     state.isReelingIn &&
     player.dimension.id === state.anchor.dimensionId
   ) {

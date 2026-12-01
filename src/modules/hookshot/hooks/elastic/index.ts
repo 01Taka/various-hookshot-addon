@@ -71,7 +71,6 @@ export const elasticHookshotDefinition: ElasticHookshotDefinition = {
       return {
         detach: true,
         options: {
-          skipReleaseShot: true,
           overrideSoundId: elasticHookshotConfig.overstretchSoundId,
         },
       };

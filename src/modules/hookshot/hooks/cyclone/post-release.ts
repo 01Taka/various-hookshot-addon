@@ -10,7 +10,7 @@ import { InertiaFlightSystem } from "../../../inertia-flight";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
-import { HookshotContext, UnhookOptions } from "../../types";
+import { HookshotContext, UnhookOptions, UnhookReason } from "../../types";
 import {
   CYCLONE_LAUNCH_KEY,
   CYCLONE_POST_RELEASE_KEY,
@@ -191,17 +191,17 @@ export function initCycloneHookshotTracking(): void {
 /**
  * 解除直前に呼ばれ、旋回フェーズ中の手動解除（アイテム再使用）かつ十分な旋回速度があれば
  * 旋回速度に比例した「風の余韻」を付与します（接線スリング）。
- * 遠心力による飛び出し・風柱離脱・支点破壊（overrideSoundId 付き）や持ち替えでは付与しません。
+ * 手動解除（reason: "manual"）以外（遠心力による飛び出し・風柱離脱・支点破壊・持ち替え・
+ * 他モジュールからの解除など）では付与しません。
  */
 export function onCycloneBeforeDetach(
   player: Player,
   state: CycloneHookshotState,
-  options: UnhookOptions | undefined,
+  options: UnhookOptions & { reason: UnhookReason },
   ctx: HookshotContext,
 ): void {
   const { physics, sounds } = cycloneHookshotConfig;
-  if (options?.overrideSoundId) return;
-  if (player.selectedSlotIndex !== state.slotIndex) return;
+  if (options.reason !== "manual") return;
   if (player.dimension.id !== state.anchor.dimensionId) return;
   // 大砲フェーズの手動解除は法線方向の勢いのまま飛ぶだけ（余韻なし）
   if (state.phase !== "swirl") return;
