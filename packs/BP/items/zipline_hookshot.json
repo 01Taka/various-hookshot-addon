@@ -24,7 +24,7 @@
       "minecraft:repairable": {
         "repair_items": [
           {
-            "items": ["minecraft:string", "minecraft:iron_ingot"],
+            "items": ["minecraft:string"],
             "repair_amount": 22
           }
         ]

@@ -24,6 +24,10 @@
       "minecraft:repairable": {
         "repair_items": [
           {
+            "items": ["minecraft:breeze_rod"],
+            "repair_amount": 192
+          },
+          {
             "items": ["minecraft:wind_charge"],
             "repair_amount": 48
           }

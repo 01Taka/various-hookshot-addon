@@ -25,7 +25,7 @@
         "repair_items": [
           {
             "items": ["minecraft:copper_bulb"],
-            "repair_amount": 96
+            "repair_amount": 192
           }
         ]
       }

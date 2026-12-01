@@ -24,7 +24,7 @@
       "minecraft:repairable": {
         "repair_items": [
           {
-            "items": ["minecraft:string"],
+            "items": ["minecraft:iron_chain"],
             "repair_amount": 64
           }
         ]
