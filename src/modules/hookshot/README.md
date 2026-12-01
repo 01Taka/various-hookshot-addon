@@ -12,6 +12,7 @@ src/modules/hookshot/
 ├── index.ts                # エントリーポイント（定義登録・初期化・公開エクスポート）
 ├── system/                 # hookshot-system.ts から呼ばれる機能ごとの処理（関数）
 │   ├── active-state.ts     # アクティブなフックの状態の保存・取得・判定、効果音の安全な再生
+│   ├── after-effect.ts     # 余韻エフェクト（外れた後も続く効果）の登録・開始・終了条件・毎Tick更新
 │   ├── air-use.ts          # 空中使用記録（最後に着地してから刺したフックショットと出来事の順序付きの記録）
 │   ├── shot.ts             # 標準の発射・着弾（基本状態の作成・アンカー確定・onAttach）
 │   ├── anchor.ts           # アンカー座標の計算・アンカー点の支えの判定
@@ -88,6 +89,17 @@ src/modules/hookshot/
 - ハーフブロックやフェンスなどもアンカーは1ブロック分の立方体の面上に置かれ、残っている限り刺さったままです。ブロックを取得できない（チャンク未読み込みなど）場合も残っているとみなします。
 - 有効: rigid・rod・spring・bamboo・elastic・bone。独自に破壊判定する cyclone・magnet・zipline・redstone・anti-gravity は無効のままです。
 - `onBeforeDetach` で拒否された場合は通常どおり更新を続け、次Tickで再判定します。
+
+### 余韻エフェクト（after-effect）
+
+フックが外れた後も続く効果は、余韻エフェクトとしてコアがプレイヤーごとに管理します（`system/after-effect.ts`）。アクティブなフックとは別のリストで持ち、新しく撃ったフックと同時に存在できます。
+
+- 種類を `HookshotSystem.registerAfterEffect(type)` で登録し、`startAfterEffect`・`getAfterEffect`・`endAfterEffect` で扱います。`data` は `PlayerStateManager` に保存されるので、ログアウトで一緒に消えます。
+- 共通の終了条件（`endOn`）: 接地（`armTicks` で開始直後は判定しない）・水中・登攀・滑空・飛行・ディメンション移動・新しいフック（アクティブ状態の有無）・時間切れ。宣言で書けない条件は `onTick` で `false` を返して終わらせます（`reason: "completed"`）。
+- 死亡時はコアがすべての余韻エフェクトを `reason: "death"` で終了させます（宣言不要）。`onEnd` はどの理由でも必ず呼ばれます（ログアウトを除く）。
+- `onDuplicate`: 同じ種類をもう一度開始したとき、`"replace"`（デフォルト。古い方は `reason: "replaced"`）か `"keep"`（新しい方を無視）。
+- `blocksUse` はコアの使用処理で、`suppressesInertia` はコアが1つだけ登録した慣性飛行の抑制で反映されます。
+- 毎Tickの処理順: 空中使用記録 → アクティブなフック → 余韻エフェクト（開始した順に、終了条件の判定 → `onTick` → `render`）。
 
 ### 空中使用記録
 

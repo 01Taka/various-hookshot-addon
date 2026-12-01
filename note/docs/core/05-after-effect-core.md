@@ -1,6 +1,6 @@
 # 05. 余韻エフェクトのコア
 
-> **状態**: 未着手
+> **状態**: 実装済み（ゲーム内確認待ち）
 > **依存**: 03（推奨。分割後の `hookshot-system.ts` に追加する方が見通しがよい）
 > **挙動の変化**: なし（このフェーズでは利用者がいない）
 > **規模**: 中
@@ -153,13 +153,13 @@ onFinish?: (player: Player, reason: AfterEffectEndReason | UnhookReason) => void
 
 ## 完了目標
 
-- [ ] `registerAfterEffect`・`startAfterEffect`・`getAfterEffect`・`endAfterEffect` と、`AfterEffectType`・`AfterEffectEndConditions`・`AfterEffectEndReason` の型がある。
-- [ ] 共通の終了条件（着地・水中・登攀・滑空・飛行・ディメンション移動・新しいフック・時間切れ）をコアが判定し、`onEnd` に理由を渡す。
-- [ ] 死亡時にすべての余韻エフェクトが `reason: "death"` で終了する。
-- [ ] `onDuplicate` の「置き換え」「維持」が動く。
-- [ ] `blocksUse` と `suppressesInertia` がコアの使用処理と慣性飛行の抑制に反映される（コアが慣性飛行の抑制を1つだけ登録している）。
-- [ ] 毎Tickの処理順が上のとおりになっている。
-- [ ] 型チェックが通る。
+- [x] `registerAfterEffect`・`startAfterEffect`・`getAfterEffect`・`endAfterEffect` と、`AfterEffectType`・`AfterEffectEndConditions`・`AfterEffectEndReason` の型がある。
+- [x] 共通の終了条件（着地・水中・登攀・滑空・飛行・ディメンション移動・新しいフック・時間切れ）をコアが判定し、`onEnd` に理由を渡す。
+- [x] 死亡時にすべての余韻エフェクトが `reason: "death"` で終了する。
+- [x] `onDuplicate` の「置き換え」「維持」が動く。
+- [x] `blocksUse` と `suppressesInertia` がコアの使用処理と慣性飛行の抑制に反映される（コアが慣性飛行の抑制を1つだけ登録している）。
+- [x] 毎Tickの処理順が上のとおりになっている。
+- [x] 型チェックが通る。
 - [ ] 動作確認: デバッグ用の仮の余韻エフェクト（一定tick表示するだけ、など）で、開始・終了条件・死亡・置き換えが動くことを確認し、確認後に削除する。
 - [ ] ゲーム内確認: 既存のフックショットの挙動が変わっていない（このフェーズでは利用者がいないため）。
 
@@ -171,3 +171,12 @@ onFinish?: (player: Player, reason: AfterEffectEndReason | UnhookReason) => void
    * **推奨: 案B。** 宣言は共通のものだけにして、宣言の仕組みが複雑になりすぎないようにする。
 2. **余韻エフェクト同士の処理順**: 「開始した順」でよいか。衝撃が重なる組み合わせ（大砲発射と風の余韻は同時に存在しない。受け止めサイクロンと他は重なりうる）を 06 の移行時に確認する。
 3. **`onFinish` を最初から入れるか**: 使い道が HUD とデバッグだけなら後回しにする。
+
+## 実装メモ
+
+* 実装は `system/after-effect.ts`。`HookshotSystem` に `registerAfterEffect`・`startAfterEffect`・`getAfterEffect`・`endAfterEffect` を追加した。型は `types.ts`。
+* `onTick` の第3引数 `AfterEffectContext` は `{ startTick, elapsedTicks }`（開始したTickは `elapsedTicks: 0`）。
+* `startAfterEffect` は開始したら `true` を返す（`onDuplicate: "keep"` で無視したときは `false`）。
+* 終了条件の判定順: ディメンション → 時間切れ → 接地 → 水中 → 登攀 → 滑空 → 飛行 → 新しいフック。
+* 未決事項 1 は推奨どおり案B（宣言は共通のものだけ。特殊な条件は `onTick` で `false`）。未決事項 3 の `onFinish` は入れていない。
+* 動作確認用の仮の余韻エフェクトは作っていない（ゲーム内で確認できないため）。06 の cyclone の移行で実際の利用者ができるので、そこで開始・終了条件・死亡・置き換えをまとめて確認する。

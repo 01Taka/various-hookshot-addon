@@ -435,3 +435,84 @@ export type HookshotDefinition = BaseHookshotDefinition<string, any> &
   Partial<
     ReelCapable & AirProbingCapable & RetractCapable & RaycastGraceCapable
   >;
+
+/**
+ * 余韻エフェクトの終了理由。
+ * - completed: onTick が false を返した
+ * - ground / water / climbing / gliding / flying / dimension / newHook / timeout: 共通の終了条件（endOn）
+ * - replaced: 同じ種類を開始して置き換えられた（onDuplicate: "replace"）
+ * - manual: endAfterEffect で明示的に終了した
+ * - death: プレイヤー死亡（宣言不要。コアが常にすべてを終了させる）
+ */
+export type AfterEffectEndReason =
+  | "completed"
+  | "ground"
+  | "water"
+  | "climbing"
+  | "gliding"
+  | "flying"
+  | "dimension"
+  | "newHook"
+  | "timeout"
+  | "replaced"
+  | "manual"
+  | "death";
+
+/** 余韻エフェクトの onTick に渡す情報 */
+export interface AfterEffectContext {
+  /** 開始したtick */
+  startTick: number;
+  /** 開始してから経過したtick（開始したTickは 0） */
+  elapsedTicks: number;
+}
+
+/**
+ * コアが判定する余韻エフェクトの共通の終了条件。
+ * 宣言で書けない特殊な条件は、onTick で false を返して終わらせる。
+ */
+export interface AfterEffectEndConditions<TData> {
+  /** 接地（isOnGround）で終了。armTicks の間（開始からのtick）は判定しない */
+  ground?: boolean | { armTicks?: number };
+  water?: boolean;
+  climbing?: boolean;
+  gliding?: boolean;
+  flying?: boolean;
+  /** 開始時と違うディメンションに移動したら終了 */
+  dimension?: boolean;
+  /**
+   * アクティブなフックが存在したら終了（data を見て条件付きにできる）。
+   * 構え中・格納中を含むアクティブ状態の有無で判定する
+   */
+  newHook?: boolean | ((data: TData) => boolean);
+  /** 開始から指定tickで終了 */
+  timeoutTicks?: number;
+}
+
+/**
+ * 余韻エフェクト（フックが外れた後も続く効果）の種類の定義。
+ * プレイヤーごとに複数持てて、新しく撃ったアクティブなフックと同時に存在できる。
+ */
+export interface AfterEffectType<TData> {
+  /** 種類のID（例: "cyclone.launch"）。フックショットIDを接頭辞にする */
+  id: string;
+  /** 由来するフックショットID */
+  hookshotId: HookshotId;
+  /** 毎Tickの更新。false を返すと終了（reason: "completed"）。data の書き換えはコアが保存する */
+  onTick?: (
+    player: Player,
+    data: TData,
+    ctx: AfterEffectContext,
+  ) => boolean | void;
+  /** 毎Tickの描画（onTick の後） */
+  render?: (player: Player, data: TData) => void;
+  /** 終了時の後片付け。どの理由で終わっても必ず呼ばれる（ログアウトを除く） */
+  onEnd?: (player: Player, data: TData, reason: AfterEffectEndReason) => void;
+  /** コアが判定する共通の終了条件 */
+  endOn?: AfterEffectEndConditions<TData>;
+  /** 同じ種類をもう一度開始したときの扱い（デフォルト: "replace"） */
+  onDuplicate?: "replace" | "keep";
+  /** true の間はフックショットを撃てない */
+  blocksUse?: (player: Player, data: TData) => boolean;
+  /** true の間は慣性飛行を止める */
+  suppressesInertia?: boolean | ((player: Player, data: TData) => boolean);
+}

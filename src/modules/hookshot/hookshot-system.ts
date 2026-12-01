@@ -10,6 +10,8 @@ import { getDirectionVector, PlayerStateManager } from "../../lib/addon-utils";
 import { HookRenderManager } from "../render";
 import { InertiaFlightSystem } from "../inertia-flight";
 import {
+  AfterEffectEndReason,
+  AfterEffectType,
   AirUseRecord,
   AnchorPosition,
   HookshotContext,
@@ -27,6 +29,16 @@ import {
   playSoundSafe,
   saveActiveState,
 } from "./system/active-state";
+import {
+  endAfterEffect,
+  endAllAfterEffects,
+  getAfterEffect,
+  isInertiaSuppressedByAfterEffects,
+  isUseBlockedByAfterEffects,
+  registerAfterEffect,
+  startAfterEffect,
+  tickAfterEffects,
+} from "./system/after-effect";
 import { updateProbingState } from "./system/air-probing";
 import {
   clearAirUse,
@@ -94,6 +106,7 @@ export class HookshotSystem {
 
   private static handlePlayerDeath(player: Player): void {
     this.unhook(player, { reason: "death" });
+    endAllAfterEffects(player, "death");
     clearAirUse(player);
     for (const cleanup of this.deathCleanups) {
       try {
@@ -205,6 +218,45 @@ export class HookshotSystem {
     tag: string,
   ): void {
     markAirEvent(player, hookshotId, tag);
+  }
+
+  /**
+   * 余韻エフェクト（フックが外れた後も続く効果）の種類を登録します。
+   */
+  public static registerAfterEffect<TData>(type: AfterEffectType<TData>): void {
+    registerAfterEffect(type);
+  }
+
+  /**
+   * 余韻エフェクトを開始します。同じ種類があれば onDuplicate に従います。開始したら true。
+   */
+  public static startAfterEffect<TData>(
+    player: Player,
+    typeId: string,
+    data: TData,
+  ): boolean {
+    return startAfterEffect(player, typeId, data);
+  }
+
+  /**
+   * 余韻エフェクトの data を取得します。なければ null。
+   */
+  public static getAfterEffect<TData>(
+    player: Player,
+    typeId: string,
+  ): TData | null {
+    return getAfterEffect<TData>(player, typeId);
+  }
+
+  /**
+   * 余韻エフェクトを終了します（省略時の理由は "manual"）。
+   */
+  public static endAfterEffect(
+    player: Player,
+    typeId: string,
+    reason?: AfterEffectEndReason,
+  ): void {
+    endAfterEffect(player, typeId, reason);
   }
 
   public static getPendingRaycast(player: Player): PendingRaycastState | null {
@@ -335,6 +387,7 @@ export class HookshotSystem {
     const def = this.definitionsByItem.get(itemTypeId);
     if (!def) return;
     if (this.useBlockers.some((blocked) => blocked(player))) return;
+    if (isUseBlockedByAfterEffects(player)) return;
 
     const lastTick = PlayerStateManager.get<number | null>(
       player.id,
@@ -359,6 +412,9 @@ export class HookshotSystem {
       const state = getActiveState(player);
       return state !== null && isStateAnchored(state);
     });
+    InertiaFlightSystem.registerSuppressor((player) =>
+      isInertiaSuppressedByAfterEffects(player),
+    );
     this.registerDeathCleanup((player) => InertiaFlightSystem.stop(player));
 
     world.afterEvents.itemUse.subscribe((event) => {
@@ -381,8 +437,11 @@ export class HookshotSystem {
 
     system.runInterval(() => {
       for (const player of world.getAllPlayers()) {
+        // 処理順: 空中使用記録 → アクティブなフック → 余韻エフェクト
+        // （アクティブなフックを先にして、新しいフックによる余韻の終了を同じTickに判定する）
         tickAirUse(player, getActiveState(player) !== null);
         this.tickActiveHook(player);
+        tickAfterEffects(player, getActiveState(player) !== null);
       }
     });
   }
