@@ -110,7 +110,8 @@
 #### 3.4.3 アンカーがプレイヤーと同じか高い場合（$h \le 0$）
 * 減速できる高さがないので受け止めは起動しない。ただし起動したことが伝わるように、**すぼめずに展開しきった台風を一瞬だけ出す**（通常時にアンカーを水平に撃った直後と同じ、平たく広がった形）。
   * 軸はアンカーを通る垂直線（3.4.2 と同じ）。
-  * 上端の半径は $\max($`fizzleMinRadius`（30）$,\ $着弾した時のアンカーとの距離$)$（射程いっぱいでは 80 近く）。底の半径は通常時と同じ目の半径（$\mathrm{clamp}($`eyeRatio` × 上端の半径, `eyeMinRadius`, `eyeMaxRadius`$)$、半径 30 以上では 3）。
+  * 上端の半径は `fizzleRadius`（15）で固定。底の半径は通常時と同じ目の半径（$\mathrm{clamp}($`eyeRatio` × 上端の半径, `eyeMinRadius`, `eyeMaxRadius`$)$、半径 15 では 1.5）。
+    * 以前は $\max(30,\ $着弾した時の距離$)$ にしていたが、下から見ると螺旋の間隔が広すぎて何か分かりにくかった。遠くから撃ってもプレイヤーはアンカーの方を見ているので、15 で固定しても認識できる。
   * 漏斗の高さは `fizzleFunnelHeight`（2、通常時の漏斗の高さの下限と同じ）。アンカーの高さに薄く大きな渦が水平に広がり、下から見上げると頭上に大きな円が見える。
   * 1周 24 点（通常時の上限）× 2.5 周で、合計約 60 点。
   * `fizzleTicks`（8tick）の間、大きさを保ったまま出しておき、時間が来たら消す（縮めない）。発生の効果音をアンカーで鳴らす。
@@ -261,7 +262,7 @@
 | 高さ | `columnMinHeight` / `columnRadiusRatio` / `heightSpring` / `maxRiseSpeed` / `maxSinkSpeed` / `axialAccel` | 10 / 1.25 / 0.2 / 0.6 / 0.25 / 0.15 |
 | 地形 | `wallContactRatio` / `wallDrainRate` / `wallDetachSpeed` | 0.6 / 0.15 / 0.3 |
 | 受け止め | `fallBrake.fallCatchSpeed`（b/t） / `height` / `decelPerTick`（b/t） / `decelFadeHeight` / `successSpeed`（b/t） / `lifetimeTicks` / `cooldownTicks` | 1.0 / 50 / 0.3 / 15 / 0.5 / 60 / 60 |
-| 受け止めの描画 | `fallBrake.funnelTopRadius` / `funnelBottomRadius` / `funnelBlocksPerTurn` / `funnelPointsPerTurn` / `funnelMaxPoints` / `fizzleMinRadius` / `fizzleFunnelHeight` / `fizzleTicks` | 2.5 / 0.5 / 5 / 8 / 96 / 30 / 2 / 8 |
+| 受け止めの描画 | `fallBrake.funnelTopRadius` / `funnelBottomRadius` / `funnelBlocksPerTurn` / `funnelPointsPerTurn` / `funnelMaxPoints` / `fizzleRadius` / `fizzleFunnelHeight` / `fizzleTicks` | 2.5 / 0.5 / 5 / 8 / 96 / 15 / 2 / 8 |
 | 描画 | `pointsPerBlock` / `minPointsPerTurn` / `maxPointsPerTurn` / `spiralTurns` | 0.25 / 6 / 24 / 2.5 |
 | デバッグ | `debug.fallBrakeReadout`（受け止めサイクロンの各段階をチャットに表示） | false |
 
