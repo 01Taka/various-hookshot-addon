@@ -1,13 +1,16 @@
 import { Vector3Utils } from "@minecraft/math";
 import {
-  Dimension,
   Direction,
   MolangVariableMap,
   Player,
   system,
   Vector3,
 } from "@minecraft/server";
-import { isInputButtonPressed, isSneakButtonPressed } from "../../../../lib/addon-utils";
+import {
+  isBlockGone,
+  isInputButtonPressed,
+  isSneakButtonPressed,
+} from "../../../../lib/addon-utils";
 import {
   BlockOutlineRenderer,
   CYCLONE_BLOCK_OUTLINE_STYLE,
@@ -42,19 +45,6 @@ import {
   CycloneColorStop,
   CycloneHookshotState,
 } from "./type";
-
-function isCycloneBlockBroken(
-  dimension: Dimension,
-  blockPos: Vector3,
-): boolean {
-  try {
-    const block = dimension.getBlock(blockPos);
-    if (!block) return false;
-    return block.isAir || block.isLiquid;
-  } catch {
-    return false;
-  }
-}
 
 function evaluateStateFrame(
   player: Player,
@@ -263,7 +253,7 @@ export function onCycloneTick(
 ): boolean | void {
   const { physics, sounds } = cycloneHookshotConfig;
 
-  if (isCycloneBlockBroken(player.dimension, state.blockPos)) {
+  if (isBlockGone(player.dimension, state.blockPos)) {
     ctx.unhook(player, { overrideSoundId: sounds.blockBrokenSoundId });
     return false;
   }

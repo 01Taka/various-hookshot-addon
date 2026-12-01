@@ -1,4 +1,4 @@
-import { Block, Direction, type Vector3 } from "@minecraft/server";
+import { Block, Dimension, Direction, type Vector3 } from "@minecraft/server";
 
 /**
  * 基準ブロックの指定した面に隣接するブロックを取得します。
@@ -76,5 +76,23 @@ export function getOppositeDirection(direction: Direction): Direction {
       return Direction.East;
     default:
       return direction;
+  }
+}
+
+/**
+ * 指定位置のブロックが消えた（空気・液体になった）かどうかを判定します。
+ * ブロックを取得できない場合（チャンク未読み込み・ワールド範囲外・例外）は残っているとみなします。
+ *
+ * @param dimension 対象のディメンション
+ * @param location 調べるブロックの座標
+ * @returns 空気または液体なら true。取得できない場合は false
+ */
+export function isBlockGone(dimension: Dimension, location: Vector3): boolean {
+  try {
+    const block = dimension.getBlock(location);
+    if (!block) return false;
+    return block.isAir || block.isLiquid;
+  } catch {
+    return false;
   }
 }

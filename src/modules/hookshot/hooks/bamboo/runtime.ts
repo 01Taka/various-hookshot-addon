@@ -1,6 +1,9 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, system, world } from "@minecraft/server";
-import { PlayerStateManager } from "../../../../lib/addon-utils";
+import {
+  isGroundedForHookshot,
+  PlayerStateManager,
+} from "../../../../lib/addon-utils";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { BAMBOO_AIR_CHAIN_KEY, bambooHookshotConfig } from "./config";
@@ -39,7 +42,7 @@ export function initBambooHookshotTracking(): void {
       if (!chain) continue;
 
       const isGrounded =
-        player.isOnGround || player.isInWater || player.isClimbing;
+        isGroundedForHookshot(player);
 
       if (!isGrounded) {
         if (!chain.hasBeenAirborne) {
@@ -164,7 +167,7 @@ export function onBambooDetach(player: Player): void {
   if (chain) {
     chain.isHooked = false;
     const isGrounded =
-      player.isOnGround || player.isInWater || player.isClimbing;
+      isGroundedForHookshot(player);
     if (chain.hasBeenAirborne && isGrounded) {
       PlayerStateManager.delete(player.id, BAMBOO_AIR_CHAIN_KEY);
     } else {

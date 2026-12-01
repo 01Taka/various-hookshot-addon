@@ -2,6 +2,7 @@ import { Vector3Utils } from "@minecraft/math";
 import { Player, system, world } from "@minecraft/server";
 import {
   calculateVelocityImpulse,
+  isGroundedForHookshot,
   MINECRAFT_DRAG,
   MINECRAFT_GRAVITY,
   PlayerStateManager,
@@ -141,9 +142,7 @@ export function initCycloneHookshotTracking(): void {
 
       if (
         HookshotSystem.getActiveState(player) !== null ||
-        player.isOnGround ||
-        player.isInWater ||
-        player.isClimbing ||
+        isGroundedForHookshot(player) ||
         player.isGliding ||
         player.isFlying ||
         post.remainingTicks <= 0

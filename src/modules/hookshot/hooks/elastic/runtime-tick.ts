@@ -1,6 +1,9 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, system, world } from "@minecraft/server";
-import { PlayerStateManager } from "../../../../lib/addon-utils";
+import {
+  isGroundedForHookshot,
+  PlayerStateManager,
+} from "../../../../lib/addon-utils";
 import { HookRenderManager } from "../../../render";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
@@ -42,7 +45,7 @@ export function initElasticHookshotTracking(): void {
       if (!chain) continue;
 
       const isGrounded =
-        player.isOnGround || player.isInWater || player.isClimbing;
+        isGroundedForHookshot(player);
 
       if (!isGrounded) {
         if (!chain.hasBeenAirborne) {
@@ -63,7 +66,7 @@ initElasticHookshotTracking();
 
 export function markElasticAirLaunch(player: Player): void {
   const isGrounded =
-    player.isOnGround || player.isInWater || player.isClimbing;
+    isGroundedForHookshot(player);
   PlayerStateManager.set<ElasticAirChainState>(
     player.id,
     ELASTIC_AIR_CHAIN_KEY,
@@ -272,7 +275,7 @@ export function onElasticTick(
       const isStoppedOrPassed =
         state.releaseStallTicks >= elasticHookshotConfig.release.maxStallTicks;
       const isGrounded =
-        player.isOnGround || player.isInWater || player.isClimbing;
+        isGroundedForHookshot(player);
       const isTimedOut =
         elapsedTicks >= elasticHookshotConfig.release.maxReleaseTicks;
 

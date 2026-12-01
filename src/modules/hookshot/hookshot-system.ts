@@ -14,6 +14,7 @@ import {
 import {
   getDirectionVector,
   getMainhandItem,
+  isBlockGone,
   isInputButtonPressed,
   isSneakButtonPressed,
   PlayerStateManager,
@@ -193,12 +194,7 @@ export class HookshotSystem {
     for (const x of axisCandidates(anchor.x)) {
       for (const y of axisCandidates(anchor.y)) {
         for (const z of axisCandidates(anchor.z)) {
-          try {
-            const block = player.dimension.getBlock({ x, y, z });
-            if (!block || (!block.isAir && !block.isLiquid)) return true;
-          } catch {
-            return true;
-          }
+          if (!isBlockGone(player.dimension, { x, y, z })) return true;
         }
       }
     }

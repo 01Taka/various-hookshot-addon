@@ -5,7 +5,10 @@ import {
   system,
   Vector3,
 } from "@minecraft/server";
-import { PlayerStateManager } from "../../../../lib/addon-utils";
+import {
+  PlayerStateManager,
+  resetFallDistance,
+} from "../../../../lib/addon-utils";
 import { cycloneHookshotConfig } from "./config";
 import { CycloneFallBrakeState } from "./type";
 import {
@@ -98,16 +101,6 @@ function decelAt(h: number): number {
   );
 }
 
-/** 低速落下を1tick与え、落下ダメージの蓄積を 0 にする */
-function addSlowFalling(player: Player): void {
-  try {
-    player.addEffect("slow_falling", 1, {
-      amplifier: 0,
-      showParticles: false,
-    });
-  } catch {}
-}
-
 /**
  * 受け止めサイクロンを1tick進めます。
  * 中にいる間は毎tick下向きの速度を decelPerTick ずつ差し引く。下向きの速さが successSpeed を
@@ -160,7 +153,7 @@ export function processCycloneFallBrake(player: Player): void {
       // 減速しきった: 低速落下で落下ダメージの蓄積を 0 にしてサイクロンを解除する。
       // 着地までの保証はないので、高い所で止まるとそこから落ち直す分のダメージを受ける
       PlayerStateManager.delete(player.id, CYCLONE_FALL_BRAKE_KEY);
-      addSlowFalling(player);
+      resetFallDistance(player);
       try {
         player.playSound(fallBrake.successSoundId);
       } catch {}

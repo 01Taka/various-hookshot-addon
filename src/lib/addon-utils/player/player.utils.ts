@@ -89,3 +89,32 @@ export function getPlayerAABB(player: Player): AABB {
     },
   };
 }
+
+/**
+ * フックショットの「着地」とみなす状態かどうかを判定します（接地・水中・登攀中）。
+ * 空中連続使用のリセットなど、フックショット共通の着地判定に使います。
+ *
+ * @param player 対象のプレイヤー
+ * @returns 接地・水中・登攀中のいずれかなら true
+ */
+export function isGroundedForHookshot(player: Player): boolean {
+  return player.isOnGround || player.isInWater || player.isClimbing;
+}
+
+/**
+ * 低速落下を1tick付与して、落下ダメージの蓄積をリセットします。
+ *
+ * @param player 対象のプレイヤー
+ * @param options 付与する効果の強さとパーティクル表示（省略時は amplifier: 0・パーティクルなし）
+ */
+export function resetFallDistance(
+  player: Player,
+  options: { amplifier?: number; showParticles?: boolean } = {},
+): void {
+  try {
+    player.addEffect("slow_falling", 1, {
+      amplifier: options.amplifier ?? 0,
+      showParticles: options.showParticles ?? false,
+    });
+  } catch {}
+}

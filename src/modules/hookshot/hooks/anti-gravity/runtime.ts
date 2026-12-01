@@ -1,6 +1,7 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
 import {
+  isBlockGone,
   isInputButtonPressed,
   isSneakButtonPressed,
 } from "../../../../lib/addon-utils";
@@ -66,12 +67,7 @@ function isOnCooldown(player: Player): boolean {
 
 /** アンカーブロックが消えた（空気・液体になった）かどうか。取得できない場合は残っているとみなす */
 function isAnchorBlockGone(player: Player, field: AntiGravityField): boolean {
-  try {
-    const block = player.dimension.getBlock(field.blockLocation);
-    return !!block && (block.isAir || block.isLiquid);
-  } catch {
-    return false;
-  }
+  return isBlockGone(player.dimension, field.blockLocation);
 }
 
 function spawnParticleSafe(
