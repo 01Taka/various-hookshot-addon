@@ -15,7 +15,7 @@
 | --- | --- | --- | --- | --- | --- |
 | 01 | [使われていないオプションの削除と elastic 専用処理の移動](01-cleanup-unused-options.md) | なし | なし | 小 | 実装済み（ゲーム内確認待ち） |
 | 02 | [共通ユーティリティの追加](02-shared-utilities.md) | なし | なし | 小 | 実装済み（ゲーム内確認待ち） |
-| 03 | [`hookshot-system.ts` の分割](03-split-hookshot-system.md) | 01（推奨） | なし | 中 | 未着手 |
+| 03 | [`hookshot-system.ts` の分割](03-split-hookshot-system.md) | 01（推奨） | なし | 中 | 実装済み（ゲーム内確認待ち） |
 | 04 | [空中使用記録](04-air-use-record.md) | 02 | ほぼなし | 中 | 未着手 |
 | 05 | [余韻エフェクトのコア](05-after-effect-core.md) | 03（推奨） | なし | 中 | 未着手 |
 | 06 | [cyclone の余韻エフェクト化](06-cyclone-after-effects.md) | 05 | なし | 中 | 未着手 |

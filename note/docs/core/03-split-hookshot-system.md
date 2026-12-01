@@ -1,6 +1,6 @@
 # 03. `hookshot-system.ts` の分割
 
-> **状態**: 未着手
+> **状態**: 実装済み（ゲーム内確認待ち）
 > **依存**: 01（推奨。不要なオプションを消してから分ける方が差分が小さい）
 > **挙動の変化**: なし
 > **規模**: 中
@@ -45,14 +45,22 @@
 
 ## 完了目標
 
-- [ ] 上の表の6ファイルがあり、それぞれの機能が `hookshot-system.ts` から移っている。
-- [ ] `hookshot-system.ts` が、登録・入力・解除・毎Tickループの調整役だけになっている（目安: 600行以下）。
-- [ ] `HookshotSystem` の public メソッドの名前と引数が変わっていない（フックショット側・HUD 側の変更が不要）。
-- [ ] 型チェックが通る。
-- [ ] `src/modules/hookshot/README.md` のディレクトリ構成とコアファイルの表を更新している。
+- [x] 上の表の6ファイルがあり、それぞれの機能が `hookshot-system.ts` から移っている。
+- [x] `hookshot-system.ts` が、登録・入力・解除・毎Tickループの調整役だけになっている（目安: 600行以下）。
+- [x] `HookshotSystem` の public メソッドの名前と引数が変わっていない（フックショット側・HUD 側の変更が不要）。
+- [x] 型チェックが通る。
+- [x] `src/modules/hookshot/README.md` のディレクトリ構成とコアファイルの表を更新している。
 - [ ] ゲーム内確認: 全11種類のフックショットで、発射・着弾・巻き取り・構え・格納・解除が変わっていない。
 
 ## 対象外
 
 * 処理の中身の変更。このフェーズはファイルの移動と、移動に必要な最小限の引数の変更だけにする。
 * 格納アニメーションを余韻エフェクトに移すこと（07）。
+
+## 実装メモ
+
+* 表の6ファイルに加えて、次の2つを追加した。
+  * `system/active-state.ts`: 各ファイルが共通で使う状態の保存・取得（`ACTIVE_HOOK_KEY`）、`isStateAnchored` などの判定、`playSoundSafe`。
+  * `system/shot.ts`: 標準の発射・着弾（`shot`・`createBaseState`・`attachFromHit`・`applyHitAnchor`）。08 で狙い先の判定を足す場所。
+* 循環参照を避けるため、構え（`updateProbingState`）とレイキャスト猶予（`processPendingRaycast`）は、着弾処理をコールバックで受け取る。
+* `hookshot-system.ts` は 468 行。

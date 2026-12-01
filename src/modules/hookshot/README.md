@@ -8,8 +8,17 @@
 src/modules/hookshot/
 ├── constants.ts            # モジュール全体で共有する物理・判定・サウンド定数
 ├── types.ts                # 最小限の共通型、ケーパビリティ定義、ライフサイクルフック型
-├── hookshot-system.ts      # 汎用フックショットエンジン（個別IDに依存しない）
+├── hookshot-system.ts      # 汎用フックショットエンジンの調整役（登録・入力・解除・毎Tickループ）
 ├── index.ts                # エントリーポイント（定義登録・初期化・公開エクスポート）
+├── system/                 # hookshot-system.ts から呼ばれる機能ごとの処理（関数）
+│   ├── active-state.ts     # アクティブなフックの状態の保存・取得・判定、効果音の安全な再生
+│   ├── shot.ts             # 標準の発射・着弾（基本状態の作成・アンカー確定・onAttach）
+│   ├── anchor.ts           # アンカー座標の計算・アンカー点の支えの判定
+│   ├── raycast-grace.ts    # 発射時のレイキャスト猶予
+│   ├── air-probing.ts      # 構え（未着弾・自動伸長）
+│   ├── reel.ts             # 巻き取り（入力・連続式・ステップ式・長さの適用）
+│   ├── retract.ts          # 格納アニメーション・長さを時間で進める共通処理
+│   └── durability.ts       # 耐久値の消費・持ち替えの判定
 ├── math/                   # 共通の物理・ステアリング計算ユーティリティ
 │   ├── physics-utils.ts    # 空気抵抗・予測物理・ベクトル分解・インパルス変換
 │   └── steering-math.ts    # 視線ステアリング・振り子ポンプ・減衰計算
@@ -33,7 +42,8 @@ src/modules/hookshot/
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `constants.ts`       | 許容誤差 `EPSILON`、空気抵抗・重力補正、格納距離閾値、効果音間隔などの共通定数。                                                                                                                                              |
 | `types.ts`           | `BaseHookshotState` / `BaseHookshotDefinition` などの最小共通型、`ReelCapable` / `AirProbingCapable` / `RetractCapable` / `RaycastGraceCapable` ケーパビリティ、および `HookshotContext`・解除理由 `UnhookReason` と各種ライフサイクルフックの型定義。 |
-| `hookshot-system.ts` | フック定義の登録、入力（使用・伸縮）、レイキャスト猶予、構え（`AirProbing`）、格納アニメーション（`Retract`）、耐久値消費、死亡時の強制解除と後片付け、毎Tickの更新ループを管理する汎用エンジン。                             |
+| `hookshot-system.ts` | フック定義の登録、使用入力とトグル、解除（死亡時の強制解除と後片付けを含む）、毎Tickの更新ループを受け持つ調整役。発射・巻き取り・構え・格納などは `system/` の関数へ委譲する。公開メソッドは `system/` への委譲として残している。 |
+| `system/*.ts`        | `HookshotSystem` の private メソッドだった処理を機能ごとに分けた関数群。状態の保存は `active-state.ts`、定義側へ渡す操作は引数の `HookshotContext` で受け取る。 |
 | `index.ts`           | 7種類のフックショットを `HookshotSystem` へ登録する `initHookshotSystem()` と、外部モジュール向けの再エクスポートを提供。                                                                                                     |
 
 ## 共通計算 (`math/`)
