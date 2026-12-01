@@ -21,14 +21,14 @@
 | `HookshotSystem.toggleHook` | 格納中は撃てない（別のフックへの切り替えも待つ） |
 | `HookshotSystem.init` の毎Tickループ | 格納中は格納の更新だけを行う。持ち替え・ブロック破壊で解除した後の判定 |
 | `hud/hookshot-hud-system.ts` | 格納中の HUD 表示 |
-| `hooks/bone/runtime.ts` | bone の使用ブロック（設置中で、かつ格納中でないとき） |
 
 * 格納アニメーションを使うのは bamboo・bone・rod・spring。
+* bone は `getRetractStepCount` で、展開済みの骨の本数をステップ数にしている（設置の途中で解除すると、本数が少ない分だけ回収が短い）。
 
 ## 作業内容
 
 1. 余韻エフェクト `core.retract` を登録する。
-   * 開始: `unhook` の中の今の `startRetract`。アクティブなフックの状態は消し、格納に必要な値（方向・長さ・ステップ長・太さ・最後のtick・ワイヤーの見た目・フックショットID）を `data` に入れる。
+   * 開始: `unhook` の中の今の `startRetract`。ステップ数は今と同じく `resolveRetractConfig`（`getRetractStepCount`）で決める。アクティブなフックの状態は消し、格納に必要な値（方向・長さ・ステップ長・太さ・最後のtick・ワイヤーの見た目・フックショットID）を `data` に入れる。
    * `onTick`: 今の `updateRetractingState`（長さを縮め、閾値以下で `false`）。
    * `render`: 今の格納中の描画。
    * `endOn`: `dimension`。
@@ -39,7 +39,6 @@
    * `unhook`・`releaseOnDeath`・毎Tickループの格納中の分岐は不要になる（格納中はアクティブなフックがない）。
    * `toggleHook` の格納中チェックは、`blocksUse` による使用ブロックで代わる。
    * HUD は `getAfterEffect(player, "core.retract")` で格納中を判定する。
-   * bone の使用ブロックから「格納中でない」条件を外す（格納中はアクティブなフックがないため）。
 4. `HookshotSystem.isStateRetracting` は、外部から使われなくなれば削除する。
 
 ## 完了目標
@@ -53,7 +52,7 @@
   * 格納中に撃てないこと（同じフックも別のフックも）
   * 格納中の HUD 表示
   * 格納中にディメンションを移動したり死亡したりしたときに、格納が終わること
-  * bone の設置中に撃てないこと
+  * bone を設置の途中で解除したとき、展開済みの骨の本数分だけの短い回収になること
 
 ## 未決事項
 

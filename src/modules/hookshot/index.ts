@@ -3,10 +3,7 @@ import {
   bambooHookshotDefinition,
   initBambooHookshotTracking,
 } from "./hooks/bamboo";
-import {
-  boneHookshotDefinition,
-  initBoneHookshotTracking,
-} from "./hooks/bone";
+import { boneHookshotDefinition } from "./hooks/bone";
 import {
   cycloneHookshotDefinition,
   initCycloneHookshotTracking,
@@ -45,7 +42,6 @@ export * from "./math/physics-utils";
 export function initHookshotSystem(): void {
   initBambooHookshotTracking();
   initCycloneHookshotTracking();
-  initBoneHookshotTracking();
   HookshotSystem.register(antiGravityHookshotDefinition);
   HookshotSystem.register(bambooHookshotDefinition);
   HookshotSystem.register(boneHookshotDefinition);

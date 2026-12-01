@@ -137,7 +137,7 @@ type AfterEffectEndReason =
 
 | 処理 | 今 | 移行後 |
 | --- | --- | --- |
-| 使用ブロック | `registerUseBlocker` を各モジュールが登録 | コアが `blocksUse` を持つ余韻エフェクトを見て判定。`registerUseBlocker` はアクティブなフック由来のもの（bone の設置中）だけに残す |
+| 使用ブロック | `registerUseBlocker` を各モジュールが登録 | コアが `blocksUse` を持つ余韻エフェクトを見て判定。06 の後に `registerUseBlocker` の利用者がいなくなれば削除する |
 | 慣性飛行の抑制 | `InertiaFlightSystem.registerSuppressor` を各モジュールが登録 | コアが1つだけ登録し、`suppressesInertia` を持つ余韻エフェクトがあれば抑制 |
 | 死亡時の後片付け | `registerDeathCleanup` を各モジュールが登録 | 余韻エフェクトはコアが自動で終了 |
 | ログアウト | `PlayerStateManager` の自動クリーンアップ | `data` が `PlayerStateManager` にあるので一緒に消える |

@@ -16,7 +16,10 @@ export interface BoneHookshotState
   boneLength: number;
   /** 展開済みの骨の本数 (1〜3) */
   deployedBones: number;
-  /** 設置中（全展開して実距離が追いつくまで）かどうか。設置中は解除不可 */
+  /**
+   * 設置中（全展開して実距離が追いつくまで）かどうか。
+   * 設置中も通常どおり解除でき、解除した時点で展開をやめて展開済みの骨だけを回収する
+   */
   isDeploying: boolean;
   /** 直近で骨を伸ばしたTick */
   lastDeployTick: number;

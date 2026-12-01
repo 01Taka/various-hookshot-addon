@@ -247,7 +247,12 @@ export class HookshotSystem {
     if (
       def?.retract &&
       player.dimension.id === state.anchor.dimensionId &&
-      this.startRetract(player, state, def.retract, def.wireStyle)
+      this.startRetract(
+        player,
+        state,
+        this.resolveRetractConfig(state, def),
+        def.wireStyle,
+      )
     ) {
       return;
     }
@@ -663,6 +668,22 @@ export class HookshotSystem {
     if (state.currentLength >= maxLength) {
       state.isAutoExtending = false;
     }
+  }
+
+  /**
+   * 格納開始時に使う格納設定を求めます。
+   * ステップ式で定義が getRetractStepCount を持つ場合は、状態に応じたステップ数で上書きします。
+   */
+  private static resolveRetractConfig(
+    state: HookshotState,
+    def: HookshotDefinition,
+  ): RetractConfig {
+    const retract = def.retract as RetractConfig;
+    if (retract.mode !== "step" || !def.getRetractStepCount) return retract;
+    const stepCount = def.getRetractStepCount(state);
+    return stepCount !== undefined && stepCount > 0
+      ? { ...retract, stepCount }
+      : retract;
   }
 
   /**
@@ -1350,7 +1371,7 @@ export class HookshotSystem {
             !this.isAnchorSupported(player, state.anchor)
           ) {
             this.unhook(player, { reason: "anchorBroken" });
-            // onBeforeDetach で拒否された場合（例: bone の設置中）は通常どおり更新を続け、次Tickで再判定する
+            // onBeforeDetach で拒否された場合は通常どおり更新を続け、次Tickで再判定する
             const next = this.getActiveState(player);
             if (!next || this.isStateRetracting(next)) continue;
           }

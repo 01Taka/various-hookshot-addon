@@ -20,11 +20,11 @@
 | レイキャスト猶予 | `getPendingRaycast`・`clearPendingRaycast`・`processPendingRaycast` | rigid・elastic |
 | 構え（`airProbing`） | `enterProbingState`・`updateProbingState`・`applyAutoExtend` | bamboo・rod・spring |
 | 巻き取り（約400行） | `handleReelInput`・`isReelBlockedByLengthDiff`・`resetStepReelState`・`handleDirectionalReel`・`reel`・`reelByStep`・`applyLengthDelta` | bamboo・elastic・rigid・rod・spring |
-| 格納アニメーション | `startRetract`・`updateRetractingState`・`advanceTimedLength` | bamboo・bone・rod・spring |
+| 格納アニメーション | `resolveRetractConfig`・`startRetract`・`updateRetractingState`・`advanceTimedLength` | bamboo・bone・rod・spring |
 | 解除 | `unhook`・`releaseOnDeath`・`isManualRelease`・`isAnchorSupported` | 全部 |
 | 耐久値 | `consumeHookshotDurability`・`hasSwitchedItem` | 全部 |
 | 入力・毎Tickループ | `toggleHook`・`handleUse`・`init` | 全部 |
-| 横断的な登録 | `registerUseBlocker`・`registerDeathCleanup` | bone・cyclone・bamboo・elastic |
+| 横断的な登録 | `registerUseBlocker`・`registerDeathCleanup` | cyclone・bamboo・elastic |
 
 ## 作業内容
 

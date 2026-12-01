@@ -331,6 +331,12 @@ export interface BaseHookshotDefinition<
     ctx: HookshotContext,
     reason: UnhookReason,
   ) => void;
+  /**
+   * ステップ式の格納（retract.mode: "step"）で、格納を始める時点の状態に応じたステップ数を返す。
+   * 返した値は retract.stepCount より優先される（格納時間はステップ数 × intervalTicks）。
+   * undefined を返すと retract.stepCount のまま。
+   */
+  getRetractStepCount?: (state: TState) => number | undefined;
   /** 標準の入力伸縮処理を許可するかどうかの判定 */
   canHandleReelInput?: (player: Player, state: TState) => boolean;
   /** チャージ＆リリース型（両押し/シフト押下で isReelingIn を維持）かどうか */
