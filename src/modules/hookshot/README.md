@@ -32,8 +32,8 @@ src/modules/hookshot/
 | ファイル             | 役割                                                                                                                                                                                                                          |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `constants.ts`       | 許容誤差 `EPSILON`、空気抵抗・重力補正、格納距離閾値、効果音間隔などの共通定数。                                                                                                                                              |
-| `types.ts`           | `BaseHookshotState` / `BaseHookshotDefinition` などの最小共通型、`ReelCapable` / `AirProbingCapable` / `RetractCapable` / `RaycastGraceCapable` ケーパビリティ、および `HookshotContext` と各種ライフサイクルフックの型定義。 |
-| `hookshot-system.ts` | フック定義の登録、入力（使用・伸縮）、レイキャスト猶予、構え（`AirProbing`）、格納アニメーション（`Retract`）、耐久値消費、毎Tickの更新ループを管理する汎用エンジン。                                                         |
+| `types.ts`           | `BaseHookshotState` / `BaseHookshotDefinition` などの最小共通型、`ReelCapable` / `AirProbingCapable` / `RetractCapable` / `RaycastGraceCapable` ケーパビリティ、および `HookshotContext`・解除理由 `UnhookReason` と各種ライフサイクルフックの型定義。 |
+| `hookshot-system.ts` | フック定義の登録、入力（使用・伸縮）、レイキャスト猶予、構え（`AirProbing`）、格納アニメーション（`Retract`）、耐久値消費、死亡時の強制解除と後片付け、毎Tickの更新ループを管理する汎用エンジン。                             |
 | `index.ts`           | 7種類のフックショットを `HookshotSystem` へ登録する `initHookshotSystem()` と、外部モジュール向けの再エクスポートを提供。                                                                                                     |
 
 ## 共通計算 (`math/`)
@@ -42,6 +42,41 @@ src/modules/hookshot/
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `math/physics-utils.ts` | 方向・距離取得、法線成分分解、1Tick自由運動予測、外向き速度クランプ、目標速度から `applyImpulse` 用ベクトルへの変換。  |
 | `math/steering-math.ts` | エアロベスト判定（`canUseGazeSteering`）、視線ステアリング加速度・遠心力による巻き取り減速・アンカー上滞在減衰の計算。 |
+
+## 解除と死亡時の後片付け
+
+フックの解除はすべて `HookshotSystem.unhook(player, options)`（フック定義内からは `ctx.unhook`）を通ります。`options.reason` に解除の呼び出しソース（`UnhookReason`）を渡します。
+
+| `reason`     | 呼び出し元                                                               |
+| ------------ | ------------------------------------------------------------------------ |
+| `manual`     | 同じフックショットの再使用による手動解除                                 |
+| `switchHook` | 別のフックショットを使用したことによる解除                               |
+| `switchItem` | スロット変更・アイテム持ち替えによる解除                                 |
+| `dimension`  | ディメンション移動による解除                                             |
+| `hook`       | フック定義側の条件（`shouldDetach` / `ctx.unhook`）による解除。省略時の値 |
+| `external`   | 他モジュール（サブアイテム等）からの解除                                 |
+| `death`      | プレイヤー死亡による強制解除（コアが `entityDie` で発行）                |
+
+### ライフサイクルフックの使い分け
+
+| フック           | 用途                                                       | 死亡時                     |
+| ---------------- | ---------------------------------------------------------- | -------------------------- |
+| `onBeforeDetach` | 解除に伴うアクション（射出・余韻・ペナルティ）。`false` で解除を拒否 | 呼ばれない                 |
+| `onDetach`       | 後片付け。第4引数で `reason` を受け取る                    | 呼ばれる（`reason: "death"`） |
+
+- 後片付けは必ず `onDetach` に書きます。`onBeforeDetach` に書くと死亡時に実行されません。
+- 死亡時はコアが次を保証するため、フック側で `death` を判定する必要はありません: 解除拒否の無視、`onBeforeDetach`・効果音・耐久値消費・格納アニメーションの省略。格納中に死亡した場合は状態をそのまま破棄します。
+
+### 解除後も残る状態の後片付け
+
+フックの解除後も動き続ける状態（発射後の効果、空中連続使用カウントなど）は `onDetach` の対象外です。こうした状態を持つモジュールは `HookshotSystem.registerDeathCleanup(fn)` で破棄処理を登録します。登録した処理は、アクティブなフックの有無にかかわらず、死亡時の `unhook` の後に呼ばれます。
+
+| 登録元                        | 破棄する状態                                         |
+| ----------------------------- | ---------------------------------------------------- |
+| `hooks/cyclone/post-release.ts` | 大砲の発射後の効果・風の余韻・受け止めサイクロン   |
+| `hooks/bamboo/runtime.ts`     | 空中連続使用カウント・ピン張り状態                   |
+| `hooks/elastic/runtime-tick.ts` | 空中連続使用カウント                               |
+| `hookshot-system.ts`          | 慣性飛行（`InertiaFlightSystem`）                    |
 
 ---
 
