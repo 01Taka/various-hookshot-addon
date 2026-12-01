@@ -235,6 +235,11 @@ export interface CycloneFallBrakeConfig {
   fizzleTicks: number;
   /** 漏斗の色（通常時の水色で固定。Molang の variable.color_r/g/b/a） */
   color: { r: number; g: number; b: number; a: number };
+  /**
+   * 底から decelFadeHeight 以下で、減速が弱まることを示す色（底で減速 0 の色）。
+   * 各点の色を、その高さでの減速の強さに合わせて color からこの色へ近づける
+   */
+  fadeColor: { r: number; g: number; b: number; a: number };
   /** 落下速度超過で強制解除した時のSE */
   catchFailSoundId: string;
   /** サイクロンが発生した時のSE（アンカーで鳴らす） */

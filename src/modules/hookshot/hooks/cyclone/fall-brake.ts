@@ -208,6 +208,7 @@ function renderCycloneFallBrake(
     Math.min(loc.y - st.origin.y, fallBrake.height),
     Math.max(fallBrake.funnelTopRadius, horizontalDist),
     fallBrake.funnelBottomRadius,
+    true,
   );
 }
 
@@ -232,7 +233,31 @@ function renderCycloneFallBrakeFizzle(
     fallBrake.fizzleFunnelHeight,
     radius,
     Math.min(radius, eyeRadius),
+    false,
   );
+}
+
+/** 減速の強さ（decelPerTick に対する割合）ごとの漏斗の色。段階ごとに一度だけ作って使い回す */
+const funnelColorVarsCache = new Map<number, MolangVariableMap>();
+
+/**
+ * 減速の強さ（decelPerTick に対する割合 0〜1）に対応する漏斗の色を返します。
+ * 1 で color（水色）、0 で fadeColor（白っぽい水色）。間は線形補間。
+ */
+function getFunnelColorVars(strength: number): MolangVariableMap {
+  const key = Math.round(Math.max(0, Math.min(1, strength)) * 1000);
+  const cached = funnelColorVarsCache.get(key);
+  if (cached) return cached;
+  const { color, fadeColor } = cycloneHookshotConfig.fallBrake;
+  const k = key / 1000;
+  const lerp = (faded: number, full: number) => faded + (full - faded) * k;
+  const vars = new MolangVariableMap();
+  vars.setFloat("variable.color_r", lerp(fadeColor.r, color.r));
+  vars.setFloat("variable.color_g", lerp(fadeColor.g, color.g));
+  vars.setFloat("variable.color_b", lerp(fadeColor.b, color.b));
+  vars.setFloat("variable.color_a", lerp(fadeColor.a, color.a));
+  funnelColorVarsCache.set(key, vars);
+  return vars;
 }
 
 /**
@@ -240,6 +265,8 @@ function renderCycloneFallBrakeFizzle(
  * 中心軸は base を通る垂直線。底（base）から高さ height の上端まで、半径を bottomRadius から topRadius へ広げる。
  * 1周で上がる高さは funnelBlocksPerTurn と上端の半径の大きい方（細い漏斗は高さに比例して多く巻き、
  * 広い漏斗は通常時と同じくらいの巻き数にする）。1tick に回る量は通常時の漏斗と同じにする。
+ * fadeLowerPart が true なら、各点の色をその高さでの減速の強さに合わせて水色から白っぽい水色へ近づける
+ * （底から decelFadeHeight 以下で減速が弱まることを示す）。
  */
 function renderFallBrakeFunnel(
   dim: Dimension,
@@ -247,15 +274,12 @@ function renderFallBrakeFunnel(
   height: number,
   topRadius: number,
   bottomRadius: number,
+  fadeLowerPart: boolean,
 ): void {
   const { fallBrake, cycloneRender } = cycloneHookshotConfig;
   if (height <= 0 || topRadius <= 0) return;
 
-  const vars = new MolangVariableMap();
-  vars.setFloat("variable.color_r", fallBrake.color.r);
-  vars.setFloat("variable.color_g", fallBrake.color.g);
-  vars.setFloat("variable.color_b", fallBrake.color.b);
-  vars.setFloat("variable.color_a", fallBrake.color.a);
+  const fullVars = getFunnelColorVars(1);
 
   const turns = Math.max(
     cycloneRender.spiralTurns,
@@ -285,12 +309,16 @@ function renderFallBrakeFunnel(
     const s = (i / totalPoints + flow) % 1;
     const radius = topRadius + (bottomRadius - topRadius) * s;
     const phi = s * turns * 2 * Math.PI;
+    const h = height * (1 - s);
+    const vars = fadeLowerPart
+      ? getFunnelColorVars(decelAt(h) / fallBrake.decelPerTick)
+      : fullVars;
     try {
       dim.spawnParticle(
         cycloneRender.vortexParticleId,
         {
           x: base.x + Math.cos(phi) * radius,
-          y: base.y + height * (1 - s),
+          y: base.y + h,
           z: base.z + Math.sin(phi) * radius,
         },
         vars,

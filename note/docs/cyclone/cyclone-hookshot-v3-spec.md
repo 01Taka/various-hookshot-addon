@@ -102,7 +102,12 @@
   * 底の半径は `funnelBottomRadius`（0.5）。真下を向いてタイミングを見ながら真下に撃つことが多いので、底を細くして、見下ろした時に漏斗がアンカーの1点へ吸い込まれて見えるようにする。
   * リングは上端の半径 × `vortexTopFlare`。
 * 50 より上にいる間は、高さ 50 までの漏斗を出して待つ（上端の半径はその時の水平距離）。50 より下では、プレイヤーが落ちるにつれて漏斗が短くなり、台風に乗って降りていくように見える。
-* 色は通常時の「水色」（閾値の 40% の色）で固定する（閾値までの近さは関係しないため）。
+* 色は通常時の「水色」（`fallBrake.color`、閾値の 40% の色）を基本にする（閾値までの近さは関係しないため）。
+  * **底から `decelFadeHeight`（15）以下では、減速が弱まることを色で示す**: 各点の色を、その点の高さでの減速の強さ（3.4.1、1ブロックごとに段階的に弱まる）に合わせて、水色から白っぽい水色（`fadeColor`、r 0.85 / g 0.97 / b 1.0）へ近づける。底（減速 0）で白っぽい水色になる。「白っぽい所に入る前に止まりきる」ことが目で見て分かり、撃つタイミングの目安にもなる。
+  * 透明度は変えない（明るい空を背景にすると見えにくくなるため。ゲーム内で見てから決める）。
+  * 色の設定は段階ごとに一度だけ作って使い回す。
+  * 上端のリング（`columnTopParticleId`）は色を変えられないので、そのまま。
+  * 上に撃った場合の平たい台風（3.4.3）は起動の合図なので、この色の変化は付けず水色のまま。
 * 螺旋の巻き数は高さに比例させる。1周で上がる高さは `funnelBlocksPerTurn`（5）と上端の半径の大きい方（細い漏斗は多く巻き、広い漏斗は通常時と同じくらいの巻き数）。最低 `cycloneRender.spiralTurns`。
 * 1周の点数は通常時と同じく円周 × `pointsPerBlock` を、下限 `funnelPointsPerTurn`（8）〜上限 `maxPointsPerTurn`（24）に収める。合計の上限 `funnelMaxPoints`（96）。流れる速さ（1tick に回る量）は通常時と同じにする。
 * $h \le 0$（底より下へ抜けた後）は描かない。
@@ -263,6 +268,7 @@
 | 地形 | `wallContactRatio` / `wallDrainRate` / `wallDetachSpeed` | 0.6 / 0.15 / 0.3 |
 | 受け止め | `fallBrake.fallCatchSpeed`（b/t） / `height` / `decelPerTick`（b/t） / `decelFadeHeight` / `successSpeed`（b/t） / `lifetimeTicks` / `cooldownTicks` | 1.0 / 50 / 0.3 / 15 / 0.5 / 60 / 60 |
 | 受け止めの描画 | `fallBrake.funnelTopRadius` / `funnelBottomRadius` / `funnelBlocksPerTurn` / `funnelPointsPerTurn` / `funnelMaxPoints` / `fizzleRadius` / `fizzleFunnelHeight` / `fizzleTicks` | 2.5 / 0.5 / 5 / 8 / 96 / 15 / 2 / 8 |
+| 受け止めの色 | `fallBrake.color` / `fadeColor`（RGBA） | (0.22, 0.85, 1.0, 0.9) / (0.85, 0.97, 1.0, 0.9) |
 | 描画 | `pointsPerBlock` / `minPointsPerTurn` / `maxPointsPerTurn` / `spiralTurns` | 0.25 / 6 / 24 / 2.5 |
 | デバッグ | `debug.fallBrakeReadout`（受け止めサイクロンの各段階をチャットに表示） | false |
 
