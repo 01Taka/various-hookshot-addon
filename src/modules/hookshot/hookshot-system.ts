@@ -1315,7 +1315,10 @@ export class HookshotSystem {
 
         if (this.hasSwitchedItem(player, def.itemTypeId, state.slotIndex)) {
           this.unhook(player, { reason: "switchItem" });
-          if (!this.getActiveState(player) || this.isStateRetracting(state)) {
+          // 解除後の新しい状態で判定する（格納を始めた場合、手元の state は古いまま）。
+          // onBeforeDetach で拒否された場合だけ、通常どおり更新を続ける
+          const next = this.getActiveState(player);
+          if (!next || this.isStateRetracting(next)) {
             continue;
           }
         }

@@ -9,7 +9,7 @@ import { LineRenderer } from "../../../render/line-renderer";
 import { BONE_WIRE_STYLE } from "../../../render/wire-styles";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
-import { HookshotContext } from "../../types";
+import { HookshotContext, UnhookReason } from "../../types";
 import { BONE_CONFIG, BONE_COUNT, BONE_ITEM_ID, BONE_MAX_DISTANCE } from "./config";
 import {
   getBonePivot,
@@ -219,13 +219,18 @@ export function handleBoneTick(
 }
 
 /**
- * 設置中（全展開して実距離が追いつくまで）は解除できません。
+ * 設置中（全展開して実距離が追いつくまで）は原則として解除できません。
+ * ただし持ち替え（switchItem）とディメンション移動（dimension）では設置中でも解除します。
+ * 持ち替えでは通常どおり格納アニメーションを再生し、格納中は他のフックショットを使えません。
+ * ディメンション移動を拒否すると、設置の更新が止まったまま解除できなくなるため必ず解除します。
  */
 export function handleBoneBeforeDetach(
   _player: Player,
   state: BoneHookshotState,
+  reason: UnhookReason,
 ): boolean {
-  return !state.isDeploying;
+  if (!state.isDeploying) return true;
+  return reason === "switchItem" || reason === "dimension";
 }
 
 /**

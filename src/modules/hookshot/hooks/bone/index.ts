@@ -22,7 +22,8 @@ export const boneHookshotDefinition: BoneHookshotDefinition = {
   canHandleReelInput: () => false,
   customShot: (player, ctx) => handleBoneCustomShot(player, ctx),
   onTick: (player, state, _info, ctx) => handleBoneTick(player, state, ctx),
-  onBeforeDetach: (player, state) => handleBoneBeforeDetach(player, state),
+  onBeforeDetach: (player, state, options) =>
+    handleBoneBeforeDetach(player, state, options.reason),
   calculateImpulse: (player, state) =>
     calculateBoneImpulse(
       player,
