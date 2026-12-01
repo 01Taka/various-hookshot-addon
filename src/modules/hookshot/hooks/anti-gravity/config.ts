@@ -27,6 +27,7 @@ export const antiGravityHookshotConfig: Omit<
     fadeDistance: 12,
     gravityMagnitude: MINECRAFT_GRAVITY,
     drag: 0.98,
+    redirectTicks: 3,
   },
   cooldown: {
     category: "anti_gravity_hookshot",
@@ -44,6 +45,7 @@ export const antiGravityHookshotConfig: Omit<
     chargePitchFrom: 0.6,
     chargePitchTo: 1.6,
     switchSoundId: "mob.shulker.shoot",
+    redirectSoundId: "mob.shulker.bullet.hit",
     indicatorDotCount: 3,
     indicatorDotSpacing: 0.3,
     indicatorStartOffset: 0.5,

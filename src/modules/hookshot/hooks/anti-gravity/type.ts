@@ -11,16 +11,21 @@ export interface AntiGravityFieldConfig {
   lagTicks: number;
   /** 逆向き（今の重力と反対）になる角度の範囲 (度)。ほぼ真下に刺した場合だけ逆向きになる */
   reverseConeDeg: number;
-  /** 最大の強さで効く円柱の半径 (blocks)。円柱の軸はアンカーブロック中心から重力の向きへ伸びる */
+  /**
+   * バニラ重力を完全に打ち消し、速度の反発が起きる円柱の半径 (blocks)。
+   * 円柱の軸はアンカーブロック中心から重力の向きへ伸びる
+   */
   cylinderRadius: number;
-  /** 最大の強さで効く円柱の長さ (blocks) */
+  /** 同じ円柱の長さ (blocks) */
   cylinderLength: number;
-  /** 円柱の表面から強さが 0 まで弱まる距離 (blocks) */
+  /** 円柱の表面から、バニラ重力の打ち消しが 0 になるまでの距離 (blocks) */
   fadeDistance: number;
-  /** 重力の大きさ (blocks/tick²) */
+  /** 重力場の重力の大きさ (blocks/tick²)。距離に関係なくどこでも効く */
   gravityMagnitude: number;
-  /** 重力場の中での全軸共通の空気抵抗（強さに応じてバニラの水平抵抗と補間する） */
+  /** 円柱の中での全軸共通の空気抵抗（打ち消しの強さに応じてバニラの水平抵抗と補間する） */
   drag: number;
+  /** 反発で速度を新しい重力の向きへ曲げるのにかける時間 (ticks)。0 で瞬時（1 tick） */
+  redirectTicks: number;
 }
 
 export interface AntiGravityCooldownConfig {
@@ -52,6 +57,8 @@ export interface AntiGravityEffectsConfig {
   chargePitchTo: number;
   /** 重力が切り替わった瞬間の効果音ID */
   switchSoundId: string;
+  /** 反発で速度を曲げたときの効果音ID */
+  redirectSoundId: string;
   /** 胸位置から重力方向へ並べる点の数・間隔・開始距離・描画間隔 */
   indicatorDotCount: number;
   indicatorDotSpacing: number;
@@ -65,8 +72,18 @@ export interface AntiGravityField {
   center: Vector3;
   /** アンカーブロックの座標（消失検知用） */
   blockLocation: Vector3;
-  /** 重力の向き（6方向のいずれかの単位ベクトル）。円柱の軸の向きでもある */
+  /** 重力の向き（真上・真下、または水平面上の任意の向きの単位ベクトル）。円柱の軸の向きでもある */
   gravityDir: Vector3;
+}
+
+/** 反発（切り替えの瞬間に速度を新しい重力の向きへ曲げる）の進行状態 */
+export interface AntiGravityRedirect {
+  /** 曲げ始める前の速度 */
+  fromVelocity: Vector3;
+  /** 曲げ終わったときの速度（速さはそのまま、向きは新しい重力の向き） */
+  toVelocity: Vector3;
+  /** 適用済みの tick 数 */
+  elapsedTicks: number;
 }
 
 /**
@@ -79,6 +96,8 @@ export interface AntiGravityHookshotState
   active?: AntiGravityField;
   /** ラグ中（切り替え待ち）の重力場 */
   pending?: AntiGravityField & { elapsedTicks: number };
+  /** 反発で速度を曲げている途中の状態 */
+  redirect?: AntiGravityRedirect;
   /** 適用中の重力場の演出の経過Tick */
   renderTicks: number;
 }

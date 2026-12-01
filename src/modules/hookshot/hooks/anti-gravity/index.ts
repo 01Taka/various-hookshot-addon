@@ -1,5 +1,6 @@
 import { antiGravityHookshotConfig } from "./config";
 import {
+  advanceAntiGravityRedirect,
   calculateAntiGravityImpulse,
   formatAntiGravityHudText,
   renderAntiGravity,
@@ -38,6 +39,7 @@ export const antiGravityHookshotDefinition: AntiGravityHookshotDefinition = {
     ctx.setActiveState(player, state);
   },
   calculateImpulse: (player, state) => calculateAntiGravityImpulse(player, state),
+  onImpulseApplied: (_player, state) => advanceAntiGravityRedirect(state),
   render: (player, state) => renderAntiGravity(player, state),
   formatHudText: (_player, _state, distance) =>
     formatAntiGravityHudText(distance),

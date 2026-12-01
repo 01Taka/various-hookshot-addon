@@ -8,18 +8,17 @@ import { AntiGravityFieldConfig } from "./type";
 export const VANILLA_GRAVITY_DIR: Vector3 = { x: 0, y: -1, z: 0 };
 
 /**
- * ベクトルの成分が最も大きい軸の単位ベクトルを返します（6方向のいずれか）。
+ * ベクトルを「縦（真上・真下）」か「水平（任意の方角）」の単位ベクトルにそろえます。
+ * - 縦の成分が水平の成分以上なら真上か真下
+ * - それ以外は水平成分の向き（東西南北に限らない）
  * ゼロベクトルの場合は fallback を返します。
  */
-export function getDominantAxis(v: Vector3, fallback: Vector3): Vector3 {
-  const ax = Math.abs(v.x);
-  const ay = Math.abs(v.y);
-  const az = Math.abs(v.z);
-  const max = Math.max(ax, ay, az);
-  if (max < EPSILON) return fallback;
-  if (ay >= ax && ay >= az) return { x: 0, y: Math.sign(v.y), z: 0 };
-  if (ax >= az) return { x: Math.sign(v.x), y: 0, z: 0 };
-  return { x: 0, y: 0, z: Math.sign(v.z) };
+export function toVerticalOrHorizontal(v: Vector3, fallback: Vector3): Vector3 {
+  const horizontal = Math.hypot(v.x, v.z);
+  const vertical = Math.abs(v.y);
+  if (Math.max(horizontal, vertical) < EPSILON) return fallback;
+  if (vertical >= horizontal) return { x: 0, y: Math.sign(v.y), z: 0 };
+  return { x: v.x / horizontal, y: 0, z: v.z / horizontal };
 }
 
 /**
@@ -44,10 +43,11 @@ export function distanceOutsideCylinder(
 }
 
 /**
- * 重力場の強さ (0〜1) を返します。
+ * バニラ重力を打ち消す強さ (0〜1) を返します。
  * 円柱の内側は 1、円柱の表面から fadeDistance かけて 0 まで線形に弱まります。
+ * （重力場の重力そのものは距離に関係なく効き、弱まるのは打ち消しだけ）
  */
-export function calculateFieldStrength(
+export function calculateCancelStrength(
   point: Vector3,
   center: Vector3,
   axisDir: Vector3,
@@ -76,23 +76,51 @@ export function getPerpendicularBasis(axisDir: Vector3): [Vector3, Vector3] {
 }
 
 /**
- * 重力場の強さ s に応じて、重力場の向きとバニラ重力の向きを混ぜた重力方向（長さ 0〜1）を返します。
+ * 実際の重力（blocks/tick²）を返します。
+ * 重力場の重力 g·N はどこでも効き、バニラ重力は打ち消しの強さ s の分だけ打ち消されます。
+ *   g_total = g·N + g·(1 - s)·(0, -1, 0)
+ * 上向きの重力場の外（s = 0）では 0（無重力）になります。
  */
-export function blendGravityDir(gravityDir: Vector3, strength: number): Vector3 {
+export function calculateTotalGravity(
+  gravityDir: Vector3,
+  cancelStrength: number,
+  gravityMagnitude: number,
+): Vector3 {
+  return Vector3Utils.scale(
+    Vector3Utils.add(
+      gravityDir,
+      Vector3Utils.scale(VANILLA_GRAVITY_DIR, 1 - cancelStrength),
+    ),
+    gravityMagnitude,
+  );
+}
+
+/**
+ * 反発で速度を曲げている途中の、k tick 目（1〜T）の速度を返します。
+ * 曲げる前の速度から曲げ終わりの速度へ線形に変えます（真逆に曲がる場合は一度止まってから跳ね返る）。
+ */
+export function calculateRedirectVelocity(
+  fromVelocity: Vector3,
+  toVelocity: Vector3,
+  tick: number,
+  totalTicks: number,
+): Vector3 {
+  const t = Math.min(1, tick / Math.max(totalTicks, 1));
   return Vector3Utils.add(
-    Vector3Utils.scale(gravityDir, strength),
-    Vector3Utils.scale(VANILLA_GRAVITY_DIR, 1 - strength),
+    fromVelocity,
+    Vector3Utils.scale(Vector3Utils.subtract(toVelocity, fromVelocity), t),
   );
 }
 
 /**
  * 刺した瞬間に、次の重力の向きを確定します（反発）。
  * - offset: プレイヤーの胸位置 − アンカーブロック中心
- * - currentDir: 今の重力の向き（6方向）
+ * - currentDir: 今の重力の向き（適用中の重力場の向き。真上・真下・水平のいずれか）
  *
  * 1. offset が落下方向の正面（-currentDir）から reverseConeDeg 以内なら逆向き（-currentDir）
- * 2. それ以外は、offset から落下方向の正面へ向かう成分を除いたベクトルの最大成分の軸
- *    （前方のブロックなら横向きに曲がり、後方のブロックなら同じ向きか横向き）
+ * 2. それ以外は、offset から落下方向の正面へ向かう成分を除いたベクトルを、
+ *    縦（真上・真下）か水平（ブロックから自分の方へまっすぐ）にそろえる
+ *    （前方のブロックなら直角に曲がり、後方のブロックなら同じ向きか斜め前方）
  */
 export function decideGravityDir(
   offset: Vector3,
@@ -113,13 +141,13 @@ export function decideGravityDir(
     offset,
     Vector3Utils.scale(reverseDir, Math.max(0, forward)),
   );
-  return getDominantAxis(remaining, reverseDir);
+  return toVerticalOrHorizontal(remaining, reverseDir);
 }
 
 /**
- * 空中で重力場の中にいるときの、次Tickの目標速度を計算します。
- * 重力は gravity ベクトル（混ぜた後）を加え、空気抵抗は縦方向をバニラと同じにし、
- * 水平方向は強さに応じてバニラの水平抵抗から field.drag へ補間します。
+ * 空中で重力場の影響を受けているときの、次Tickの目標速度を計算します。
+ * 重力は実際の重力 gravity を加え、空気抵抗は縦方向をバニラと同じにし、
+ * 水平方向は打ち消しの強さに応じてバニラの水平抵抗から field.drag へ補間します。
  */
 export function calculateFieldTargetVelocity(
   velocity: Vector3,
