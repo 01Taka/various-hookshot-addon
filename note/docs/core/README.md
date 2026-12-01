@@ -13,7 +13,7 @@
 
 | # | フェーズ | 依存 | 挙動の変化 | 規模 | 状態 |
 | --- | --- | --- | --- | --- | --- |
-| 01 | [使われていないオプションの削除と elastic 専用処理の移動](01-cleanup-unused-options.md) | なし | なし | 小 | 未着手 |
+| 01 | [使われていないオプションの削除と elastic 専用処理の移動](01-cleanup-unused-options.md) | なし | なし | 小 | 実装済み（ゲーム内確認待ち） |
 | 02 | [共通ユーティリティの追加](02-shared-utilities.md) | なし | なし | 小 | 未着手 |
 | 03 | [`hookshot-system.ts` の分割](03-split-hookshot-system.md) | 01（推奨） | なし | 中 | 未着手 |
 | 04 | [空中使用記録](04-air-use-record.md) | 02 | ほぼなし | 中 | 未着手 |

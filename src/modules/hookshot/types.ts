@@ -24,8 +24,6 @@ export type ReelConfig =
       mode: "continuous";
       /** 継続的な長さ変更速度 (blocks/tick, 単一数値または { shorten, extend } で指定可能) */
       speed: number | { shorten: number; extend: number };
-      /** 距離が自然長以下（たるみ中）のときの短縮速度 (blocks/tick, 省略時は speed と同じ) */
-      slackSpeed?: number;
       /** ボタンを押した瞬間に追加で一気に変更する瞬間変化量 (blocks, 単一数値または { shorten?, extend? } で指定可能) */
       initialDelta?: number | { shorten?: number; extend?: number };
     } & ContinuousSoundConfig)
@@ -301,8 +299,6 @@ export interface BaseHookshotDefinition<
     state: TState,
     ctx: HookshotContext,
   ) => boolean;
-  /** 初期状態の追加初期化フック */
-  onCreateState?: (player: Player, state: TState) => void;
   /** アンカー確定（着弾）時のフック */
   onAttach?: (
     player: Player,
@@ -398,8 +394,6 @@ export interface BaseHookshotDefinition<
   render?: (player: Player, state: TState) => void;
   /** 標準描画時に渡すワイヤー軸解決フック */
   getWireAxis?: (state: TState) => Vector3 | undefined;
-  /** 標準描画時に渡す追加チャージ量取得フック */
-  getRenderExtraCharge?: (state: TState) => number | undefined;
   /** アクションバーHUDの距離・状態テキスト整形フック */
   formatHudText?: (player: Player, state: TState, distance: number) => string;
 }

@@ -25,11 +25,11 @@ export const elasticHookshotConfig: Omit<
   reel: {
     mode: "continuous",
     speed: 1.8,
-    slackSpeed: 4.5,
     initialDelta: 0.0,
     soundId: "step.cloth",
     soundIntervalTicks: 4,
   },
+  slackReelSpeed: 4.5,
   reelMode: "shorten",
   minRopeLength: 1.5,
   baumgarteFactor: 0.15,

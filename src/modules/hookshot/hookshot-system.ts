@@ -337,7 +337,7 @@ export class HookshotSystem {
     anchor: AnchorPosition,
     currentLength: number,
   ): HookshotState {
-    const state: HookshotState = {
+    return {
       hookshotId: def.id,
       slotIndex: player.selectedSlotIndex,
       anchor,
@@ -346,8 +346,6 @@ export class HookshotSystem {
         isInputButtonPressed(player, "Jump") || player.isJumping,
       sneakConsumed: isSneakButtonPressed(player),
     };
-    def.onCreateState?.(player, state);
-    return state;
   }
 
   private static attachFromHit(
@@ -1105,21 +1103,6 @@ export class HookshotSystem {
         : reelConfig.speed;
 
     let baseSpeed = configuredSpeed;
-    if (
-      mode === "shorten" &&
-      this.isStateAnchored(state) &&
-      reelConfig.slackSpeed !== undefined
-    ) {
-      const distance = Vector3Utils.distance(player.location, state.anchor);
-      const slack = state.currentLength - distance;
-      if (slack >= 0) {
-        baseSpeed =
-          slack >= reelConfig.slackSpeed
-            ? reelConfig.slackSpeed
-            : slack + (1 - slack / reelConfig.slackSpeed) * configuredSpeed;
-      }
-    }
-
     if (def.modifyReelSpeed) {
       baseSpeed = def.modifyReelSpeed(player, state, mode, baseSpeed, isInitial);
     }
@@ -1402,7 +1385,6 @@ export class HookshotSystem {
               def.wireStyle,
               state.currentLength,
               def.getWireAxis?.(state) ?? state.normal,
-              def.getRenderExtraCharge?.(state),
             );
           }
         } else {

@@ -49,7 +49,6 @@ export const elasticHookshotDefinition: ElasticHookshotDefinition = {
   },
   hasChargeRelease: true,
   render: (player, state) => renderElasticWire(player, state),
-  getRenderExtraCharge: (state) => state.extraCharge,
   onBeforeDetach: (player, state, options, ctx) =>
     onElasticBeforeDetach(
       player,

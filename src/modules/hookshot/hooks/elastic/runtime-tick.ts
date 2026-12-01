@@ -129,6 +129,17 @@ export function modifyElasticReelSpeed(
 ): number {
   if (mode !== "shorten") return baseSpeed;
   const distance = Vector3Utils.distance(player.location, state.anchor);
+
+  // たるみ（自然長 - 距離）に応じて、reel.speed から slackReelSpeed まで補間する
+  const { slackReelSpeed } = elasticHookshotConfig;
+  const slack = state.currentLength - distance;
+  if (slack >= 0) {
+    baseSpeed =
+      slack >= slackReelSpeed
+        ? slackReelSpeed
+        : slack + (1 - slack / slackReelSpeed) * baseSpeed;
+  }
+
   const { minDistance, maxDistance, maxSpeed } =
     elasticHookshotConfig.distanceReelSpeed;
   const span = Math.max(EPSILON, maxDistance - minDistance);

@@ -1,6 +1,6 @@
 # 01. 使われていないオプションの削除と elastic 専用処理の移動
 
-> **状態**: 未着手
+> **状態**: 実装済み（ゲーム内確認待ち）
 > **依存**: なし
 > **挙動の変化**: なし
 > **規模**: 小
@@ -33,9 +33,9 @@
 
 ## 完了目標
 
-- [ ] `onCreateState`・`getRenderExtraCharge`・`slackSpeed` が `types.ts` と `hookshot-system.ts` から消えている。
-- [ ] elastic の巻き取り速度の計算が、elastic のファイルの中だけで完結している。
-- [ ] 型チェックが通る。
+- [x] `onCreateState`・`getRenderExtraCharge`・`slackSpeed` が `types.ts` と `hookshot-system.ts` から消えている。
+- [x] elastic の巻き取り速度の計算が、elastic のファイルの中だけで完結している。
+- [x] 型チェックが通る。
 - [ ] ゲーム内確認: elastic でたるんだ状態から巻き取ったときの速さと、チャージ中の伸び方が変わっていない。
 - [ ] ゲーム内確認: elastic のワイヤーの描画（チャージ量による見た目）が変わっていない。
 
