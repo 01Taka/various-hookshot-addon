@@ -39,11 +39,22 @@ export interface BambooAirChainState {
   hasBeenAirborne: boolean;
 }
 
+/**
+ * 着弾時の速度しなりボーナス（アンカーへ向かう速度に応じて、着弾時のポール長を伸ばす）の設定。
+ * 伸ばした結果のポール長は maxDistance を超えない。
+ */
 export interface BambooAirChainBonusConfig {
+  /** アンカーへ向かう水平速度 (blocks/tick) 1あたりのボーナス長 (blocks) */
   speedFlexBonusFactorXZ: number;
+  /** アンカーへ向かう垂直速度 (blocks/tick) 1あたりのボーナス長 (blocks) */
   speedFlexBonusFactorY: number;
+  /** ボーナス長の上限 (blocks) */
   maxSpeedFlexBonus: number;
-  consecutiveAirBonusDecayRate: number;
+  /**
+   * 着地せずに2回目以降の着弾をしたときに、ボーナス長に掛ける倍率 (0〜1)。
+   * 2回目以降は回数によらず一律でこの倍率になる（3回目以降にさらに減ることはない）。
+   */
+  repeatAirHookBonusMultiplier: number;
 }
 
 export interface BambooTautSoundConfig {

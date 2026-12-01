@@ -61,7 +61,7 @@ export const bambooHookshotConfig: Omit<
     speedFlexBonusFactorXZ: 16.0,
     speedFlexBonusFactorY: 1.0,
     maxSpeedFlexBonus: 12.0,
-    consecutiveAirBonusDecayRate: 0.5,
+    repeatAirHookBonusMultiplier: 0.5,
   },
   tautSound: {
     soundId: "block.bamboo.hit",

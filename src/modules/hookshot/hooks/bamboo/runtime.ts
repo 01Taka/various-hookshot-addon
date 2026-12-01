@@ -118,7 +118,7 @@ export function onBambooAttach(
       speedFlexBonusFactorXZ,
       speedFlexBonusFactorY,
       maxSpeedFlexBonus,
-      consecutiveAirBonusDecayRate,
+      repeatAirHookBonusMultiplier,
     } = bambooHookshotConfig.airChainBonus;
 
     const rawBonus =
@@ -126,16 +126,19 @@ export function onBambooAttach(
     if (rawBonus > 0) {
       let bonus = Math.min(rawBonus, maxSpeedFlexBonus);
 
+      // 着地せずに2回目以降の着弾なら、回数によらず一律の倍率を掛ける
       if (airUses > 0) {
-        const decayRate = Math.max(
-          0,
-          Math.min(1, consecutiveAirBonusDecayRate),
-        );
-        bonus *= decayRate;
+        bonus *= Math.max(0, Math.min(1, repeatAirHookBonusMultiplier));
       }
 
+      // ボーナスで伸ばしても最大長（maxDistance）は超えない。
+      // 超えると、伸長操作をしたときに最大長へ戻されて逆に縮んでしまうため
       if (bonus > EPSILON) {
-        state.currentLength += bonus;
+        const maxLength = bambooHookshotConfig.maxDistance;
+        state.currentLength = Math.max(
+          state.currentLength,
+          Math.min(state.currentLength + bonus, maxLength),
+        );
       }
     }
   }
