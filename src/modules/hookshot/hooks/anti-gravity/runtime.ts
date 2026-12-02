@@ -398,6 +398,21 @@ function applyBodyForces(
 }
 
 /**
+ * 空中にいる間、採掘速度上昇を短く付け直し、空中での採掘速度の低下（1/5）を打ち消します。
+ * 接地したら付け直しをやめ、効果は自然に切れる（removeEffect は他の採掘速度上昇まで消すので使わない）。
+ */
+function refreshMiningHaste(player: Player): void {
+  if (player.isOnGround) return;
+  const { mining } = antiGravityHookshotConfig;
+  try {
+    player.addEffect("haste", mining.hasteDurationTicks, {
+      amplifier: mining.hasteAmplifier,
+      showParticles: false,
+    });
+  } catch {}
+}
+
+/**
  * 余韻エフェクトの onTick: 展開待ち → 重力場（体の重力を満タンにする）→ 体の重力の力 → 時間を進める。
  * 何も残っていなければ false を返して終わる。
  */
@@ -413,6 +428,7 @@ export function tickAntiGravityField(
   if (body) {
     stepHoverInput(player, body);
     applyBodyForces(player, body, redirect);
+    refreshMiningHaste(player);
     body.elapsedTicks += 1;
     if (getBodyStrength(body.elapsedTicks, config.body) <= 0) {
       data.body = undefined;

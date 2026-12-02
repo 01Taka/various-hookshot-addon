@@ -46,6 +46,10 @@ export const antiGravityHookshotConfig: Omit<
     probeExtra: 3,
     lookAheadDistance: 0.5,
   },
+  mining: {
+    hasteAmplifier: 19,
+    hasteDurationTicks: 3,
+  },
   brake: {
     height: 6,
     speed: 0.6,

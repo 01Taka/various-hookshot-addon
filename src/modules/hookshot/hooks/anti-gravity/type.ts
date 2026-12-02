@@ -53,6 +53,14 @@ export interface AntiGravityHoverConfig {
   lookAheadDistance: number;
 }
 
+/** 空中での採掘速度の低下（1/5）を打ち消す採掘速度上昇の効果 */
+export interface AntiGravityMiningConfig {
+  /** 採掘速度上昇の効果の強さ（amplifier。19 でレベル 20 = 1 + 0.2 × 20 = 5 倍） */
+  hasteAmplifier: number;
+  /** 毎 tick 付け直す効果の長さ (ticks)。付け直しをやめると、この時間で自然に切れる */
+  hasteDurationTicks: number;
+}
+
 export interface AntiGravityBrakeConfig {
   /** 減衰高度: 床の面までの距離がこれ以下で減速を始める (blocks) */
   height: number;
@@ -166,5 +174,6 @@ export interface AntiGravityHookshotDefinition
   body: AntiGravityBodyConfig;
   hover: AntiGravityHoverConfig;
   brake: AntiGravityBrakeConfig;
+  mining: AntiGravityMiningConfig;
   effects: AntiGravityEffectsConfig;
 }
