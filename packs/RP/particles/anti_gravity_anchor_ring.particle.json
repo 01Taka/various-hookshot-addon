@@ -20,7 +20,10 @@
         "max_lifetime": 0.25
       },
       "minecraft:particle_appearance_billboard": {
-        "size": [0.12, 0.12],
+        "size": [
+          "variable.ring_size > 0 ? variable.ring_size : 0.12",
+          "variable.ring_size > 0 ? variable.ring_size : 0.12"
+        ],
         "facing_camera_mode": "lookat_xyz",
         "uv": {
           "texture_width": 128,

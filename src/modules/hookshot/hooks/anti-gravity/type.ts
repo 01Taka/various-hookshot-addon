@@ -115,6 +115,12 @@ export interface AntiGravityEffectsConfig {
    */
   anchorRingCount: number;
   anchorRingIntervalTicks: number;
+  /**
+   * 円の粒子の大きさ (blocks)。円の半径が cylinderRadiusMin で Min、cylinderRadiusMax で Max になり、
+   * その間は半径に比例して大きくする（遠くからでも見えるように）
+   */
+  ringParticleSizeMin: number;
+  ringParticleSizeMax: number;
   /** ラグ中のチャージ音（ピッチを上げながら鳴らす） */
   chargeSoundId: string;
   chargeSoundIntervalTicks: number;

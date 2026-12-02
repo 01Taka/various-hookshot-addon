@@ -2,6 +2,7 @@ import { Vector3Utils } from "@minecraft/math";
 import {
   EntityDamageCause,
   EntityHurtBeforeEvent,
+  MolangVariableMap,
   Player,
   Vector3,
   world,
@@ -66,9 +67,10 @@ function spawnParticleSafe(
   player: Player,
   particleId: string,
   location: Vector3,
+  molangVariables?: MolangVariableMap,
 ): void {
   try {
-    player.dimension.spawnParticle(particleId, location);
+    player.dimension.spawnParticle(particleId, location, molangVariables);
   } catch {}
 }
 
@@ -535,7 +537,27 @@ function renderAxisLine(
   }
 }
 
-/** 軸に垂直な面に、center を中心とする円を描きます */
+/**
+ * 円の粒子の大きさ: 半径が cylinderRadiusMin で ringParticleSizeMin、cylinderRadiusMax で
+ * ringParticleSizeMax になるよう、半径に比例して大きくする（範囲の外は端の値）。
+ */
+function getRingParticleSize(radius: number): number {
+  const { field, effects } = antiGravityHookshotConfig;
+  const span = field.cylinderRadiusMax - field.cylinderRadiusMin;
+  const t =
+    span > 0
+      ? Math.min(1, Math.max(0, (radius - field.cylinderRadiusMin) / span))
+      : 1;
+  return (
+    effects.ringParticleSizeMin +
+    (effects.ringParticleSizeMax - effects.ringParticleSizeMin) * t
+  );
+}
+
+/**
+ * 軸に垂直な面に、center を中心とする円を描きます。
+ * 粒子の大きさは半径で決める（Molang: variable.ring_size）。
+ */
 function drawRing(
   player: Player,
   particleId: string,
@@ -545,6 +567,8 @@ function drawRing(
 ): void {
   const pointCount = antiGravityHookshotConfig.effects.ringPointCount;
   const [u, v] = basis;
+  const vars = new MolangVariableMap();
+  vars.setFloat("variable.ring_size", getRingParticleSize(radius));
   for (let i = 0; i < pointCount; i++) {
     const angle = (i / pointCount) * Math.PI * 2;
     spawnParticleSafe(
@@ -557,6 +581,7 @@ function drawRing(
           Vector3Utils.scale(v, Math.sin(angle) * radius),
         ),
       ),
+      vars,
     );
   }
 }

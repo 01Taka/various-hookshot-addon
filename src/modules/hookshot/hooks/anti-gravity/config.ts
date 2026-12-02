@@ -88,6 +88,9 @@ export const antiGravityHookshotConfig: Omit<
     // アンカーには、10m・20m・30m・40m を超えるごとに円を残し、今の円と合わせて最後は5重円
     anchorRingCount: 5,
     anchorRingIntervalTicks: 5,
+    // 半径 3m で 0.12、50m で 1.0（約1ブロック）
+    ringParticleSizeMin: 0.12,
+    ringParticleSizeMax: 1.0,
     chargeSoundId: "note.pling",
     chargeSoundIntervalTicks: 2,
     chargePitchFrom: 0.6,
