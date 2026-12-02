@@ -90,8 +90,10 @@ export interface AntiGravityWarpConfig {
   speed: number;
   /** v_N がしきい値のこの割合を超えたら、予告の音を鳴らす */
   warnRatio: number;
-  /** 展開してからこの tick 数の間はワープを判定しない（展開待ちの間も判定しない） */
+  /** 速い反発の後、この tick 数の間はワープを判定しない */
   graceTicks: number;
+  /** 反発した瞬間の速さがしきい値のこの割合以上なら、graceTicks の間ワープを判定しない */
+  graceRatio: number;
   /** 予告の音（しきい値に近づくほど高く鳴らす） */
   warnSoundId: string;
   warnSoundIntervalTicks: number;
@@ -219,6 +221,8 @@ export interface AntiGravityFieldEffectData {
   pending?: AntiGravityPending;
   field?: AntiGravityActiveField;
   body?: AntiGravityBody;
+  /** ワープを判定しない残りの tick 数（撃った瞬間・速い反発で設定。§6.10） */
+  warpHoldTicks?: number;
   /** 描画の経過 tick */
   renderTicks: number;
 }

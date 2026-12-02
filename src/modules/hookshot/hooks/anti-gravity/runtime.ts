@@ -151,14 +151,19 @@ export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean 
     elapsedTicks: 0,
   };
 
+  // 展開待ちの間はワープを判定しない。展開待ちの間に撃ち直しても延ばさない（§6.10）
+  const lagTicks = antiGravityHookshotConfig.field.lagTicks;
   if (existing) {
+    if (!existing.pending) {
+      existing.warpHoldTicks = Math.max(existing.warpHoldTicks ?? 0, lagTicks);
+    }
     existing.field = undefined;
     existing.pending = pending;
   } else {
     HookshotSystem.startAfterEffect<AntiGravityFieldEffectData>(
       player,
       ANTI_GRAVITY_FIELD_EFFECT_ID,
-      { pending, renderTicks: 0 },
+      { pending, renderTicks: 0, warpHoldTicks: lagTicks },
     );
   }
 
@@ -259,6 +264,11 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
     Vector3Utils.magnitude(player.getVelocity()) < EPSILON
   ) {
     return false;
+  }
+  // 速い反発の直後に、刺し直したアンカーへすぐワープしないようにする（§6.10）
+  const { warp } = config;
+  if (Vector3Utils.magnitude(player.getVelocity()) >= warp.speed * warp.graceRatio) {
+    data.warpHoldTicks = Math.max(data.warpHoldTicks ?? 0, warp.graceTicks);
   }
   playSoundSafe(player, config.effects.redirectSoundId);
   return true;
@@ -498,13 +508,11 @@ function getWarpRatio(player: Player, body: AntiGravityBody): number {
 }
 
 /**
- * ワープを一時的に判定しないか: 展開待ちの間と、重力場が展開してから graceTicks の間（§6.10）。
+ * ワープを一時的に判定しないか: 撃ってから展開待ちの間と、速い反発の後 graceTicks の間（§6.10）。
  * 撃ち直した直後に、前の向きの速さや反発で保った速さで戻されないようにする。
  */
 function isWarpSuspended(data: AntiGravityFieldEffectData): boolean {
-  if (data.pending) return true;
-  const field = data.field;
-  return !!field && field.elapsedTicks < antiGravityHookshotConfig.warp.graceTicks;
+  return (data.warpHoldTicks ?? 0) > 0;
 }
 
 /**
@@ -635,6 +643,7 @@ export function tickAntiGravityField(
     }
   }
   if (data.field) data.field.elapsedTicks += 1;
+  if (data.warpHoldTicks) data.warpHoldTicks -= 1;
 
   return !!(data.pending || data.field || data.body);
 }
