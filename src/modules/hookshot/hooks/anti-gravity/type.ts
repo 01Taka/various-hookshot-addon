@@ -94,7 +94,7 @@ export interface AntiGravityBrakeConfig {
 }
 
 export interface AntiGravityEffectsConfig {
-  /** 腰の円に使うパーティクルID（専用。寿命 1 tick で毎 tick 描く） */
+  /** 体の円・床の面の円に使うパーティクルID（専用。寿命 1 tick で毎 tick 描く） */
   indicatorParticleId: string;
   /** 円柱の範囲を示す円に使うパーティクルID（描画間隔の間残る寿命） */
   ringParticleId: string;
@@ -142,12 +142,16 @@ export interface AntiGravityEffectsConfig {
   cancelSoundId: string;
   /** 弾かれたとき（今受けている体の重力と同じ向きを狙った）の効果音ID */
   bounceSoundId: string;
-  /** 胸位置から重力方向へ並べる点の数・間隔・開始距離・描画間隔 */
-  /** 腰の円の点の数・半径 (blocks)・足元からの高さ (blocks) */
+  /** 体の円・床の面の円の点の数・半径 (blocks)・描画間隔 */
   indicatorDotCount: number;
   indicatorRadius: number;
-  indicatorHeight: number;
   indicatorIntervalTicks: number;
+  /** 体の円の中心の、足元からの高さ (blocks) */
+  indicatorHeight: number;
+  /** 重力が横向きのとき、体の円の中心を床の側（N の向き）へずらす距離 (blocks) */
+  indicatorSideOffset: number;
+  /** 床の面の円を、面から浮かせる距離 (blocks) */
+  floorIndicatorLift: number;
 }
 
 /** アンカーブロックと、撃った瞬間に確定した重力の向き */
@@ -186,6 +190,8 @@ export interface AntiGravityBody {
   wasBraking: boolean;
   /** 自前の移動で前の tick に使った「前」の向き（向きが決まらない tick に使う） */
   moveForward?: Vector3;
+  /** この tick に測った床の面までの距離 (blocks。面がなければ Infinity)。床の面の円に使う */
+  floorDistance?: number;
 }
 
 /** 余韻エフェクト antiGravity.field の data */

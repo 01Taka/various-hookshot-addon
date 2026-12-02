@@ -385,6 +385,8 @@ function applyBodyForces(
       config.brake.height + Math.max(0, normalSpeed),
     ),
   );
+  // 床の面の円（§10.3）に使う
+  body.floorDistance = distance;
 
   let target: Vector3 | null = null;
   let additive: Vector3 = ZERO;
@@ -695,17 +697,14 @@ function renderAnchorRings(
   }
 }
 
-/**
- * 腰あたり（重心）を囲む、水平な小さな点の円を描きます。
- * 体の重力の効果を受けていることだけを示す（向きは動きで分かるので、円は常に水平）。
- */
-function renderGravityIndicator(player: Player): void {
+/** 重力の向き N に垂直な面に、center を中心とする小さな点の円を描きます */
+function drawIndicatorRing(
+  player: Player,
+  center: Vector3,
+  gravityDir: Vector3,
+): void {
   const { effects } = antiGravityHookshotConfig;
-  const center = Vector3Utils.add(player.location, {
-    x: 0,
-    y: effects.indicatorHeight,
-    z: 0,
-  });
+  const [u, v] = getPerpendicularBasis(gravityDir);
   for (let i = 0; i < effects.indicatorDotCount; i++) {
     const angle = (i / effects.indicatorDotCount) * Math.PI * 2;
     spawnParticleSafe(
@@ -713,18 +712,45 @@ function renderGravityIndicator(player: Player): void {
       effects.indicatorParticleId,
       Vector3Utils.add(
         center,
-        {
-          x: Math.cos(angle) * effects.indicatorRadius,
-          y: 0,
-          z: Math.sin(angle) * effects.indicatorRadius,
-        },
+        Vector3Utils.add(
+          Vector3Utils.scale(u, Math.cos(angle) * effects.indicatorRadius),
+          Vector3Utils.scale(v, Math.sin(angle) * effects.indicatorRadius),
+        ),
       ),
     );
   }
 }
 
 /**
- * 余韻エフェクトの render: アンカーブロックの輪郭・軸の直線・円・胸の点。
+ * 体の円と床の面の円を描きます（§10.3）。
+ * - 体の円: 重力の向きに垂直な面に、足元と腰の間を中心に描く。横向きの重力では、体に隠れないよう床の側へずらす
+ * - 床の面の円: 床の面までの距離が測れていれば、その面の上（少し浮かせる）に描く
+ */
+function renderGravityIndicator(player: Player, body: AntiGravityBody): void {
+  const { effects } = antiGravityHookshotConfig;
+  const n = body.gravityDir;
+  const sideways = Math.abs(n.y) < 0.5;
+  const bodyCenter = Vector3Utils.add(
+    Vector3Utils.add(player.location, { x: 0, y: effects.indicatorHeight, z: 0 }),
+    sideways ? Vector3Utils.scale(n, effects.indicatorSideOffset) : ZERO,
+  );
+  drawIndicatorRing(player, bodyCenter, n);
+
+  const distance = body.floorDistance;
+  if (distance === undefined || !Number.isFinite(distance)) return;
+  const faceCenter = getProbeOrigins(player.location, n, null)[0];
+  drawIndicatorRing(
+    player,
+    Vector3Utils.add(
+      faceCenter,
+      Vector3Utils.scale(n, Math.max(0, distance - effects.floorIndicatorLift)),
+    ),
+    n,
+  );
+}
+
+/**
+ * 余韻エフェクトの render: アンカーブロックの輪郭・軸の直線・円・体の円・床の面の円。
  */
 export function renderAntiGravityField(
   player: Player,
@@ -770,7 +796,7 @@ export function renderAntiGravityField(
   }
 
   if (data.body && ticks % effects.indicatorIntervalTicks === 0) {
-    renderGravityIndicator(player);
+    renderGravityIndicator(player, data.body);
   }
 }
 
