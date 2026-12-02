@@ -600,21 +600,23 @@ function warpToAnchor(
 }
 
 /**
- * ワープの判定と予告。円柱の外と、他のフックショットに接続中は判定も予告もしない。
- * 速い反発の直後（isWarpSuspended）は判定しないが、予告の音は鳴らす（止める期間が切れた後にワープするかが分かるように）。
+ * ワープの判定と予告。円柱の中で、他のフックショットに接続しておらず、速い反発の直後でもなければ、
  * しきい値を超えたらワープして true（この tick は力を与えない）。
+ * 予告の音は速さの目安として、ワープしない場面（円柱の外・接続中・反発の直後）でも速さだけで鳴らす。
  */
 function stepWarp(
   player: Player,
   data: AntiGravityFieldEffectData,
   body: AntiGravityBody,
 ): boolean {
-  if (isConnectedToOtherHook(player) || !isInsideCurrentField(player, data)) {
-    return false;
-  }
   const { warp } = antiGravityHookshotConfig;
   const ratio = getWarpRatio(player, body);
-  if (ratio >= 1 && !isWarpSuspended(data)) {
+  if (
+    ratio >= 1 &&
+    !isWarpSuspended(data) &&
+    !isConnectedToOtherHook(player) &&
+    isInsideCurrentField(player, data)
+  ) {
     warpToAnchor(player, data, body);
     return true;
   }
@@ -682,16 +684,12 @@ export function getAntiGravityStrength(player: Player): number | null {
 export function getAntiGravityWarpStatus(
   player: Player,
 ): { ratio: number; warning: boolean } | null {
-  const data = getEffectData(player);
-  const body = data?.body;
-  if (!data || !body) return null;
+  const body = getEffectData(player)?.body;
+  if (!body) return null;
   const ratio = getWarpRatio(player, body);
   return {
     ratio,
-    // 円柱の外ではワープしないので、予告の色にしない
-    warning:
-      ratio >= antiGravityHookshotConfig.warp.warnRatio &&
-      isInsideCurrentField(player, data),
+    warning: ratio >= antiGravityHookshotConfig.warp.warnRatio,
   };
 }
 
