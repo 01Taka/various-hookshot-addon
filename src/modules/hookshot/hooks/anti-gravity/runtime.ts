@@ -101,9 +101,9 @@ function getEffectData(player: Player): AntiGravityFieldEffectData | null {
 
 /**
  * 撃つ処理（定義の customShot）。
- * - ブロックに当たった: 視線の向きから向きを確定し（展開中の重力場と同じ向きは除く）、
+ * - ブロックに当たった: 視線の向きから向きを確定し（今受けている体の重力と同じ向きは除く）、
  *   今の重力場を解除して新しい展開待ちを置く（体の重力はそのまま）
- * - 展開中の重力場の向きから bounceAngleDeg 以内を狙った: 弾かれる（何も変えない。耐久値も消費しない）
+ * - 今受けている体の重力の向きから bounceAngleDeg 以内を狙った: 弾かれる（何も変えない。耐久値も消費しない）
  * - 空振り: 重力場・展開待ち・体の重力をすべて消す
  * どれでもクールダウン（固定）を始める。接続状態は作らない。
  */
@@ -121,9 +121,10 @@ export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean 
     return true;
   }
 
-  // 展開中の重力場と同じ向きにはしない（§3.3）。同じ向きをほぼまっすぐ狙ったら弾かれる
+  // 今受けている体の重力（円柱から出て弱まっている間も含む）と同じ向きにはしない（§3.3）。
+  // 同じ向きをほぼまっすぐ狙ったら弾かれる
   const existing = getEffectData(player);
-  const excluded = existing?.field?.gravityDir ?? null;
+  const excluded = existing?.body?.gravityDir ?? null;
   const view = player.getViewDirection();
   if (
     excluded &&

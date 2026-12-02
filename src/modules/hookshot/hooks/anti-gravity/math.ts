@@ -53,7 +53,7 @@ function isSameAxis(a: Vector3, b: Vector3): boolean {
 
 /**
  * 6方向のうち、v との内積が最も大きい向きを返します（成分が最も大きい軸の向き）。
- * excluded があれば、その向きを候補から除く（展開中の重力場と同じ向きにしない）。
+ * excluded があれば、その向きを候補から除く（今受けている体の重力と同じ向きにしない）。
  */
 export function toDominantAxisExcluding(
   v: Vector3,

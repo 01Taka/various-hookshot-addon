@@ -24,7 +24,7 @@ export interface AntiGravityFieldConfig {
   cylinderLength: number;
   /** 展開からこの時間以内に初めて円柱に入ったら反発する (ticks) */
   redirectWindowTicks: number;
-  /** 展開中の重力場の向きからこの角度以内を狙って撃つと、弾かれる (度) */
+  /** 今受けている体の重力の向きからこの角度以内を狙って撃つと、弾かれる (度) */
   bounceAngleDeg: number;
 }
 
@@ -140,7 +140,7 @@ export interface AntiGravityEffectsConfig {
   brakeSoundPitch: number;
   /** 空振りで消したときの効果音ID */
   cancelSoundId: string;
-  /** 弾かれたとき（展開中の重力場と同じ向きを狙った）の効果音ID */
+  /** 弾かれたとき（今受けている体の重力と同じ向きを狙った）の効果音ID */
   bounceSoundId: string;
   /** 胸位置から重力方向へ並べる点の数・間隔・開始距離・描画間隔 */
   /** 腰の円の点の数・半径 (blocks)・足元からの高さ (blocks) */
