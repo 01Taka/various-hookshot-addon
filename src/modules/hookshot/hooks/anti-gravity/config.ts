@@ -39,8 +39,9 @@ export const antiGravityHookshotConfig: Omit<
     dragAcrossGravity: 0.91,
   },
   hover: {
-    height: 2,
-    heightMax: 4,
+    height: 3,
+    // 基準の高さから Jump で +2 まで上げられる
+    heightMax: 5,
     heightStep: 0.1,
     spring: 0.05,
     damping: 0.3,
@@ -55,12 +56,11 @@ export const antiGravityHookshotConfig: Omit<
   },
   movement: {
     disableVanillaMovement: true,
-    // 最高速度がバニラの歩き（約 0.216 blocks/tick）になる値。
+    // 最高速度が常にバニラのダッシュ（約 0.28 blocks/tick）になる値。
     // 速度の更新は (v + a)·摩擦 なので、最高速度は a·f / (1 − f)
-    groundAccel: 0.18,
+    groundAccel: 0.233,
     groundFriction: 0.546,
-    airAccel: 0.0214,
-    sprintMultiplier: 1.3,
+    airAccel: 0.0277,
     groundTolerance: 0.5,
     // ゲーム内で確かめる（左右が逆なら false にする）
     inputXIsLeft: true,

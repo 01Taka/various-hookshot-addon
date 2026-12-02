@@ -78,8 +78,6 @@ export interface AntiGravityMovementConfig {
   groundFriction: number;
   /** 空中の扱いのときの加速度 (blocks/tick²) */
   airAccel: number;
-  /** ダッシュ中の加速度の倍率 */
-  sprintMultiplier: number;
   /** 床の面までの距離が「浮く高さ + これ」以下なら、床の面に立っている扱いにする (blocks) */
   groundTolerance: number;
   /** getMovementVector().x が左で +1 か */

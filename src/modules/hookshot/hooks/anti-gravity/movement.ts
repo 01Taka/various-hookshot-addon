@@ -98,8 +98,8 @@ export interface CustomMovementResult {
 /**
  * バニラの移動を、重力の向き N を下とした軸で計算します。
  * - 床の面までの距離が「浮く高さ + groundTolerance」以下なら、床の面に立っている扱い
- *   （摩擦 0.546 で止まりやすい）。それより遠ければ空中の扱い（空気抵抗はそのまま）。最高速度はどちらもバニラの歩き
- * - ダッシュ中は加速度を 1.3 倍
+ *   （摩擦 0.546 で止まりやすい）。それより遠ければ空中の扱い（空気抵抗はそのまま）。最高速度はどちらもバニラのダッシュ
+ * - ダッシュの区別はしない（常にダッシュと同じ速さ）
  * - 入力がない tick も、床の面に立っている扱いなら摩擦で止まる
  */
 export function calculateCustomMovement(
@@ -132,8 +132,8 @@ export function calculateCustomMovement(
   } catch {}
   if (input.x === 0 && input.y === 0) return { accel: { x: 0, y: 0, z: 0 }, drag };
 
-  const sprint = player.isSprinting ? movement.sprintMultiplier : 1;
-  const accel = (standing ? movement.groundAccel : movement.airAccel) * sprint;
+  // ダッシュの区別はせず、常にダッシュと同じ速さ
+  const accel = standing ? movement.groundAccel : movement.airAccel;
   const direction = getMoveDirection(
     input,
     forward,
