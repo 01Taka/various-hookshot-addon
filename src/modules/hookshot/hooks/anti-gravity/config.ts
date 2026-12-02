@@ -47,7 +47,8 @@ export const antiGravityHookshotConfig: Omit<
     lookAheadDistance: 0.5,
   },
   mining: {
-    hasteAmplifier: 19,
+    // ゲーム内で調整した値（レベル 4）
+    hasteAmplifier: 3,
     hasteDurationTicks: 3,
   },
   brake: {
