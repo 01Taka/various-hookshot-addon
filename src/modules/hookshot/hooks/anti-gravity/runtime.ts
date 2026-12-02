@@ -152,17 +152,15 @@ export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean 
     elapsedTicks: 0,
   };
 
-  // 撃つたびに、展開待ちの間はワープを判定しない（クールダウンがラグより長いので、展開待ち中には撃ち直せない。§6.10）
-  const lagTicks = antiGravityHookshotConfig.field.lagTicks;
+  // 今の重力場をすぐ解除する。新しい円柱に入るまでは円柱の外なので、ワープしない（§6.10）
   if (existing) {
-    existing.warpHoldTicks = Math.max(existing.warpHoldTicks ?? 0, lagTicks);
     existing.field = undefined;
     existing.pending = pending;
   } else {
     HookshotSystem.startAfterEffect<AntiGravityFieldEffectData>(
       player,
       ANTI_GRAVITY_FIELD_EFFECT_ID,
-      { pending, renderTicks: 0, warpHoldTicks: lagTicks },
+      { pending, renderTicks: 0 },
     );
   }
 
@@ -514,11 +512,22 @@ function getWarpRatio(player: Player, body: AntiGravityBody): number {
 }
 
 /**
- * ワープを一時的に判定しないか: 撃ってから展開待ちの間と、速い反発の後 graceTicks の間（§6.10）。
- * 撃ち直した直後に、前の向きの速さや反発で保った速さで戻されないようにする。
+ * ワープを一時的に判定しないか: 速い反発の後 graceTicks の間（§6.10）。
+ * 反発で保った速さで、刺し直したアンカーへすぐ戻されないようにする。
  */
 function isWarpSuspended(data: AntiGravityFieldEffectData): boolean {
   return (data.warpHoldTicks ?? 0) > 0;
+}
+
+/**
+ * 今の重力場の円柱の中にいるか。ワープと予告は円柱の中だけ（§6.10）。
+ * 撃ってから新しい円柱に入るまで（展開待ち・円柱が広がって届くまで）は外。
+ */
+function isInsideCurrentField(
+  player: Player,
+  data: AntiGravityFieldEffectData,
+): boolean {
+  return !!data.field && isPlayerInsideField(player, data.field);
 }
 
 /**
@@ -591,8 +600,8 @@ function warpToAnchor(
 }
 
 /**
- * ワープの判定と予告。他のフックショットに接続中は判定も予告もしない。
- * 撃ち直した直後（isWarpSuspended）は判定しないが、予告の音は鳴らす（止める期間が切れた後にワープするかが分かるように）。
+ * ワープの判定と予告。円柱の外と、他のフックショットに接続中は判定も予告もしない。
+ * 速い反発の直後（isWarpSuspended）は判定しないが、予告の音は鳴らす（止める期間が切れた後にワープするかが分かるように）。
  * しきい値を超えたらワープして true（この tick は力を与えない）。
  */
 function stepWarp(
@@ -600,7 +609,9 @@ function stepWarp(
   data: AntiGravityFieldEffectData,
   body: AntiGravityBody,
 ): boolean {
-  if (isConnectedToOtherHook(player)) return false;
+  if (isConnectedToOtherHook(player) || !isInsideCurrentField(player, data)) {
+    return false;
+  }
   const { warp } = antiGravityHookshotConfig;
   const ratio = getWarpRatio(player, body);
   if (ratio >= 1 && !isWarpSuspended(data)) {
@@ -671,12 +682,16 @@ export function getAntiGravityStrength(player: Player): number | null {
 export function getAntiGravityWarpStatus(
   player: Player,
 ): { ratio: number; warning: boolean } | null {
-  const body = getEffectData(player)?.body;
-  if (!body) return null;
+  const data = getEffectData(player);
+  const body = data?.body;
+  if (!data || !body) return null;
   const ratio = getWarpRatio(player, body);
   return {
     ratio,
-    warning: ratio >= antiGravityHookshotConfig.warp.warnRatio,
+    // 円柱の外ではワープしないので、予告の色にしない
+    warning:
+      ratio >= antiGravityHookshotConfig.warp.warnRatio &&
+      isInsideCurrentField(player, data),
   };
 }
 

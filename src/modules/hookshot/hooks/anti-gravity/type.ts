@@ -221,7 +221,7 @@ export interface AntiGravityFieldEffectData {
   pending?: AntiGravityPending;
   field?: AntiGravityActiveField;
   body?: AntiGravityBody;
-  /** ワープを判定しない残りの tick 数（撃った瞬間・速い反発で設定。§6.10） */
+  /** ワープを判定しない残りの tick 数（速い反発で設定。§6.10） */
   warpHoldTicks?: number;
   /** 描画の経過 tick */
   renderTicks: number;
