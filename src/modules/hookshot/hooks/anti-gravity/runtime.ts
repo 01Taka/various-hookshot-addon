@@ -585,7 +585,8 @@ function warpToAnchor(
 }
 
 /**
- * ワープの判定と予告。他のフックショットに接続中と、撃ち直した直後（isWarpSuspended）は判定しない。
+ * ワープの判定と予告。他のフックショットに接続中は判定も予告もしない。
+ * 撃ち直した直後（isWarpSuspended）は判定しないが、予告の音は鳴らす（止める期間が切れた後にワープするかが分かるように）。
  * しきい値を超えたらワープして true（この tick は力を与えない）。
  */
 function stepWarp(
@@ -593,10 +594,10 @@ function stepWarp(
   data: AntiGravityFieldEffectData,
   body: AntiGravityBody,
 ): boolean {
-  if (isConnectedToOtherHook(player) || isWarpSuspended(data)) return false;
+  if (isConnectedToOtherHook(player)) return false;
   const { warp } = antiGravityHookshotConfig;
   const ratio = getWarpRatio(player, body);
-  if (ratio >= 1) {
+  if (ratio >= 1 && !isWarpSuspended(data)) {
     warpToAnchor(player, data, body);
     return true;
   }
@@ -604,7 +605,7 @@ function stepWarp(
     ratio >= warp.warnRatio &&
     system.currentTick % warp.warnSoundIntervalTicks === 0
   ) {
-    const progress = (ratio - warp.warnRatio) / (1 - warp.warnRatio);
+    const progress = Math.min(1, (ratio - warp.warnRatio) / (1 - warp.warnRatio));
     playSoundSafe(
       player,
       warp.warnSoundId,
@@ -664,15 +665,12 @@ export function getAntiGravityStrength(player: Player): number | null {
 export function getAntiGravityWarpStatus(
   player: Player,
 ): { ratio: number; warning: boolean } | null {
-  const data = getEffectData(player);
-  const body = data?.body;
-  if (!data || !body) return null;
+  const body = getEffectData(player)?.body;
+  if (!body) return null;
   const ratio = getWarpRatio(player, body);
   return {
     ratio,
-    warning:
-      !isWarpSuspended(data) &&
-      ratio >= antiGravityHookshotConfig.warp.warnRatio,
+    warning: ratio >= antiGravityHookshotConfig.warp.warnRatio,
   };
 }
 
