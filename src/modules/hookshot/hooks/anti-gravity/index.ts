@@ -1,12 +1,5 @@
 import { antiGravityHookshotConfig } from "./config";
-import {
-  advanceAntiGravityRedirect,
-  calculateAntiGravityImpulse,
-  formatAntiGravityHudText,
-  renderAntiGravity,
-  shootAntiGravityAnchor,
-  stepAntiGravityState,
-} from "./runtime";
+import { registerAntiGravityFieldEffect, shootAntiGravity } from "./runtime";
 import { AntiGravityHookshotDefinition } from "./type";
 
 export * from "./type";
@@ -14,33 +7,23 @@ export * from "./config";
 export * from "./math";
 
 /**
- * 反重力フックショット（v4 反発重力場・ラグ切り替え方式）の定義。
- * - 右クリック: アンカーを撃つ。刺した瞬間に、刺したブロックから見て自分がいる側へ押し出す
- *   重力の向きが確定し、ラグの後に切り替わる。接続中の右クリックは次のアンカーを撃つ。
- * - 重力の強さはアンカーから離れると弱まり、バニラ重力が混ざる。
- * - 重力場はエンジンのアクティブ状態として保持し、他のフックショットと同じ流れで
- *   毎Tick更新（onTick）・インパルス適用（calculateImpulse）・描画（render）・解除する。
- *   持ち替え・ディメンション移動・他のフックショットの使用で解除される。
- * - 耐久値はアンカーを撃つたびに消費し、解除時には消費しない。
+ * 反重力フックショット（v6 撃った面へ引く重力場）の定義。
+ * - ブロックを撃つと、ラグの後にそこへ重力場（時間で広がる円柱）が展開する。重力はブロックの方へ引く6方向
+ * - 円柱の中では重力場の重力と、床の面から浮く力・接近ブレーキが効く。展開後に初めて入った瞬間は反発する
+ * - 重力場の一生（展開待ち → 重力場 → 残った重力）は共通システムの余韻エフェクト antiGravity.field として持つ。
+ *   接続状態は作らないので、持ち替えや他のフックショットの使用では消えない
+ * - 空振りで、重力場・展開待ち・残った重力をすべて消す
+ * - 耐久値はブロックに着弾したときに1消費する
  */
 export const antiGravityHookshotDefinition: AntiGravityHookshotDefinition = {
   ...antiGravityHookshotConfig,
   consumeDurabilityOnDetach: false,
-  customShot: (player, ctx) => shootAntiGravityAnchor(player, null, ctx),
-  onToggleWhileActive: (player, state, ctx) => {
-    shootAntiGravityAnchor(player, state, ctx);
-    return true;
-  },
-  onTick: (player, state, _info, ctx) => {
-    if (!stepAntiGravityState(player, state)) {
-      ctx.unhook(player);
-      return false;
-    }
-    ctx.setActiveState(player, state);
-  },
-  calculateImpulse: (player, state) => calculateAntiGravityImpulse(player, state),
-  onImpulseApplied: (_player, state) => advanceAntiGravityRedirect(state),
-  render: (player, state) => renderAntiGravity(player, state),
-  formatHudText: (_player, _state, distance) =>
-    formatAntiGravityHudText(distance),
+  customShot: (player, ctx) => shootAntiGravity(player, ctx),
+  // 接続状態を作らないので呼ばれない
+  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
 };
+
+/** 反重力フックショットの余韻エフェクトを登録します（initHookshotSystem から呼ぶ） */
+export function initAntiGravityHookshot(): void {
+  registerAntiGravityFieldEffect();
+}

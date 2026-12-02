@@ -195,6 +195,28 @@ export const MAGNET_NODE_OUTLINE_STYLE: BlockOutlineStyle = {
 };
 
 /**
+ * 反重力フックショットの展開待ち（ラグ中）のアンカーブロック枠線（チャージの色）
+ */
+export const ANTI_GRAVITY_CHARGE_OUTLINE_STYLE: BlockOutlineStyle = {
+  particleId: "various_hookshot_addon:block_outline",
+  stepDistance: 0.35,
+  padding: 0.04,
+  particleSize: 0.09,
+  color: { r: 0.95, g: 0.85, b: 1.0, a: 0.7 },
+};
+
+/**
+ * 反重力フックショットの重力場（展開中）のアンカーブロック枠線（重力場の色）
+ */
+export const ANTI_GRAVITY_FIELD_OUTLINE_STYLE: BlockOutlineStyle = {
+  particleId: "various_hookshot_addon:block_outline",
+  stepDistance: 0.35,
+  padding: 0.04,
+  particleSize: 0.09,
+  color: { r: 0.7, g: 0.3, b: 1.0, a: 0.95 },
+};
+
+/**
  * マグネットフックの吸引中ブロック囲み枠線（青系・ガイドと同色）
  */
 export const MAGNET_ATTRACT_OUTLINE_STYLE: BlockOutlineStyle = {
