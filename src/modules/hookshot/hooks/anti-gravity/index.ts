@@ -1,4 +1,5 @@
 import { antiGravityHookshotConfig } from "./config";
+import { initAntiGravityMovementDebug } from "./movement-debug";
 import { registerAntiGravityFieldEffect, shootAntiGravity } from "./runtime";
 
 export { getAntiGravityStrength } from "./runtime";
@@ -30,4 +31,6 @@ export const antiGravityHookshotDefinition: AntiGravityHookshotDefinition = {
 /** 反重力フックショットの余韻エフェクトを登録します（initHookshotSystem から呼ぶ） */
 export function initAntiGravityHookshot(): void {
   registerAntiGravityFieldEffect();
+  // 一時的なデバッグ: 自前の移動（案A）が使えるかを確かめるコマンド
+  initAntiGravityMovementDebug();
 }
