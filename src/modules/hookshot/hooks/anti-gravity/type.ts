@@ -65,15 +65,20 @@ export interface AntiGravityBrakeConfig {
 }
 
 export interface AntiGravityEffectsConfig {
-  /** 軸の直線・胸の点に使うパーティクルID（短寿命） */
-  particleId: string;
+  /** 腰の円に使うパーティクルID（専用。寿命 1 tick で毎 tick 描く） */
+  indicatorParticleId: string;
   /** 円柱の範囲を示す円に使うパーティクルID（描画間隔の間残る寿命） */
   ringParticleId: string;
-  /** 軸の直線と円を描く長さ (blocks) */
-  displayLength: number;
+  /** 軸の直線に使うパーティクルID（描画間隔の間残る寿命） */
+  lineParticleId: string;
+  /** 軸の直線を描く長さ (blocks)。円柱の長さに合わせる */
+  lineLength: number;
+  /** 円を描く範囲の長さ (blocks) */
+  ringLength: number;
   lineSpacing: number;
   lineIntervalTicks: number;
   ringSpacing: number;
+  /** 1つの円の粒子数 */
   ringPointCount: number;
   ringIntervalTicks: number;
   /** ラグ中のチャージ音（ピッチを上げながら鳴らす） */
@@ -91,9 +96,10 @@ export interface AntiGravityEffectsConfig {
   /** 空振りで消したときの効果音ID */
   cancelSoundId: string;
   /** 胸位置から重力方向へ並べる点の数・間隔・開始距離・描画間隔 */
+  /** 腰の円の点の数・半径 (blocks)・足元からの高さ (blocks) */
   indicatorDotCount: number;
-  indicatorDotSpacing: number;
-  indicatorStartOffset: number;
+  indicatorRadius: number;
+  indicatorHeight: number;
   indicatorIntervalTicks: number;
 }
 

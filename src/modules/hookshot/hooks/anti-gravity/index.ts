@@ -1,5 +1,7 @@
 import { antiGravityHookshotConfig } from "./config";
 import { registerAntiGravityFieldEffect, shootAntiGravity } from "./runtime";
+
+export { getAntiGravityStrength } from "./runtime";
 import { AntiGravityHookshotDefinition } from "./type";
 
 export * from "./type";

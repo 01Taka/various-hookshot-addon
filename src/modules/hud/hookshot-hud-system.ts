@@ -2,6 +2,7 @@ import { Vector3Utils } from "@minecraft/math";
 import { Player, system, world } from "@minecraft/server";
 import { getMainhandItem, PlayerStateManager } from "../../lib/addon-utils";
 import {
+  getAntiGravityStrength,
   HookshotDefinition,
   HookshotState,
   HookshotSystem,
@@ -21,6 +22,7 @@ const PREVIEW_INVALID_PREFIX = "§c[着弾不可]§r ";
 /**
  * フックショットのアクションバーHUD表示を独立して管理するシステム。
  * フックショット本体（HookshotSystem）の公開状態を読み取って表示のみを担当します。
+ * 持ち物やフックの状態に関係なく続く効果（反重力の体の重力など）は、状態表示として末尾に付けます。
  */
 export class HookshotHudSystem {
   private static isInitialized = false;
@@ -39,7 +41,7 @@ export class HookshotHudSystem {
   private static updatePlayerHud(player: Player): void {
     const state = HookshotSystem.getActiveState(player);
     if (!state) {
-      // 格納アニメーション中は表示しない
+      // 格納アニメーション中は距離を表示しない
       if (HookshotSystem.isRetracting(player)) {
         this.clearDistanceUiIfActive(player);
         return;
@@ -67,6 +69,26 @@ export class HookshotHudSystem {
     this.updateDistanceUi(player, state, def);
   }
 
+  /** 持ち物やフックの状態に関係なく続く効果の表示（なければ null） */
+  private static getStatusText(player: Player): string | null {
+    const strength = getAntiGravityStrength(player);
+    if (strength === null) return null;
+    return `§d重力 ${Math.round(strength * 100)}%§r`;
+  }
+
+  /** アクションバーに表示します（状態表示があれば末尾に付ける） */
+  private static showActionBar(player: Player, text: string): void {
+    const status = this.getStatusText(player);
+    try {
+      player.onScreenDisplay.setActionBar(
+        status ? `${text} | ${status}` : text,
+      );
+      PlayerStateManager.set(player.id, UI_ACTIVE_KEY, true);
+    } catch {
+      // プレイヤー切断時などのエラー抑止
+    }
+  }
+
   private static updatePendingRaycastUi(
     player: Player,
     pending: PendingRaycastState,
@@ -77,14 +99,10 @@ export class HookshotHudSystem {
       return;
     }
 
-    try {
-      player.onScreenDisplay.setActionBar(
-        `[探索中] ${def.maxDistance.toFixed(1)}m (${pending.remainingTicks}t)`,
-      );
-      PlayerStateManager.set(player.id, UI_ACTIVE_KEY, true);
-    } catch {
-      // プレイヤー切断時などのエラー抑止
-    }
+    this.showActionBar(
+      player,
+      `[探索中] ${def.maxDistance.toFixed(1)}m (${pending.remainingTicks}t)`,
+    );
   }
 
   private static updatePreviewDistanceUi(player: Player): void {
@@ -117,15 +135,10 @@ export class HookshotHudSystem {
 
     const distance = Vector3Utils.distance(player.location, preview.anchor);
     const prefix = preview.valid ? "" : PREVIEW_INVALID_PREFIX;
-
-    try {
-      player.onScreenDisplay.setActionBar(
-        `${prefix}${distance.toFixed(1)}m / ${maxDistance.toFixed(1)}m`,
-      );
-      PlayerStateManager.set(player.id, UI_ACTIVE_KEY, true);
-    } catch {
-      // プレイヤー切断時などのエラー抑止
-    }
+    this.showActionBar(
+      player,
+      `${prefix}${distance.toFixed(1)}m / ${maxDistance.toFixed(1)}m`,
+    );
   }
 
   private static updateDistanceUi(
@@ -133,32 +146,35 @@ export class HookshotHudSystem {
     state: HookshotState,
     def: HookshotDefinition,
   ): void {
-    try {
-      if (!HookshotSystem.isStateAnchored(state)) {
-        const maxLength = def.maxDistance;
-        player.onScreenDisplay.setActionBar(
-          `[構え] ${state.currentLength.toFixed(1)}m / ${maxLength.toFixed(1)}m`,
-        );
-      } else {
-        const distance = Vector3Utils.distance(player.location, state.anchor);
-        const speed = Vector3Utils.magnitude(player.getVelocity());
-        const baseText = formatHookshotDistanceText(
-          player,
-          def,
-          state,
-          distance,
-        );
-        player.onScreenDisplay.setActionBar(
-          `${baseText} | ${speed.toFixed(2)} b/t (${(speed * TICKS_PER_SECOND).toFixed(1)} m/s)`,
-        );
-      }
-      PlayerStateManager.set(player.id, UI_ACTIVE_KEY, true);
-    } catch {
-      // プレイヤー切断時などのエラー抑止
+    if (!HookshotSystem.isStateAnchored(state)) {
+      this.showActionBar(
+        player,
+        `[構え] ${state.currentLength.toFixed(1)}m / ${def.maxDistance.toFixed(1)}m`,
+      );
+      return;
     }
+    const distance = Vector3Utils.distance(player.location, state.anchor);
+    const speed = Vector3Utils.magnitude(player.getVelocity());
+    const baseText = formatHookshotDistanceText(player, def, state, distance);
+    this.showActionBar(
+      player,
+      `${baseText} | ${speed.toFixed(2)} b/t (${(speed * TICKS_PER_SECOND).toFixed(1)} m/s)`,
+    );
   }
 
+  /**
+   * 距離の表示を消します。状態表示があれば、それだけを表示します。
+   */
   private static clearDistanceUiIfActive(player: Player): void {
+    const status = this.getStatusText(player);
+    if (status) {
+      try {
+        player.onScreenDisplay.setActionBar(status);
+        PlayerStateManager.set(player.id, UI_ACTIVE_KEY, true);
+      } catch {}
+      return;
+    }
+
     const isActive = PlayerStateManager.get<boolean>(
       player.id,
       UI_ACTIVE_KEY,

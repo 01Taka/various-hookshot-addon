@@ -426,6 +426,15 @@ export function tickAntiGravityField(
   return !!(data.pending || data.field || data.body);
 }
 
+/**
+ * 体の重力の今の強さ（0〜1）を返します。体の重力がなければ null（HUD 表示用）。
+ */
+export function getAntiGravityStrength(player: Player): number | null {
+  const body = getEffectData(player)?.body;
+  if (!body) return null;
+  return getBodyStrength(body.elapsedTicks, antiGravityHookshotConfig.body);
+}
+
 // ---------------------------------------------------------------------------
 // 落下ダメージ
 // ---------------------------------------------------------------------------
@@ -465,11 +474,11 @@ function renderAxisLine(
 ): void {
   const { effects } = antiGravityHookshotConfig;
   const axis = Vector3Utils.scale(placement.gravityDir, -1);
-  const count = Math.floor(effects.displayLength / effects.lineSpacing);
+  const count = Math.floor(effects.lineLength / effects.lineSpacing);
   for (let i = 0; i <= count; i++) {
     spawnParticleSafe(
       player,
-      effects.particleId,
+      effects.lineParticleId,
       Vector3Utils.add(
         placement.center,
         Vector3Utils.scale(axis, i * effects.lineSpacing),
@@ -488,17 +497,18 @@ function renderRings(
   const { effects } = antiGravityHookshotConfig;
   const axis = Vector3Utils.scale(placement.gravityDir, -1);
   const [u, v] = getPerpendicularBasis(axis);
+  const pointCount = effects.ringPointCount;
   for (
     let along = effects.ringSpacing;
-    along <= effects.displayLength + 0.001;
+    along <= effects.ringLength + 0.001;
     along += effects.ringSpacing
   ) {
     const ringCenter = Vector3Utils.add(
       placement.center,
       Vector3Utils.scale(axis, along),
     );
-    for (let i = 0; i < effects.ringPointCount; i++) {
-      const angle = (i / effects.ringPointCount) * Math.PI * 2;
+    for (let i = 0; i < pointCount; i++) {
+      const angle = (i / pointCount) * Math.PI * 2;
       spawnParticleSafe(
         player,
         effects.ringParticleId,
@@ -514,29 +524,29 @@ function renderRings(
   }
 }
 
-/** 胸位置から、体の重力の今の向きへ点を並べます（点の数は一定） */
-function renderGravityIndicator(player: Player, body: AntiGravityBody): void {
-  const config = antiGravityHookshotConfig;
-  const { effects } = config;
-  const gravity = getBodyPhysics(
-    body.gravityDir,
-    getBodyStrength(body.elapsedTicks, config.body),
-    config.body,
-  ).gravity;
-  const magnitude = Vector3Utils.magnitude(gravity);
-  if (magnitude < EPSILON) return;
-  const dir = Vector3Utils.scale(gravity, 1 / magnitude);
-  const chest = getChestLocation(player);
+/**
+ * 腰あたり（重心）を囲む、水平な小さな点の円を描きます。
+ * 体の重力の効果を受けていることだけを示す（向きは動きで分かるので、円は常に水平）。
+ */
+function renderGravityIndicator(player: Player): void {
+  const { effects } = antiGravityHookshotConfig;
+  const center = Vector3Utils.add(player.location, {
+    x: 0,
+    y: effects.indicatorHeight,
+    z: 0,
+  });
   for (let i = 0; i < effects.indicatorDotCount; i++) {
+    const angle = (i / effects.indicatorDotCount) * Math.PI * 2;
     spawnParticleSafe(
       player,
-      effects.particleId,
+      effects.indicatorParticleId,
       Vector3Utils.add(
-        chest,
-        Vector3Utils.scale(
-          dir,
-          effects.indicatorStartOffset + effects.indicatorDotSpacing * i,
-        ),
+        center,
+        {
+          x: Math.cos(angle) * effects.indicatorRadius,
+          y: 0,
+          z: Math.sin(angle) * effects.indicatorRadius,
+        },
       ),
     );
   }
@@ -589,7 +599,7 @@ export function renderAntiGravityField(
   }
 
   if (data.body && ticks % effects.indicatorIntervalTicks === 0) {
-    renderGravityIndicator(player, data.body);
+    renderGravityIndicator(player);
   }
 }
 
