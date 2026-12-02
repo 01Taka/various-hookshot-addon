@@ -82,6 +82,8 @@ export const antiGravityHookshotConfig: Omit<
     lineSpacing: 2,
     lineIntervalTicks: 5,
     ringSpacing: 25,
+    // 軸に沿った円は 1m/tick でアンカーの方へ流れ、届いたら 200m の端へ戻る
+    ringFlowSpeed: 1,
     ringPointCount: 30,
     ringIntervalTicks: 2,
     // アンカーには、10m・20m・30m・40m を超えるごとに円を残し、今の円と合わせて最後は5重円

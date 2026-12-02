@@ -107,6 +107,8 @@ export interface AntiGravityEffectsConfig {
   lineSpacing: number;
   lineIntervalTicks: number;
   ringSpacing: number;
+  /** 軸に沿った円が重力の向き（アンカーの方）へ流れる速さ (blocks/tick) */
+  ringFlowSpeed: number;
   /** 1つの円の粒子数 */
   ringPointCount: number;
   ringIntervalTicks: number;

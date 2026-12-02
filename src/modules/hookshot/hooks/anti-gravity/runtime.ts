@@ -612,21 +612,23 @@ function drawRing(
   }
 }
 
-/** アンカーから軸に沿って一定間隔で、円柱の範囲を示す今の半径の円を描きます */
+/**
+ * 円柱の範囲を示す今の半径の円を描きます。
+ * - アンカーの円（撃った面の少し外）は動かない
+ * - 軸に沿った円は、一定間隔のまま重力の向き（アンカーの方）へ流れ、アンカーに届いたら反対の端（ringLength）へ戻る
+ *   （等間隔なので、アンカーで1つ消えるのと同時に端に1つ現れ、途切れずに流れ続ける）
+ */
 function renderRings(
   player: Player,
   placement: AntiGravityFieldPlacement,
   radius: number,
+  elapsedTicks: number,
 ): void {
   if (radius <= 0) return;
   const { effects } = antiGravityHookshotConfig;
   const axis = Vector3Utils.scale(placement.gravityDir, -1);
   const basis = getPerpendicularBasis(axis);
-  for (
-    let along = 0;
-    along <= effects.ringLength + 0.001;
-    along += effects.ringSpacing
-  ) {
+  const drawAt = (along: number) =>
     drawRing(
       player,
       effects.ringParticleId,
@@ -637,6 +639,16 @@ function renderRings(
       basis,
       radius,
     );
+
+  drawAt(0);
+  const length = effects.ringLength;
+  const count = Math.max(1, Math.round(length / effects.ringSpacing));
+  const spacing = length / count;
+  const flow = elapsedTicks * effects.ringFlowSpeed;
+  for (let k = 1; k <= count; k++) {
+    // 端（length）からアンカー（0）へ流れ、0 を過ぎたら length に戻る（(0, length] の範囲）
+    const along = length - ((((length - k * spacing + flow) % length) + length) % length);
+    drawAt(along);
   }
 }
 
@@ -736,7 +748,7 @@ export function renderAntiGravityField(
       }
       const radius = getCylinderRadius(field.elapsedTicks, config.field);
       if (ticks % effects.ringIntervalTicks === 0) {
-        renderRings(player, field, radius);
+        renderRings(player, field, radius, field.elapsedTicks);
       }
       if (ticks % effects.anchorRingIntervalTicks === 0) {
         renderAnchorRings(player, field, radius);
