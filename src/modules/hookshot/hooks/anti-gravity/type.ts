@@ -70,16 +70,14 @@ export interface AntiGravityMiningConfig {
  * 自前の移動（体の重力で浮いている間、バニラの移動を軸だけ変えて置き換える）
  */
 export interface AntiGravityMovementConfig {
-  /** 浮いている間、バニラの移動（WASD）を止めて自前の移動に置き換えるか */
+  /** 体の重力がある間、バニラの移動（WASD）を止めて自前の移動に置き換えるか */
   disableVanillaMovement: boolean;
-  /** 床の面に立っている扱いのときの加速度 (blocks/tick²) */
-  groundAccel: number;
-  /** 床の面に立っている扱いのときの、床の面に沿った摩擦（バニラの地面 0.6 × 0.91） */
-  groundFriction: number;
-  /** 空中の扱いのときの加速度 (blocks/tick²) */
-  airAccel: number;
-  /** 床の面までの距離が「浮く高さ + これ」以下なら、床の面に立っている扱いにする (blocks) */
-  groundTolerance: number;
+  /** 自前の移動の加速度 (blocks/tick²)。バニラの空中のダッシュ */
+  accel: number;
+  /**
+   * バニラの地面の摩擦（0.6 × 0.91）。接地中は、これを打ち消して空中の空気抵抗にする
+   */
+  vanillaGroundFriction: number;
   /** getMovementVector().x が左で +1 か */
   inputXIsLeft: boolean;
 }

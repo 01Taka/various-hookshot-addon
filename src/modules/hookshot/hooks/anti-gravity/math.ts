@@ -346,16 +346,3 @@ export function getMoveDirection(
     Vector3Utils.scale(right, rightAmount),
   );
 }
-
-/** 重力の軸以外の2軸の空気抵抗を across に置き換えます（床の面に立っている扱いの摩擦） */
-export function withAcrossDrag(
-  drag: Vector3,
-  gravityDir: Vector3,
-  across: number,
-): Vector3 {
-  return {
-    x: Math.abs(gravityDir.x) > 0.5 ? drag.x : across,
-    y: Math.abs(gravityDir.y) > 0.5 ? drag.y : across,
-    z: Math.abs(gravityDir.z) > 0.5 ? drag.z : across,
-  };
-}

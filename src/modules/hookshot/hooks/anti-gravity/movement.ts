@@ -13,14 +13,13 @@ import {
   getMoveDirection,
   getMoveForward,
   getMoveRight,
-  withAcrossDrag,
 } from "./math";
 import { AntiGravityBody } from "./type";
 
 /**
  * 自前の移動（v6 §6.9）。
- * 体の重力で浮いている間、バニラの移動（WASD）の入力の許可を切り、
- * バニラと同じ移動を、重力の向き N を下とした軸に置き換えて与える。
+ * 体の重力がある間、バニラの移動（WASD）の入力の許可を切り、
+ * バニラの空中の移動を、重力の向き N を下とした軸に置き換えて与える。
  */
 
 /** 許可を切っている間に付ける印（ログアウト・死亡で切ったまま残っても、次に入ったときに戻す） */
@@ -89,25 +88,15 @@ export function subscribeMovementLockCleanup(): void {
   });
 }
 
-/** 自前の移動がこの tick に与える加速度と、床の面に沿った空気抵抗（摩擦） */
-export interface CustomMovementResult {
-  accel: Vector3;
-  drag: Vector3;
-}
-
 /**
- * バニラの移動を、重力の向き N を下とした軸で計算します。
- * - 床の面までの距離が「浮く高さ + groundTolerance」以下なら、床の面に立っている扱い
- *   （摩擦 0.546 で止まりやすい）。それより遠ければ空中の扱い（空気抵抗はそのまま）。最高速度はどちらもバニラのダッシュ
- * - ダッシュの区別はしない（常にダッシュと同じ速さ）
- * - 入力がない tick も、床の面に立っている扱いなら摩擦で止まる
+ * バニラの空中の移動を、重力の向き N を下とした軸で計算し、この tick の加速度を返します。
+ * - どこにいても（浮いている・接地・他のフックショットに接続）、バニラの空中のダッシュと同じ加速度
+ * - ダッシュの区別はしない
  */
 export function calculateCustomMovement(
   player: Player,
   body: AntiGravityBody,
-  distance: number,
-  baseDrag: Vector3,
-): CustomMovementResult {
+): Vector3 {
   const { movement } = antiGravityHookshotConfig;
   const n = body.gravityDir;
 
@@ -121,24 +110,17 @@ export function calculateCustomMovement(
   if (!forward) forward = getFallbackMoveForward(body.moveForward, n);
   body.moveForward = forward;
 
-  const standing = distance <= body.hoverHeight + movement.groundTolerance;
-  const drag = standing
-    ? withAcrossDrag(baseDrag, n, movement.groundFriction)
-    : baseDrag;
-
   let input = { x: 0, y: 0 };
   try {
     input = player.inputInfo.getMovementVector();
   } catch {}
-  if (input.x === 0 && input.y === 0) return { accel: { x: 0, y: 0, z: 0 }, drag };
+  if (input.x === 0 && input.y === 0) return { x: 0, y: 0, z: 0 };
 
-  // ダッシュの区別はせず、常にダッシュと同じ速さ
-  const accel = standing ? movement.groundAccel : movement.airAccel;
   const direction = getMoveDirection(
     input,
     forward,
     getMoveRight(forward, n, cameraRight),
     movement.inputXIsLeft,
   );
-  return { accel: Vector3Utils.scale(direction, accel), drag };
+  return Vector3Utils.scale(direction, movement.accel);
 }

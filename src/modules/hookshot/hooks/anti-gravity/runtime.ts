@@ -36,6 +36,7 @@ import {
   replaceNormalComponent,
   stepVelocity,
   toDominantAxis,
+  VANILLA_AIR_DRAG,
   VANILLA_GRAVITY_DIR,
 } from "./math";
 import {
@@ -266,17 +267,32 @@ function stepHoverInput(player: Player, body: AntiGravityBody): void {
 }
 
 /**
- * 自前の移動（§6.9）を使うか: 体の重力で空中に浮いていて、他のフックショットに接続しておらず、
- * 滑空・飛行していない間だけ（このときバニラの移動の許可を切る）。
+ * 自前の移動（§6.9）を使うか: 体の重力がある間、滑空・飛行していなければ使う
+ * （浮いている・接地・他のフックショットに接続のどれでも。このときバニラの移動の許可を切る）。
  */
 function shouldUseCustomMovement(player: Player): boolean {
   if (!antiGravityHookshotConfig.movement.disableVanillaMovement) return false;
-  return (
-    !player.isOnGround &&
-    !player.isGliding &&
-    !player.isFlying &&
-    !isConnectedToOtherHook(player)
-  );
+  return !player.isGliding && !player.isFlying;
+}
+
+/**
+ * 接地中の追加の力に自前の移動を足し、水平の速度にかかる地面の摩擦を空中の空気抵抗に置き換えます。
+ * 接地中はエンジンが水平の速度に地面の摩擦を掛けるので、狙う速度を摩擦で割って逆算する。
+ */
+function addGroundMovement(
+  velocity: Vector3,
+  additive: Vector3,
+  moveAccel: Vector3,
+): Vector3 {
+  const friction = antiGravityHookshotConfig.movement.vanillaGroundFriction;
+  const result = Vector3Utils.add(additive, moveAccel);
+  const targetX = (velocity.x + result.x) * VANILLA_AIR_DRAG.x;
+  const targetZ = (velocity.z + result.z) * VANILLA_AIR_DRAG.z;
+  return {
+    x: targetX / friction - velocity.x,
+    y: result.y,
+    z: targetZ / friction - velocity.z,
+  };
 }
 
 /**
@@ -329,7 +345,7 @@ function measureFloorDistance(
  * 体の重力からプレイヤーへ力を与えます（円柱の中でも外でも同じ1通り）。
  * 重力（強さでバニラと補間）＋浮く力 → 接近ブレーキ。反発の tick は速度を重力の向きへ曲げる。
  * 他のフックショットに接続中・接地中は、バニラ重力との差分だけを足す（空気抵抗はバニラのまま）。
- * customMove のときは、自前の移動の加速度と摩擦も含める（§6.9）。
+ * customMove のときは、自前の移動の加速度も含める（接地中は地面の摩擦を空気抵抗に置き換える。§6.9）。
  */
 function applyBodyForces(
   player: Player,
@@ -343,7 +359,8 @@ function applyBodyForces(
   const strength = getBodyStrength(body.elapsedTicks, config.body);
   const physics = getBodyPhysics(n, strength, config.body);
   const velocity = player.getVelocity();
-  const additiveOnly = isConnectedToOtherHook(player) || player.isOnGround;
+  const connected = isConnectedToOtherHook(player);
+  const additiveOnly = connected || player.isOnGround;
 
   const normalSpeed = Vector3Utils.dot(velocity, n);
   const distance = measureFloorDistance(
@@ -369,23 +386,32 @@ function applyBodyForces(
       g,
       config.hover,
     );
-    let accel = Vector3Utils.subtract(
+    const accel = Vector3Utils.subtract(
       physics.gravity,
       Vector3Utils.scale(n, hoverAccel),
     );
-    let drag = physics.drag;
-    if (customMove && !additiveOnly) {
-      const move = calculateCustomMovement(player, body, distance, drag);
-      accel = Vector3Utils.add(accel, move.accel);
-      drag = move.drag;
-    }
+    const moveAccel = customMove
+      ? calculateCustomMovement(player, body)
+      : ZERO;
     if (additiveOnly) {
       additive = Vector3Utils.subtract(
         accel,
         Vector3Utils.scale(VANILLA_GRAVITY_DIR, g),
       );
+      if (customMove) {
+        // 他のフックショットに接続中: 空中なので、加速度をそのまま足せば空気抵抗がかかる
+        // 接地中: 地面の摩擦を打ち消して、空中と同じ空気抵抗にする
+        additive =
+          player.isOnGround && !connected
+            ? addGroundMovement(velocity, additive, moveAccel)
+            : Vector3Utils.add(additive, moveAccel);
+      }
     } else {
-      target = stepVelocity(velocity, accel, drag);
+      target = stepVelocity(
+        velocity,
+        Vector3Utils.add(accel, moveAccel),
+        physics.drag,
+      );
     }
   }
 

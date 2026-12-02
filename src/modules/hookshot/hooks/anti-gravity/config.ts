@@ -56,12 +56,9 @@ export const antiGravityHookshotConfig: Omit<
   },
   movement: {
     disableVanillaMovement: true,
-    // 最高速度が常にバニラのダッシュ（約 0.28 blocks/tick）になる値。
-    // 速度の更新は (v + a)·摩擦 なので、最高速度は a·f / (1 − f)
-    groundAccel: 0.233,
-    groundFriction: 0.546,
-    airAccel: 0.0277,
-    groundTolerance: 0.5,
+    // バニラの空中のダッシュと同じ加速度。空気抵抗 0.91 で、最高速度は約 0.26 blocks/tick
+    accel: 0.026,
+    vanillaGroundFriction: 0.546,
     // ゲーム内で確かめる（左右が逆なら false にする）
     inputXIsLeft: true,
   },
