@@ -15,6 +15,11 @@ export interface AntiGravityFieldConfig {
   cylinderRadiusMin: number;
   /** 効果時間の終わりの円柱の半径 (blocks) */
   cylinderRadiusMax: number;
+  /**
+   * 円柱の広がり方の EaseOut の強さ p。半径の進み具合を 1 − (1 − t/T)^p とする
+   * （1 で線形、大きいほど最初に速く広がり、終わりに向けて遅くなる）
+   */
+  cylinderRadiusEasePower: number;
   /** 円柱の長さ (blocks) */
   cylinderLength: number;
   /** 展開からこの時間以内に初めて円柱に入ったら反発する (ticks) */

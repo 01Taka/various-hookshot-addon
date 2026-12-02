@@ -26,6 +26,8 @@ export const antiGravityHookshotConfig: Omit<
     durationTicks: 120,
     cylinderRadiusMin: 3,
     cylinderRadiusMax: 50,
+    // EaseOut（2乗）。最初は約 0.78m/tick で広がり、終わりに向けて 0 に近づく
+    cylinderRadiusEasePower: 2,
     cylinderLength: 200,
     redirectWindowTicks: 20,
   },

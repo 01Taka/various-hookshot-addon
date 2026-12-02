@@ -46,9 +46,11 @@ export function getCylinderRadius(
     1,
     Math.max(0, elapsedTicks / Math.max(config.durationTicks, 1)),
   );
+  // EaseOut: 展開してすぐ速く広がり、終わりに向けて遅くなる（1 − (1 − u)^p）
+  const eased = 1 - Math.pow(1 - progress, config.cylinderRadiusEasePower);
   return (
     config.cylinderRadiusMin +
-    (config.cylinderRadiusMax - config.cylinderRadiusMin) * progress
+    (config.cylinderRadiusMax - config.cylinderRadiusMin) * eased
   );
 }
 
