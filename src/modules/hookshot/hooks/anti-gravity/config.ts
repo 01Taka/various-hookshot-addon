@@ -64,11 +64,12 @@ export const antiGravityHookshotConfig: Omit<
     // 腰の円はプレイヤーと一緒に動くので、専用の寿命 1 tick のパーティクルを毎 tick 描く
     indicatorParticleId: "various_hookshot_addon:anti_gravity_indicator",
     lineLength: 200,
-    ringLength: 16,
+    // 円は円柱の長さ全体（25m ごとに 8 本）に描く
+    ringLength: 200,
     lineSpacing: 2,
     lineIntervalTicks: 5,
-    ringSpacing: 4,
-    ringPointCount: 40,
+    ringSpacing: 25,
+    ringPointCount: 30,
     ringIntervalTicks: 2,
     chargeSoundId: "note.pling",
     chargeSoundIntervalTicks: 2,
