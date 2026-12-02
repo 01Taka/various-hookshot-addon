@@ -37,11 +37,6 @@ export function toDominantAxis(v: Vector3): Vector3 {
   return { x: 0, y: 0, z: Math.sign(v.z) };
 }
 
-/** 重力の向きが縦（真上・真下）かどうか */
-export function isVerticalDir(dir: Vector3): boolean {
-  return Math.abs(dir.y) > 0.5;
-}
-
 /** 展開してからの経過 tick t での円柱の半径 R(t) */
 export function getCylinderRadius(
   elapsedTicks: number,
@@ -131,16 +126,6 @@ export function getBodyPhysics(
       strength,
     ),
   };
-}
-
-/** 重力の向きに応じた基準の浮く高さ */
-export function getDefaultHoverHeight(
-  gravityDir: Vector3,
-  config: AntiGravityHoverConfig,
-): number {
-  return isVerticalDir(gravityDir)
-    ? config.heightVertical
-    : config.heightHorizontal;
 }
 
 /**

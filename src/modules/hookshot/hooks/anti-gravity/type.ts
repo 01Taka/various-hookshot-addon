@@ -35,10 +35,8 @@ export interface AntiGravityBodyConfig {
 }
 
 export interface AntiGravityHoverConfig {
-  /** 床・天井から浮く高さ (blocks) */
-  heightVertical: number;
-  /** 壁から浮く高さ (blocks) */
-  heightHorizontal: number;
+  /** 床の面から浮く基準の高さ (blocks)。床・天井・壁で共通 */
+  height: number;
   /** Jump で上げられる最大の高さ (blocks) */
   heightMax: number;
   /** Jump・Shift 長押しで1 tick に変わる高さ (blocks) */

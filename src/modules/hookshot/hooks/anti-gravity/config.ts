@@ -37,8 +37,7 @@ export const antiGravityHookshotConfig: Omit<
     dragAcrossGravity: 0.91,
   },
   hover: {
-    heightVertical: 1.5,
-    heightHorizontal: 2,
+    height: 2,
     heightMax: 4,
     heightStep: 0.1,
     spring: 0.05,

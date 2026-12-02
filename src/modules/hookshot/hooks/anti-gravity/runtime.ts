@@ -29,7 +29,6 @@ import {
   getBodyPhysics,
   getBodyStrength,
   getCylinderRadius,
-  getDefaultHoverHeight,
   getPerpendicularBasis,
   getProbeOrigins,
   isInsideCylinder,
@@ -222,7 +221,7 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
     data.body = {
       gravityDir: field.gravityDir,
       elapsedTicks: 0,
-      hoverHeight: getDefaultHoverHeight(field.gravityDir, config.hover),
+      hoverHeight: config.hover.height,
       wasBraking: data.body?.wasBraking ?? false,
     };
   } else {
