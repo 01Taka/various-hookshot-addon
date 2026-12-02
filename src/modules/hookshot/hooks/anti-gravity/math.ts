@@ -267,10 +267,11 @@ function projectOntoFloor(v: Vector3, gravityDir: Vector3): Vector3 {
 /**
  * 自前の移動の「前」の向き F（床の面に沿った単位ベクトル）を返します。決まらなければ null。
  * バニラの「視線の水平成分の向き（yaw）」を、重力の向き N を下とした面に置き換えたもの。
- *   F = cosφ·(視線の面に沿った成分) + σ·sinφ·(画面の上の面に沿った成分)
- *   sinφ = 視線·N（床の面を見下ろす度合い）、cosφ = 視線の面に沿った成分の長さ、
- *   σ = 画面の上が床の面から離れる側なら +1、そうでなければ -1
+ *   F = cosφ·(視線の面に沿った成分) + sinφ·(画面の上の面に沿った成分)
+ *   sinφ = 視線·N（床の面を見下ろす度合い）、cosφ = 視線の面に沿った成分の長さ
  * 下向きの重力では、どの pitch でもバニラの yaw の向きと一致する（真下を見ると画面の上が前）。
+ * 壁・天井でも、床の面を正面に見ている（バニラで真下を見ている）ときは画面の上が前になり、
+ * 床の面から 45° より離れた向きを見ると視線の向きが前になる（45° で前後が入れ替わる）。
  */
 export function getMoveForward(
   view: Vector3,
@@ -281,10 +282,9 @@ export function getMoveForward(
   const upOnFloor = projectOntoFloor(cameraUp, gravityDir);
   const sinPhi = Vector3Utils.dot(view, gravityDir);
   const cosPhi = Vector3Utils.magnitude(viewOnFloor);
-  const sigma = Vector3Utils.dot(cameraUp, gravityDir) <= 0 ? 1 : -1;
   const forward = Vector3Utils.add(
     Vector3Utils.scale(viewOnFloor, cosPhi),
-    Vector3Utils.scale(upOnFloor, sigma * sinPhi),
+    Vector3Utils.scale(upOnFloor, sinPhi),
   );
   const length = Vector3Utils.magnitude(forward);
   if (length < MOVE_FORWARD_EPSILON) return null;
