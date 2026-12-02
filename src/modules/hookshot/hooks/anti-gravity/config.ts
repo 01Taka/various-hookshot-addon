@@ -71,18 +71,23 @@ export const antiGravityHookshotConfig: Omit<
   effects: {
     // 軸の直線は動かないので、寿命の長い（5 tick）パーティクルで間隔を空けて描く
     lineParticleId: "various_hookshot_addon:wire_anti_gravity",
+    // アンカーに残す同心円は動かないので、軸の直線と同じく寿命の長い（5 tick）パーティクルで間隔を空けて描く
+    anchorRingParticleId: "various_hookshot_addon:anti_gravity_anchor_ring",
     // 円は高速に広がるので、寿命の短い（2 tick）パーティクルで頻繁に描く
     ringParticleId: "various_hookshot_addon:anti_gravity_ring",
     // 腰の円はプレイヤーと一緒に動くので、専用の寿命 1 tick のパーティクルを毎 tick 描く
     indicatorParticleId: "various_hookshot_addon:anti_gravity_indicator",
     lineLength: 200,
-    // 円は円柱の長さ全体（25m ごとに 8 本）に描く
+    // 円はアンカーから円柱の長さ全体（0m から 25m ごとに 9 本）に描く
     ringLength: 200,
     lineSpacing: 2,
     lineIntervalTicks: 5,
     ringSpacing: 25,
     ringPointCount: 30,
     ringIntervalTicks: 2,
+    // アンカーには、10m・20m・30m・40m を超えるごとに円を残し、今の円と合わせて最後は5重円
+    anchorRingCount: 5,
+    anchorRingIntervalTicks: 5,
     chargeSoundId: "note.pling",
     chargeSoundIntervalTicks: 2,
     chargePitchFrom: 0.6,

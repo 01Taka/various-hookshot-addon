@@ -55,6 +55,8 @@ import {
 const ZERO: Vector3 = { x: 0, y: 0, z: 0 };
 /** 床の面までの距離を測る線を、体の面より少し後ろから出す距離（面に触れていても測れるように） */
 const PROBE_BACKOFF = 0.05;
+/** アンカーの円を、ブロックの中心から軸の向きへずらす距離（撃った面の少し外。ブロックに埋もれないように） */
+const ANCHOR_RING_OFFSET = 0.55;
 
 function getChestLocation(player: Player): Vector3 {
   return Vector3Utils.add(player.location, { x: 0, y: 1, z: 0 });
@@ -533,7 +535,33 @@ function renderAxisLine(
   }
 }
 
-/** 軸に沿って一定間隔で、円柱の範囲を示す円を描きます */
+/** 軸に垂直な面に、center を中心とする円を描きます */
+function drawRing(
+  player: Player,
+  particleId: string,
+  center: Vector3,
+  basis: [Vector3, Vector3],
+  radius: number,
+): void {
+  const pointCount = antiGravityHookshotConfig.effects.ringPointCount;
+  const [u, v] = basis;
+  for (let i = 0; i < pointCount; i++) {
+    const angle = (i / pointCount) * Math.PI * 2;
+    spawnParticleSafe(
+      player,
+      particleId,
+      Vector3Utils.add(
+        center,
+        Vector3Utils.add(
+          Vector3Utils.scale(u, Math.cos(angle) * radius),
+          Vector3Utils.scale(v, Math.sin(angle) * radius),
+        ),
+      ),
+    );
+  }
+}
+
+/** アンカーから軸に沿って一定間隔で、円柱の範囲を示す今の半径の円を描きます */
 function renderRings(
   player: Player,
   placement: AntiGravityFieldPlacement,
@@ -542,31 +570,52 @@ function renderRings(
   if (radius <= 0) return;
   const { effects } = antiGravityHookshotConfig;
   const axis = Vector3Utils.scale(placement.gravityDir, -1);
-  const [u, v] = getPerpendicularBasis(axis);
-  const pointCount = effects.ringPointCount;
+  const basis = getPerpendicularBasis(axis);
   for (
-    let along = effects.ringSpacing;
+    let along = 0;
     along <= effects.ringLength + 0.001;
     along += effects.ringSpacing
   ) {
-    const ringCenter = Vector3Utils.add(
-      placement.center,
-      Vector3Utils.scale(axis, along),
+    drawRing(
+      player,
+      effects.ringParticleId,
+      Vector3Utils.add(
+        placement.center,
+        Vector3Utils.scale(axis, Math.max(along, ANCHOR_RING_OFFSET)),
+      ),
+      basis,
+      radius,
     );
-    for (let i = 0; i < pointCount; i++) {
-      const angle = (i / pointCount) * Math.PI * 2;
-      spawnParticleSafe(
-        player,
-        effects.ringParticleId,
-        Vector3Utils.add(
-          ringCenter,
-          Vector3Utils.add(
-            Vector3Utils.scale(u, Math.cos(angle) * radius),
-            Vector3Utils.scale(v, Math.sin(angle) * radius),
-          ),
-        ),
-      );
-    }
+  }
+}
+
+/**
+ * アンカーに残す同心円: 最大の半径を anchorRingCount 等分した半径（今の円を除く）のうち、
+ * 今の半径が超えたものに円を描く。広がるごとに円が増え、最後は今の円と合わせて anchorRingCount 重になる。
+ */
+function renderAnchorRings(
+  player: Player,
+  placement: AntiGravityFieldPlacement,
+  radius: number,
+): void {
+  const { effects, field } = antiGravityHookshotConfig;
+  const count = effects.anchorRingCount;
+  const axis = Vector3Utils.scale(placement.gravityDir, -1);
+  const basis = getPerpendicularBasis(axis);
+  const center = Vector3Utils.add(
+    placement.center,
+    Vector3Utils.scale(axis, ANCHOR_RING_OFFSET),
+  );
+  for (let k = 1; k < count; k++) {
+    const ringRadius = (field.cylinderRadiusMax * k) / count;
+    if (ringRadius > radius) break;
+    drawRing(
+      player,
+      effects.anchorRingParticleId,
+      center,
+      basis,
+      ringRadius,
+    );
   }
 }
 
@@ -634,12 +683,12 @@ export function renderAntiGravityField(
       if (ticks % effects.lineIntervalTicks === 0) {
         renderAxisLine(player, field);
       }
+      const radius = getCylinderRadius(field.elapsedTicks, config.field);
       if (ticks % effects.ringIntervalTicks === 0) {
-        renderRings(
-          player,
-          field,
-          getCylinderRadius(field.elapsedTicks, config.field),
-        );
+        renderRings(player, field, radius);
+      }
+      if (ticks % effects.anchorRingIntervalTicks === 0) {
+        renderAnchorRings(player, field, radius);
       }
     }
   }

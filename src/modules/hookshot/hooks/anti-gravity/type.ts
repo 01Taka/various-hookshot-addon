@@ -97,6 +97,8 @@ export interface AntiGravityEffectsConfig {
   ringParticleId: string;
   /** 軸の直線に使うパーティクルID（描画間隔の間残る寿命） */
   lineParticleId: string;
+  /** アンカーに残す同心円に使うパーティクルID（動かないので、描画間隔の間残る寿命） */
+  anchorRingParticleId: string;
   /** 軸の直線を描く長さ (blocks)。円柱の長さに合わせる */
   lineLength: number;
   /** 円を描く範囲の長さ (blocks) */
@@ -107,6 +109,12 @@ export interface AntiGravityEffectsConfig {
   /** 1つの円の粒子数 */
   ringPointCount: number;
   ringIntervalTicks: number;
+  /**
+   * アンカーの同心円の数（広がっている今の円を含む）。
+   * 最大の半径を等分した半径を超えるごとに、その半径に円を残す
+   */
+  anchorRingCount: number;
+  anchorRingIntervalTicks: number;
   /** ラグ中のチャージ音（ピッチを上げながら鳴らす） */
   chargeSoundId: string;
   chargeSoundIntervalTicks: number;
