@@ -3,7 +3,7 @@ import { BaseHookshotDefinition, BaseHookshotState } from "../../types";
 
 export const ANTI_GRAVITY_HOOKSHOT_ID = "anti_gravity";
 
-/** 重力場の一生（展開待ち → 重力場 → 残った重力）を持つ余韻エフェクトの種類ID */
+/** 展開待ち・重力場・体の重力を持つ余韻エフェクトの種類ID */
 export const ANTI_GRAVITY_FIELD_EFFECT_ID = "antiGravity.field";
 
 export interface AntiGravityFieldConfig {
@@ -11,21 +11,26 @@ export interface AntiGravityFieldConfig {
   lagTicks: number;
   /** 展開してから解除まで (ticks)。円柱が最大の半径まで広がる時間 */
   durationTicks: number;
-  /** 残った重力が 100% 効く時間 (ticks) */
-  residualHoldTicks: number;
-  /** 残った重力がバニラ重力へ弱まる時間 (ticks) */
-  residualFadeTicks: number;
   /** 展開した瞬間の円柱の半径 (blocks) */
   cylinderRadiusMin: number;
   /** 効果時間の終わりの円柱の半径 (blocks) */
   cylinderRadiusMax: number;
   /** 円柱の長さ (blocks) */
   cylinderLength: number;
-  /** 重力場の重力の大きさ (blocks/tick²) */
+  /** 展開からこの時間以内に初めて円柱に入ったら反発する (ticks) */
+  redirectWindowTicks: number;
+}
+
+export interface AntiGravityBodyConfig {
+  /** 円柱の外で、体の重力が 100% のまま保たれる時間 (ticks) */
+  holdTicks: number;
+  /** その後、体の重力がバニラ重力へ弱まる時間 (ticks) */
+  fadeTicks: number;
+  /** 重力の大きさ (blocks/tick²) */
   gravityMagnitude: number;
-  /** 円柱の中での、重力の軸の空気抵抗 */
+  /** 重力の軸の空気抵抗 */
   dragAlongGravity: number;
-  /** 円柱の中での、重力の軸以外の空気抵抗 */
+  /** 重力の軸以外の空気抵抗 */
   dragAcrossGravity: number;
 }
 
@@ -48,17 +53,6 @@ export interface AntiGravityHoverConfig {
   probeExtra: number;
   /** 移動している向きの少し先から測る距離 (blocks) */
   lookAheadDistance: number;
-  /** 当たり判定の面の四隅から線を出す位置の内側への寄せ (blocks) */
-  probeInset: number;
-}
-
-export interface AntiGravityRedirectConfig {
-  /** 反発で速度を曲げる時間 (ticks) */
-  ticks: number;
-  /** 展開してから、反発が 100% で曲がる時間 (ticks) */
-  holdTicks: number;
-  /** その後、反発が 0% まで弱まる時間 (ticks) */
-  fadeTicks: number;
 }
 
 export interface AntiGravityBrakeConfig {
@@ -77,15 +71,10 @@ export interface AntiGravityEffectsConfig {
   ringParticleId: string;
   /** 軸の直線と円を描く長さ (blocks) */
   displayLength: number;
-  /** 軸の直線の粒子間隔 (blocks) */
   lineSpacing: number;
-  /** 軸の直線の描画間隔 (ticks) */
   lineIntervalTicks: number;
-  /** 円を置く軸方向の間隔 (blocks) */
   ringSpacing: number;
-  /** 1つの円の粒子数 */
   ringPointCount: number;
-  /** 円の描画間隔 (ticks) */
   ringIntervalTicks: number;
   /** ラグ中のチャージ音（ピッチを上げながら鳴らす） */
   chargeSoundId: string;
@@ -124,46 +113,31 @@ export interface AntiGravityPending extends AntiGravityFieldPlacement {
   elapsedTicks: number;
 }
 
-/** 展開した重力場 */
+/** 展開した重力場（体の重力を満タンにする円柱） */
 export interface AntiGravityActiveField extends AntiGravityFieldPlacement {
   /** 展開してからの経過 tick */
   elapsedTicks: number;
+  /** この重力場に初めて入ったか（浮く高さを戻す・反発は初回だけ） */
+  entered: boolean;
+}
+
+/** 体の重力（場所によらない。円柱の中では満タンに保たれる） */
+export interface AntiGravityBody {
+  /** 重力の向き N */
+  gravityDir: Vector3;
+  /** 円柱の外に出てからの経過 tick（円柱の中では 0） */
+  elapsedTicks: number;
   /** 今の浮く高さ (blocks)。Jump・Shift で変わる */
   hoverHeight: number;
-  /** 前の tick に円柱の中にいたか */
-  wasInside: boolean;
-  /** この重力場の反発を使ったか */
-  redirectUsed: boolean;
   /** 前の tick に接近ブレーキが働いていたか（効果音を働き始めの1回にするため） */
   wasBraking: boolean;
-  /** 浮いたまま止まったときに落下距離を消したか（止まるたびに1回） */
-  hoverSettledReset: boolean;
-}
-
-/** 反発（速度を重力の向きへ曲げる）の進行状態 */
-export interface AntiGravityRedirect {
-  fromVelocity: Vector3;
-  toVelocity: Vector3;
-  /** 適用済みの tick 数 */
-  elapsedTicks: number;
-}
-
-/** 残った重力（場所によらない） */
-export interface AntiGravityResidual {
-  /** 記録した重力 G_r */
-  gravity: Vector3;
-  /** 記録した重力の向き（空気抵抗の軸） */
-  gravityDir: Vector3;
-  /** 記録してからの経過 tick */
-  elapsedTicks: number;
 }
 
 /** 余韻エフェクト antiGravity.field の data */
 export interface AntiGravityFieldEffectData {
   pending?: AntiGravityPending;
   field?: AntiGravityActiveField;
-  redirect?: AntiGravityRedirect;
-  residual?: AntiGravityResidual;
+  body?: AntiGravityBody;
   /** 描画の経過 tick */
   renderTicks: number;
 }
@@ -185,8 +159,8 @@ export interface AntiGravityHookshotDefinition
   /** クールダウン (ticks)。ラグ・効果時間とは独立した固定値 */
   cooldownTicks: number;
   field: AntiGravityFieldConfig;
+  body: AntiGravityBodyConfig;
   hover: AntiGravityHoverConfig;
-  redirect: AntiGravityRedirectConfig;
   brake: AntiGravityBrakeConfig;
   effects: AntiGravityEffectsConfig;
 }

@@ -24,11 +24,14 @@ export const antiGravityHookshotConfig: Omit<
   field: {
     lagTicks: 10,
     durationTicks: 120,
-    residualHoldTicks: 10,
-    residualFadeTicks: 20,
     cylinderRadiusMin: 3,
     cylinderRadiusMax: 10,
     cylinderLength: 200,
+    redirectWindowTicks: 20,
+  },
+  body: {
+    holdTicks: 10,
+    fadeTicks: 20,
     gravityMagnitude: MINECRAFT_GRAVITY,
     dragAlongGravity: 0.98,
     dragAcrossGravity: 0.91,
@@ -43,12 +46,6 @@ export const antiGravityHookshotConfig: Omit<
     maxAccel: MINECRAFT_GRAVITY * 2,
     probeExtra: 3,
     lookAheadDistance: 0.5,
-    probeInset: 0.05,
-  },
-  redirect: {
-    ticks: 3,
-    holdTicks: 10,
-    fadeTicks: 20,
   },
   brake: {
     height: 6,

@@ -1,12 +1,16 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, Vector3 } from "@minecraft/server";
 import {
-  calculateVelocityImpulse,
+  EntityDamageCause,
+  EntityHurtBeforeEvent,
+  Player,
+  Vector3,
+  world,
+} from "@minecraft/server";
+import {
   getMainhandItem,
   isBlockGone,
   isInputButtonPressed,
   isSneakButtonPressed,
-  MINECRAFT_DRAG,
   resetFallDistance,
 } from "../../../../lib/addon-utils";
 import {
@@ -16,22 +20,19 @@ import {
 } from "../../../render";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
+import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { HookshotContext } from "../../types";
 import { ANTI_GRAVITY_ITEM_ID, antiGravityHookshotConfig } from "./config";
 import {
   applyApproachBrake,
   calculateHoverAccel,
-  calculateRedirectEndVelocity,
-  calculateRedirectVelocity,
-  getAxisDrag,
+  getBodyPhysics,
+  getBodyStrength,
   getCylinderRadius,
   getDefaultHoverHeight,
-  getHoverProbeOrigins,
   getPerpendicularBasis,
-  getRedirectRatio,
-  getResidualPhysics,
+  getProbeOrigins,
   isInsideCylinder,
-  isResidualFinished,
   replaceNormalComponent,
   stepVelocity,
   toDominantAxis,
@@ -41,22 +42,14 @@ import {
   ANTI_GRAVITY_FIELD_EFFECT_ID,
   ANTI_GRAVITY_HOOKSHOT_ID,
   AntiGravityActiveField,
+  AntiGravityBody,
   AntiGravityFieldEffectData,
   AntiGravityFieldPlacement,
-  AntiGravityResidual,
 } from "./type";
 
 const ZERO: Vector3 = { x: 0, y: 0, z: 0 };
-/** 低速落下の効果中、下向きに動いているときのバニラの重力 (blocks/tick²) */
-const SLOW_FALLING_GRAVITY = 0.01;
 /** 床の面までの距離を測る線を、体の面より少し後ろから出す距離（面に触れていても測れるように） */
 const PROBE_BACKOFF = 0.05;
-/** 浮いたまま止まったとみなす速さ・距離の余裕 */
-const HOVER_SETTLE_SPEED = 0.05;
-const HOVER_SETTLE_MARGIN = 0.5;
-/** 浮いたまま止まった状態から離れたとみなす速さ・距離の余裕（次に止まったときにもう一度消す） */
-const HOVER_UNSETTLE_SPEED = 0.3;
-const HOVER_UNSETTLE_MARGIN = 1;
 
 function getChestLocation(player: Player): Vector3 {
   return Vector3Utils.add(player.location, { x: 0, y: 1, z: 0 });
@@ -84,41 +77,21 @@ function isConnectedToOtherHook(player: Player): boolean {
   return state !== null && HookshotSystem.isStateAnchored(state);
 }
 
-function isHoldingAntiGravity(player: Player): boolean {
-  return getMainhandItem(player)?.typeId === ANTI_GRAVITY_ITEM_ID;
+function getEffectData(player: Player): AntiGravityFieldEffectData | null {
+  return HookshotSystem.getAfterEffect<AntiGravityFieldEffectData>(
+    player,
+    ANTI_GRAVITY_FIELD_EFFECT_ID,
+  );
 }
 
 // ---------------------------------------------------------------------------
 // 撃つ
 // ---------------------------------------------------------------------------
 
-function createResidual(field: AntiGravityActiveField): AntiGravityResidual {
-  return {
-    gravity: Vector3Utils.scale(
-      field.gravityDir,
-      antiGravityHookshotConfig.field.gravityMagnitude,
-    ),
-    gravityDir: field.gravityDir,
-    elapsedTicks: 0,
-  };
-}
-
-/**
- * 今の重力場を解除します。円柱の中にいれば、受けていた重力を残った重力として残します
- * （外にいれば、円柱から出たときの残った重力がそのまま続く）。
- */
-function releaseField(data: AntiGravityFieldEffectData): void {
-  const field = data.field;
-  if (!field) return;
-  if (field.wasInside) data.residual = createResidual(field);
-  data.field = undefined;
-  data.redirect = undefined;
-}
-
 /**
  * 撃つ処理（定義の customShot）。
- * - ブロックに当たった: 向きを確定し、今の重力場を解除して新しい展開待ちを置く
- * - 空振り: 重力場・展開待ち・残った重力をすべて消す
+ * - ブロックに当たった: 向きを確定し、今の重力場を解除して新しい展開待ちを置く（体の重力はそのまま）
+ * - 空振り: 重力場・展開待ち・体の重力をすべて消す
  * どちらでもクールダウン（固定）を始める。接続状態は作らない。
  */
 export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean {
@@ -128,7 +101,7 @@ export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean 
 
   const target = HookshotSystem.findShotTarget(player, config);
   if (!target || !target.valid) {
-    if (HookshotSystem.getAfterEffect(player, ANTI_GRAVITY_FIELD_EFFECT_ID)) {
+    if (getEffectData(player)) {
       HookshotSystem.endAfterEffect(player, ANTI_GRAVITY_FIELD_EFFECT_ID);
       ctx.playSound(player, config.effects.cancelSoundId);
     }
@@ -140,7 +113,7 @@ export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean 
     y: target.anchor.y,
     z: target.anchor.z,
   };
-  const placement: AntiGravityFieldPlacement = {
+  const pending = {
     blockLocation: {
       x: target.blockPos.x,
       y: target.blockPos.y,
@@ -150,20 +123,18 @@ export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean 
     gravityDir: toDominantAxis(
       Vector3Utils.subtract(center, getChestLocation(player)),
     ),
+    elapsedTicks: 0,
   };
 
-  const existing = HookshotSystem.getAfterEffect<AntiGravityFieldEffectData>(
-    player,
-    ANTI_GRAVITY_FIELD_EFFECT_ID,
-  );
+  const existing = getEffectData(player);
   if (existing) {
-    releaseField(existing);
-    existing.pending = { ...placement, elapsedTicks: 0 };
+    existing.field = undefined;
+    existing.pending = pending;
   } else {
     HookshotSystem.startAfterEffect<AntiGravityFieldEffectData>(
       player,
       ANTI_GRAVITY_FIELD_EFFECT_ID,
-      { pending: { ...placement, elapsedTicks: 0 }, renderTicks: 0 },
+      { pending, renderTicks: 0 },
     );
   }
 
@@ -201,26 +172,18 @@ function stepPending(player: Player, data: AntiGravityFieldEffectData): void {
   playChargeSound(player, pending.elapsedTicks);
   if (pending.elapsedTicks < antiGravityHookshotConfig.field.lagTicks) return;
 
-  releaseField(data);
   data.field = {
     blockLocation: pending.blockLocation,
     center: pending.center,
     gravityDir: pending.gravityDir,
     elapsedTicks: 0,
-    hoverHeight: getDefaultHoverHeight(
-      pending.gravityDir,
-      antiGravityHookshotConfig.hover,
-    ),
-    wasInside: false,
-    redirectUsed: false,
-    wasBraking: false,
-    hoverSettledReset: false,
+    entered: false,
   };
   data.pending = undefined;
   playSoundSafe(player, antiGravityHookshotConfig.effects.switchSoundId);
 }
 
-/** 胸位置が今の重力場の円柱の中にあるか */
+/** 胸位置が重力場の円柱の中にあるか */
 function isPlayerInsideField(
   player: Player,
   field: AntiGravityActiveField,
@@ -236,35 +199,8 @@ function isPlayerInsideField(
 }
 
 /**
- * 反発を始めます（展開からの経過で弱まる割合 r で、速度を重力の向きへ曲げる）。
- * 他のフックショットに接続中・r が 0・速度がほぼ 0 のときは始めない（反発は使ったものとする）。
- */
-function startRedirect(
-  player: Player,
-  data: AntiGravityFieldEffectData,
-  field: AntiGravityActiveField,
-): boolean {
-  if (isConnectedToOtherHook(player)) return false;
-  const ratio = getRedirectRatio(
-    field.elapsedTicks,
-    antiGravityHookshotConfig.redirect,
-  );
-  if (ratio <= 0) return false;
-  const velocity = player.getVelocity();
-  if (Vector3Utils.magnitude(velocity) < EPSILON) return false;
-
-  data.redirect = {
-    fromVelocity: { x: velocity.x, y: velocity.y, z: velocity.z },
-    toVelocity: calculateRedirectEndVelocity(velocity, field.gravityDir, ratio),
-    elapsedTicks: 0,
-  };
-  playSoundSafe(player, antiGravityHookshotConfig.effects.redirectSoundId);
-  return true;
-}
-
-/**
- * 重力場の時間・消失・円柱への出入り・浮く高さの操作を処理します。
- * 展開してから初めて円柱に入った瞬間なら反発を始め、始めたら true を返します。
+ * 重力場の時間・消失を判定し、円柱の中にいれば体の重力を満タンにします。
+ * 初めて入った瞬間は浮く高さを基準に戻し、展開してすぐなら反発します（反発するなら true）。
  */
 function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
   const field = data.field;
@@ -275,75 +211,82 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
     field.elapsedTicks >= config.field.durationTicks ||
     isBlockGone(player.dimension, field.blockLocation)
   ) {
-    releaseField(data);
+    data.field = undefined;
     return false;
   }
+  if (!isPlayerInsideField(player, field)) return false;
 
-  let redirectStarted = false;
-  const inside = isPlayerInsideField(player, field);
-  if (inside && !field.wasInside) {
-    data.residual = undefined;
-    if (!field.redirectUsed) {
-      field.redirectUsed = true;
-      redirectStarted = startRedirect(player, data, field);
-    }
-  } else if (!inside && field.wasInside) {
-    data.residual = createResidual(field);
-    data.redirect = undefined;
+  const firstEntry = !field.entered;
+  field.entered = true;
+  if (!data.body || firstEntry) {
+    data.body = {
+      gravityDir: field.gravityDir,
+      elapsedTicks: 0,
+      hoverHeight: getDefaultHoverHeight(field.gravityDir, config.hover),
+      wasBraking: data.body?.wasBraking ?? false,
+    };
+  } else {
+    data.body.gravityDir = field.gravityDir;
+    data.body.elapsedTicks = 0;
   }
-  field.wasInside = inside;
 
-  // Jump・Shift で浮く高さを変える（反重力フックショットを持っているときだけ）
-  if (isHoldingAntiGravity(player)) {
-    const hover = config.hover;
-    if (isInputButtonPressed(player, "Jump") || player.isJumping) {
-      field.hoverHeight = Math.min(
-        hover.heightMax,
-        field.hoverHeight + hover.heightStep,
-      );
-    } else if (isSneakButtonPressed(player)) {
-      field.hoverHeight = Math.max(0, field.hoverHeight - hover.heightStep);
-    }
+  if (
+    !firstEntry ||
+    field.elapsedTicks > config.field.redirectWindowTicks ||
+    isConnectedToOtherHook(player) ||
+    Vector3Utils.magnitude(player.getVelocity()) < EPSILON
+  ) {
+    return false;
   }
-  return redirectStarted;
+  playSoundSafe(player, config.effects.redirectSoundId);
+  return true;
+}
+
+/** Jump・Shift で浮く高さを変えます（反重力フックショットを持っているときだけ） */
+function stepHoverInput(player: Player, body: AntiGravityBody): void {
+  if (getMainhandItem(player)?.typeId !== ANTI_GRAVITY_ITEM_ID) return;
+  const hover = antiGravityHookshotConfig.hover;
+  if (isInputButtonPressed(player, "Jump") || player.isJumping) {
+    body.hoverHeight = Math.min(
+      hover.heightMax,
+      body.hoverHeight + hover.heightStep,
+    );
+  } else if (isSneakButtonPressed(player)) {
+    body.hoverHeight = Math.max(0, body.hoverHeight - hover.heightStep);
+  }
 }
 
 /**
- * 重力の向き N にある床の面までの距離 d を測ります（数本の線のうち一番近いもの）。
+ * 重力の向き N にある床の面までの距離 d を測ります（中心と、移動している向きの少し先の2本）。
  * maxDistance までに面がなければ Infinity。
  */
 function measureFloorDistance(
   player: Player,
-  field: AntiGravityActiveField,
+  gravityDir: Vector3,
   velocity: Vector3,
   maxDistance: number,
 ): number {
-  const hover = antiGravityHookshotConfig.hover;
-  const n = field.gravityDir;
   const tangent = Vector3Utils.subtract(
     velocity,
-    Vector3Utils.scale(n, Vector3Utils.dot(velocity, n)),
+    Vector3Utils.scale(gravityDir, Vector3Utils.dot(velocity, gravityDir)),
   );
   const tangentSpeed = Vector3Utils.magnitude(tangent);
   const lookAhead =
     tangentSpeed > EPSILON
-      ? Vector3Utils.scale(tangent, hover.lookAheadDistance / tangentSpeed)
+      ? Vector3Utils.scale(
+          tangent,
+          antiGravityHookshotConfig.hover.lookAheadDistance / tangentSpeed,
+        )
       : null;
-  const origins = getHoverProbeOrigins(
-    player.location,
-    n,
-    hover.probeInset,
-    lookAhead,
-  );
 
   let nearest = Infinity;
-  for (const origin of origins) {
+  for (const origin of getProbeOrigins(player.location, gravityDir, lookAhead)) {
     const start = Vector3Utils.subtract(
       origin,
-      Vector3Utils.scale(n, PROBE_BACKOFF),
+      Vector3Utils.scale(gravityDir, PROBE_BACKOFF),
     );
     try {
-      const hit = player.dimension.getBlockFromRay(start, n, {
+      const hit = player.dimension.getBlockFromRay(start, gravityDir, {
         maxDistance: maxDistance + PROBE_BACKOFF,
         includeLiquidBlocks: false,
         includePassableBlocks: false,
@@ -351,7 +294,7 @@ function measureFloorDistance(
       if (!hit) continue;
       const point = Vector3Utils.add(hit.block.location, hit.faceLocation);
       const distance =
-        Vector3Utils.dot(Vector3Utils.subtract(point, start), n) -
+        Vector3Utils.dot(Vector3Utils.subtract(point, start), gravityDir) -
         PROBE_BACKOFF;
       nearest = Math.min(nearest, Math.max(0, distance));
     } catch {}
@@ -360,141 +303,93 @@ function measureFloorDistance(
 }
 
 /**
- * プレイヤーへ力を与えます。
- * - 円柱の中: 重力場の重力＋浮く力（反発中は曲げている途中の速度）、最後に接近ブレーキ
- * - 残った重力がある: 残った重力（浮く力・ブレーキはない）
+ * 体の重力からプレイヤーへ力を与えます（円柱の中でも外でも同じ1通り）。
+ * 重力（強さでバニラと補間）＋浮く力 → 接近ブレーキ。反発の tick は速度を重力の向きへ曲げる。
  * 他のフックショットに接続中・接地中は、バニラ重力との差分だけを足す（空気抵抗はバニラのまま）。
  */
-function applyForces(
+function applyBodyForces(
   player: Player,
-  data: AntiGravityFieldEffectData,
-  redirectStarted: boolean,
+  body: AntiGravityBody,
+  redirect: boolean,
 ): void {
   const config = antiGravityHookshotConfig;
-  const g = config.field.gravityMagnitude;
-  const vanillaGravity = Vector3Utils.scale(VANILLA_GRAVITY_DIR, g);
-  const connected = isConnectedToOtherHook(player);
+  const g = config.body.gravityMagnitude;
+  const n = body.gravityDir;
+  const strength = getBodyStrength(body.elapsedTicks, config.body);
+  const physics = getBodyPhysics(n, strength, config.body);
   const velocity = player.getVelocity();
-  const additiveOnly = connected || player.isOnGround;
+  const additiveOnly = isConnectedToOtherHook(player) || player.isOnGround;
+
+  const normalSpeed = Vector3Utils.dot(velocity, n);
+  const distance = measureFloorDistance(
+    player,
+    n,
+    velocity,
+    Math.max(
+      body.hoverHeight + config.hover.probeExtra,
+      config.brake.height + Math.max(0, normalSpeed),
+    ),
+  );
 
   let target: Vector3 | null = null;
   let additive: Vector3 = ZERO;
-  let resetFall = redirectStarted;
-
-  const field = data.field;
-  if (field && field.wasInside) {
-    const n = field.gravityDir;
-    const normalSpeed = Vector3Utils.dot(velocity, n);
-    const probeDistance = Math.max(
-      field.hoverHeight + config.hover.probeExtra,
-      config.brake.height + Math.max(0, normalSpeed),
-    );
-    const distance = measureFloorDistance(
-      player,
-      field,
-      velocity,
-      probeDistance,
-    );
-
-    if (data.redirect && !connected) {
-      target = calculateRedirectVelocity(
-        data.redirect.fromVelocity,
-        data.redirect.toVelocity,
-        data.redirect.elapsedTicks + 1,
-        Math.max(1, config.redirect.ticks),
-      );
-    } else {
-      const hoverAccel = calculateHoverAccel(
-        distance,
-        field.hoverHeight,
-        normalSpeed,
-        g,
-        config.hover,
-      );
-      const accel = Vector3Utils.scale(n, g - hoverAccel);
-      if (additiveOnly) {
-        additive = Vector3Utils.subtract(accel, vanillaGravity);
-      } else {
-        target = stepVelocity(
-          velocity,
-          accel,
-          getAxisDrag(
-            n,
-            config.field.dragAlongGravity,
-            config.field.dragAcrossGravity,
-          ),
-        );
-      }
-    }
-
-    // 接近ブレーキ（床の面へ向かう速度だけ）
-    const predictedNormal = target
-      ? Vector3Utils.dot(target, n)
-      : normalSpeed + Vector3Utils.dot(additive, n);
-    const brakedNormal = applyApproachBrake(
-      predictedNormal,
-      distance,
-      config.brake,
-    );
-    const braking = brakedNormal < predictedNormal;
-    if (braking) {
-      if (target) {
-        target = replaceNormalComponent(target, n, brakedNormal);
-      } else {
-        additive = Vector3Utils.add(
-          additive,
-          Vector3Utils.scale(n, brakedNormal - predictedNormal),
-        );
-      }
-      resetFall = true;
-      if (!field.wasBraking) {
-        playSoundSafe(
-          player,
-          config.effects.brakeSoundId,
-          config.effects.brakeSoundPitch,
-        );
-      }
-    }
-    field.wasBraking = braking;
-
-    // 浮いたまま止まった瞬間に、それまでにためた落下距離を消す（止まるたびに1回）
-    if (
-      !field.hoverSettledReset &&
-      !braking &&
-      Math.abs(normalSpeed) < HOVER_SETTLE_SPEED &&
-      distance <= field.hoverHeight + HOVER_SETTLE_MARGIN
-    ) {
-      field.hoverSettledReset = true;
-      resetFall = true;
-    } else if (
-      field.hoverSettledReset &&
-      (Math.abs(normalSpeed) > HOVER_UNSETTLE_SPEED ||
-        !(distance <= field.hoverHeight + HOVER_UNSETTLE_MARGIN))
-    ) {
-      field.hoverSettledReset = false;
-    }
-  } else if (data.residual) {
-    const physics = getResidualPhysics(data.residual, config.field);
-    if (additiveOnly) {
-      additive = Vector3Utils.subtract(physics.gravity, vanillaGravity);
-    } else {
-      target = stepVelocity(velocity, physics.gravity, physics.drag);
-    }
+  if (redirect) {
+    target = Vector3Utils.scale(n, Vector3Utils.magnitude(velocity));
   } else {
-    return;
+    const hoverAccel = calculateHoverAccel(
+      distance,
+      body.hoverHeight,
+      normalSpeed,
+      strength,
+      g,
+      config.hover,
+    );
+    const accel = Vector3Utils.subtract(
+      physics.gravity,
+      Vector3Utils.scale(n, hoverAccel),
+    );
+    if (additiveOnly) {
+      additive = Vector3Utils.subtract(
+        accel,
+        Vector3Utils.scale(VANILLA_GRAVITY_DIR, g),
+      );
+    } else {
+      target = stepVelocity(velocity, accel, physics.drag);
+    }
   }
 
-  if (resetFall) resetFallDistance(player);
+  // 接近ブレーキ（床の面へ向かう速度だけ）
+  const predictedNormal = target
+    ? Vector3Utils.dot(target, n)
+    : normalSpeed + Vector3Utils.dot(additive, n);
+  const brakedNormal = applyApproachBrake(
+    predictedNormal,
+    distance,
+    strength,
+    config.brake,
+  );
+  const braking = brakedNormal < predictedNormal;
+  if (braking) {
+    if (target) {
+      target = replaceNormalComponent(target, n, brakedNormal);
+    } else {
+      additive = Vector3Utils.add(
+        additive,
+        Vector3Utils.scale(n, brakedNormal - predictedNormal),
+      );
+    }
+    if (!body.wasBraking) {
+      playSoundSafe(
+        player,
+        config.effects.brakeSoundId,
+        config.effects.brakeSoundPitch,
+      );
+    }
+  }
+  body.wasBraking = braking;
 
   const impulse = target
-    ? calculateVelocityImpulse({
-        targetVelocity: target,
-        currentVelocity: velocity,
-        dragXZ: MINECRAFT_DRAG.air.xz,
-        dragY: MINECRAFT_DRAG.air.y,
-        // 低速落下を付けた tick は、下向きに動くときのバニラの重力が変わる
-        gravity: resetFall && target.y < 0 ? SLOW_FALLING_GRAVITY : g,
-      })
+    ? convertTargetVelocityToImpulse(player, target)
     : additive;
   if (impulse.x !== 0 || impulse.y !== 0 || impulse.z !== 0) {
     try {
@@ -504,7 +399,7 @@ function applyForces(
 }
 
 /**
- * 余韻エフェクトの onTick: 展開待ち → 重力場 → 力の適用 → 時間を進める。
+ * 余韻エフェクトの onTick: 展開待ち → 重力場（体の重力を満タンにする）→ 体の重力の力 → 時間を進める。
  * 何も残っていなければ false を返して終わる。
  */
 export function tickAntiGravityField(
@@ -513,30 +408,50 @@ export function tickAntiGravityField(
 ): boolean {
   const config = antiGravityHookshotConfig;
   stepPending(player, data);
-  const redirectStarted = stepField(player, data);
-  applyForces(player, data, redirectStarted);
+  const redirect = stepField(player, data);
 
+  const body = data.body;
+  if (body) {
+    stepHoverInput(player, body);
+    applyBodyForces(player, body, redirect);
+    body.elapsedTicks += 1;
+    if (getBodyStrength(body.elapsedTicks, config.body) <= 0) {
+      data.body = undefined;
+      // 体の重力があった間にためた落下距離を、消えた後の着地に持ち越さない
+      resetFallDistance(player);
+    }
+  }
   if (data.field) data.field.elapsedTicks += 1;
-  if (data.redirect) {
-    data.redirect.elapsedTicks += 1;
-    if (data.redirect.elapsedTicks >= Math.max(1, config.redirect.ticks)) {
-      data.redirect = undefined;
-    }
-  }
-  if (data.residual) {
-    data.residual.elapsedTicks += 1;
-    if (isResidualFinished(data.residual, config.field)) {
-      data.residual = undefined;
-    }
-  }
-  return !!(data.pending || data.field || data.residual);
+
+  return !!(data.pending || data.field || data.body);
 }
 
-/** 慣性飛行を止めるか（重力場の影響を受けているか、残った重力がある間） */
-export function isAntiGravityAffecting(
-  data: AntiGravityFieldEffectData,
-): boolean {
-  return !!(data.field?.wasInside || data.residual);
+// ---------------------------------------------------------------------------
+// 落下ダメージ
+// ---------------------------------------------------------------------------
+
+/**
+ * 体の重力がある間の落下ダメージを取り消します（world.beforeEvents.entityHurt）。
+ * このイベントが使えない版では何もしない。
+ */
+function subscribeFallDamageCancel(): void {
+  const signal = (
+    world.beforeEvents as {
+      entityHurt?: typeof world.beforeEvents.entityHurt;
+    }
+  ).entityHurt;
+  if (!signal) return;
+  try {
+    signal.subscribe(
+      (event: EntityHurtBeforeEvent) => {
+        const entity = event.hurtEntity;
+        if (entity.typeId !== "minecraft:player") return;
+        if (event.damageSource.cause !== EntityDamageCause.fall) return;
+        if (getEffectData(entity as Player)?.body) event.cancel = true;
+      },
+      { allowedDamageCauses: [EntityDamageCause.fall] },
+    );
+  } catch {}
 }
 
 // ---------------------------------------------------------------------------
@@ -599,18 +514,20 @@ function renderRings(
   }
 }
 
-/** 胸位置から、今実際に受けている重力の向きへ点を並べます */
-function renderGravityIndicator(
-  player: Player,
-  gravity: Vector3,
-  dotCount: number,
-): void {
-  const { effects } = antiGravityHookshotConfig;
+/** 胸位置から、体の重力の今の向きへ点を並べます（点の数は一定） */
+function renderGravityIndicator(player: Player, body: AntiGravityBody): void {
+  const config = antiGravityHookshotConfig;
+  const { effects } = config;
+  const gravity = getBodyPhysics(
+    body.gravityDir,
+    getBodyStrength(body.elapsedTicks, config.body),
+    config.body,
+  ).gravity;
   const magnitude = Vector3Utils.magnitude(gravity);
-  if (magnitude < EPSILON || dotCount <= 0) return;
+  if (magnitude < EPSILON) return;
   const dir = Vector3Utils.scale(gravity, 1 / magnitude);
   const chest = getChestLocation(player);
-  for (let i = 0; i < dotCount; i++) {
+  for (let i = 0; i < effects.indicatorDotCount; i++) {
     spawnParticleSafe(
       player,
       effects.particleId,
@@ -671,20 +588,8 @@ export function renderAntiGravityField(
     }
   }
 
-  if (ticks % effects.indicatorIntervalTicks !== 0) return;
-  if (field?.wasInside) {
-    renderGravityIndicator(
-      player,
-      Vector3Utils.scale(field.gravityDir, config.field.gravityMagnitude),
-      effects.indicatorDotCount,
-    );
-  } else if (data.residual) {
-    const physics = getResidualPhysics(data.residual, config.field);
-    renderGravityIndicator(
-      player,
-      physics.gravity,
-      Math.ceil(effects.indicatorDotCount * (1 - physics.fade)),
-    );
+  if (data.body && ticks % effects.indicatorIntervalTicks === 0) {
+    renderGravityIndicator(player, data.body);
   }
 }
 
@@ -692,14 +597,19 @@ export function renderAntiGravityField(
 // 登録
 // ---------------------------------------------------------------------------
 
-/** 重力場の余韻エフェクトを共通システムに登録します */
+/** 重力場の余韻エフェクトと、落下ダメージの取り消しを登録します */
 export function registerAntiGravityFieldEffect(): void {
   HookshotSystem.registerAfterEffect<AntiGravityFieldEffectData>({
     id: ANTI_GRAVITY_FIELD_EFFECT_ID,
     hookshotId: ANTI_GRAVITY_HOOKSHOT_ID,
     onTick: (player, data) => tickAntiGravityField(player, data),
     render: (player, data) => renderAntiGravityField(player, data),
+    // 空振り・ディメンション移動などで体の重力ごと消えたときも、落下距離を持ち越さない
+    onEnd: (player, data) => {
+      if (data.body) resetFallDistance(player);
+    },
     endOn: { dimension: true },
-    suppressesInertia: (_player, data) => isAntiGravityAffecting(data),
+    suppressesInertia: (_player, data) => !!data.body,
   });
+  subscribeFallDamageCancel();
 }
