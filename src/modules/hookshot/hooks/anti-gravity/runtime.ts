@@ -353,7 +353,14 @@ function measureFloorDistance(
         includePassableBlocks: false,
       });
       if (!hit) continue;
-      const point = Vector3Utils.add(hit.block.location, hit.faceLocation);
+      // hit.faceLocation は面の向きによって 1 ブロック奥にずれる（MCPE-223452。note/bug.md）ので使わない。
+      // レイは軸に沿って撃つので、手前の面は N が負の軸ならブロックの座標 + 1、正ならブロックの座標そのまま。
+      const block = hit.block.location;
+      const point = {
+        x: block.x + Math.max(0, -gravityDir.x),
+        y: block.y + Math.max(0, -gravityDir.y),
+        z: block.z + Math.max(0, -gravityDir.z),
+      };
       const distance =
         Vector3Utils.dot(Vector3Utils.subtract(point, start), gravityDir) -
         PROBE_BACKOFF;
