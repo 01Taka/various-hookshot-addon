@@ -2,7 +2,6 @@ import { Vector3Utils } from "@minecraft/math";
 import {
   EntityDamageCause,
   EntityHurtBeforeEvent,
-  Dimension,
   MolangVariableMap,
   Player,
   system,
@@ -34,8 +33,6 @@ import {
   getCylinderRadius,
   getPerpendicularBasis,
   getProbeOrigins,
-  PLAYER_HALF_WIDTH,
-  PLAYER_HEIGHT,
   isInsideCylinder,
   replaceNormalComponent,
   isWithinAngle,
@@ -247,13 +244,11 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
       elapsedTicks: 0,
       hoverHeight: config.hover.height,
       wasBraking: data.body?.wasBraking ?? false,
-      anchorBlock: field.blockLocation,
       anchorCenter: field.center,
     };
   } else {
     data.body.gravityDir = field.gravityDir;
     data.body.elapsedTicks = 0;
-    data.body.anchorBlock = field.blockLocation;
     data.body.anchorCenter = field.center;
   }
 
@@ -502,62 +497,33 @@ function getWarpRatio(player: Player, body: AntiGravityBody): number {
   return Math.max(0, vN / antiGravityHookshotConfig.warp.speed);
 }
 
-/** feet に立ったとき、体の高さの分のブロックが空気か液体か */
-function isStandingSpaceFree(dimension: Dimension, feet: Vector3): boolean {
-  const x = Math.floor(feet.x);
-  const z = Math.floor(feet.z);
-  const yFrom = Math.floor(feet.y);
-  const yTo = Math.floor(feet.y + PLAYER_HEIGHT - 0.01);
-  for (let y = yFrom; y <= yTo; y++) {
-    try {
-      const block = dimension.getBlock({ x, y, z });
-      if (!block || !(block.isAir || block.isLiquid)) return false;
-    } catch {
-      return false;
-    }
-  }
-  return true;
+/**
+ * ワープを一時的に判定しないか: 展開待ちの間と、重力場が展開してから graceTicks の間（§6.10）。
+ * 撃ち直した直後に、前の向きの速さや反発で保った速さで戻されないようにする。
+ */
+function isWarpSuspended(data: AntiGravityFieldEffectData): boolean {
+  if (data.pending) return true;
+  const field = data.field;
+  return !!field && field.elapsedTicks < antiGravityHookshotConfig.warp.graceTicks;
 }
 
 /**
- * アンカーの手前（撃った面の外）で、体が面に触れない立ち位置（足元）を返します。
- * 下向き: 面の上に立つ、上向き: 頭が面の下、横向き: 体の面側が面から少し離れる（足元はアンカーと同じ高さの段）。
+ * ワープ先（足元）を返します: 軸からのずれを保ったまま、重力の向きに沿って平行移動し、
+ * 体の重力の向きを向いた面が、アンカーの面（中心から -N へ 0.5）の WARP_FACE_GAP 手前に来る位置。
+ * 埋まるかどうかは確かめない（強制。§6.10）。
  */
-function getWarpFeet(center: Vector3, gravityDir: Vector3): Vector3 {
-  const face = Vector3Utils.subtract(center, Vector3Utils.scale(gravityDir, 0.5));
-  if (gravityDir.y < -0.5) {
-    return { x: face.x, y: face.y + WARP_FACE_GAP, z: face.z };
-  }
-  if (gravityDir.y > 0.5) {
-    return { x: face.x, y: face.y - PLAYER_HEIGHT - WARP_FACE_GAP, z: face.z };
-  }
-  const beside = Vector3Utils.subtract(
-    face,
-    Vector3Utils.scale(gravityDir, PLAYER_HALF_WIDTH + WARP_FACE_GAP),
-  );
-  return { x: beside.x, y: center.y - 0.5, z: beside.z };
-}
-
-/**
- * ワープ先を探します。アンカーの手前が埋まっていたら、重力の逆向きへ 1 ブロックずつずらして探す。
- * アンカーブロックが消えている・見つからなければ null。
- */
-function findWarpDestination(
-  player: Player,
-  body: AntiGravityBody,
-): Vector3 | null {
-  const dimension = player.dimension;
-  if (isBlockGone(dimension, body.anchorBlock)) return null;
-  const base = getWarpFeet(body.anchorCenter, body.gravityDir);
-  const steps = antiGravityHookshotConfig.warp.searchSteps;
-  for (let k = 0; k <= steps; k++) {
-    const feet = Vector3Utils.subtract(
-      base,
-      Vector3Utils.scale(body.gravityDir, k),
-    );
-    if (isStandingSpaceFree(dimension, feet)) return feet;
-  }
-  return null;
+export function getWarpDestination(
+  feet: Vector3,
+  anchorCenter: Vector3,
+  gravityDir: Vector3,
+): Vector3 {
+  const face = Vector3Utils.subtract(anchorCenter, Vector3Utils.scale(gravityDir, 0.5));
+  const extreme = getProbeOrigins(feet, gravityDir, null)[0];
+  const shift =
+    Vector3Utils.dot(face, gravityDir) -
+    WARP_FACE_GAP -
+    Vector3Utils.dot(extreme, gravityDir);
+  return Vector3Utils.add(feet, Vector3Utils.scale(gravityDir, shift));
 }
 
 /** ワープの音とパーティクルを出します */
@@ -582,7 +548,7 @@ function playWarpEffect(player: Player, feet: Vector3): void {
 }
 
 /**
- * ワープします: アンカーの手前へテレポートし（できなければその場で）、速度を 0 にして落下距離を消し、
+ * ワープします: 軸に沿ってアンカーの面へテレポートし（埋まっても強制）、速度を 0 にして落下距離を消し、
  * 重力場を解除する。体の重力は残し、経過時間を 0 に戻す（展開待ちはそのまま）。
  */
 function warpToAnchor(
@@ -591,14 +557,16 @@ function warpToAnchor(
   body: AntiGravityBody,
 ): void {
   const origin = player.location;
-  const destination = findWarpDestination(player, body);
+  const destination = getWarpDestination(
+    origin,
+    body.anchorCenter,
+    body.gravityDir,
+  );
   playWarpEffect(player, origin);
-  if (destination) {
-    try {
-      player.teleport(destination, { dimension: player.dimension });
-      playWarpEffect(player, destination);
-    } catch {}
-  }
+  try {
+    player.teleport(destination, { dimension: player.dimension });
+    playWarpEffect(player, destination);
+  } catch {}
   try {
     player.clearVelocity();
   } catch {}
@@ -609,7 +577,7 @@ function warpToAnchor(
 }
 
 /**
- * ワープの判定と予告。他のフックショットに接続中は判定しない。
+ * ワープの判定と予告。他のフックショットに接続中と、撃ち直した直後（isWarpSuspended）は判定しない。
  * しきい値を超えたらワープして true（この tick は力を与えない）。
  */
 function stepWarp(
@@ -617,7 +585,7 @@ function stepWarp(
   data: AntiGravityFieldEffectData,
   body: AntiGravityBody,
 ): boolean {
-  if (isConnectedToOtherHook(player)) return false;
+  if (isConnectedToOtherHook(player) || isWarpSuspended(data)) return false;
   const { warp } = antiGravityHookshotConfig;
   const ratio = getWarpRatio(player, body);
   if (ratio >= 1) {
@@ -687,12 +655,15 @@ export function getAntiGravityStrength(player: Player): number | null {
 export function getAntiGravityWarpStatus(
   player: Player,
 ): { ratio: number; warning: boolean } | null {
-  const body = getEffectData(player)?.body;
-  if (!body) return null;
+  const data = getEffectData(player);
+  const body = data?.body;
+  if (!data || !body) return null;
   const ratio = getWarpRatio(player, body);
   return {
     ratio,
-    warning: ratio >= antiGravityHookshotConfig.warp.warnRatio,
+    warning:
+      !isWarpSuspended(data) &&
+      ratio >= antiGravityHookshotConfig.warp.warnRatio,
   };
 }
 

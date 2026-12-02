@@ -69,7 +69,7 @@ export const antiGravityHookshotConfig: Omit<
     speed: 2.5,
     // 約 30 tick・約 30 ブロックから予告する
     warnRatio: 0.7,
-    searchSteps: 3,
+    graceTicks: 40,
     warnSoundId: "note.chime",
     warnSoundIntervalTicks: 2,
     warnPitchFrom: 1.0,

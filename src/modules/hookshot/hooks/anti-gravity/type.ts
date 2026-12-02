@@ -83,15 +83,15 @@ export interface AntiGravityMovementConfig {
 }
 
 /**
- * 速度の上限（ワープ。v6 §6.10）: 重力の向きの速さがしきい値を超えたら、アンカーへテレポートして重力場を解除する
+ * 速度の上限（ワープ。v6 §6.10）: 重力の向きの速さがしきい値を超えたら、軸に沿ってアンカーの面へテレポートして重力場を解除する
  */
 export interface AntiGravityWarpConfig {
   /** 重力の向きの速さ v_N がこれ以上でワープする (blocks/tick) */
   speed: number;
   /** v_N がしきい値のこの割合を超えたら、予告の音を鳴らす */
   warnRatio: number;
-  /** ワープ先が埋まっていたとき、重力の逆向きへずらして探すブロック数 */
-  searchSteps: number;
+  /** 展開してからこの tick 数の間はワープを判定しない（展開待ちの間も判定しない） */
+  graceTicks: number;
   /** 予告の音（しきい値に近づくほど高く鳴らす） */
   warnSoundId: string;
   warnSoundIntervalTicks: number;
@@ -210,8 +210,7 @@ export interface AntiGravityBody {
   moveForward?: Vector3;
   /** この tick に測った床の面までの距離 (blocks。面がなければ Infinity)。床の面の円に使う */
   floorDistance?: number;
-  /** 体の重力を満タンにした重力場のアンカーのブロック・中心（ワープ先。撃ち直しても変えない） */
-  anchorBlock: Vector3;
+  /** 体の重力を満タンにした重力場のアンカーの中心（ワープ先の面の位置。撃ち直しても変えない） */
   anchorCenter: Vector3;
 }
 
