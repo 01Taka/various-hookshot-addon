@@ -30,6 +30,8 @@ export const antiGravityHookshotConfig: Omit<
     cylinderRadiusEasePower: 2,
     cylinderLength: 200,
     redirectWindowTicks: 20,
+    // 展開中の重力場と同じ向きを狙ったとき、これ以内なら弾かれる（それより外なら別の向きにする）
+    bounceAngleDeg: 15,
   },
   body: {
     holdTicks: 10,
@@ -101,6 +103,7 @@ export const antiGravityHookshotConfig: Omit<
     brakeSoundId: "mob.shulker.bullet.hit",
     brakeSoundPitch: 0.6,
     cancelSoundId: "mob.shulker.close",
+    bounceSoundId: "item.shield.block",
     indicatorDotCount: 6,
     indicatorRadius: 0.6,
     indicatorHeight: 0.9,

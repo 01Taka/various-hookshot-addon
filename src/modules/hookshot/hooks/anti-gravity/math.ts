@@ -37,6 +37,55 @@ export function toDominantAxis(v: Vector3): Vector3 {
   return { x: 0, y: 0, z: Math.sign(v.z) };
 }
 
+/** 6方向（同じ内積なら縦を優先するため、縦を先に並べる） */
+const AXIS_DIRECTIONS: Vector3[] = [
+  { x: 0, y: -1, z: 0 },
+  { x: 0, y: 1, z: 0 },
+  { x: 1, y: 0, z: 0 },
+  { x: -1, y: 0, z: 0 },
+  { x: 0, y: 0, z: 1 },
+  { x: 0, y: 0, z: -1 },
+];
+
+function isSameAxis(a: Vector3, b: Vector3): boolean {
+  return a.x === b.x && a.y === b.y && a.z === b.z;
+}
+
+/**
+ * 6方向のうち、v との内積が最も大きい向きを返します（成分が最も大きい軸の向き）。
+ * excluded があれば、その向きを候補から除く（展開中の重力場と同じ向きにしない）。
+ */
+export function toDominantAxisExcluding(
+  v: Vector3,
+  excluded: Vector3 | null,
+): Vector3 {
+  if (!excluded) return toDominantAxis(v);
+  let best: Vector3 | null = null;
+  let bestDot = -Infinity;
+  for (const axis of AXIS_DIRECTIONS) {
+    if (isSameAxis(axis, excluded)) continue;
+    const d = Vector3Utils.dot(v, axis);
+    if (d > bestDot + EPSILON) {
+      best = axis;
+      bestDot = d;
+    }
+  }
+  return best ?? toDominantAxis(v);
+}
+
+/** 向き v が、単位ベクトル dir から angleDeg 以内か */
+export function isWithinAngle(
+  v: Vector3,
+  dir: Vector3,
+  angleDeg: number,
+): boolean {
+  const length = Vector3Utils.magnitude(v);
+  if (length < EPSILON) return false;
+  return (
+    Vector3Utils.dot(v, dir) / length >= Math.cos((angleDeg * Math.PI) / 180)
+  );
+}
+
 /** 展開してからの経過 tick t での円柱の半径 R(t) */
 export function getCylinderRadius(
   elapsedTicks: number,

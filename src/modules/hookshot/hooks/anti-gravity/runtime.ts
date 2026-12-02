@@ -34,8 +34,9 @@ import {
   getProbeOrigins,
   isInsideCylinder,
   replaceNormalComponent,
+  isWithinAngle,
   stepVelocity,
-  toDominantAxis,
+  toDominantAxisExcluding,
   VANILLA_AIR_DRAG,
   VANILLA_GRAVITY_DIR,
 } from "./math";
@@ -100,9 +101,11 @@ function getEffectData(player: Player): AntiGravityFieldEffectData | null {
 
 /**
  * 撃つ処理（定義の customShot）。
- * - ブロックに当たった: 向きを確定し、今の重力場を解除して新しい展開待ちを置く（体の重力はそのまま）
+ * - ブロックに当たった: 視線の向きから向きを確定し（展開中の重力場と同じ向きは除く）、
+ *   今の重力場を解除して新しい展開待ちを置く（体の重力はそのまま）
+ * - 展開中の重力場の向きから bounceAngleDeg 以内を狙った: 弾かれる（何も変えない。耐久値も消費しない）
  * - 空振り: 重力場・展開待ち・体の重力をすべて消す
- * どちらでもクールダウン（固定）を始める。接続状態は作らない。
+ * どれでもクールダウン（固定）を始める。接続状態は作らない。
  */
 export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean {
   const config = antiGravityHookshotConfig;
@@ -118,6 +121,18 @@ export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean 
     return true;
   }
 
+  // 展開中の重力場と同じ向きにはしない（§3.3）。同じ向きをほぼまっすぐ狙ったら弾かれる
+  const existing = getEffectData(player);
+  const excluded = existing?.field?.gravityDir ?? null;
+  const view = player.getViewDirection();
+  if (
+    excluded &&
+    isWithinAngle(view, excluded, config.field.bounceAngleDeg)
+  ) {
+    ctx.playSound(player, config.effects.bounceSoundId);
+    return true;
+  }
+
   const center: Vector3 = {
     x: target.anchor.x,
     y: target.anchor.y,
@@ -130,13 +145,10 @@ export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean 
       z: target.blockPos.z,
     },
     center,
-    gravityDir: toDominantAxis(
-      Vector3Utils.subtract(center, getChestLocation(player)),
-    ),
+    gravityDir: toDominantAxisExcluding(view, excluded),
     elapsedTicks: 0,
   };
 
-  const existing = getEffectData(player);
   if (existing) {
     existing.field = undefined;
     existing.pending = pending;
