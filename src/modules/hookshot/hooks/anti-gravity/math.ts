@@ -258,23 +258,64 @@ export function getPerpendicularBasis(axisDir: Vector3): [Vector3, Vector3] {
 }
 
 /**
- * 床の面までの距離を測る線の始点を返します。
- * 当たり判定の、重力の向き N に向いた側の面の中心と、それを lookAhead だけずらした点。
+ * 当たり判定の、重力の向き N に向いた側の面（床側の面）の中心を返します。
  * feet はプレイヤーの足元（player.location）。
+ */
+export function getFloorFaceCenter(feet: Vector3, gravityDir: Vector3): Vector3 {
+  const faceOffsetY =
+    gravityDir.y < -0.5 ? 0 : gravityDir.y > 0.5 ? PLAYER_HEIGHT : PLAYER_HEIGHT / 2;
+  return {
+    x: feet.x + gravityDir.x * PLAYER_HALF_WIDTH,
+    y: feet.y + faceOffsetY,
+    z: feet.z + gravityDir.z * PLAYER_HALF_WIDTH,
+  };
+}
+
+/** 床の面までの距離を測る線の始点を、床側の面の角から内側へずらす距離 (blocks) */
+export const PROBE_CORNER_INSET = 0.05;
+
+/**
+ * 床の面までの距離を測る線の始点を返します（§6.3）。
+ * 床側の面の4つの角（PROBE_CORNER_INSET だけ内側）と、lookAhead があれば、
+ * そのうち移動している向きの前側の角を lookAhead だけずらした点。
+ * 床側の面は、下・上なら 0.6 × 0.6、横なら 幅 0.6 × 高さ 1.8。
  */
 export function getProbeOrigins(
   feet: Vector3,
   gravityDir: Vector3,
   lookAhead: Vector3 | null,
 ): Vector3[] {
-  const faceOffsetY =
-    gravityDir.y < -0.5 ? 0 : gravityDir.y > 0.5 ? PLAYER_HEIGHT : PLAYER_HEIGHT / 2;
-  const center: Vector3 = {
-    x: feet.x + gravityDir.x * PLAYER_HALF_WIDTH,
-    y: feet.y + faceOffsetY,
-    z: feet.z + gravityDir.z * PLAYER_HALF_WIDTH,
-  };
-  return lookAhead ? [center, Vector3Utils.add(center, lookAhead)] : [center];
+  const center = getFloorFaceCenter(feet, gravityDir);
+  const half = PLAYER_HALF_WIDTH - PROBE_CORNER_INSET;
+  const halfY = PLAYER_HEIGHT / 2 - PROBE_CORNER_INSET;
+  let axisA: Vector3;
+  let axisB: Vector3;
+  if (Math.abs(gravityDir.y) > 0.5) {
+    axisA = { x: half, y: 0, z: 0 };
+    axisB = { x: 0, y: 0, z: half };
+  } else if (Math.abs(gravityDir.x) > 0.5) {
+    axisA = { x: 0, y: 0, z: half };
+    axisB = { x: 0, y: halfY, z: 0 };
+  } else {
+    axisA = { x: half, y: 0, z: 0 };
+    axisB = { x: 0, y: halfY, z: 0 };
+  }
+  const origins: Vector3[] = [];
+  const ahead: Vector3[] = [];
+  for (const sa of [-1, 1]) {
+    for (const sb of [-1, 1]) {
+      const offset = Vector3Utils.add(
+        Vector3Utils.scale(axisA, sa),
+        Vector3Utils.scale(axisB, sb),
+      );
+      const corner = Vector3Utils.add(center, offset);
+      origins.push(corner);
+      if (lookAhead && Vector3Utils.dot(offset, lookAhead) > 0) {
+        ahead.push(Vector3Utils.add(corner, lookAhead));
+      }
+    }
+  }
+  return origins.concat(ahead);
 }
 
 // ---------------------------------------------------------------------------

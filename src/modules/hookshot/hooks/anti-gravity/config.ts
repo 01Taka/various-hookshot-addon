@@ -41,9 +41,9 @@ export const antiGravityHookshotConfig: Omit<
     dragAcrossGravity: 0.91,
   },
   hover: {
-    height: 3,
+    height: 2,
     // 基準の高さから Jump で +2 まで上げられる
-    heightMax: 5,
+    heightMax: 4,
     heightStep: 0.1,
     spring: 0.05,
     damping: 0.3,

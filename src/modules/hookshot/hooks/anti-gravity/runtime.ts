@@ -32,6 +32,7 @@ import {
   getBodyStrength,
   getCylinderRadius,
   getPerpendicularBasis,
+  getFloorFaceCenter,
   getProbeOrigins,
   isInsideCylinder,
   replaceNormalComponent,
@@ -316,7 +317,7 @@ function addGroundMovement(
 }
 
 /**
- * 重力の向き N にある床の面までの距離 d を測ります（中心と、移動している向きの少し先の2本）。
+ * 重力の向き N にある床の面までの距離 d を測ります（床側の面の4つの角と、移動している向きの前側の角の少し先。一番近いもの）。
  * maxDistance までに面がなければ Infinity。
  */
 function measureFloorDistance(
@@ -531,7 +532,7 @@ export function getWarpDestination(
   gravityDir: Vector3,
 ): Vector3 {
   const face = Vector3Utils.subtract(anchorCenter, Vector3Utils.scale(gravityDir, 0.5));
-  const extreme = getProbeOrigins(feet, gravityDir, null)[0];
+  const extreme = getFloorFaceCenter(feet, gravityDir);
   const shift =
     Vector3Utils.dot(face, gravityDir) -
     WARP_FACE_GAP -
@@ -926,7 +927,7 @@ function renderGravityIndicator(player: Player, body: AntiGravityBody): void {
 
   const distance = body.floorDistance;
   if (distance === undefined || !Number.isFinite(distance)) return;
-  const faceCenter = getProbeOrigins(player.location, n, null)[0];
+  const faceCenter = getFloorFaceCenter(player.location, n);
   drawIndicatorRing(
     player,
     Vector3Utils.add(
