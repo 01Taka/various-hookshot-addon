@@ -3,6 +3,7 @@ import { Player, system, world } from "@minecraft/server";
 import { getMainhandItem, PlayerStateManager } from "../../lib/addon-utils";
 import {
   getAntiGravityStrength,
+  getAntiGravityWarpStatus,
   HookshotDefinition,
   HookshotState,
   HookshotSystem,
@@ -73,7 +74,12 @@ export class HookshotHudSystem {
   private static getStatusText(player: Player): string | null {
     const strength = getAntiGravityStrength(player);
     if (strength === null) return null;
-    return `§d重力 ${Math.round(strength * 100)}%§r`;
+    const gravityText = `§d重力 ${Math.round(strength * 100)}%§r`;
+    // ワープまでの速さ（しきい値に対する割合）。予告を超えたら赤で示す
+    const warp = getAntiGravityWarpStatus(player);
+    if (!warp) return gravityText;
+    const color = warp.warning ? "§c" : "§7";
+    return `${gravityText} / ${color}速度 ${Math.round(warp.ratio * 100)}%§r`;
   }
 
   /** アクションバーに表示します（状態表示があれば末尾に付ける） */

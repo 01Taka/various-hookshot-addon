@@ -17,18 +17,18 @@ export const antiGravityHookshotConfig: Omit<
   cooldownCategory: "anti_gravity_hookshot",
   cooldownTicks: 10,
   itemTypeId: ANTI_GRAVITY_ITEM_ID,
-  maxDistance: 150,
+  maxDistance: 300,
   wireStyle: ANTI_GRAVITY_WIRE_STYLE,
   shotSoundId: "crossbow.shoot",
   hitSoundId: "place.chain",
   field: {
     lagTicks: 10,
-    durationTicks: 120,
+    // 円柱が最大の半径まで広がる時間。広がりきっても解除はしない（効果時間はない）
+    radiusGrowTicks: 120,
     cylinderRadiusMin: 3,
     cylinderRadiusMax: 50,
     // EaseOut（2乗）。最初は約 0.78m/tick で広がり、終わりに向けて 0 に近づく
     cylinderRadiusEasePower: 2,
-    cylinderLength: 200,
     redirectWindowTicks: 20,
     // 今受けている体の重力と同じ向きを狙ったとき、これ以内なら弾かれる（それより外なら別の向きにする）
     bounceAngleDeg: 15,
@@ -64,6 +64,19 @@ export const antiGravityHookshotConfig: Omit<
     // ゲーム内で確かめる（左右が逆なら false にする）
     inputXIsLeft: true,
   },
+  warp: {
+    // 止まった状態から抵抗のない空間を落ちると、約 51 tick・約 76 ブロックでワープする
+    speed: 2.5,
+    // 約 30 tick・約 30 ブロックから予告する
+    warnRatio: 0.7,
+    searchSteps: 3,
+    warnSoundId: "note.chime",
+    warnSoundIntervalTicks: 2,
+    warnPitchFrom: 1.0,
+    warnPitchTo: 2.0,
+    soundId: "mob.endermen.portal",
+    particleId: "minecraft:portal_reverse_particle",
+  },
   brake: {
     height: 6,
     speed: 0.6,
@@ -71,6 +84,7 @@ export const antiGravityHookshotConfig: Omit<
   },
   effects: {
     // 軸の直線は動かないので、寿命の長い（5 tick）パーティクルで間隔を空けて描く
+    // （円柱は軸の向きに無限に続くので、直線と流れる円はプレイヤーの位置から前後 100m ずつ描く）
     lineParticleId: "various_hookshot_addon:wire_anti_gravity",
     // アンカーに残す同心円は動かないので、軸の直線と同じく寿命の長い（5 tick）パーティクルで間隔を空けて描く
     anchorRingParticleId: "various_hookshot_addon:anti_gravity_anchor_ring",
@@ -79,12 +93,12 @@ export const antiGravityHookshotConfig: Omit<
     // 体の円・床の面の円はプレイヤーと一緒に動くので、専用の寿命 1 tick のパーティクルを毎 tick 描く
     indicatorParticleId: "various_hookshot_addon:anti_gravity_indicator",
     lineLength: 200,
-    // 円はアンカーから円柱の長さ全体（0m から 25m ごとに 9 本）に描く
+    // 流れる円はプレイヤーの位置から前後 100m の範囲に 25m ごと（8 本）。アンカーの円は別に 1 本
     ringLength: 200,
     lineSpacing: 2,
     lineIntervalTicks: 5,
     ringSpacing: 25,
-    // 軸に沿った円は 1m/tick でアンカーの方へ流れ、届いたら 200m の端へ戻る
+    // 流れる円は 1m/tick で重力の向きへ流れ、範囲の端から出たら反対の端から入る
     ringFlowSpeed: 1,
     ringPointCount: 30,
     ringIntervalTicks: 2,

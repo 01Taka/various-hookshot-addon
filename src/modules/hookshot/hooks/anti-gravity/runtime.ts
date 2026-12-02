@@ -2,8 +2,10 @@ import { Vector3Utils } from "@minecraft/math";
 import {
   EntityDamageCause,
   EntityHurtBeforeEvent,
+  Dimension,
   MolangVariableMap,
   Player,
+  system,
   Vector3,
   world,
 } from "@minecraft/server";
@@ -32,6 +34,8 @@ import {
   getCylinderRadius,
   getPerpendicularBasis,
   getProbeOrigins,
+  PLAYER_HALF_WIDTH,
+  PLAYER_HEIGHT,
   isInsideCylinder,
   replaceNormalComponent,
   isWithinAngle,
@@ -217,12 +221,11 @@ function isPlayerInsideField(
     field.center,
     Vector3Utils.scale(field.gravityDir, -1),
     getCylinderRadius(field.elapsedTicks, config),
-    config.cylinderLength,
   );
 }
 
 /**
- * 重力場の時間・消失を判定し、円柱の中にいれば体の重力を満タンにします。
+ * 重力場の消失を判定し、円柱の中にいれば体の重力を満タンにします（効果時間はない）。
  * 初めて入った瞬間は浮く高さを基準に戻し、展開してすぐなら反発します（反発するなら true）。
  */
 function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
@@ -230,10 +233,7 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
   if (!field) return false;
   const config = antiGravityHookshotConfig;
 
-  if (
-    field.elapsedTicks >= config.field.durationTicks ||
-    isBlockGone(player.dimension, field.blockLocation)
-  ) {
+  if (isBlockGone(player.dimension, field.blockLocation)) {
     data.field = undefined;
     return false;
   }
@@ -247,10 +247,14 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
       elapsedTicks: 0,
       hoverHeight: config.hover.height,
       wasBraking: data.body?.wasBraking ?? false,
+      anchorBlock: field.blockLocation,
+      anchorCenter: field.center,
     };
   } else {
     data.body.gravityDir = field.gravityDir;
     data.body.elapsedTicks = 0;
+    data.body.anchorBlock = field.blockLocation;
+    data.body.anchorCenter = field.center;
   }
 
   if (
@@ -485,8 +489,157 @@ function refreshMiningHaste(player: Player): void {
   } catch {}
 }
 
+// ---------------------------------------------------------------------------
+// 速度の上限（ワープ。§6.10）
+// ---------------------------------------------------------------------------
+
+/** ワープ先で、体を面から離す距離 (blocks) */
+const WARP_FACE_GAP = 0.05;
+
+/** 重力の向きの速さ v_N の、ワープのしきい値に対する割合（負なら 0） */
+function getWarpRatio(player: Player, body: AntiGravityBody): number {
+  const vN = Vector3Utils.dot(player.getVelocity(), body.gravityDir);
+  return Math.max(0, vN / antiGravityHookshotConfig.warp.speed);
+}
+
+/** feet に立ったとき、体の高さの分のブロックが空気か液体か */
+function isStandingSpaceFree(dimension: Dimension, feet: Vector3): boolean {
+  const x = Math.floor(feet.x);
+  const z = Math.floor(feet.z);
+  const yFrom = Math.floor(feet.y);
+  const yTo = Math.floor(feet.y + PLAYER_HEIGHT - 0.01);
+  for (let y = yFrom; y <= yTo; y++) {
+    try {
+      const block = dimension.getBlock({ x, y, z });
+      if (!block || !(block.isAir || block.isLiquid)) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
- * 余韻エフェクトの onTick: 展開待ち → 重力場（体の重力を満タンにする）→ 体の重力の力 → 時間を進める。
+ * アンカーの手前（撃った面の外）で、体が面に触れない立ち位置（足元）を返します。
+ * 下向き: 面の上に立つ、上向き: 頭が面の下、横向き: 体の面側が面から少し離れる（足元はアンカーと同じ高さの段）。
+ */
+function getWarpFeet(center: Vector3, gravityDir: Vector3): Vector3 {
+  const face = Vector3Utils.subtract(center, Vector3Utils.scale(gravityDir, 0.5));
+  if (gravityDir.y < -0.5) {
+    return { x: face.x, y: face.y + WARP_FACE_GAP, z: face.z };
+  }
+  if (gravityDir.y > 0.5) {
+    return { x: face.x, y: face.y - PLAYER_HEIGHT - WARP_FACE_GAP, z: face.z };
+  }
+  const beside = Vector3Utils.subtract(
+    face,
+    Vector3Utils.scale(gravityDir, PLAYER_HALF_WIDTH + WARP_FACE_GAP),
+  );
+  return { x: beside.x, y: center.y - 0.5, z: beside.z };
+}
+
+/**
+ * ワープ先を探します。アンカーの手前が埋まっていたら、重力の逆向きへ 1 ブロックずつずらして探す。
+ * アンカーブロックが消えている・見つからなければ null。
+ */
+function findWarpDestination(
+  player: Player,
+  body: AntiGravityBody,
+): Vector3 | null {
+  const dimension = player.dimension;
+  if (isBlockGone(dimension, body.anchorBlock)) return null;
+  const base = getWarpFeet(body.anchorCenter, body.gravityDir);
+  const steps = antiGravityHookshotConfig.warp.searchSteps;
+  for (let k = 0; k <= steps; k++) {
+    const feet = Vector3Utils.subtract(
+      base,
+      Vector3Utils.scale(body.gravityDir, k),
+    );
+    if (isStandingSpaceFree(dimension, feet)) return feet;
+  }
+  return null;
+}
+
+/** ワープの音とパーティクルを出します */
+function playWarpEffect(player: Player, feet: Vector3): void {
+  const { warp } = antiGravityHookshotConfig;
+  const center = Vector3Utils.add(feet, { x: 0, y: 1, z: 0 });
+  try {
+    player.dimension.playSound(warp.soundId, center);
+  } catch {}
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2;
+    spawnParticleSafe(
+      player,
+      warp.particleId,
+      Vector3Utils.add(center, {
+        x: Math.cos(angle) * 0.5,
+        y: (i % 3) * 0.4 - 0.4,
+        z: Math.sin(angle) * 0.5,
+      }),
+    );
+  }
+}
+
+/**
+ * ワープします: アンカーの手前へテレポートし（できなければその場で）、速度を 0 にして落下距離を消し、
+ * 重力場を解除する。体の重力は残し、経過時間を 0 に戻す（展開待ちはそのまま）。
+ */
+function warpToAnchor(
+  player: Player,
+  data: AntiGravityFieldEffectData,
+  body: AntiGravityBody,
+): void {
+  const origin = player.location;
+  const destination = findWarpDestination(player, body);
+  playWarpEffect(player, origin);
+  if (destination) {
+    try {
+      player.teleport(destination, { dimension: player.dimension });
+      playWarpEffect(player, destination);
+    } catch {}
+  }
+  try {
+    player.clearVelocity();
+  } catch {}
+  resetFallDistance(player);
+  data.field = undefined;
+  body.elapsedTicks = 0;
+  body.wasBraking = false;
+}
+
+/**
+ * ワープの判定と予告。他のフックショットに接続中は判定しない。
+ * しきい値を超えたらワープして true（この tick は力を与えない）。
+ */
+function stepWarp(
+  player: Player,
+  data: AntiGravityFieldEffectData,
+  body: AntiGravityBody,
+): boolean {
+  if (isConnectedToOtherHook(player)) return false;
+  const { warp } = antiGravityHookshotConfig;
+  const ratio = getWarpRatio(player, body);
+  if (ratio >= 1) {
+    warpToAnchor(player, data, body);
+    return true;
+  }
+  if (
+    ratio >= warp.warnRatio &&
+    system.currentTick % warp.warnSoundIntervalTicks === 0
+  ) {
+    const progress = (ratio - warp.warnRatio) / (1 - warp.warnRatio);
+    playSoundSafe(
+      player,
+      warp.warnSoundId,
+      warp.warnPitchFrom + (warp.warnPitchTo - warp.warnPitchFrom) * progress,
+    );
+  }
+  return false;
+}
+
+/**
+ * 余韻エフェクトの onTick: 展開待ち → 重力場（体の重力を満タンにする）→ ワープの判定 → 体の重力の力 → 時間を進める。
  * 何も残っていなければ false を返して終わる。
  */
 export function tickAntiGravityField(
@@ -499,10 +652,11 @@ export function tickAntiGravityField(
 
   const body = data.body;
   if (body) {
+    const warped = stepWarp(player, data, body);
     stepHoverInput(player, body);
     const customMove = shouldUseCustomMovement(player);
     setVanillaMovementLocked(player, customMove);
-    applyBodyForces(player, body, redirect, customMove);
+    if (!warped) applyBodyForces(player, body, redirect, customMove);
     refreshMiningHaste(player);
     body.elapsedTicks += 1;
     if (getBodyStrength(body.elapsedTicks, config.body) <= 0) {
@@ -524,6 +678,22 @@ export function getAntiGravityStrength(player: Player): number | null {
   const body = getEffectData(player)?.body;
   if (!body) return null;
   return getBodyStrength(body.elapsedTicks, antiGravityHookshotConfig.body);
+}
+
+/**
+ * 重力の向きの速さの、ワープのしきい値に対する割合（0〜）と、予告の割合を超えているかを返します。
+ * 体の重力がなければ null（HUD 表示用。§10.5）。
+ */
+export function getAntiGravityWarpStatus(
+  player: Player,
+): { ratio: number; warning: boolean } | null {
+  const body = getEffectData(player)?.body;
+  if (!body) return null;
+  const ratio = getWarpRatio(player, body);
+  return {
+    ratio,
+    warning: ratio >= antiGravityHookshotConfig.warp.warnRatio,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -558,22 +728,51 @@ function subscribeFallDamageCancel(): void {
 // 描画
 // ---------------------------------------------------------------------------
 
-/** アンカーブロックの中心から円柱の軸の向き（プレイヤーの側）へ直線を描きます */
+/**
+ * 軸の上での、プレイヤー（胸位置）の位置を返します（アンカーの中心からの、軸の向き A = -N への距離）。
+ * 円柱は軸の向きに無限に続くので、直線と流れる円はこの位置の前後に描く。
+ */
+function getPlayerAlongAxis(
+  player: Player,
+  placement: AntiGravityFieldPlacement,
+): number {
+  return -Vector3Utils.dot(
+    Vector3Utils.subtract(getChestLocation(player), placement.center),
+    placement.gravityDir,
+  );
+}
+
+/**
+ * 軸の上の位置 along の点を返します（アンカーの中心から A = -N の向きへ along）。
+ */
+function getAxisPoint(
+  placement: AntiGravityFieldPlacement,
+  along: number,
+): Vector3 {
+  return Vector3Utils.subtract(
+    placement.center,
+    Vector3Utils.scale(placement.gravityDir, along),
+  );
+}
+
+/**
+ * 軸の直線を、プレイヤーの位置の前後 lineLength / 2 ずつに描きます。
+ * 粒子は軸の上の決まった位置（lineSpacing の倍数）に置くので、プレイヤーが動いてもちらつかない。
+ */
 function renderAxisLine(
   player: Player,
   placement: AntiGravityFieldPlacement,
 ): void {
   const { effects } = antiGravityHookshotConfig;
-  const axis = Vector3Utils.scale(placement.gravityDir, -1);
-  const count = Math.floor(effects.lineLength / effects.lineSpacing);
-  for (let i = 0; i <= count; i++) {
+  const spacing = effects.lineSpacing;
+  const center = getPlayerAlongAxis(player, placement);
+  const half = effects.lineLength / 2;
+  const from = Math.ceil((center - half) / spacing) * spacing;
+  for (let along = from; along <= center + half; along += spacing) {
     spawnParticleSafe(
       player,
       effects.lineParticleId,
-      Vector3Utils.add(
-        placement.center,
-        Vector3Utils.scale(axis, i * effects.lineSpacing),
-      ),
+      getAxisPoint(placement, along),
     );
   }
 }
@@ -630,8 +829,9 @@ function drawRing(
 /**
  * 円柱の範囲を示す今の半径の円を描きます。
  * - アンカーの円（撃った面の少し外）は動かない
- * - 軸に沿った円は、一定間隔のまま重力の向き（アンカーの方）へ流れ、アンカーに届いたら反対の端（ringLength）へ戻る
- *   （等間隔なので、アンカーで1つ消えるのと同時に端に1つ現れ、途切れずに流れ続ける）
+ * - 流れる円は、プレイヤーの位置の前後 ringLength / 2 ずつの範囲に、ringSpacing の間隔で並び、
+ *   重力の向きへ流れる。範囲の端から出た円は、反対の端から入る（等間隔なので途切れない）。
+ *   円の位置は軸の上で決まっているので、プレイヤーが動いても円は一緒に動かない
  */
 function renderRings(
   player: Player,
@@ -647,22 +847,27 @@ function renderRings(
     drawRing(
       player,
       effects.ringParticleId,
-      Vector3Utils.add(
-        placement.center,
-        Vector3Utils.scale(axis, Math.max(along, ANCHOR_RING_OFFSET)),
-      ),
+      along === 0
+        ? Vector3Utils.add(
+            placement.center,
+            Vector3Utils.scale(axis, ANCHOR_RING_OFFSET),
+          )
+        : getAxisPoint(placement, along),
       basis,
       radius,
     );
 
   drawAt(0);
-  const length = effects.ringLength;
-  const count = Math.max(1, Math.round(length / effects.ringSpacing));
-  const spacing = length / count;
+  const spacing = effects.ringSpacing;
+  const center = getPlayerAlongAxis(player, placement);
+  const half = effects.ringLength / 2;
+  // 重力の向き（along が減る向き）へ流れる: 円の位置は along ≡ phase (mod spacing)
   const flow = elapsedTicks * effects.ringFlowSpeed;
-  for (let k = 1; k <= count; k++) {
-    // 端（length）からアンカー（0）へ流れ、0 を過ぎたら length に戻る（(0, length] の範囲）
-    const along = length - ((((length - k * spacing + flow) % length) + length) % length);
+  const phase = (((-flow) % spacing) + spacing) % spacing;
+  const from = Math.ceil((center - half - phase) / spacing) * spacing + phase;
+  for (let along = from; along < center + half; along += spacing) {
+    // アンカーの円と重なる位置（アンカーのブロックの中）は描かない
+    if (Math.abs(along) < ANCHOR_RING_OFFSET) continue;
     drawAt(along);
   }
 }

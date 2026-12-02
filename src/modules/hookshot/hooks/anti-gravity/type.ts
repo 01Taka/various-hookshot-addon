@@ -9,8 +9,8 @@ export const ANTI_GRAVITY_FIELD_EFFECT_ID = "antiGravity.field";
 export interface AntiGravityFieldConfig {
   /** 撃ってから重力場が展開するまで (ticks) */
   lagTicks: number;
-  /** 展開してから解除まで (ticks)。円柱が最大の半径まで広がる時間 */
-  durationTicks: number;
+  /** 円柱が最大の半径まで広がる時間 (ticks)。広がりきっても解除はしない */
+  radiusGrowTicks: number;
   /** 展開した瞬間の円柱の半径 (blocks) */
   cylinderRadiusMin: number;
   /** 効果時間の終わりの円柱の半径 (blocks) */
@@ -20,8 +20,6 @@ export interface AntiGravityFieldConfig {
    * （1 で線形、大きいほど最初に速く広がり、終わりに向けて遅くなる）
    */
   cylinderRadiusEasePower: number;
-  /** 円柱の長さ (blocks) */
-  cylinderLength: number;
   /** 展開からこの時間以内に初めて円柱に入ったら反発する (ticks) */
   redirectWindowTicks: number;
   /** 今受けている体の重力の向きからこの角度以内を狙って撃つと、弾かれる (度) */
@@ -84,6 +82,26 @@ export interface AntiGravityMovementConfig {
   inputXIsLeft: boolean;
 }
 
+/**
+ * 速度の上限（ワープ。v6 §6.10）: 重力の向きの速さがしきい値を超えたら、アンカーへテレポートして重力場を解除する
+ */
+export interface AntiGravityWarpConfig {
+  /** 重力の向きの速さ v_N がこれ以上でワープする (blocks/tick) */
+  speed: number;
+  /** v_N がしきい値のこの割合を超えたら、予告の音を鳴らす */
+  warnRatio: number;
+  /** ワープ先が埋まっていたとき、重力の逆向きへずらして探すブロック数 */
+  searchSteps: number;
+  /** 予告の音（しきい値に近づくほど高く鳴らす） */
+  warnSoundId: string;
+  warnSoundIntervalTicks: number;
+  warnPitchFrom: number;
+  warnPitchTo: number;
+  /** ワープの音・パーティクル（テレポート元と先で出す） */
+  soundId: string;
+  particleId: string;
+}
+
 export interface AntiGravityBrakeConfig {
   /** 減衰高度: 床の面までの距離がこれ以下で減速を始める (blocks) */
   height: number;
@@ -102,9 +120,9 @@ export interface AntiGravityEffectsConfig {
   lineParticleId: string;
   /** アンカーに残す同心円に使うパーティクルID（動かないので、描画間隔の間残る寿命） */
   anchorRingParticleId: string;
-  /** 軸の直線を描く長さ (blocks)。円柱の長さに合わせる */
+  /** 軸の直線を描く長さ (blocks)。プレイヤーの位置から前後に半分ずつ描く */
   lineLength: number;
-  /** 円を描く範囲の長さ (blocks) */
+  /** 流れる円を描く範囲の長さ (blocks)。プレイヤーの位置から前後に半分ずつ描く */
   ringLength: number;
   lineSpacing: number;
   lineIntervalTicks: number;
@@ -192,6 +210,9 @@ export interface AntiGravityBody {
   moveForward?: Vector3;
   /** この tick に測った床の面までの距離 (blocks。面がなければ Infinity)。床の面の円に使う */
   floorDistance?: number;
+  /** 体の重力を満タンにした重力場のアンカーのブロック・中心（ワープ先。撃ち直しても変えない） */
+  anchorBlock: Vector3;
+  anchorCenter: Vector3;
 }
 
 /** 余韻エフェクト antiGravity.field の data */
@@ -225,5 +246,6 @@ export interface AntiGravityHookshotDefinition
   brake: AntiGravityBrakeConfig;
   mining: AntiGravityMiningConfig;
   movement: AntiGravityMovementConfig;
+  warp: AntiGravityWarpConfig;
   effects: AntiGravityEffectsConfig;
 }

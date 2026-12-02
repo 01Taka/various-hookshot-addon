@@ -93,7 +93,7 @@ export function getCylinderRadius(
 ): number {
   const progress = Math.min(
     1,
-    Math.max(0, elapsedTicks / Math.max(config.durationTicks, 1)),
+    Math.max(0, elapsedTicks / Math.max(config.radiusGrowTicks, 1)),
   );
   // EaseOut: 展開してすぐ速く広がり、終わりに向けて遅くなる（1 − (1 − u)^p）
   const eased = 1 - Math.pow(1 - progress, config.cylinderRadiusEasePower);
@@ -105,18 +105,16 @@ export function getCylinderRadius(
 
 /**
  * 点が円柱の中にあるかを返します。
- * 円柱の軸は center から axisDir へ長さ length、半径 radius。
+ * 円柱の軸は center を通り axisDir の向き、半径 radius。軸の向きには無限に続く（アンカーの裏も中）。
  */
 export function isInsideCylinder(
   point: Vector3,
   center: Vector3,
   axisDir: Vector3,
   radius: number,
-  length: number,
 ): boolean {
   const rel = Vector3Utils.subtract(point, center);
   const along = Vector3Utils.dot(rel, axisDir);
-  if (along < 0 || along > length) return false;
   const radial = Vector3Utils.magnitude(
     Vector3Utils.subtract(rel, Vector3Utils.scale(axisDir, along)),
   );
