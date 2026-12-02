@@ -227,3 +227,133 @@ export function getProbeOrigins(
   };
   return lookAhead ? [center, Vector3Utils.add(center, lookAhead)] : [center];
 }
+
+// ---------------------------------------------------------------------------
+// 自前の移動（バニラの移動を、軸だけ変えて置き換える）
+// ---------------------------------------------------------------------------
+
+/** 自前の移動の「前」の向きが決まらないとみなす長さ */
+const MOVE_FORWARD_EPSILON = 0.05;
+
+/**
+ * 視点の回転（度。x: pitch、y: yaw）から、視線・画面の上・画面の右の向きを返します。
+ * 視線は (-sin yaw·cos pitch, -sin pitch, cos yaw·cos pitch)、画面の上は視線を pitch で微分した向き、
+ * 画面の右は 視線 × 上（視点は傾かないので常に水平）。
+ */
+export function getCameraBasis(rotation: { x: number; y: number }): {
+  view: Vector3;
+  up: Vector3;
+  right: Vector3;
+} {
+  const pitch = (rotation.x * Math.PI) / 180;
+  const yaw = (rotation.y * Math.PI) / 180;
+  const sinPitch = Math.sin(pitch);
+  const cosPitch = Math.cos(pitch);
+  const sinYaw = Math.sin(yaw);
+  const cosYaw = Math.cos(yaw);
+  const view = { x: -sinYaw * cosPitch, y: -sinPitch, z: cosYaw * cosPitch };
+  const up = { x: -sinYaw * sinPitch, y: cosPitch, z: cosYaw * sinPitch };
+  return { view, up, right: Vector3Utils.cross(view, up) };
+}
+
+/** v から gravityDir の成分を除いたもの（床の面に沿った成分） */
+function projectOntoFloor(v: Vector3, gravityDir: Vector3): Vector3 {
+  return Vector3Utils.subtract(
+    v,
+    Vector3Utils.scale(gravityDir, Vector3Utils.dot(v, gravityDir)),
+  );
+}
+
+/**
+ * 自前の移動の「前」の向き F（床の面に沿った単位ベクトル）を返します。決まらなければ null。
+ * バニラの「視線の水平成分の向き（yaw）」を、重力の向き N を下とした面に置き換えたもの。
+ *   F = cosφ·(視線の面に沿った成分) + σ·sinφ·(画面の上の面に沿った成分)
+ *   sinφ = 視線·N（床の面を見下ろす度合い）、cosφ = 視線の面に沿った成分の長さ、
+ *   σ = 画面の上が床の面から離れる側なら +1、そうでなければ -1
+ * 下向きの重力では、どの pitch でもバニラの yaw の向きと一致する（真下を見ると画面の上が前）。
+ */
+export function getMoveForward(
+  view: Vector3,
+  cameraUp: Vector3,
+  gravityDir: Vector3,
+): Vector3 | null {
+  const viewOnFloor = projectOntoFloor(view, gravityDir);
+  const upOnFloor = projectOntoFloor(cameraUp, gravityDir);
+  const sinPhi = Vector3Utils.dot(view, gravityDir);
+  const cosPhi = Vector3Utils.magnitude(viewOnFloor);
+  const sigma = Vector3Utils.dot(cameraUp, gravityDir) <= 0 ? 1 : -1;
+  const forward = Vector3Utils.add(
+    Vector3Utils.scale(viewOnFloor, cosPhi),
+    Vector3Utils.scale(upOnFloor, sigma * sinPhi),
+  );
+  const length = Vector3Utils.magnitude(forward);
+  if (length < MOVE_FORWARD_EPSILON) return null;
+  return Vector3Utils.scale(forward, 1 / length);
+}
+
+/**
+ * 前の向きの代わり: 前の tick の向きを今の N の面に倒したもの。なければ N に垂直な適当な向き。
+ */
+export function getFallbackMoveForward(
+  previous: Vector3 | undefined,
+  gravityDir: Vector3,
+): Vector3 {
+  if (previous) {
+    const onFloor = projectOntoFloor(previous, gravityDir);
+    const length = Vector3Utils.magnitude(onFloor);
+    if (length >= MOVE_FORWARD_EPSILON) {
+      return Vector3Utils.scale(onFloor, 1 / length);
+    }
+  }
+  return getPerpendicularBasis(gravityDir)[0];
+}
+
+/** 右の向きを画面の右に合わせるとき、向きが決まらないとみなす内積 */
+const MOVE_RIGHT_EPSILON = 0.1;
+
+/**
+ * 自前の移動の「右」の向き R を返します。床の面に沿って F に垂直な ±(N × F) のうち、画面の右に近いほう。
+ * 視点は傾かないので、天井・壁で体の向き（N × F）のままだと、左右が画面と逆になることがある。
+ * 画面の右が床の面に刺さる向き（どちらとも決まらない）ときは N × F。
+ * 下向きの重力では常に N × F（バニラの右）と一致する。
+ */
+export function getMoveRight(
+  forward: Vector3,
+  gravityDir: Vector3,
+  cameraRight: Vector3 | null,
+): Vector3 {
+  const bodyRight = Vector3Utils.cross(gravityDir, forward);
+  if (!cameraRight) return bodyRight;
+  return Vector3Utils.dot(bodyRight, cameraRight) < -MOVE_RIGHT_EPSILON
+    ? Vector3Utils.scale(bodyRight, -1)
+    : bodyRight;
+}
+
+/**
+ * 移動の入力（getMovementVector。y: 前が +1、x: 左右）を、床の面に沿った向き（前 F・右 R）にします。
+ */
+export function getMoveDirection(
+  input: { x: number; y: number },
+  forward: Vector3,
+  right: Vector3,
+  inputXIsLeft: boolean,
+): Vector3 {
+  const rightAmount = inputXIsLeft ? -input.x : input.x;
+  return Vector3Utils.add(
+    Vector3Utils.scale(forward, input.y),
+    Vector3Utils.scale(right, rightAmount),
+  );
+}
+
+/** 重力の軸以外の2軸の空気抵抗を across に置き換えます（床の面に立っている扱いの摩擦） */
+export function withAcrossDrag(
+  drag: Vector3,
+  gravityDir: Vector3,
+  across: number,
+): Vector3 {
+  return {
+    x: Math.abs(gravityDir.x) > 0.5 ? drag.x : across,
+    y: Math.abs(gravityDir.y) > 0.5 ? drag.y : across,
+    z: Math.abs(gravityDir.z) > 0.5 ? drag.z : across,
+  };
+}

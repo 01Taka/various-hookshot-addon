@@ -38,6 +38,12 @@ import {
   VANILLA_GRAVITY_DIR,
 } from "./math";
 import {
+  calculateCustomMovement,
+  releaseVanillaMovementLock,
+  setVanillaMovementLocked,
+  subscribeMovementLockCleanup,
+} from "./movement";
+import {
   ANTI_GRAVITY_FIELD_EFFECT_ID,
   ANTI_GRAVITY_HOOKSHOT_ID,
   AntiGravityActiveField,
@@ -256,6 +262,20 @@ function stepHoverInput(player: Player, body: AntiGravityBody): void {
 }
 
 /**
+ * 自前の移動（§6.9）を使うか: 体の重力で空中に浮いていて、他のフックショットに接続しておらず、
+ * 滑空・飛行していない間だけ（このときバニラの移動の許可を切る）。
+ */
+function shouldUseCustomMovement(player: Player): boolean {
+  if (!antiGravityHookshotConfig.movement.disableVanillaMovement) return false;
+  return (
+    !player.isOnGround &&
+    !player.isGliding &&
+    !player.isFlying &&
+    !isConnectedToOtherHook(player)
+  );
+}
+
+/**
  * 重力の向き N にある床の面までの距離 d を測ります（中心と、移動している向きの少し先の2本）。
  * maxDistance までに面がなければ Infinity。
  */
@@ -305,11 +325,13 @@ function measureFloorDistance(
  * 体の重力からプレイヤーへ力を与えます（円柱の中でも外でも同じ1通り）。
  * 重力（強さでバニラと補間）＋浮く力 → 接近ブレーキ。反発の tick は速度を重力の向きへ曲げる。
  * 他のフックショットに接続中・接地中は、バニラ重力との差分だけを足す（空気抵抗はバニラのまま）。
+ * customMove のときは、自前の移動の加速度と摩擦も含める（§6.9）。
  */
 function applyBodyForces(
   player: Player,
   body: AntiGravityBody,
   redirect: boolean,
+  customMove: boolean,
 ): void {
   const config = antiGravityHookshotConfig;
   const g = config.body.gravityMagnitude;
@@ -343,17 +365,23 @@ function applyBodyForces(
       g,
       config.hover,
     );
-    const accel = Vector3Utils.subtract(
+    let accel = Vector3Utils.subtract(
       physics.gravity,
       Vector3Utils.scale(n, hoverAccel),
     );
+    let drag = physics.drag;
+    if (customMove && !additiveOnly) {
+      const move = calculateCustomMovement(player, body, distance, drag);
+      accel = Vector3Utils.add(accel, move.accel);
+      drag = move.drag;
+    }
     if (additiveOnly) {
       additive = Vector3Utils.subtract(
         accel,
         Vector3Utils.scale(VANILLA_GRAVITY_DIR, g),
       );
     } else {
-      target = stepVelocity(velocity, accel, physics.drag);
+      target = stepVelocity(velocity, accel, drag);
     }
   }
 
@@ -427,13 +455,16 @@ export function tickAntiGravityField(
   const body = data.body;
   if (body) {
     stepHoverInput(player, body);
-    applyBodyForces(player, body, redirect);
+    const customMove = shouldUseCustomMovement(player);
+    setVanillaMovementLocked(player, customMove);
+    applyBodyForces(player, body, redirect, customMove);
     refreshMiningHaste(player);
     body.elapsedTicks += 1;
     if (getBodyStrength(body.elapsedTicks, config.body) <= 0) {
       data.body = undefined;
       // 体の重力があった間にためた落下距離を、消えた後の着地に持ち越さない
       resetFallDistance(player);
+      releaseVanillaMovementLock(player);
     }
   }
   if (data.field) data.field.elapsedTicks += 1;
@@ -630,11 +661,14 @@ export function registerAntiGravityFieldEffect(): void {
     onTick: (player, data) => tickAntiGravityField(player, data),
     render: (player, data) => renderAntiGravityField(player, data),
     // 空振り・ディメンション移動などで体の重力ごと消えたときも、落下距離を持ち越さない
+    // バニラの移動の許可を切っていれば戻す
     onEnd: (player, data) => {
       if (data.body) resetFallDistance(player);
+      releaseVanillaMovementLock(player);
     },
     endOn: { dimension: true },
     suppressesInertia: (_player, data) => !!data.body,
   });
   subscribeFallDamageCancel();
+  subscribeMovementLockCleanup();
 }

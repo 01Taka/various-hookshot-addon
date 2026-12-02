@@ -51,6 +51,18 @@ export const antiGravityHookshotConfig: Omit<
     hasteAmplifier: 3,
     hasteDurationTicks: 3,
   },
+  movement: {
+    disableVanillaMovement: true,
+    // 最高速度がバニラの歩き（約 0.216 blocks/tick）になる値。
+    // 速度の更新は (v + a)·摩擦 なので、最高速度は a·f / (1 − f)
+    groundAccel: 0.18,
+    groundFriction: 0.546,
+    airAccel: 0.0214,
+    sprintMultiplier: 1.3,
+    groundTolerance: 0.5,
+    // ゲーム内で確かめる（左右が逆なら false にする）
+    inputXIsLeft: true,
+  },
   brake: {
     height: 6,
     speed: 0.6,

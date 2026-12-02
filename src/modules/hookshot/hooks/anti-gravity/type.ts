@@ -61,6 +61,26 @@ export interface AntiGravityMiningConfig {
   hasteDurationTicks: number;
 }
 
+/**
+ * 自前の移動（体の重力で浮いている間、バニラの移動を軸だけ変えて置き換える）
+ */
+export interface AntiGravityMovementConfig {
+  /** 浮いている間、バニラの移動（WASD）を止めて自前の移動に置き換えるか */
+  disableVanillaMovement: boolean;
+  /** 床の面に立っている扱いのときの加速度 (blocks/tick²) */
+  groundAccel: number;
+  /** 床の面に立っている扱いのときの、床の面に沿った摩擦（バニラの地面 0.6 × 0.91） */
+  groundFriction: number;
+  /** 空中の扱いのときの加速度 (blocks/tick²) */
+  airAccel: number;
+  /** ダッシュ中の加速度の倍率 */
+  sprintMultiplier: number;
+  /** 床の面までの距離が「浮く高さ + これ」以下なら、床の面に立っている扱いにする (blocks) */
+  groundTolerance: number;
+  /** getMovementVector().x が左で +1 か */
+  inputXIsLeft: boolean;
+}
+
 export interface AntiGravityBrakeConfig {
   /** 減衰高度: 床の面までの距離がこれ以下で減速を始める (blocks) */
   height: number;
@@ -143,6 +163,8 @@ export interface AntiGravityBody {
   hoverHeight: number;
   /** 前の tick に接近ブレーキが働いていたか（効果音を働き始めの1回にするため） */
   wasBraking: boolean;
+  /** 自前の移動で前の tick に使った「前」の向き（向きが決まらない tick に使う） */
+  moveForward?: Vector3;
 }
 
 /** 余韻エフェクト antiGravity.field の data */
@@ -175,5 +197,6 @@ export interface AntiGravityHookshotDefinition
   hover: AntiGravityHoverConfig;
   brake: AntiGravityBrakeConfig;
   mining: AntiGravityMiningConfig;
+  movement: AntiGravityMovementConfig;
   effects: AntiGravityEffectsConfig;
 }
