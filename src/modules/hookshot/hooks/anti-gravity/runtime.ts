@@ -151,12 +151,10 @@ export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean 
     elapsedTicks: 0,
   };
 
-  // 展開待ちの間はワープを判定しない。展開待ちの間に撃ち直しても延ばさない（§6.10）
+  // 撃つたびに、展開待ちの間はワープを判定しない（クールダウンがラグより長いので、展開待ち中には撃ち直せない。§6.10）
   const lagTicks = antiGravityHookshotConfig.field.lagTicks;
   if (existing) {
-    if (!existing.pending) {
-      existing.warpHoldTicks = Math.max(existing.warpHoldTicks ?? 0, lagTicks);
-    }
+    existing.warpHoldTicks = Math.max(existing.warpHoldTicks ?? 0, lagTicks);
     existing.field = undefined;
     existing.pending = pending;
   } else {

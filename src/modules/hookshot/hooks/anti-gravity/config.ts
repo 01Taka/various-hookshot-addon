@@ -15,7 +15,7 @@ export const antiGravityHookshotConfig: Omit<
   id: ANTI_GRAVITY_HOOKSHOT_ID,
   anchorMode: "blockCenter",
   cooldownCategory: "anti_gravity_hookshot",
-  cooldownTicks: 10,
+  cooldownTicks: 20,
   itemTypeId: ANTI_GRAVITY_ITEM_ID,
   maxDistance: 300,
   wireStyle: ANTI_GRAVITY_WIRE_STYLE,
