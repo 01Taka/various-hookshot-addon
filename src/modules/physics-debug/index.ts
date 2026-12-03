@@ -1,4 +1,5 @@
 import { initGravityCommand } from "./gravity-command";
+import { initHoldCommand } from "./hold-command";
 import { initJitterCommand } from "./jitter-command";
 
 export { computeJitterReport } from "./jitter-stats";
@@ -10,4 +11,5 @@ export type { JitterReport, JitterSample, AxisStats } from "./jitter-stats";
 export function initPhysicsDebug(): void {
   initJitterCommand();
   initGravityCommand();
+  initHoldCommand();
 }

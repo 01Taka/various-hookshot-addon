@@ -46,7 +46,7 @@ export interface JitterReport {
   waterTicks: number;
 }
 
-function axisStats(values: number[]): AxisStats {
+export function axisStats(values: number[]): AxisStats {
   const n = values.length;
   if (n === 0) {
     return { mean: 0, std: 0, peakToPeak: 0, signFlips: 0, periodTicks: null };

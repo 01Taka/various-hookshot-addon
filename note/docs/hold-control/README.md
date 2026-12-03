@@ -120,6 +120,99 @@ I = (v* − b) / a − v
 | 水中 | 深い水の中で `/various_hookshot_addon:gravity 40 0.3`（水面から出ない範囲で） |
 | 溶岩・クモの巣など | 必要になったら同じ手順で |
 
+## 点保持 `calculateHoldImpulse`
+
+指定した座標にプレイヤーを留めるインパルスを計算する汎用関数。実装は `src/lib/addon-utils/physics/hold.ts`、使う物理の表は `player-physics.ts`。
+
+```ts
+const impulse = calculateHoldImpulse({
+  position: player.location,
+  velocity: player.getVelocity(),
+  target,
+  medium: { inWater: player.isInWater, slowFalling: /* slow_falling の効果があるか */ },
+  config: { velocityGain: 0.5, positionGain: 0.2 },
+});
+player.applyImpulse(impulse);
+```
+
+### しくみ
+
+1 軸ごとに、次 tick の速度を次の値にするインパルスを返す。
+
+```text
+v_des  = (目標 − 位置) × positionGain     … 大きさは maxSpeed まで
+v_next = drag·v + velocityGain·(v_des − drag·v)
+I      = (v_next − drag·v − offset) / efficiency
+```
+
+* `drag`・`offset` は、計測で確かめた媒質ごとの縦の物理（`MEASURED_PLAYER_VERTICAL`）。低速落下は、速度が 0 以下のときだけ落下中の値を使う。
+* 重力（`offset`）は毎 tick 全量打ち消す。`velocityGain` を掛けるのは、抗力による減速と目標速度との差だけ。
+* `efficiency`（インパルスの効き）は未確定なので、`impulseDragPasses` で切り替える。1 なら `drag`、2 なら `drag²`。空中の jitter では、2 に相当する 0.0816 で偏りが消えた。
+* 水平方向の抗力は未計測なので、`horizontalDrag`（既定 0.91）で指定する。水中では縦と同じ 0.8 を使う。
+
+| 設定 | 既定 | 意味 |
+| --- | --- | --- |
+| `positionGain` | 0.2 | 位置の誤差 1 ブロックあたり、何ブロック/tick の速度で戻すか |
+| `velocityGain` | 0.5 | 目標速度との差を 1 tick で詰める割合。1 にすると乱れが収まらない |
+| `maxSpeed` | 0.5 | 戻る速度の上限 |
+| `impulseDragPasses` | 2 | インパルスに抗力が何回かかるとみなすか |
+| `horizontalDrag` | 0.91 | 水平方向の抗力（仮） |
+
+既定値は、計測した空中の物理に 1 tick の読み取り遅れと 37 tick ごとの +0.078 の飛びを入れたシミュレーションで決めた。どの組み合わせ（velocityGain 0.3〜0.5 × positionGain 0.05〜0.3）も安定で、velocityGain 0.5・positionGain 0.2 が止まる位置のずれが最も小さい。
+
+### シミュレーションでの予想（地面から 1 ブロック上へ、150 tick）
+
+| 条件 | 届くまで | 止まった位置のずれ | 揺れ（p-p） |
+| --- | --- | --- | --- |
+| 空中（モデル＝実際） | 12 tick | 0 mm | 0 mm |
+| 空中（passes 1、実際は 2） | 12 tick | +16 mm（下） | 0 mm |
+| 空中（37 tick ごとに +0.078 の飛び） | 12 tick | −7 mm（上） | 78 mm |
+| 水中 | 15 tick | 0 mm | 1 mm |
+| 水中（passes 2、実際は 1） | 14 tick | −10 mm（上） | 1 mm |
+
+`passes` が実際と合っていないと、止まる位置が一定量ずれる（足りなければ下、多すぎれば上）。ゲーム内で止まった位置のずれを見れば、インパルスの効き方を確かめられる。
+
+## 点保持の計測コマンド
+
+```text
+/various_hookshot_addon:hold [ticks] [lift] [gain] [kp] [passes] [detail]
+```
+
+| 引数 | 省略時 | 意味 |
+| --- | --- | --- |
+| `ticks` | 100 | 計測する tick 数（最大 1200） |
+| `lift` | 1.0 | 目標を、実行した位置の何ブロック上にするか |
+| `gain` | 0.5 | `velocityGain` |
+| `kp` | 0.2 | `positionGain` |
+| `passes` | 2 | `impulseDragPasses`（1 か 2） |
+| `detail` | false | true で、tick ごとの位置の誤差 `ey`・速度 `vy`・実際の移動 `dy` もチャットに出す |
+
+* 目標の座標は実行した瞬間に決まる。媒質（空中・水中・低速落下）は毎 tick 判定する。
+* 統計は、目標から 0.05 ブロック以内に届いてから 20 tick 後に取り始める（届かなければ後半）。
+
+### 出力
+
+| 項目 | 意味 |
+| --- | --- |
+| `settle` / `stats from` | 目標に届いた tick と、統計を取り始めた tick |
+| `ey mean` | 止まった位置のずれ（正 = 目標より下）。`passes` が合っているかの目安 |
+| `ey std` / `p-p` / `max` | 位置の揺れ |
+| `ex p-p` / `ez p-p` | 水平方向の揺れ |
+| `vy` | 速度の揺れ |
+| `imp y mean` | 止まっているときに加えた縦のインパルスの平均（重力の打ち消し量の実測） |
+| `mismatch` | 速度の読み取りと実際の移動が 0.01 以上食い違った tick の数（位置の飛び・更新の欠け） |
+
+### 計測する組み合わせ
+
+地面に立って実行する。
+
+```text
+/various_hookshot_addon:hold 100 1.0 0.5 0.2 2 true
+/various_hookshot_addon:hold 100 1.0 0.5 0.2 1
+```
+
+低速落下（`/effect @s slow_falling 30 0 true`）と水中でも、同じ 2 つを実行する。
+
 ## 計測結果
 
 ### 1 回目（gain 1.0・java、2026-12-03）

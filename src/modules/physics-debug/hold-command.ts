@@ -1,0 +1,254 @@
+import {
+  CommandPermissionLevel,
+  CustomCommandParamType,
+  CustomCommandStatus,
+  Player,
+  system,
+  Vector3,
+  world,
+} from "@minecraft/server";
+import {
+  calculateHoldImpulse,
+  DEFAULT_HOLD_CONFIG,
+  HoldConfig,
+  PlayerMedium,
+} from "../../lib/addon-utils";
+import {
+  CHAT_BODY,
+  CHAT_HEAD,
+  fmt,
+  fmtParam,
+  sendSeriesDetail,
+} from "./chat-format";
+import { computeHoldReport, HoldSample, SETTLE_DISTANCE } from "./hold-stats";
+import { AxisStats } from "./jitter-stats";
+
+/**
+ * 点保持（calculateHoldImpulse）の計測コマンド。結果はすべてチャットに出します。
+ *
+ *   /various_hookshot_addon:hold [ticks] [lift] [gain] [kp] [passes] [detail]
+ *
+ * - ticks: 計測 tick 数（省略時 100、最大 1200）
+ * - lift: 目標を実行した位置の何ブロック上にするか（省略時 1.0）
+ * - gain: 速度の差を 1 tick で詰める割合 velocityGain（省略時 0.5）
+ * - kp: 位置の誤差 1 ブロックあたりの戻る速度 positionGain（省略時 0.2）
+ * - passes: インパルスに抗力が何回かかるとみなすか（1 か 2、省略時 2）
+ * - detail: true で tick ごとの位置の誤差・速度・実際の移動もチャットに出す
+ *
+ * 目標の座標は実行した瞬間に決まります。計測中にもう一度実行すると、その時点で打ち切って結果を表示します。
+ */
+
+const COMMAND_NAME = "various_hookshot_addon:hold";
+const TAG = "Hold";
+const DEFAULT_TICKS = 100;
+const MAX_TICKS = 1200;
+const DEFAULT_LIFT = 1.0;
+
+interface Session {
+  totalTicks: number;
+  lift: number;
+  config: HoldConfig;
+  detail: boolean;
+  target: Vector3;
+  elapsed: number;
+  samples: HoldSample[];
+  mediums: Set<string>;
+}
+
+const sessions = new Map<string, Session>();
+let initialized = false;
+
+function readMedium(player: Player): PlayerMedium {
+  let slowFalling = false;
+  try {
+    slowFalling = player.getEffect("slow_falling") !== undefined;
+  } catch {
+    // 効果を取得できない場合は無いものとして扱う
+  }
+  return { inWater: player.isInWater, slowFalling };
+}
+
+function mediumLabel(m: PlayerMedium): string {
+  const base = m.inWater ? "water" : "air";
+  return m.slowFalling ? `${base}+slow_falling` : base;
+}
+
+function axisLine(name: string, a: AxisStats): string {
+  return (
+    `${CHAT_BODY} ${name} mean ${fmt(a.mean)} std ${fmt(a.std)} p-p ${fmt(a.peakToPeak)} ` +
+    `flips ${a.signFlips} period ${a.periodTicks === null ? "-" : a.periodTicks.toFixed(1)}`
+  );
+}
+
+function sendReport(player: Player, session: Session): void {
+  const r = computeHoldReport(session.samples, session.target);
+  const c = session.config;
+  player.sendMessage(
+    `${CHAT_HEAD}[${TAG}] ${session.samples.length}t lift ${fmtParam(session.lift)} ` +
+      `gain ${fmtParam(c.velocityGain)} kp ${fmtParam(c.positionGain)} passes ${c.impulseDragPasses} ` +
+      `medium ${[...session.mediums].join("/")}`,
+  );
+  player.sendMessage(
+    `${CHAT_BODY} settle ${r.settleTick === null ? `none (<${SETTLE_DISTANCE} 未到達、後半で集計)` : `t${r.settleTick}`} ` +
+      `stats from t${r.statsFromTick} / ${r.sampleCount}t`,
+  );
+  player.sendMessage(axisLine("ey", r.error.y));
+  player.sendMessage(
+    `${CHAT_BODY} ey max ${fmt(r.maxAbsErrorY)} / ex p-p ${fmt(r.error.x.peakToPeak)} ez p-p ${fmt(r.error.z.peakToPeak)}`,
+  );
+  player.sendMessage(axisLine("vy", r.velocityY));
+  player.sendMessage(
+    `${CHAT_BODY} imp y mean ${fmt(r.impulseYMean)} mismatch ${r.mismatchTicks}t ` +
+      `ground ${r.groundTicks}t water ${r.waterTicks}t`,
+  );
+}
+
+function sendDetail(player: Player, session: Session): void {
+  const { samples, target } = session;
+  sendSeriesDetail(player, TAG, "ey=target-y / vy / dy", [
+    { label: "ey", values: samples.map((s) => target.y - s.location.y) },
+    { label: "vy", values: samples.map((s) => s.velocity.y) },
+    {
+      label: "dy",
+      values: samples.map((s, k) =>
+        k === 0 ? "-" : s.location.y - samples[k - 1].location.y,
+      ),
+    },
+  ]);
+}
+
+function finish(player: Player, session: Session): void {
+  sessions.delete(player.id);
+  if (session.samples.length === 0) {
+    player.sendMessage(`${CHAT_HEAD}[${TAG}] 計測サンプルがありません`);
+    return;
+  }
+  sendReport(player, session);
+  if (session.detail) sendDetail(player, session);
+}
+
+function stepSession(player: Player, session: Session): void {
+  const velocity = player.getVelocity();
+  const location = { ...player.location };
+  const medium = readMedium(player);
+  session.mediums.add(mediumLabel(medium));
+
+  const impulse = calculateHoldImpulse({
+    position: location,
+    velocity,
+    target: session.target,
+    medium,
+    config: session.config,
+  });
+  try {
+    player.applyImpulse(impulse);
+  } catch {
+    // 適用できない tick もそのまま記録する
+  }
+
+  session.samples.push({
+    tick: session.elapsed,
+    location,
+    velocity,
+    impulse,
+    isOnGround: player.isOnGround,
+    isInWater: player.isInWater,
+  });
+  session.elapsed++;
+  if (session.elapsed >= session.totalTicks) finish(player, session);
+}
+
+/**
+ * 点保持の計測コマンドを登録します。スクリプト読み込み時に呼んでください。
+ */
+export function initHoldCommand(): void {
+  if (initialized) return;
+  initialized = true;
+
+  system.beforeEvents.startup.subscribe((event) => {
+    event.customCommandRegistry.registerCommand(
+      {
+        name: COMMAND_NAME,
+        description:
+          "実行した位置の上に点保持で留まり、位置のずれと揺れを計測します（再実行で打ち切り）",
+        permissionLevel: CommandPermissionLevel.Any,
+        cheatsRequired: false,
+        optionalParameters: [
+          { name: "ticks", type: CustomCommandParamType.Integer },
+          { name: "lift", type: CustomCommandParamType.Float },
+          { name: "gain", type: CustomCommandParamType.Float },
+          { name: "kp", type: CustomCommandParamType.Float },
+          { name: "passes", type: CustomCommandParamType.Integer },
+          { name: "detail", type: CustomCommandParamType.Boolean },
+        ],
+      },
+      (
+        origin,
+        ticks?: number,
+        lift?: number,
+        gain?: number,
+        kp?: number,
+        passes?: number,
+        detail?: boolean,
+      ) => {
+        const player = origin.sourceEntity;
+        if (!(player instanceof Player)) {
+          return {
+            status: CustomCommandStatus.Failure,
+            message: "プレイヤーのみ実行できます。",
+          };
+        }
+
+        system.run(() => {
+          if (!player.isValid) return;
+
+          const running = sessions.get(player.id);
+          if (running) {
+            player.sendMessage(`${CHAT_HEAD}[${TAG}] 計測を打ち切りました`);
+            finish(player, running);
+            return;
+          }
+
+          const config: HoldConfig = {
+            ...DEFAULT_HOLD_CONFIG,
+            velocityGain: Math.min(1, Math.max(0.01, gain ?? DEFAULT_HOLD_CONFIG.velocityGain)),
+            positionGain: Math.min(1, Math.max(0, kp ?? DEFAULT_HOLD_CONFIG.positionGain)),
+            impulseDragPasses: passes === 1 ? 1 : 2,
+          };
+          const liftValue = lift ?? DEFAULT_LIFT;
+          const at = player.location;
+          const session: Session = {
+            totalTicks: Math.min(MAX_TICKS, Math.max(1, ticks ?? DEFAULT_TICKS)),
+            lift: liftValue,
+            config,
+            detail: detail ?? false,
+            target: { x: at.x, y: at.y + liftValue, z: at.z },
+            elapsed: 0,
+            samples: [],
+            mediums: new Set(),
+          };
+          sessions.set(player.id, session);
+          player.sendMessage(
+            `${CHAT_HEAD}[${TAG}] 計測開始: ${session.totalTicks}t lift ${fmtParam(liftValue)} ` +
+              `gain ${fmtParam(config.velocityGain)} kp ${fmtParam(config.positionGain)} ` +
+              `passes ${config.impulseDragPasses}${session.detail ? " detail" : ""}（フックは使わずに）`,
+          );
+        });
+
+        return { status: CustomCommandStatus.Success };
+      },
+    );
+  });
+
+  system.runInterval(() => {
+    if (sessions.size === 0) return;
+    for (const player of world.getAllPlayers()) {
+      const session = sessions.get(player.id);
+      if (session) stepSession(player, session);
+    }
+    // 退出したプレイヤーのセッションを破棄
+    for (const id of sessions.keys()) {
+      if (!world.getEntity(id)) sessions.delete(id);
+    }
+  }, 1);
+}

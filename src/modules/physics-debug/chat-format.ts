@@ -62,3 +62,32 @@ export function sendVyDyDetail(
     player.sendMessage(`${CHAT_BODY}t${chunk[0].tick} dy ${dy}`);
   }
 }
+
+export interface DetailSeries {
+  /** 行の見出し（ey, vy など） */
+  label: string;
+  /** tick ごとの値。数値は 0.001 単位の整数にして表示する。文字列はそのまま */
+  values: Array<number | string>;
+}
+
+/**
+ * 複数の系列を、10 tick ずつ系列ごとに 1 行でチャットに出します（値は 0.001 単位の整数）。
+ */
+export function sendSeriesDetail(
+  player: Player,
+  tag: string,
+  title: string,
+  series: DetailSeries[],
+): void {
+  player.sendMessage(`${CHAT_HEAD}[${tag}] detail (x1000) ${title}`);
+  const length = Math.max(0, ...series.map((s) => s.values.length));
+  for (let i = 0; i < length; i += DETAIL_PER_LINE) {
+    for (const s of series) {
+      const row = s.values
+        .slice(i, i + DETAIL_PER_LINE)
+        .map((v) => (typeof v === "number" ? milli(v) : v))
+        .join(" ");
+      player.sendMessage(`${CHAT_BODY}t${i} ${s.label} ${row}`);
+    }
+  }
+}
