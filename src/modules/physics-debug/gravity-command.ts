@@ -20,14 +20,19 @@ import { FallFit, fitFall } from "./gravity-stats";
 /**
  * 重力加速度と抗力の計測コマンド。結果はすべてチャットに出します。
  *
- *   /various_hookshot_addon:gravity [ticks] [launch] [detail]
+ *   /various_hookshot_addon:gravity [ticks] [launch] [detail] [nudge]
  *
  * - ticks: 計測 tick 数（省略時 40、最大 400）
  * - launch: 実行した瞬間に与える上向きの速度 (blocks/tick)。省略時 0（何もしない）。
  *   上昇中の重力を測るときは 1.0 など強めに与える
  * - detail: true で tick ごとの vy と実際の y 移動量もチャットに出す
+ * - nudge: 計測中、毎 tick 加える上向きのインパルス (blocks/tick)。省略時 0（加えない）。
+ *   |nudge| は MAX_NUDGE まで
  *
- * 計測中はインパルスを一切加えず、自由落下の速度を記録します（launch の 1 回だけ例外）。
+ * 計測中はインパルスを加えず、自由落下の速度を記録します（launch の 1 回だけ例外）。
+ * nudge を付けると、重力を打ち消さないごく小さいインパルスを毎 tick 加えます。
+ * インパルスを送るだけで重力が抜けるか（クライアントの速度がサーバーの古い速度で上書きされるか）を確かめるためのものです。
+ * 重力が抜けなければ、当てはめの g は nudge の分（約 nudge）小さく出るだけです。
  * 連続する 2 tick の速度から v' = a·v + b を当てはめ、抗力 a と重力加速度を求めます。
  * 環境（空中・水中・低速落下など）と向き（上昇中・落下中）ごとに分けて当てはめます。
  * ペアの選び方（launch 直後や古い読み取りの除外）は gravity-pairs.ts を参照。
@@ -38,6 +43,8 @@ const COMMAND_NAME = "various_hookshot_addon:gravity";
 const TAG = "Gravity";
 const DEFAULT_TICKS = 40;
 const MAX_TICKS = 400;
+/** nudge の上限 (blocks/tick)。重力の打ち消し（約 0.08）より十分小さくする */
+const MAX_NUDGE = 0.01;
 
 interface GravitySample extends DetailSample {
   isInWater: boolean;
@@ -50,6 +57,10 @@ interface GravitySample extends DetailSample {
 interface Session {
   totalTicks: number;
   launch: number;
+  /** 毎 tick 加える上向きのインパルス。0 なら加えない */
+  nudge: number;
+  /** nudge の applyImpulse が失敗した tick 数 */
+  nudgeFailures: number;
   detail: boolean;
   elapsed: number;
   startedOnGround: boolean;
@@ -113,6 +124,7 @@ function sendReport(player: Player, session: Session): void {
 
   player.sendMessage(
     `${CHAT_HEAD}[${TAG}] ${samples.length}t, launch ${fmtParam(session.launch)}, ` +
+      `nudge ${fmtParam(session.nudge)}${session.nudgeFailures ? ` (fail ${session.nudgeFailures}t)` : ""}, ` +
       `start ${session.startedOnGround ? "ground" : "air"}` +
       `${launched ? ` (skip t0-${LAUNCH_SETTLE_TICKS - 1})` : ""}`,
   );
@@ -152,6 +164,15 @@ function stepSession(player: Player, session: Session): void {
     effects: describeGravityEffects(player),
   });
 
+  // 記録した後に、次の tick に効くインパルスを加える
+  if (session.nudge !== 0) {
+    try {
+      player.applyImpulse({ x: 0, y: session.nudge, z: 0 });
+    } catch {
+      session.nudgeFailures++;
+    }
+  }
+
   session.elapsed++;
   if (session.elapsed >= session.totalTicks) finish(player, session);
 }
@@ -175,9 +196,16 @@ export function initGravityCommand(): void {
           { name: "ticks", type: CustomCommandParamType.Integer },
           { name: "launch", type: CustomCommandParamType.Float },
           { name: "detail", type: CustomCommandParamType.Boolean },
+          { name: "nudge", type: CustomCommandParamType.Float },
         ],
       },
-      (origin, ticks?: number, launch?: number, detail?: boolean) => {
+      (
+        origin,
+        ticks?: number,
+        launch?: number,
+        detail?: boolean,
+        nudge?: number,
+      ) => {
         const player = origin.sourceEntity;
         if (!(player instanceof Player)) {
           return {
@@ -199,6 +227,8 @@ export function initGravityCommand(): void {
           const session: Session = {
             totalTicks: Math.min(MAX_TICKS, Math.max(3, ticks ?? DEFAULT_TICKS)),
             launch: launch ?? 0,
+            nudge: Math.min(MAX_NUDGE, Math.max(-MAX_NUDGE, nudge ?? 0)),
+            nudgeFailures: 0,
             detail: detail ?? false,
             elapsed: 0,
             startedOnGround: player.isOnGround,
@@ -215,7 +245,8 @@ export function initGravityCommand(): void {
           }
           sessions.set(player.id, session);
           player.sendMessage(
-            `${CHAT_HEAD}[${TAG}] 計測開始: ${session.totalTicks}t, launch ${fmtParam(session.launch)}` +
+            `${CHAT_HEAD}[${TAG}] 計測開始: ${session.totalTicks}t, launch ${fmtParam(session.launch)}, ` +
+              `nudge ${fmtParam(session.nudge)}` +
               `${session.detail ? " detail" : ""}（飛行は解除して）`,
           );
         });
