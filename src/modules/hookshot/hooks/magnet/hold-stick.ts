@@ -1,5 +1,5 @@
 import { Player, Vector3 } from "@minecraft/server";
-import { HoldController, PlayerMedium } from "../../../../lib/addon-utils";
+import { HoldController, readPlayerMedium } from "../../../../lib/addon-utils";
 import { AxisStats, axisStats } from "../../../physics-debug/jitter-stats";
 import { PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import {
@@ -98,16 +98,6 @@ function contactLabel(contactDir: Vector3): string {
   return contactDir.y > 0 ? "ceiling" : "floor";
 }
 
-function readMedium(player: Player): PlayerMedium {
-  let slowFalling = false;
-  try {
-    slowFalling = player.getEffect("slow_falling") !== undefined;
-  } catch {
-    // 効果を取得できない場合は無いものとして扱う
-  }
-  return { inWater: player.isInWater, slowFalling };
-}
-
 /**
  * center の目標：胸の高さをブロックの中心に合わせる点（ブロックの中にあり、届かない）。
  */
@@ -195,7 +185,7 @@ export function updateMagnetHold(player: Player): Vector3 {
     position: player.location,
     velocity: player.getVelocity(),
     target: session.controlTarget,
-    medium: readMedium(player),
+    medium: readPlayerMedium(player),
     onGround: player.isOnGround,
     brake: session.brakeNext,
     keepToward: session.keepToward,

@@ -1,12 +1,13 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
 import {
-  calculateVelocityImpulse,
-  MINECRAFT_DRAG,
-  MINECRAFT_GRAVITY,
+  calculatePlayerVelocityImpulse,
+  getPlayerStep,
+  predictPlayerFreeVelocity,
+  readPlayerMedium,
 } from "../../../../lib/addon-utils";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
-import { getDirectionAndDistance, predictTickPhysics } from "../../math/physics-utils";
+import { getDirectionAndDistance } from "../../math/physics-utils";
 import {
   MAGNET_ARRIVAL_MIN_SPEED,
   MAGNET_ARRIVAL_STOP_OFFSET,
@@ -138,18 +139,13 @@ export function calculateMagnetHookshot(
     return { x: 0, y: 0, z: 0 };
   }
 
+  // 計測したプレイヤーの物理（水中・低速落下・接地）で、次の tick の速度を目標にする
   const currentVel = player.getVelocity();
-  const dragY = player.isOnGround
-    ? MINECRAFT_DRAG.ground.y
-    : MINECRAFT_DRAG.air.y;
-  const dragXZ = player.isOnGround
-    ? MINECRAFT_DRAG.ground.xz
-    : MINECRAFT_DRAG.air.xz;
-  const predictedVel = predictTickPhysics({
-    velocity: currentVel,
-    dragY,
-    dragXZ,
-  });
+  const medium = readPlayerMedium(player);
+  const onGround = player.isOnGround;
+  const predictedVel = predictPlayerFreeVelocity(currentVel, medium, onGround);
+  // 何もしないときに 1 tick で重力が速度を下げる量（空中 0.0784、低速落下中 0.0098、水中 0.005）
+  const gravityDrop = -getPlayerStep(medium, currentVel.y, onGround).vertical.offset;
 
   let targetVel: Vector3;
 
@@ -200,8 +196,7 @@ export function calculateMagnetHookshot(
         config.attractGravityCancelStart +
         (1 - config.attractGravityCancelStart) * timeProgress;
       const gravityCancelRatio = timeFactor * effectRatio;
-      const remainingGravityY =
-        (effectRatio - gravityCancelRatio) * MINECRAFT_GRAVITY * dragY;
+      const remainingGravityY = (effectRatio - gravityCancelRatio) * gravityDrop;
       targetVel = {
         ...targetVel,
         y: targetVel.y - remainingGravityY,
@@ -230,11 +225,10 @@ export function calculateMagnetHookshot(
     }
   }
 
-  return calculateVelocityImpulse({
+  return calculatePlayerVelocityImpulse({
     targetVelocity: targetVel,
-    currentVelocity: currentVel,
-    dragXZ,
-    dragY,
-    gravity: MINECRAFT_GRAVITY,
+    velocity: currentVel,
+    medium,
+    onGround,
   });
 }

@@ -6,8 +6,14 @@
  * （詳細は note/docs/hold-control/README.md）。
  *
  * MINECRAFT_DRAG（physics.constants.ts）は計測前の仮の値なので、ここでは使わない。
- * 水平方向の抗力はまだ計測していない。
+ *
+ * インパルスの効き：縦は drag²（空中 0.9604。重力の打ち消しが 0.0816 のときに偏りが消えた）。
+ * 水平（水中以外）はそのまま効く（v' = drag·v + I。マグネットの吸着の MagTrace で、地面 0.546 は十数組、
+ * 空中 0.91 は 2 組が 1 cm/tick 以内で合った）。水中の水平は未計測で、縦と同じ drag 0.8・効き drag² とみなす。
+ * 低速落下・水中の縦の効きも未計測で、drag² とみなす。
  */
+
+import type { Vector3 } from "@minecraft/server";
 
 /** 自由落下の 1 tick の更新 v' = drag·v + offset */
 export interface VerticalStep {
@@ -46,4 +52,70 @@ export function getPlayerVerticalStep(
     return MEASURED_PLAYER_VERTICAL.slowFallingDescending;
   }
   return MEASURED_PLAYER_VERTICAL.air;
+}
+
+/** 計測した水平の物理（水中以外） */
+export const MEASURED_PLAYER_HORIZONTAL = {
+  /** 空中の抗力 */
+  airDrag: 0.91,
+  /** 地面の抗力（摩擦 0.6 × 0.91）。どちらになるかは、動いた後に地面にいるかで決まるらしい */
+  groundDrag: 0.546,
+  /** インパルスの効き */
+  impulseEfficiency: 1,
+} as const;
+
+/** 1 軸の 1 tick の更新 v' = drag·v + offset + efficiency·I */
+export interface PlayerAxisStep {
+  drag: number;
+  offset: number;
+  efficiency: number;
+}
+
+/** その tick の 1 tick の更新（水平と縦） */
+export interface PlayerStep {
+  horizontal: PlayerAxisStep;
+  vertical: PlayerAxisStep;
+}
+
+/**
+ * その tick の 1 tick の更新を返します。
+ * @param vy tick の開始時の縦の速度（低速落下が効くかの判定に使う）
+ * @param onGround 地面の摩擦にするか（ふつうは player.isOnGround。地面と空中が入れ替わる tick は外れることがある）
+ */
+export function getPlayerStep(
+  medium: PlayerMedium,
+  vy: number,
+  onGround: boolean,
+): PlayerStep {
+  const v = getPlayerVerticalStep(medium, vy);
+  const vertical = { drag: v.drag, offset: v.offset, efficiency: v.drag * v.drag };
+  if (medium.inWater) {
+    return { horizontal: { drag: v.drag, offset: 0, efficiency: v.drag * v.drag }, vertical };
+  }
+  return {
+    horizontal: {
+      drag: onGround
+        ? MEASURED_PLAYER_HORIZONTAL.groundDrag
+        : MEASURED_PLAYER_HORIZONTAL.airDrag,
+      offset: 0,
+      efficiency: MEASURED_PLAYER_HORIZONTAL.impulseEfficiency,
+    },
+    vertical,
+  };
+}
+
+/**
+ * インパルスを加えないときの、次の tick の速度（抗力と重力だけ）を返します。
+ */
+export function predictPlayerFreeVelocity(
+  velocity: Vector3,
+  medium: PlayerMedium,
+  onGround: boolean,
+): Vector3 {
+  const { horizontal: h, vertical: v } = getPlayerStep(medium, velocity.y, onGround);
+  return {
+    x: h.drag * velocity.x,
+    y: v.drag * velocity.y + v.offset,
+    z: h.drag * velocity.z,
+  };
 }
