@@ -22,7 +22,9 @@ import { PlayerMedium } from "./player-physics";
  *
  * 古い読み取りとみなす条件：位置が前回の読み取りとまったく同じで、速度の読み取りは動いている
  * （|v| > STALE_MIN_SPEED）。壁や地面で本当に止まっているときは、速度の読み取りも 0 になるので当てはまりません。
- * 接地中（onGround）は予測しません。サーバーが接地中も速度を 0 以外で報告することがあるためです。
+ * 接地中（onGround）は、縦の軸を判定と予測から外し、水平の軸だけで判定します。サーバーが接地中も
+ * 縦の速度を 0 以外で報告することがあるためです（以前は接地中は予測しなかったが、地面で古い読み取りが来たとき
+ * 同じ打ち消しを 2 回かけて、吸着が 2 m ほど飛ばされた）。
  * それでも予測が外れ続けないよう、連続して予測を使うのは maxPredictTicks tick までにし、
  * 上限に達したら、新しい読み取り（位置が変わった tick）が来るまで予測しません。
  *
@@ -43,6 +45,12 @@ import { PlayerMedium } from "./player-physics";
  * （速度が残っていれば、面ではなく古い読み取りとして扱う）。
  * （以前は軸ごとに一定の速さで押し付ける press もあったが、目標をブロックの中に置くほうが天井で揺れが
  * 小さかったので削除した）
+ *
+ * 水平の抗力：接地中は地面の摩擦（groundHorizontalDrag）、それ以外は空中のもので計算する。
+ * ただし brake の tick は、接地の読み取りにかかわらず地面の摩擦で計算する。実際の摩擦は動いた後に地面に
+ * いるかで決まるらしく、地面と空中が入れ替わる tick は読み取りと外れる。地面の摩擦で打ち消せば、外れても
+ * 速度が 36% 残って同じ向きへ進むだけで、逆向きに弾かれない（空中の摩擦で打ち消して実際は地面だと、
+ * 36% 逆向きに戻される。以前の空中だけのモデルでは、地面で 55% 逆向きに弾かれ、数 m 飛ばされた）。
  */
 
 export interface HoldControllerConfig extends HoldConfig {
@@ -89,10 +97,10 @@ export interface HoldUpdateParams {
   velocity: Vector3;
   target: Vector3;
   medium: PlayerMedium;
-  /** 接地しているか。true の tick は予測しない（省略時 false） */
+  /** 接地しているか。水平の抗力を地面のものにし、古い読み取りは水平の軸だけで判定する（省略時 false） */
   onGround?: boolean;
   /**
-   * true の tick だけ、位置を見ずに速度を 0 に合わせる（velocityGain 1・positionGain 0）。
+   * true の tick だけ、位置を見ずに速度を 0 に合わせる（velocityGain 1・positionGain 0。水平は地面の摩擦で計算）。
    * 速い動きから保持に入る最初の 1 tick に使う（毎 tick 使うと、古い読み取りで同じ打ち消しを
    * 繰り返すので使わない）。加えたインパルスは記録されるので、次の tick の予測にも反映される。
    */
@@ -174,6 +182,8 @@ export class HoldController {
   private lastVelocity: Vector3 | null = null;
   private lastImpulse: Vector3 | null = null;
   private lastMedium: PlayerMedium | null = null;
+  /** 前回のインパルスを地面の摩擦で計算したか（予測も同じモデルで行う） */
+  private lastGroundModel = false;
   private predictRun = 0;
   /** 揺れのガード：今の半周期の向きと山、前の山、育った山が続いた回数、ゲインを下げたままにする残り tick */
   private guardSign = 0;
@@ -196,6 +206,7 @@ export class HoldController {
     this.lastVelocity = null;
     this.lastImpulse = null;
     this.lastMedium = null;
+    this.lastGroundModel = false;
     this.predictRun = 0;
     this.guardSign = 0;
     this.guardPeak = 0;
@@ -276,11 +287,12 @@ export class HoldController {
       y: touching("y") && unreachable("y"),
       z: touching("z") && unreachable("z"),
     };
+    // 接地中は縦の軸を、面に当たっている軸と同じく判定と予測から外す
+    const excluded: ContactAxes = onGround ? { ...contact, y: true } : contact;
     const stale =
-      !onGround &&
       last !== null &&
-      sameFreeAxes(position, last, contact) &&
-      freeSpeed(velocity, contact) > STALE_MIN_SPEED;
+      sameFreeAxes(position, last, excluded) &&
+      freeSpeed(velocity, excluded) > STALE_MIN_SPEED;
 
     let usePosition = position;
     let useVelocity = velocity;
@@ -298,8 +310,9 @@ export class HoldController {
         this.lastImpulse,
         this.lastMedium,
         this.config,
+        this.lastGroundModel,
       );
-      useVelocity = keepContactAxes(predictedVelocity, velocity, contact);
+      useVelocity = keepContactAxes(predictedVelocity, velocity, excluded);
       usePosition = keepContactAxes(
         {
           x: this.lastPosition.x + useVelocity.x,
@@ -307,7 +320,7 @@ export class HoldController {
           z: this.lastPosition.z + useVelocity.z,
         },
         position,
-        contact,
+        excluded,
       );
       predicted = true;
       this.predictRun++;
@@ -326,11 +339,14 @@ export class HoldController {
           positionGain: this.config.positionGain * this.config.guardGainScale,
         }
       : this.config;
+    // brake の tick は、接地の読み取りが外れても逆向きに弾かないよう、地面の摩擦で計算する
+    const groundModel = brake || onGround;
     let impulse = calculateHoldImpulse({
       position: usePosition,
       velocity: useVelocity,
       target,
       medium,
+      onGround: groundModel,
       config,
     });
     if (keepToward) {
@@ -340,6 +356,7 @@ export class HoldController {
         velocity: useVelocity,
         target,
         medium,
+        onGround: groundModel,
         config: { ...this.config, velocityGain: 0, positionGain: 0 },
       });
       const keep = (axis: "x" | "y" | "z") => {
@@ -355,6 +372,7 @@ export class HoldController {
     this.lastVelocity = useVelocity;
     this.lastImpulse = impulse;
     this.lastMedium = medium;
+    this.lastGroundModel = groundModel;
 
     return {
       impulse,

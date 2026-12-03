@@ -15,6 +15,12 @@ import { getPlayerVerticalStep, PlayerMedium } from "./player-physics";
  * efficiency（インパルスの効き）はまだ確定していないので、impulseDragPasses で切り替えます。
  * - 1: efficiency = drag（インパルスに抗力が 1 回かかる）
  * - 2: efficiency = drag²（2 回かかる。空中で重力の打ち消しが 0.0816 のときに偏りが消えたことと合う）
+ * これは縦の軸（と水中）だけに使う。
+ *
+ * 水平（水中以外）は、ゲーム内の計測（マグネットの吸着の MagTrace）で v' = drag·v + I（インパルスはそのまま効く）
+ * と合った。drag は地面で 0.546（0.6·0.91）、空中で 0.91。地面のほうは十数組の値が 1 cm/tick 以内で合い、
+ * 空中のほうはまだ 2 組だけ。どちらの drag になるかは、動いた後に地面にいるかで決まるらしく、
+ * インパルスを計算する時点の isOnGround では、地面と空中が入れ替わる tick だけ外れる。
  */
 
 export interface HoldConfig {
@@ -26,8 +32,12 @@ export interface HoldConfig {
   maxSpeed: number;
   /** インパルスに抗力が何回かかるとみなすか（1 か 2） */
   impulseDragPasses: 1 | 2;
-  /** 水平方向の抗力（未計測のため、呼び出し側が指定する） */
+  /** 空中の水平方向の抗力 */
   horizontalDrag: number;
+  /** 地面の水平方向の抗力（摩擦 0.6 × 0.91） */
+  groundHorizontalDrag: number;
+  /** 水平方向（水中以外）のインパルスの効き */
+  horizontalImpulseEfficiency: number;
 }
 
 export const DEFAULT_HOLD_CONFIG: HoldConfig = {
@@ -36,6 +46,8 @@ export const DEFAULT_HOLD_CONFIG: HoldConfig = {
   maxSpeed: 0.5,
   impulseDragPasses: 2,
   horizontalDrag: 0.91,
+  groundHorizontalDrag: 0.546,
+  horizontalImpulseEfficiency: 1,
 };
 
 export interface HoldAtPointParams {
@@ -43,7 +55,28 @@ export interface HoldAtPointParams {
   velocity: Vector3;
   target: Vector3;
   medium: PlayerMedium;
+  /** 水平の抗力を地面のもの（groundHorizontalDrag）にするか（省略時 false） */
+  onGround?: boolean;
   config?: Partial<HoldConfig>;
+}
+
+/** 水平の 1 tick のモデル（抗力とインパルスの効き） */
+function horizontalStep(
+  medium: PlayerMedium,
+  onGround: boolean,
+  verticalDrag: number,
+  c: HoldConfig,
+): { drag: number; efficiency: number } {
+  if (medium.inWater) {
+    return {
+      drag: verticalDrag,
+      efficiency: c.impulseDragPasses === 2 ? verticalDrag * verticalDrag : verticalDrag,
+    };
+  }
+  return {
+    drag: onGround ? c.groundHorizontalDrag : c.horizontalDrag,
+    efficiency: c.horizontalImpulseEfficiency,
+  };
 }
 
 /**
@@ -57,9 +90,8 @@ function axisImpulse(
   drag: number,
   offset: number,
   gain: number,
-  passes: 1 | 2,
+  efficiency: number,
 ): number {
-  const efficiency = passes === 2 ? drag * drag : drag;
   const free = drag * velocity;
   const next = free + gain * (desired - free);
   return (next - free - offset) / efficiency;
@@ -75,16 +107,17 @@ export function predictHoldVelocity(
   impulse: Vector3,
   medium: PlayerMedium,
   config?: Partial<HoldConfig>,
+  onGround = false,
 ): Vector3 {
   const c = { ...DEFAULT_HOLD_CONFIG, ...config };
   const vertical = getPlayerVerticalStep(medium, velocity.y);
-  const hDrag = medium.inWater ? vertical.drag : c.horizontalDrag;
-  const eff = (drag: number) =>
-    c.impulseDragPasses === 2 ? drag * drag : drag;
+  const vEff =
+    c.impulseDragPasses === 2 ? vertical.drag * vertical.drag : vertical.drag;
+  const h = horizontalStep(medium, onGround, vertical.drag, c);
   return {
-    x: hDrag * velocity.x + eff(hDrag) * impulse.x,
-    y: vertical.drag * velocity.y + vertical.offset + eff(vertical.drag) * impulse.y,
-    z: hDrag * velocity.z + eff(hDrag) * impulse.z,
+    x: h.drag * velocity.x + h.efficiency * impulse.x,
+    y: vertical.drag * velocity.y + vertical.offset + vEff * impulse.y,
+    z: h.drag * velocity.z + h.efficiency * impulse.z,
   };
 }
 
@@ -116,6 +149,7 @@ export function calculateHoldImpulse({
   velocity,
   target,
   medium,
+  onGround = false,
   config,
 }: HoldAtPointParams): Vector3 {
   const c = { ...DEFAULT_HOLD_CONFIG, ...config };
@@ -126,18 +160,20 @@ export function calculateHoldImpulse({
     c.maxSpeed,
   );
   const vertical = getPlayerVerticalStep(medium, velocity.y);
-  const hDrag = medium.inWater ? vertical.drag : c.horizontalDrag;
+  const vEff =
+    c.impulseDragPasses === 2 ? vertical.drag * vertical.drag : vertical.drag;
+  const h = horizontalStep(medium, onGround, vertical.drag, c);
 
   return {
-    x: axisImpulse(velocity.x, desired.x, hDrag, 0, c.velocityGain, c.impulseDragPasses),
+    x: axisImpulse(velocity.x, desired.x, h.drag, 0, c.velocityGain, h.efficiency),
     y: axisImpulse(
       velocity.y,
       desired.y,
       vertical.drag,
       vertical.offset,
       c.velocityGain,
-      c.impulseDragPasses,
+      vEff,
     ),
-    z: axisImpulse(velocity.z, desired.z, hDrag, 0, c.velocityGain, c.impulseDragPasses),
+    z: axisImpulse(velocity.z, desired.z, h.drag, 0, c.velocityGain, h.efficiency),
   };
 }
