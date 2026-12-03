@@ -92,11 +92,12 @@ interface RunResult {
   staleTicks: number;
   /** R のときだけ */
   events: Record<RobustHoldEvent, number> | null;
-  cancelled: number;
   stormTicks: number;
   bias: number;
   /** P のときだけ：予測を使った tick 数 */
   predictedTicks: number;
+  /** P のときだけ：揺れのガードでゲインを下げた tick 数 */
+  guardedTicks: number;
 }
 
 interface Session {
@@ -115,10 +116,11 @@ interface Session {
   lastPosition: Vector3 | null;
   staleTicks: number;
   events: Record<RobustHoldEvent, number>;
-  cancelled: number;
   stormTicks: number;
   bias: number;
   predictedTicks: number;
+  /** P のときだけ：揺れのガードでゲインを下げた tick 数 */
+  guardedTicks: number;
   results: RunResult[];
 }
 
@@ -171,10 +173,10 @@ function startRun(player: Player, session: Session): void {
   session.lastPosition = null;
   session.staleTicks = 0;
   session.events = emptyEvents();
-  session.cancelled = 0;
   session.stormTicks = 0;
   session.bias = 0;
   session.predictedTicks = 0;
+  session.guardedTicks = 0;
 }
 
 function finishRun(player: Player, session: Session): void {
@@ -195,10 +197,10 @@ function finishRun(player: Player, session: Session): void {
     maxAll,
     staleTicks: session.staleTicks,
     events: plan.algo === "R" ? { ...session.events } : null,
-    cancelled: session.cancelled,
     stormTicks: session.stormTicks,
     bias: session.bias,
     predictedTicks: session.predictedTicks,
+    guardedTicks: session.guardedTicks,
   };
   session.results.push(result);
 
@@ -209,9 +211,9 @@ function finishRun(player: Player, session: Session): void {
     `mx${cmAbs(result.maxAfterSettle)}, all${cmAbs(result.maxAll)}`;
   const tail =
     result.events
-      ? `, cf${result.events.confirmed}, cx${result.cancelled}, rj${result.events.rejected}, ` +
+      ? `, pd${result.events.pending}, cf${result.events.confirmed}, rj${result.events.rejected}, ` +
         `rs${result.events.reset}, sm${result.stormTicks}, b${milli1(result.bias)}`
-      : `, pr${result.predictedTicks}`;
+      : `, pr${result.predictedTicks}, gd${result.guardedTicks}`;
   player.sendMessage(head + tail);
 }
 
@@ -230,10 +232,10 @@ function sendSummary(player: Player, session: Session): void {
       const sum = (f: (r: RunResult) => number) => group.reduce((a, r) => a + f(r), 0);
       const extra =
         algo === "R"
-          ? `, cf${sum((r) => r.events?.confirmed ?? 0)}, cx${sum((r) => r.cancelled)}, ` +
+          ? `, pd${sum((r) => r.events?.pending ?? 0)}, cf${sum((r) => r.events?.confirmed ?? 0)}, ` +
             `rj${sum((r) => r.events?.rejected ?? 0)}, rs${sum((r) => r.events?.reset ?? 0)}, ` +
             `sm${sum((r) => r.stormTicks)}, b${milli1(avg((r) => r.bias))}`
-          : `, pr${sum((r) => r.predictedTicks)}`;
+          : `, pr${sum((r) => r.predictedTicks)}, gd${sum((r) => r.guardedTicks)}`;
       player.sendMessage(
         `${CHAT_BODY} ${def.name} ${algo}: ${group.length}r, st${sum((r) => r.staleTicks)}, ` +
           `set ${settled.length}/${group.length}` +
@@ -285,7 +287,6 @@ function holdStep(player: Player, session: Session): void {
     });
     impulse = res.impulse;
     session.events[res.event]++;
-    if (res.cancelled) session.cancelled++;
     if (res.storm) session.stormTicks++;
     session.bias = res.bias.y;
   } else {
@@ -298,6 +299,7 @@ function holdStep(player: Player, session: Session): void {
     });
     impulse = res.impulse;
     if (res.predicted) session.predictedTicks++;
+    if (res.guarded) session.guardedTicks++;
   }
   try {
     player.applyImpulse(impulse);
@@ -422,10 +424,10 @@ export function initHoldScanCommand(): void {
             lastPosition: null,
             staleTicks: 0,
             events: emptyEvents(),
-            cancelled: 0,
             stormTicks: 0,
             bias: 0,
             predictedTicks: 0,
+            guardedTicks: 0,
             results: [],
           };
           sessions.set(player.id, session);

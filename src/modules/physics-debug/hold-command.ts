@@ -67,13 +67,14 @@ interface Session {
   controller: HoldController | null;
   /** 予測を使った tick の数 */
   predictedTicks: number;
+  /** 揺れのガードでゲインを下げた tick の数 */
+  guardedTicks: number;
   /** rhold のときの点保持 */
   robust: RobustHoldController | null;
   /** rhold の、古い読み取り・ラグ判定・できごとの tick 数 */
   robustCounts: {
     stale: number;
     storm: number;
-    cancelled: number;
     events: Record<RobustHoldEvent, number>;
   };
   /** rhold の、最後の bias の y */
@@ -94,7 +95,6 @@ function robustFields(
     robustCounts: {
       stale: 0,
       storm: 0,
-      cancelled: 0,
       events: { none: 0, pending: 0, confirmed: 0, rejected: 0, reset: 0 },
     },
     robustBiasY: 0,
@@ -135,14 +135,14 @@ function sendReport(player: Player, session: Session): void {
     );
     player.sendMessage(
       `${CHAT_BODY} stale ${rc.stale}t, storm ${rc.storm}t, pending ${rc.events.pending}, ` +
-        `confirmed ${rc.events.confirmed}, cancel ${rc.cancelled}, rejected ${rc.events.rejected}, ` +
+        `confirmed ${rc.events.confirmed}, rejected ${rc.events.rejected}, ` +
         `reset ${rc.events.reset}, bias y ${fmt(session.robustBiasY)}`,
     );
   } else {
     player.sendMessage(
       `${CHAT_HEAD}[${TAG}] ${session.samples.length}t, lift ${fmtParam(session.lift)}, ` +
         `gain ${fmtParam(c.velocityGain)}, kp ${fmtParam(c.positionGain)}, passes ${c.impulseDragPasses}, ` +
-        `predict ${session.controller ? `on (${session.predictedTicks}t)` : "off"}, ` +
+        `predict ${session.controller ? `on (${session.predictedTicks}t), guard ${session.guardedTicks}t` : "off"}, ` +
         `medium ${[...session.mediums].join("/")}`,
     );
   }
@@ -204,7 +204,6 @@ function stepSession(player: Player, session: Session): void {
     const rc = session.robustCounts;
     if (result.stale) rc.stale++;
     if (result.storm) rc.storm++;
-    if (result.cancelled) rc.cancelled++;
     rc.events[result.event]++;
     session.robustBiasY = result.bias.y;
   } else if (session.controller) {
@@ -217,6 +216,7 @@ function stepSession(player: Player, session: Session): void {
     });
     impulse = result.impulse;
     if (result.predicted) session.predictedTicks++;
+    if (result.guarded) session.guardedTicks++;
   } else {
     impulse = calculateHoldImpulse({
       position: location,
@@ -312,6 +312,7 @@ export function initHoldCommand(): void {
             detail: detail ?? false,
             controller: (predict ?? true) ? new HoldController(config) : null,
             predictedTicks: 0,
+            guardedTicks: 0,
             ...robustFields(null),
             target: { x: at.x, y: at.y + liftValue, z: at.z },
             elapsed: 0,
@@ -389,6 +390,7 @@ export function initHoldCommand(): void {
             detail: detail ?? false,
             controller: null,
             predictedTicks: 0,
+            guardedTicks: 0,
             ...robustFields(new RobustHoldController(robustConfig)),
             target: { x: at.x, y: at.y + liftValue, z: at.z },
             elapsed: 0,

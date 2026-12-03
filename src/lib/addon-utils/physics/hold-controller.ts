@@ -25,16 +25,51 @@ import { PlayerMedium } from "./player-physics";
  * 接地中（onGround）は予測しません。サーバーが接地中も速度を 0 以外で報告することがあるためです。
  * それでも予測が外れ続けないよう、連続して予測を使うのは maxPredictTicks tick までにし、
  * 上限に達したら、新しい読み取り（位置が変わった tick）が来るまで予測しません。
+ *
+ * 大きくなっていく揺れのガード：読み取りが遅れ続けると、補正が行きすぎ → 戻りすぎ…と、揺れが半周期ごとに
+ * 大きくなる（正のループ）。制御に使う縦の速度の向きが変わるたびに、終わった半周期の山（|v| の最大）を
+ * 前の山と比べ、guardGrowth 倍以上に育つことが guardGrowthCount 回続いたら（山が guardMinPeak 以上のときだけ）、
+ * velocityGain・positionGain を guardGainScale 倍に下げる。縦の速度が guardMinPeak 以下の状態が
+ * guardHoldTicks 続いたら戻す。
+ * ゆっくり育つ揺れ（読み取りが常に 2 tick 遅れるときなど）のために、|v| が guardSpeed を超えたまま
+ * 直近 guardWindow tick に guardFlips 回以上向きが変わったときも、同じようにゲインを下げる。
+ * ラグで起きるインパルスのずれ（±0.04 前後の H6 のずれ）は、続けて大きくなっていかないので反応しない。
+ * （向きの変わる回数だけで判定する版は、速く育つ揺れでは気づいたときに数 m になっていた。
+ * ゲインをさらに下げていく版は、止まる位置のずれが大きくなり、かえって揺れが長引いた）
  */
 
 export interface HoldControllerConfig extends HoldConfig {
   /** 古い読み取りを予測で置き換える最大の連続 tick 数 */
   maxPredictTicks: number;
+  /** 揺れの山として数える |v| の下限。また、これ以下が続いたらゲインを戻す (blocks/tick) */
+  guardMinPeak: number;
+  /** 山が前の山のこの倍以上なら「育った」とみなす */
+  guardGrowth: number;
+  /** 育った山がこの回数続いたら、ゲインを下げる */
+  guardGrowthCount: number;
+  /** 大きな揺れとして数える |v| (blocks/tick) */
+  guardSpeed: number;
+  /** 大きな揺れの向きの変わる回数を数える直近の tick 数 */
+  guardWindow: number;
+  /** 大きな揺れの向きがこの回数以上変わったら、ゲインを下げる */
+  guardFlips: number;
+  /** ゲインを下げるときの倍率 */
+  guardGainScale: number;
+  /** 縦の速度が guardMinPeak 以下の状態がこの tick 数続いたら、ゲインを戻す */
+  guardHoldTicks: number;
 }
 
 export const DEFAULT_HOLD_CONTROLLER_CONFIG: HoldControllerConfig = {
   ...DEFAULT_HOLD_CONFIG,
   maxPredictTicks: 5,
+  guardMinPeak: 0.03,
+  guardGrowth: 1.5,
+  guardGrowthCount: 2,
+  guardSpeed: 0.1,
+  guardWindow: 30,
+  guardFlips: 3,
+  guardGainScale: 0.5,
+  guardHoldTicks: 60,
 };
 
 /** 速度の読み取りがこれより大きいのに位置が変わらなければ、古い読み取りとみなす (blocks/tick) */
@@ -56,6 +91,8 @@ export interface HoldUpdateResult {
   impulse: Vector3;
   /** 今 tick の読み取りを古いとみなし、予測を使ったか */
   predicted: boolean;
+  /** 大きな揺れとみなしてゲインを下げたか */
+  guarded: boolean;
   /** 制御に使った位置（予測を使ったときは予測の位置） */
   position: Vector3;
   /** 制御に使った速度（予測を使ったときは予測の速度） */
@@ -76,6 +113,15 @@ export class HoldController {
   private lastImpulse: Vector3 | null = null;
   private lastMedium: PlayerMedium | null = null;
   private predictRun = 0;
+  /** 揺れのガード：今の半周期の向きと山、前の山、育った山が続いた回数、ゲインを下げたままにする残り tick */
+  private guardSign = 0;
+  private guardPeak = 0;
+  private guardPrevPeak = 0;
+  private guardGrowths = 0;
+  private guardRemaining = 0;
+  /** 大きな揺れ：最後に guardSpeed を超えた向きと、向きが変わった tick の記録 */
+  private bigSign = 0;
+  private bigFlips: boolean[] = [];
 
   constructor(config?: Partial<HoldControllerConfig>) {
     this.config = { ...DEFAULT_HOLD_CONTROLLER_CONFIG, ...config };
@@ -89,6 +135,56 @@ export class HoldController {
     this.lastImpulse = null;
     this.lastMedium = null;
     this.predictRun = 0;
+    this.guardSign = 0;
+    this.guardPeak = 0;
+    this.guardPrevPeak = 0;
+    this.guardGrowths = 0;
+    this.guardRemaining = 0;
+    this.bigSign = 0;
+    this.bigFlips = [];
+  }
+
+  /** 縦の速度の揺れが半周期ごとに大きくなっていたら、しばらくゲインを下げる */
+  private updateGuard(vy: number): boolean {
+    const c = this.config;
+    const speed = Math.abs(vy);
+    const sign = Math.sign(vy);
+    if (sign !== 0 && this.guardSign !== 0 && sign !== this.guardSign) {
+      // 半周期が終わった：山を前の山と比べる
+      const grew =
+        this.guardPeak >= c.guardMinPeak &&
+        this.guardPrevPeak > 0 &&
+        this.guardPeak >= c.guardGrowth * this.guardPrevPeak;
+      this.guardGrowths = grew ? this.guardGrowths + 1 : 0;
+      this.guardPrevPeak = this.guardPeak;
+      this.guardPeak = speed;
+      if (this.guardGrowths >= c.guardGrowthCount) {
+        this.guardRemaining = c.guardHoldTicks;
+        this.guardGrowths = 0;
+      }
+    } else {
+      this.guardPeak = Math.max(this.guardPeak, speed);
+    }
+    if (sign !== 0) this.guardSign = sign;
+
+    // ゆっくり育つ揺れ：大きな速度のまま何度も向きが変わる
+    let bigFlip = false;
+    if (speed > c.guardSpeed) {
+      bigFlip = this.bigSign !== 0 && sign !== this.bigSign;
+      this.bigSign = sign;
+    }
+    this.bigFlips.push(bigFlip);
+    if (this.bigFlips.length > c.guardWindow) this.bigFlips.shift();
+    if (bigFlip && this.bigFlips.filter((f) => f).length >= c.guardFlips) {
+      this.guardRemaining = c.guardHoldTicks;
+    }
+
+    if (this.guardRemaining > 0) {
+      // 速度が小さい状態が続くまで戻さない
+      if (speed > c.guardMinPeak) this.guardRemaining = c.guardHoldTicks;
+      else this.guardRemaining--;
+    }
+    return this.guardRemaining > 0;
   }
 
   /** 1 tick 分の読み取りを受け取り、加えるインパルスを返します。毎 tick 1 回呼んでください。 */
@@ -134,12 +230,20 @@ export class HoldController {
       this.predictRun = 0;
     }
 
+    const guarded = this.updateGuard(useVelocity.y);
+    const config = guarded
+      ? {
+          ...this.config,
+          velocityGain: this.config.velocityGain * this.config.guardGainScale,
+          positionGain: this.config.positionGain * this.config.guardGainScale,
+        }
+      : this.config;
     const impulse = calculateHoldImpulse({
       position: usePosition,
       velocity: useVelocity,
       target,
       medium,
-      config: this.config,
+      config,
     });
 
     this.lastRawPosition = { ...position };
@@ -148,6 +252,6 @@ export class HoldController {
     this.lastImpulse = impulse;
     this.lastMedium = medium;
 
-    return { impulse, predicted, position: usePosition, velocity: useVelocity };
+    return { impulse, predicted, guarded, position: usePosition, velocity: useVelocity };
   }
 }
