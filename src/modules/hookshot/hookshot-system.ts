@@ -69,6 +69,7 @@ import {
   RETRACT_EFFECT_ID,
   startRetract,
 } from "./system/retract";
+import { registerPoleSnapBrakeEffect } from "./system/pole-snap";
 import { applyHitAnchor, attachFromHit, shot } from "./system/shot";
 import {
   findPreviewAnchor,
@@ -343,7 +344,11 @@ export class HookshotSystem {
     }
 
     // 格納アニメーションは余韻エフェクトとして続け、アクティブなフックの状態は消す
-    if (def?.retract && player.dimension.id === state.anchor.dimensionId) {
+    if (
+      def?.retract &&
+      !options?.skipRetract &&
+      player.dimension.id === state.anchor.dimensionId
+    ) {
       startRetract(
         player,
         state,
@@ -452,6 +457,7 @@ export class HookshotSystem {
     );
     this.registerDeathCleanup((player) => InertiaFlightSystem.stop(player));
     registerRetractEffect((id) => this.definitionsById.get(id));
+    registerPoleSnapBrakeEffect();
 
     world.afterEvents.itemUse.subscribe((event) => {
       this.handleUse(event.source, event.itemStack?.typeId);

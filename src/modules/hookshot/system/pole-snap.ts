@@ -1,0 +1,233 @@
+import { Vector3Utils } from "@minecraft/math";
+import { MolangVariableMap, Player, Vector3 } from "@minecraft/server";
+import { resetFallDistance } from "../../../lib/addon-utils";
+import { EPSILON } from "../constants";
+import {
+  AnchorPosition,
+  BaseHookshotState,
+  HookshotContext,
+  HookshotId,
+  UnhookOptions,
+} from "../types";
+import { playSoundSafe } from "./active-state";
+import { registerAfterEffect, startAfterEffect } from "./after-effect";
+
+/** 折れた後に動径方向の速度を抑える余韻エフェクトのID */
+export const POLE_SNAP_BRAKE_EFFECT_ID = "core.poleSnapBrake";
+
+/**
+ * 棒・竹のように「刺した瞬間に動径方向の速度を受け止めてしまう」ポール系フックの、
+ * 高速着弾で折れる挙動の設定。
+ */
+export interface PoleSnapConfig {
+  /**
+   * 判定時（rod は着弾時、bamboo は底打ち時）のアンカーへ近づく向きの動径方向の速さ (blocks/tick) が
+   * この値以上なら折れる。遠ざかる向きの速さでは折れない。2.75 ≒ 約100ブロックの自由落下の速さ
+   */
+  radialSpeedThreshold: number;
+  /** 折れた後のクールタイム (ticks) */
+  cooldownTicks: number;
+  /** 折れた時の効果音（アイテムが壊れる音。解除音の代わりに鳴らす） */
+  breakSoundId: string;
+  /** 折れた時に重ねて鳴らす素材の効果音 */
+  materialSoundId?: string;
+  /** 破片パーティクル */
+  fragment: {
+    particleId: string;
+    /** 破片の色 (0〜1) */
+    color: { r: number; g: number; b: number };
+    /** 破片を出す最大の長さ（プレイヤー側から測る, blocks） */
+    maxLength: number;
+    /** 1ブロックあたりの破片の数 */
+    perBlock: number;
+  };
+  /**
+   * 折れた瞬間からアンカーへ近づく向きの速度を抑える設定（折れるほどの力を受けた印象を出す）。
+   * 着弾時の近づく速さに ratioPerTick を掛けた量を、ticks 回に分けて毎tick差し引く
+   * （一度に大きなインパルスを与えないため）。省略時は抑えない。
+   */
+  brake?: {
+    ticks: number;
+    ratioPerTick: number;
+  };
+}
+
+/** 折れた後の減速（余韻エフェクト core.poleSnapBrake）の data */
+interface PoleSnapBrakeData {
+  /** 折れた瞬間のプレイヤーからアンカーへの向き（単位ベクトル。減速の間は固定） */
+  dir: Vector3;
+  /** 1tickで差し引く速さ (blocks/tick) */
+  step: number;
+  /** 残りの減速回数 */
+  remaining: number;
+}
+
+/** 折れる判定を持つフックの状態 */
+export interface PoleSnapState {
+  /** 折れる速さを超えていた（shouldDetach で解除する） */
+  snapped?: boolean;
+}
+
+/**
+ * アンカーへ近づく向きの動径方向の速さを返します（遠ざかる向きなら 0）。
+ * 遠ざかる向き（上に刺して吊られる形）は円周上を振れて高度が下がるため、もともと落下のリスクがあり、
+ * 「突き刺さって折れる」表現にも合わないので折れる判定に含めない。
+ */
+export function getInwardRadialSpeed(player: Player, anchor: Vector3): number {
+  const toAnchor = Vector3Utils.subtract(anchor, player.location);
+  const dist = Vector3Utils.magnitude(toAnchor);
+  if (dist < EPSILON) return 0;
+  const dir = Vector3Utils.scale(toAnchor, 1 / dist);
+  return Math.max(0, Vector3Utils.dot(player.getVelocity(), dir));
+}
+
+/**
+ * アンカーへ近づく速さが閾値以上なら折れたことを記録し、true を返します。
+ * 解除そのものは shouldDetach（getPoleSnapDetach）で行う。
+ * onAttach から呼ぶ場合も、onAttach の中では解除しない（onAttach の後にコアが状態を保存し直すため）。
+ */
+export function markPoleSnap(
+  player: Player,
+  state: BaseHookshotState & PoleSnapState,
+  config: PoleSnapConfig,
+): boolean {
+  if (
+    getInwardRadialSpeed(player, state.anchor) >= config.radialSpeedThreshold
+  ) {
+    state.snapped = true;
+  }
+  return !!state.snapped;
+}
+
+/** shouldDetach 用: 折れていれば、格納アニメーションなしで解除する指定を返します。 */
+export function getPoleSnapDetach(
+  state: PoleSnapState,
+  config: PoleSnapConfig,
+): { detach: true; options: UnhookOptions } | null {
+  if (!state.snapped) return null;
+  return {
+    detach: true,
+    options: { overrideSoundId: config.breakSoundId, skipRetract: true },
+  };
+}
+
+const fragmentVarsCache = new Map<string, MolangVariableMap>();
+
+function getFragmentVars(config: PoleSnapConfig): MolangVariableMap {
+  const { r, g, b } = config.fragment.color;
+  const key = `${r},${g},${b}`;
+  const cached = fragmentVarsCache.get(key);
+  if (cached) return cached;
+  const vars = new MolangVariableMap();
+  vars.setFloat("variable.color_r", r);
+  vars.setFloat("variable.color_g", g);
+  vars.setFloat("variable.color_b", b);
+  vars.setFloat("variable.color_a", 1);
+  fragmentVarsCache.set(key, vars);
+  return vars;
+}
+
+/**
+ * onBeforeDetach から呼び、折れていれば折れた時の処理を行います:
+ * 破片の表現・素材の効果音、クールタイム、低速落下1tickによる落下ダメージの蓄積のリセット。
+ */
+export function applyPoleSnap(
+  player: Player,
+  state: BaseHookshotState & PoleSnapState,
+  hookshotId: HookshotId,
+  config: PoleSnapConfig,
+  ctx: HookshotContext,
+): void {
+  if (!state.snapped) return;
+
+  resetFallDistance(player);
+  ctx.startCooldown(player, hookshotId, config.cooldownTicks);
+  playSoundSafe(player, config.materialSoundId);
+  spawnPoleFragments(player, state.anchor, config);
+  startPoleSnapBrake(player, state.anchor, config);
+}
+
+/**
+ * 折れた後の減速を余韻エフェクトとして登録します（HookshotSystem.init で呼ぶ）。
+ * 着地・水中・ディメンション移動・新しいフックで終わる。
+ */
+export function registerPoleSnapBrakeEffect(): void {
+  registerAfterEffect<PoleSnapBrakeData>({
+    id: POLE_SNAP_BRAKE_EFFECT_ID,
+    hookshotId: "core",
+    onTick: (player, data) => stepPoleSnapBrake(player, data),
+    endOn: { ground: true, water: true, dimension: true, newHook: true },
+    onDuplicate: "replace",
+  });
+}
+
+/** 1回目の減速は折れたTickにすぐ行い、残りを余韻エフェクトで毎tick行います。 */
+function startPoleSnapBrake(
+  player: Player,
+  anchor: Vector3,
+  config: PoleSnapConfig,
+): void {
+  const { brake } = config;
+  if (!brake || brake.ticks <= 0 || brake.ratioPerTick <= 0) return;
+
+  const toAnchor = Vector3Utils.subtract(anchor, player.location);
+  const dist = Vector3Utils.magnitude(toAnchor);
+  if (dist < EPSILON) return;
+  const dir = Vector3Utils.scale(toAnchor, 1 / dist);
+  const inward = Math.max(0, Vector3Utils.dot(player.getVelocity(), dir));
+  const data: PoleSnapBrakeData = {
+    dir,
+    step: inward * brake.ratioPerTick,
+    remaining: brake.ticks,
+  };
+  if (data.step <= EPSILON) return;
+
+  if (stepPoleSnapBrake(player, data) !== false) {
+    startAfterEffect(player, POLE_SNAP_BRAKE_EFFECT_ID, data);
+  }
+}
+
+/**
+ * 近づく向きの速度を step だけ差し引きます（近づく速さが step より小さければ 0 まで）。
+ * 最後の減速の後に落下ダメージの蓄積を改めてリセットし、false を返して終わります。
+ */
+function stepPoleSnapBrake(player: Player, data: PoleSnapBrakeData): boolean {
+  const inward = Math.max(0, Vector3Utils.dot(player.getVelocity(), data.dir));
+  const removal = Math.min(data.step, inward);
+  if (removal > EPSILON) {
+    try {
+      player.applyImpulse(Vector3Utils.scale(data.dir, -removal));
+    } catch {}
+  }
+  data.remaining -= 1;
+  if (data.remaining > 0) return true;
+  // 減速している間に落ちた分の蓄積も消す
+  resetFallDistance(player);
+  return false;
+}
+
+/** プレイヤーからアンカーへ向かうポールに沿って破片を散らします。 */
+function spawnPoleFragments(
+  player: Player,
+  anchor: AnchorPosition,
+  config: PoleSnapConfig,
+): void {
+  if (player.dimension.id !== anchor.dimensionId) return;
+  const { fragment } = config;
+  const start = Vector3Utils.add(player.location, { x: 0, y: 1, z: 0 });
+  const toAnchor = Vector3Utils.subtract(anchor, start);
+  const dist = Vector3Utils.magnitude(toAnchor);
+  if (dist < EPSILON) return;
+  const length = Math.min(dist, fragment.maxLength);
+  const dir = Vector3Utils.scale(toAnchor, 1 / dist);
+  const count = Math.max(1, Math.round(length * fragment.perBlock));
+  const vars = getFragmentVars(config);
+
+  for (let i = 0; i < count; i++) {
+    const t = (i + Math.random()) / count;
+    const pos = Vector3Utils.add(start, Vector3Utils.scale(dir, t * length));
+    try {
+      player.dimension.spawnParticle(fragment.particleId, pos, vars);
+    } catch {}
+  }
+}

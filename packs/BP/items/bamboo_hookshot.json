@@ -28,6 +28,10 @@
             "repair_amount": 43
           }
         ]
+      },
+      "minecraft:cooldown": {
+        "category": "bamboo_hookshot",
+        "duration": 0
       }
     }
   }

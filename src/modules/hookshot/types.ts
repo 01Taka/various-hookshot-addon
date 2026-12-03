@@ -236,6 +236,8 @@ export interface UnhookOptions {
   /** 解除の呼び出しソース（省略時は "hook"） */
   reason?: UnhookReason;
   overrideSoundId?: string;
+  /** true なら格納アニメーション（core.retract）を行わない（折れたポールなど、手元に戻すものがない解除向け） */
+  skipRetract?: boolean;
 }
 
 export interface ReelCapable {

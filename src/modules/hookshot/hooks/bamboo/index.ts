@@ -1,3 +1,8 @@
+import {
+  applyPoleSnap,
+  getPoleSnapDetach,
+  markPoleSnap,
+} from "../../system/pole-snap";
 import { bambooHookshotConfig } from "./config";
 import { calculateBambooHookshot } from "./math";
 import { onBambooAttach, updateBambooTautSound } from "./runtime";
@@ -21,10 +26,32 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
       ...bambooHookshotConfig.physics,
     });
   },
-  shouldDetach: (_player, state, distance) =>
-    distance - state.currentLength >=
-    bambooHookshotConfig.maxOverstretchDistance
-      ? { detach: true }
-      : { detach: false },
+  shouldDetach: (player, state, distance) => {
+    const { physics, snap, maxOverstretchDistance } = bambooHookshotConfig;
+    // 底打ち（限界までしなった）時点で、まだ折れる速さでアンカーへ近づいていれば折れる。
+    // それまでのしなりで減速は済んでいるので、折れた後の減速はせず、低速落下だけ付与する。
+    // 底打ちの剛体拘束（calculateImpulse）より前に判定するので、底打ちで止められることはない
+    if (
+      physics.maxCompression !== undefined &&
+      state.currentLength - distance > physics.maxCompression
+    ) {
+      markPoleSnap(player, state, snap);
+    }
+    return (
+      getPoleSnapDetach(state, snap) ??
+      (distance - state.currentLength >= maxOverstretchDistance
+        ? { detach: true }
+        : { detach: false })
+    );
+  },
   onAttach: (player, state) => onBambooAttach(player, state),
+  onBeforeDetach: (player, state, _options, ctx) => {
+    applyPoleSnap(
+      player,
+      state,
+      bambooHookshotConfig.id,
+      bambooHookshotConfig.snap,
+      ctx,
+    );
+  },
 };

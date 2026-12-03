@@ -160,6 +160,9 @@ src/modules/hookshot/
   - `type.ts`, `config.ts`, `math.ts`, `index.ts` — 固有ランタイム処理を持たない双方向剛体棒。
 - **`hooks/bamboo/`**（標準構成）
   - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `index.ts` — `runtime.ts` で着弾時の速度しなりボーナス（空中使用記録の bamboo の着弾回数で弱める）、ピン張り SE を管理。
+  - rod・bamboo 共通: アンカーへ近づく向きの動径方向の速さが `snap.radialSpeedThreshold` 以上なら折れる（`system/pole-snap.ts`）。格納アニメーションなしで即時解除し、破片パーティクル・クールタイム・低速落下1tick（落下ダメージの蓄積リセット）を適用する。
+    - rod: 着弾時に判定する。折れた後、着弾時の近づく速さを4tickで25%ずつ打ち消す（余韻エフェクト `core.poleSnapBrake`、`snap.brake`）。
+    - bamboo: 着弾時には判定せず、通常どおりしならせて、底打ち（圧縮が `maxCompression` を超えた）時点で判定する。減速はしなりで済んでいるので、折れた後の減速はしない。
 - **`hooks/rigid/`**（標準構成）
   - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `index.ts` — `runtime.ts` で着弾直後の高速自動巻き取り（`autoTakeUp`）、失速停止（`stallReelStop`）、アンカー上滞在減衰、HUD 整形を管理。
 - **`hooks/spring/`**（標準構成）

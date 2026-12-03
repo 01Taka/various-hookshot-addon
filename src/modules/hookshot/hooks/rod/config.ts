@@ -24,6 +24,8 @@ export const rodHookshotConfig: Omit<RodHookshotDefinition, "calculateImpulse"> 
       inward: 4.0,
     },
     detachOnAnchorBroken: true,
+    cooldownCategory: "rod_hookshot",
+    cooldownBlockedSoundId: "random.break",
     shotSoundId: "step.wood",
     airProbing: {
       initialLength: 2.0,
@@ -43,4 +45,18 @@ export const rodHookshotConfig: Omit<RodHookshotDefinition, "calculateImpulse"> 
       soundId: "place.wood",
     },
     wireStyle: ROD_WIRE_STYLE,
+    snap: {
+      radialSpeedThreshold: 2.75,
+      cooldownTicks: 60,
+      breakSoundId: "random.break",
+      materialSoundId: "dig.wood",
+      fragment: {
+        particleId: "various_hookshot_addon:pole_fragment",
+        color: { r: 0.58, g: 0.36, b: 0.16 },
+        maxLength: 12,
+        perBlock: 2,
+      },
+      // 4tickで25%ずつ、着弾時の近づく速さをすべて打ち消す
+      brake: { ticks: 4, ratioPerTick: 0.25 },
+    },
   };

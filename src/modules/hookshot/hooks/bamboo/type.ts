@@ -8,6 +8,7 @@ import {
   RetractCapable,
   StepReelState,
 } from "../../types";
+import { PoleSnapConfig, PoleSnapState } from "../../system/pole-snap";
 
 export const BAMBOO_HOOKSHOT_ID = "bamboo";
 
@@ -65,7 +66,8 @@ export interface BambooTautSoundConfig {
 export interface BambooHookshotState
   extends BaseHookshotState<typeof BAMBOO_HOOKSHOT_ID>,
     AirProbingState,
-    StepReelState {
+    StepReelState,
+    PoleSnapState {
   /** ピン張り効果音の状態（着弾時に初期化する） */
   taut?: BambooTautState;
 }
@@ -83,4 +85,7 @@ export interface BambooHookshotDefinition
   physics: BambooPhysicsConfig;
   airChainBonus: BambooAirChainBonusConfig;
   tautSound: BambooTautSoundConfig;
+  cooldownCategory: string;
+  /** 高速着弾で折れる設定 */
+  snap: PoleSnapConfig;
 }

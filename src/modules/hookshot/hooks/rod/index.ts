@@ -1,3 +1,8 @@
+import {
+  applyPoleSnap,
+  getPoleSnapDetach,
+  markPoleSnap,
+} from "../../system/pole-snap";
 import { rodHookshotConfig } from "./config";
 import { calculateRodHookshot } from "./math";
 import { RodHookshotDefinition } from "./type";
@@ -18,6 +23,21 @@ export const rodHookshotDefinition: RodHookshotDefinition = {
       state.anchor,
       state.currentLength,
       rodHookshotConfig.baumgarteFactor ?? 0.15,
+    );
+  },
+  // 動径方向に速すぎる速度で刺すと折れる（即時解除＋クールタイム＋落下ダメージの蓄積リセット）
+  onAttach: (player, state) => {
+    markPoleSnap(player, state, rodHookshotConfig.snap);
+  },
+  shouldDetach: (_player, state) =>
+    getPoleSnapDetach(state, rodHookshotConfig.snap) ?? { detach: false },
+  onBeforeDetach: (player, state, _options, ctx) => {
+    applyPoleSnap(
+      player,
+      state,
+      rodHookshotConfig.id,
+      rodHookshotConfig.snap,
+      ctx,
     );
   },
 };

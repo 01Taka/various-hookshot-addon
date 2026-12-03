@@ -22,6 +22,8 @@ export const bambooHookshotConfig: Omit<
   minRopeLength: 2.0,
   maxOverstretchDistance: 2.5,
   detachOnAnchorBroken: true,
+  cooldownCategory: "bamboo_hookshot",
+  cooldownBlockedSoundId: "random.break",
   shotSoundId: "block.bamboo.step",
   detachSoundId: "block.bamboo.break",
   airProbing: {
@@ -61,6 +63,19 @@ export const bambooHookshotConfig: Omit<
     speedFlexBonusFactorY: 1.0,
     maxSpeedFlexBonus: 12.0,
     repeatAirHookBonusMultiplier: 0.5,
+  },
+  snap: {
+    // 底打ち時の近づく速さ。真下に刺した場合、約100ブロックの落下で底打ち時に約2.67になる
+    radialSpeedThreshold: 2.65,
+    cooldownTicks: 60,
+    breakSoundId: "random.break",
+    materialSoundId: "block.bamboo.break",
+    fragment: {
+      particleId: "various_hookshot_addon:pole_fragment",
+      color: { r: 0.45, g: 0.82, b: 0.2 },
+      maxLength: 12,
+      perBlock: 2,
+    },
   },
   tautSound: {
     soundId: "block.bamboo.hit",
