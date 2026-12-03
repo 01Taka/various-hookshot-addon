@@ -36,6 +36,7 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
  *   - check：まだ決められなかったことだけ（空中・地面・溶岩・はしご・クモの巣。下を参照）
  *   - effects：はしご（効果なし）と、地面・水中・溶岩・はしご・クモの巣・粉雪に低速落下・浮遊を付けたとき
  *     （all には含まない。下を参照）
+ *   - verify：まだ決められないことを確かめる（all には含まない。下を参照）
  *
  * 地面・はしご・溶岩・クモの巣・粉雪は、空中（airY の近く）に一時的にブロックを置いて測り、回ごとに元に戻します
  * （置く前が空気の所にだけ置き、空気でない所があればその状態を飛ばす）。溶岩はガラスで囲い、耐火を付けます。
@@ -58,6 +59,14 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
  * 浮き上がって地面の状態にならないので、地面は低速落下だけです。空中＋低速落下・水中＋低速落下・浮遊（空中）は
  * base・new で測ってあります。
  *
+ * group verify は、まだ決められないことを確かめます：
+ * - 毎 tick インパルスを加え続けると、1 tick に約 0.005 失われる（地面）理由。押しを毎 tick・2 tick ごと・4 tick ごとに
+ *   加えて比べる（hoverSegments）。間を空けると失われなければ、続けて加えたときだけ起きる。空中では、浮かせるときの
+ *   重力の打ち消しも同じ間隔でまとめて加え、0.0816 の食い違い（hov）が間隔で変わるかを見る。押しの向きは区間ごとに
+ *   反対にする（床から出ないため）。
+ * - はしごの、落下の上限より遅いときの縦の動き（上限で切られた組を除いた近似 vfc。縦のキックを 0.08 に小さくする）。
+ * - 水中＋浮遊の縦の式（縦のキックを 0.1 にして、速度の幅を広げる）。
+ *
  * 縦のモデルを計測していない状態（浮遊・はしご・溶岩）は、インパルスなしの tick の v' を v の 1 次式
  * v' = a·v + b で近似し（`vf`）、縦の効き・浮かせるときの打ち消し・浮かせている間のずれは、この式で計算します。
  * 「仮の値」は、今のコードが使う値です（浮遊・はしご・溶岩は見分けていないので空中、地面は地面の摩擦 0.546）。
@@ -69,7 +78,7 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
 const COMMAND_NAME = "various_hookshot_addon:physscan";
 const TAG = "PScan";
 const GROUP_ENUM = "various_hookshot_addon:physscan_group";
-const GROUP_VALUES = ["all", "base", "new", "check", "effects"] as const;
+const GROUP_VALUES = ["all", "base", "new", "check", "effects", "verify"] as const;
 type Group = (typeof GROUP_VALUES)[number];
 const DEFAULT_RUNS = 3;
 const MAX_RUNS = 40;
@@ -118,9 +127,13 @@ interface Condition {
   kickEvery?: number;
   hoverTicks?: number;
   hoverPushes?: number[];
+  /** 浮かせる段階の区間ごとの押しと間隔（period tick ごとに加える）。あれば hoverPushes の代わりに使う */
+  hoverSegments?: Array<{ push: number; period: number }>;
+  /** 縦のキックの大きさ（省略時 V_KICK） */
+  vKick?: number;
 }
 
-type ConditionGroup = "base" | "new" | "check" | "effects";
+type ConditionGroup = "base" | "new" | "check" | "effects" | "verify";
 
 const BASE = { group: "base", slowFalling: false, levitation: false, setup: "none", vertical: true, knownVertical: true } as const;
 const FLOOR = { group: "new", inWater: false, slowFalling: false, levitation: false, setup: "floor", vertical: false, knownVertical: true } as const;
@@ -164,6 +177,18 @@ const CONDITIONS: Condition[] = [
   { ...NEW_VERTICAL, group: "effects", label: "cobweb+lev", setup: "fill", floorBlock: "minecraft:web", levitation: true, kickTicks: 40, kickEvery: 4 },
   { ...NEW_VERTICAL, group: "effects", label: "powder_snow+slow", setup: "fill", floorBlock: "minecraft:powder_snow", slowFalling: true, kickTicks: 40, kickEvery: 4 },
   { ...NEW_VERTICAL, group: "effects", label: "powder_snow+lev", setup: "fill", floorBlock: "minecraft:powder_snow", levitation: true, kickTicks: 40, kickEvery: 4 },
+  // verify：まだ決められないことを確かめる
+  { ...BASE, group: "verify", label: "air", inWater: false, kickTicks: 20, hoverTicks: 200, hoverSegments: [
+    { push: 0.03, period: 1 }, { push: 0.03, period: 2 }, { push: 0.03, period: 4 }, { push: 0.1, period: 1 }, { push: 0.1, period: 2 },
+  ] },
+  { ...FLOOR, group: "verify", label: "ground", floorBlock: "minecraft:stone", kickTicks: 16, kickEvery: 8, hoverTicks: 180, hoverSegments: [
+    { push: 0.005, period: 1 }, { push: 0.03, period: 1 }, { push: 0.03, period: 2 }, { push: 0.03, period: 4 }, { push: 0.1, period: 1 }, { push: 0.1, period: 2 },
+  ] },
+  { ...NEW_VERTICAL, group: "verify", label: "cobweb", setup: "fill", floorBlock: "minecraft:web", kickTicks: 40, kickEvery: 4, hoverTicks: 180, hoverSegments: [
+    { push: 0.01, period: 1 }, { push: 0.01, period: 2 }, { push: 0.03, period: 1 }, { push: 0.03, period: 2 }, { push: 0.1, period: 1 }, { push: 0.1, period: 4 },
+  ] },
+  { ...NEW_VERTICAL, group: "verify", label: "ladder", setup: "ladder", knownVertical: true, showFit: true, kickTicks: 120, kickEvery: 6, hoverTicks: 0, vKick: 0.08 },
+  { ...NEW_VERTICAL, group: "verify", label: "water+lev", inWater: true, levitation: true, setup: "none", kickTicks: 100, kickEvery: 10, hoverTicks: 0, vKick: 0.1 },
 ];
 
 function kickTicksOf(c: Condition): number {
@@ -174,13 +199,24 @@ function measureTicksOf(c: Condition): number {
   return kickTicksOf(c) + (c.hoverTicks ?? DEFAULT_HOVER_TICKS);
 }
 
-/** 浮かせている tick t の水平の押し */
-function hoverPushAt(c: Condition, t: number): number {
-  const pushes = c.hoverPushes ?? DEFAULT_HOVER_PUSHES;
+/**
+ * 浮かせている tick t の区間：水平の押し（hoverSegments では区間ごとに向きを反対にする）、間隔、この tick に加えるか、
+ * 結果をまとめる名前（押し/間隔）
+ */
+function hoverSegmentAt(c: Condition, t: number): { push: number; period: number; onTick: boolean; key: string } {
+  const segments = c.hoverSegments ?? (c.hoverPushes ?? DEFAULT_HOVER_PUSHES).map((push) => ({ push, period: 1 }));
   const hoverTicks = c.hoverTicks ?? DEFAULT_HOVER_TICKS;
-  const span = Math.max(1, Math.ceil((hoverTicks - 1) / pushes.length));
-  const index = Math.min(pushes.length - 1, Math.floor((t - kickTicksOf(c) - 1) / span));
-  return pushes[index];
+  const span = Math.max(1, Math.ceil((hoverTicks - 1) / segments.length));
+  const offset = t - kickTicksOf(c) - 1;
+  const index = Math.min(segments.length - 1, Math.floor(offset / span));
+  const { push, period } = segments[index];
+  const sign = c.hoverSegments && index % 2 === 1 ? -1 : 1;
+  return {
+    push: sign * push,
+    period,
+    onTick: (offset - index * span) % period === 0,
+    key: c.hoverSegments ? `${push}/${period}` : String(push),
+  };
 }
 
 /**
@@ -217,9 +253,11 @@ interface Sample {
   stop: boolean;
   /** 浮かせている tick（毎 tick インパルスを加え続ける） */
   hover: boolean;
+  /** 浮かせている tick の区間の名前（押し/間隔） */
+  hoverKey?: string;
 }
 
-type Pair = { before: number; after: number; impulse: number };
+type Pair = { before: number; after: number; impulse: number; key?: string };
 
 interface ConditionResult {
   runs: number;
@@ -235,6 +273,9 @@ interface ConditionResult {
   vFree: Pair[];
   vKicks: Pair[];
   vHover: Pair[];
+  /** 浮かせている間の、インパルスを加えなかった tick の組（間隔 2 以上の区間）。水平と縦 */
+  hoverRestH: Pair[];
+  vHoverRest: Pair[];
   /** 位置の変化 / 速度の読み取り（同じ tick の新しい読み取り）。x と y */
   moveRatioX: number[];
   moveRatioY: number[];
@@ -286,6 +327,8 @@ function emptyResult(): ConditionResult {
     vFree: [],
     vKicks: [],
     vHover: [],
+    hoverRestH: [],
+    vHoverRest: [],
     moveRatioX: [],
     moveRatioY: [],
     maxAbsVx: 0,
@@ -557,7 +600,7 @@ function advance(player: Player, session: Session): boolean {
 function readSample(
   player: Player,
   condition: Condition,
-): Omit<Sample, "impulse" | "stop" | "hover"> {
+): Omit<Sample, "impulse" | "stop" | "hover" | "hoverKey"> {
   const v = player.getVelocity();
   const p = player.location;
   return {
@@ -648,11 +691,13 @@ function analyzeRun(session: Session): void {
     if (Math.abs(b.velocity.x) >= MIN_DR_SPEED) result.moveRatioX.push(dx / b.velocity.x);
     if (Math.abs(b.velocity.y) >= MIN_DR_SPEED) result.moveRatioY.push(dy / b.velocity.y);
     if (a.stop) continue;
-    const h: Pair = { before: a.velocity.x, after: b.velocity.x, impulse: a.impulse.x };
-    const v: Pair = { before: a.velocity.y, after: b.velocity.y, impulse: a.impulse.y };
+    const h: Pair = { before: a.velocity.x, after: b.velocity.x, impulse: a.impulse.x, key: a.hoverKey };
+    const v: Pair = { before: a.velocity.y, after: b.velocity.y, impulse: a.impulse.y, key: a.hoverKey };
     if (a.hover) {
       if (a.impulse.x !== 0) result.hoverH.push(h);
+      else result.hoverRestH.push(h);
       if (a.impulse.y !== 0) result.vHover.push(v);
+      else if (CONDITIONS[conditionIndex].vertical) result.vHoverRest.push(v);
       continue;
     }
     if (a.impulse.x !== 0) result.hKicks.push(h);
@@ -753,9 +798,41 @@ function sendResult(player: Player, conditionIndex: number, result: ConditionRes
     parts.push(
       `hov ${signedMilli(median(hoverResidual))} n${hoverResidual.length} sd${signedMilli(std(hoverResidual)).replace("+", "")}`,
     );
+    if (condition.setup === "ladder") {
+      // 上限（−0.2）で切られた組を除いた近似
+      const capped = fitLine(result.vFree.filter((k) => k.before > -0.19 && k.after > -0.195));
+      const n = result.vFree.filter((k) => k.before > -0.19 && k.after > -0.195).length;
+      parts.push(capped ? `vfc ${capped.a.toFixed(4)}/${signedMilli(capped.b)} n${n}` : `vfc - n${n}`);
+    }
+    if (condition.hoverSegments) {
+      // 区間ごとの縦のずれ：加えた tick（x1000）/ 加えなかった tick（x1000）
+      const keys = [...new Set(result.vHover.map((k) => k.key ?? ""))];
+      const each = keys.map((key) => {
+        const on = result.vHover.filter((k) => k.key === key).map((k) => k.after - model(k.before) - effAll * k.impulse);
+        const off = result.vHoverRest.filter((k) => k.key === key).map((k) => k.after - model(k.before));
+        return `${key}:${signedMilli(median(on))}/${off.length > 0 ? signedMilli(median(off)) : "-"}`;
+      });
+      parts.push(`hv ${each.join(" ")}`);
+    }
   }
   const pushes = [...new Set(result.hoverH.map((k) => k.impulse))].sort((a, b) => a - b);
-  if (pushes.length > 1) {
+  if (condition.hoverSegments) {
+    // 区間（押し/間隔）ごと：加えた tick の効き、失われた量（x1000、倍率をかける前）、加えなかった tick のずれ（x1000）
+    const kickEff = median(hEff) ?? 1;
+    const keys = [...new Set(result.hoverH.map((k) => k.key ?? ""))];
+    const each = keys.map((key) => {
+      const on = result.hoverH.filter((k) => k.key === key);
+      const effs = on.map(hoverEffOf);
+      const m = median(effs);
+      const push = on.length > 0 ? Math.abs(on[0].impulse) : 0;
+      const off = result.hoverRestH.filter((k) => k.key === key).map((k) => (k.after - dragForEff * k.before) * Math.sign(k.before || 1));
+      const offPart = off.length > 0 ? ` r${signedMilli(median(off))}` : "";
+      return m === null
+        ? `${key}:-`
+        : `${key}:${m.toFixed(3)} n${effs.length} lost${signedMilli(((kickEff - m) / kickEff) * push)}${offPart}`;
+    });
+    parts.push(`hc ${each.join(" ")}`);
+  } else if (pushes.length > 1) {
     // 押しの大きさごと：効き、と、失われた量（x1000）。失われた量はキック 1 回の効きとの差を、
     // 倍率をかける前の量に直したもの（(he − 効き) / he · 押し。クモの巣のように he が 1 でない状態のため）
     const kickEff = median(hEff) ?? 1;
@@ -845,7 +922,11 @@ function stepSession(player: Player, session: Session): void {
     impulse = { x: 0, y: condition.vertical ? -free(sample.velocity.y) / session.hoverEff : 0, z: 0 };
   } else if (hover) {
     // 重力の打ち消し（速度 0 のまま保つ量）と、水平の一定の押し
-    impulse = { x: hoverPushAt(condition, t), y: condition.vertical ? -free(0) / session.hoverEff : 0, z: 0 };
+    // 間隔が 2 以上の区間では、加える tick に間隔の分をまとめて加える
+    const seg = hoverSegmentAt(condition, t);
+    impulse = seg.onTick
+      ? { x: seg.push, y: condition.vertical ? (-free(0) * seg.period) / session.hoverEff : 0, z: 0 }
+      : { x: 0, y: 0, z: 0 };
   } else {
     const every = condition.kickEvery ?? DEFAULT_KICK_EVERY;
     const k = Math.floor(t / every);
@@ -854,11 +935,11 @@ function stepSession(player: Player, session: Session): void {
     impulse = {
       // 水平は +・−、縦は下・上の交互
       x: hKick ? (k % 2 === 0 ? H_KICK : -H_KICK) : 0,
-      y: vKick ? (k % 2 === 0 ? -V_KICK : V_KICK) : 0,
+      y: vKick ? (k % 2 === 0 ? -1 : 1) * (condition.vKick ?? V_KICK) : 0,
       z: 0,
     };
   }
-  session.samples.push({ ...sample, impulse, stop, hover });
+  session.samples.push({ ...sample, impulse, stop, hover, hoverKey: hover ? hoverSegmentAt(condition, t).key : undefined });
   if (impulse.x !== 0 || impulse.y !== 0) {
     try {
       player.applyImpulse(impulse);
@@ -923,7 +1004,7 @@ export function initPhysicsScanCommand(): void {
             ? (group as Group)
             : "all";
           const conditions = CONDITIONS.map((c, i) => ({ c, i }))
-            .filter(({ c }) => (chosen === "all" ? c.group !== "check" && c.group !== "effects" : c.group === chosen))
+            .filter(({ c }) => (chosen === "all" ? c.group !== "check" && c.group !== "effects" && c.group !== "verify" : c.group === chosen))
             .map(({ i }) => i);
           const session: Session = {
             origin: {
