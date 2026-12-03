@@ -1,5 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
-import { getPlayerVerticalStep, PlayerMedium } from "./player-physics";
+import { getPlayerStep, PlayerMedium } from "./player-physics";
 
 /**
  * 点保持：指定した座標にプレイヤーを留めるインパルスを計算します（純粋関数）。
@@ -24,6 +24,9 @@ import { getPlayerVerticalStep, PlayerMedium } from "./player-physics";
  * 水平（水中以外）の drag は地面で 0.546（0.6·0.91）、空中で 0.91（physscan・MagTrace）。どちらの drag に
  * なるかは、動いた後に地面にいるかで決まるらしく、インパルスを計算する時点の isOnGround では、
  * 地面と空中が入れ替わる tick だけ外れる。水中の水平は 0.8（physscan）。
+ *
+ * 溶岩・クモの巣・粉雪・はしご・浮遊・氷（medium の surrounding・levitation・floor）は、getPlayerStep の
+ * 計測値を使う（config の horizontalDrag・groundHorizontalDrag・horizontalImpulseEfficiency は、普通の空中と地面だけ）。
  */
 
 export interface HoldConfig {
@@ -66,18 +69,26 @@ export interface HoldAtPointParams {
   config?: Partial<HoldConfig>;
 }
 
-/** 縦の 1 tick のモデル（抗力・重力・インパルスの効き） */
+/** 普通の空中・地面か（水・はしご以外のブロック・浮遊・氷でない） */
+function isPlain(medium: PlayerMedium): boolean {
+  return !medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !medium.floor;
+}
+
+/** 縦の 1 tick のモデル（抗力・重力・インパルスの効き・速度の下限） */
 function holdVerticalStep(
   medium: PlayerMedium,
   vy: number,
   c: HoldConfig,
-): { drag: number; offset: number; efficiency: number } {
-  const v = getPlayerVerticalStep(medium, vy);
-  const air = !medium.inWater && !medium.slowFalling;
+): { drag: number; offset: number; efficiency: number; minVelocity?: number } {
+  const v = getPlayerStep(medium, vy, false).vertical;
+  // 毎 tick 続けて加えると約 0.003 失われる分（空中で、低速落下なし。はしごも空中と同じ）
+  const biased = !medium.inWater && !medium.slowFalling && !(medium.levitation ?? 0) &&
+    (!medium.surrounding || medium.surrounding === "ladder");
   return {
     drag: v.drag,
-    offset: v.offset + (air ? c.holdGravityBias : 0),
-    efficiency: v.drag ** c.impulseDragPasses,
+    offset: v.offset + (biased ? c.holdGravityBias : 0),
+    efficiency: c.impulseDragPasses === 0 ? v.efficiency : v.drag ** c.impulseDragPasses,
+    minVelocity: v.minVelocity,
   };
 }
 
@@ -88,8 +99,12 @@ function horizontalStep(
   verticalDrag: number,
   c: HoldConfig,
 ): { drag: number; efficiency: number } {
-  if (medium.inWater) {
+  if (medium.inWater && !medium.surrounding && !(medium.levitation ?? 0)) {
     return { drag: verticalDrag, efficiency: verticalDrag ** c.impulseDragPasses };
+  }
+  if (!isPlain(medium) && (medium.surrounding !== "ladder" || medium.floor)) {
+    const h = getPlayerStep(medium, 0, onGround).horizontal;
+    return { drag: h.drag, efficiency: h.efficiency };
   }
   return {
     drag: onGround ? c.groundHorizontalDrag : c.horizontalDrag,
@@ -112,7 +127,10 @@ function axisImpulse(
 ): number {
   const free = drag * velocity;
   const next = free + gain * (desired - free);
-  return (next - free - offset) / efficiency;
+  if (efficiency >= 1 || drag !== 0) return (next - free - offset) / efficiency;
+  // 速度が 0 に戻り、効きが 1 より小さい状態（クモの巣）：重力の分だけ効きで割り、位置・速度の補正は割らない
+  // （判定を外したときに、何十倍ものインパルスで飛ばさないため。クモの巣の中では戻りがゆっくりになる）
+  return -offset / efficiency + (next - free);
 }
 
 /**
@@ -132,7 +150,10 @@ export function predictHoldVelocity(
   const h = horizontalStep(medium, onGround, vertical.drag, c);
   return {
     x: h.drag * velocity.x + h.efficiency * impulse.x,
-    y: vertical.drag * velocity.y + vertical.offset + vertical.efficiency * impulse.y,
+    y: Math.max(
+      vertical.minVelocity ?? -Infinity,
+      vertical.drag * velocity.y + vertical.offset + vertical.efficiency * impulse.y,
+    ),
     z: h.drag * velocity.z + h.efficiency * impulse.z,
   };
 }

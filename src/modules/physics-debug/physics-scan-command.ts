@@ -342,7 +342,14 @@ function currentCondition(session: Session): Condition {
 }
 
 function conditionMedium(condition: Condition): PlayerMedium {
-  return { inWater: condition.inWater, slowFalling: condition.slowFalling };
+  const medium: PlayerMedium = { inWater: condition.inWater, slowFalling: condition.slowFalling };
+  if (condition.levitation) medium.levitation = 1;
+  if (condition.setup === "lava") medium.surrounding = "lava";
+  if (condition.setup === "ladder") medium.surrounding = "ladder";
+  if (condition.setup === "fill") medium.surrounding = condition.floorBlock === "minecraft:powder_snow" ? "powder_snow" : "cobweb";
+  if (condition.floorBlock === "minecraft:ice" || condition.floorBlock === "minecraft:packed_ice") medium.floor = "ice";
+  if (condition.floorBlock === "minecraft:blue_ice") medium.floor = "blue_ice";
+  return medium;
 }
 
 function sameLocation(a: Vector3, b: Vector3): boolean {
