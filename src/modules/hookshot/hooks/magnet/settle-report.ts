@@ -1,6 +1,6 @@
 import { Player, Vector3 } from "@minecraft/server";
 import {
-  MAGNET_HOLD_SETTLE_DISTANCE,
+  MAGNET_SETTLE_LOCK_DISTANCE,
   MAGNET_SETTLE_LOCK_TICKS,
   MAGNET_SETTLE_MAX_TICKS,
 } from "./config";
@@ -11,8 +11,9 @@ import { calculateMagnetFixedStickLocation } from "./math";
  * どの方式（hold・center・legacy）でも、くっついた tick から同じ基準で測る。
  *
  * 基準の点は今までの固定位置（面に触れる位置。くっついた tick の接触面で計算）。
- * - set：基準から MAGNET_HOLD_SETTLE_DISTANCE（5 cm）以内に初めて入った tick
- * - lock：そこから MAGNET_SETTLE_LOCK_TICKS（20）tick 続けて 5 cm 以内にいた区間の、最初の tick（固定された tick）
+ * - set：基準から MAGNET_SETTLE_LOCK_DISTANCE（10 cm）以内に初めて入った tick
+ * - lock：MAGNET_SETTLE_LOCK_TICKS（10）tick 続けて 10 cm 以内にいた区間の、最初の tick（固定された tick）
+ *   （ラグによる縦の揺れ ±7 cm 前後があるので、5 cm・20 tick ではほとんど固定と判定できなかった）
  * lock が決まったとき（または吸着が終わったとき）に、1 行チャットに出す。
  */
 
@@ -34,10 +35,10 @@ interface SettleSession {
   v0: Vector3;
   tick: number;
   setTick: number | null;
-  /** 5 cm 以内に続けている tick 数と、その始まりの tick */
+  /** 10 cm 以内に続けている tick 数と、その始まりの tick */
   insideRun: number;
   insideStart: number;
-  /** set の後、5 cm の外へ出た回数 */
+  /** set の後、10 cm の外へ出た回数 */
   exits: number;
   wasInside: boolean;
   /** set の後の最大の距離 */
@@ -125,7 +126,7 @@ export function recordMagnetSettle(player: Player): void {
   }
   s.lastPos = { x: p.x, y: p.y, z: p.z };
 
-  const inside = dist < MAGNET_HOLD_SETTLE_DISTANCE;
+  const inside = dist < MAGNET_SETTLE_LOCK_DISTANCE;
   if (inside && s.setTick === null) s.setTick = s.tick;
   if (s.setTick !== null) {
     if (!inside && s.wasInside) s.exits++;

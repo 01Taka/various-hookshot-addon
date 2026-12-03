@@ -69,6 +69,8 @@ interface MagnetStickSession {
   press: HoldPress | undefined;
   /** 次の update で brake を使うか（くっついた最初の tick） */
   brakeNext: boolean;
+  /** 減速しない向き（くっついた面の向き。床では減速する） */
+  keepToward: Vector3 | undefined;
   /** 目標 − 位置（blocks） */
   errors: Vector3[];
   ticks: number;
@@ -156,6 +158,8 @@ export function startMagnetStick(
     controller: mode === "legacy" ? null : new HoldController(),
     press,
     brakeNext: true,
+    // 床へ向かう速度を残すと、床に強く落ちて落下ダメージを受けるおそれがあるので、床では今までどおり打ち消す
+    keepToward: contactDir.y < 0 ? undefined : { ...contactDir },
     errors: [],
     ticks: 0,
     staleTicks: 0,
@@ -211,6 +215,7 @@ export function updateMagnetHold(player: Player): Vector3 {
     medium: readMedium(player),
     onGround: player.isOnGround,
     brake: session.brakeNext,
+    keepToward: session.keepToward,
     press: session.press,
     contactError: session.contactError,
   });

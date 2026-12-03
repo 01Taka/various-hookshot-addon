@@ -101,6 +101,13 @@ export interface HoldUpdateParams {
    */
   brake?: boolean;
   /**
+   * 面がある向き（軸に沿った単位ベクトル）。この向きへ進んでいる軸は減速しない（brake の tick も含む）。
+   * 面にぶつけて止めてもらう。面にぶつかるのと同じ tick に減速のインパルスを加えると、面で止まった後に
+   * その分だけが残り、面から弾き返される（ゲーム内で、面へ 1 blocks/tick 以上で入ると 1.5〜3 m）ため。
+   * 面へ向かって加速する分（押し付け）はそのまま加える。
+   */
+  keepToward?: Vector3;
+  /**
    * 押し付ける軸と速さ（calculateHoldImpulse の press）。押し付ける軸が面に当たっている tick
    * （位置が変わらず、速度の読み取りもほぼ 0）は、その軸を古い読み取りの判定に使わず、予測もしない
    * （その軸は読み取りをそのまま使う）。
@@ -260,6 +267,7 @@ export class HoldController {
     medium,
     onGround = false,
     brake = false,
+    keepToward,
     press,
     contactError,
   }: HoldUpdateParams): HoldUpdateResult {
@@ -335,7 +343,7 @@ export class HoldController {
           positionGain: this.config.positionGain * this.config.guardGainScale,
         }
       : this.config;
-    const impulse = calculateHoldImpulse({
+    let impulse = calculateHoldImpulse({
       position: usePosition,
       velocity: useVelocity,
       target,
@@ -343,6 +351,22 @@ export class HoldController {
       config,
       press,
     });
+    if (keepToward) {
+      // 面へ進んでいる軸は減速しない：何もしないとき（重力の打ち消しだけ）より面と反対向きのインパルスにしない
+      const free = calculateHoldImpulse({
+        position: usePosition,
+        velocity: useVelocity,
+        target,
+        medium,
+        config: { ...this.config, velocityGain: 0, positionGain: 0 },
+      });
+      const keep = (axis: "x" | "y" | "z") => {
+        const dir = keepToward[axis];
+        if (dir === 0 || useVelocity[axis] * dir <= 0) return impulse[axis];
+        return dir > 0 ? Math.max(impulse[axis], free[axis]) : Math.min(impulse[axis], free[axis]);
+      };
+      impulse = { x: keep("x"), y: keep("y"), z: keep("z") };
+    }
 
     this.lastRawPosition = { ...position };
     this.lastPosition = usePosition;

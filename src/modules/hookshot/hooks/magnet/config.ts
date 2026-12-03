@@ -19,8 +19,10 @@ export const MAGNET_CENTER_CONTACT_ERROR = 0.3;
 export const MAGNET_HOLD_RELEASE_RADIUS = 1.5;
 /** 吸着の計測：目標に入ったとみなす距離 (blocks) */
 export const MAGNET_HOLD_SETTLE_DISTANCE = 0.05;
-/** 固定されるまでの計測：5 cm 以内にこの tick 数続けていたら、固定されたとみなす */
-export const MAGNET_SETTLE_LOCK_TICKS = 20;
+/** 固定されるまでの計測：基準からこの距離以内を「入った」とする (blocks)。ラグの縦の揺れ（±7 cm 前後）より大きくする */
+export const MAGNET_SETTLE_LOCK_DISTANCE = 0.1;
+/** 固定されるまでの計測：MAGNET_SETTLE_LOCK_DISTANCE 以内にこの tick 数続けていたら、固定されたとみなす */
+export const MAGNET_SETTLE_LOCK_TICKS = 10;
 /** 固定されるまでの計測：くっついてからこの tick 数たっても固定されなければ、打ち切って出す */
 export const MAGNET_SETTLE_MAX_TICKS = 200;
 /** 吸着の計測：目標に入ってから統計に使い始めるまでの tick 数 */
