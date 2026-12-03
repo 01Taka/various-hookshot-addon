@@ -8,6 +8,7 @@ import {
   MAGNET_HOLD_SETTLE_MARGIN_TICKS,
 } from "./config";
 import { calculateMagnetFixedStickLocation } from "./math";
+import { magnetSettleSettings } from "./settle-report";
 
 /**
  * マグネットの吸着を、点保持（HoldController）で行う処理と、吸着中の誤差の計測。
@@ -22,6 +23,10 @@ import { calculateMagnetFixedStickLocation } from "./math";
  *
  * 計測（report が true のとき）：吸着が終わったときに、目標からの誤差を 1 行チャットに出す。
  * 誤差の基準は、今までの固定位置（面に触れる位置。くっついた tick の接触面で計算）。
+ *
+ * くっついた直後の記録（magsettle の report が true のとき、center のみ）：最初の TRACE_TICKS tick の
+ * 接地・読み取った速度・前の tick からの位置の変化・加えたインパルスを 1 行チャットに出す
+ * （地面で読み取った速度が実際の動きと合っているか、最初の tick の brake で弾かれていないかを見るため）。
  *
  * 以前あった hold（目標を面の手前に置く点保持）と天井の押し付けは、center のほうが天井で揺れが小さく、
  * 横の壁では同じだったので削除した（note/docs/hold-control/README.md）。
@@ -42,6 +47,19 @@ const REPORT_TAG = "MagStick";
 const MAX_SAMPLES = 6000;
 /** これより短い吸着は報告しない */
 const MIN_REPORT_TICKS = 20;
+const TRACE_TAG = "MagTrace";
+/** くっついた直後に記録する tick 数 */
+const TRACE_TICKS = 6;
+
+interface TraceTick {
+  onGround: boolean;
+  velocity: Vector3;
+  /** 前の tick からの位置の変化（最初の tick は null） */
+  moved: Vector3 | null;
+  impulse: Vector3;
+  predicted: boolean;
+  contact: boolean;
+}
 
 interface MagnetStickSession {
   mode: MagnetStickMode;
@@ -67,6 +85,9 @@ interface MagnetStickSession {
   jumpLockedTicks: number;
   jumpButtonTicks: number;
   lastRawPosition: Vector3 | null;
+  /** くっついた直後の記録（記録しないときは null） */
+  trace: TraceTick[] | null;
+  tracePosition: Vector3 | null;
 }
 
 const sessions = new Map<string, MagnetStickSession>();
@@ -126,6 +147,8 @@ export function startMagnetStick(
     jumpLockedTicks: 0,
     jumpButtonTicks: 0,
     lastRawPosition: null,
+    trace: mode === "center" && magnetSettleSettings.report ? [] : null,
+    tracePosition: null,
   });
   return target;
 }
@@ -181,7 +204,60 @@ export function updateMagnetHold(player: Player): Vector3 {
   session.brakeNext = false;
   if (result.predicted) session.predictedTicks++;
   if (result.guarded) session.guardedTicks++;
+  recordTrace(session, player, result.impulse, result.predicted, result.contact);
   return result.impulse;
+}
+
+function recordTrace(
+  session: MagnetStickSession,
+  player: Player,
+  impulse: Vector3,
+  predicted: boolean,
+  contact: boolean,
+): void {
+  if (!session.trace) return;
+  const p = player.location;
+  const v = player.getVelocity();
+  const last = session.tracePosition;
+  session.trace.push({
+    onGround: player.isOnGround,
+    velocity: { x: v.x, y: v.y, z: v.z },
+    moved: last ? { x: p.x - last.x, y: p.y - last.y, z: p.z - last.z } : null,
+    impulse: { x: impulse.x, y: impulse.y, z: impulse.z },
+    predicted,
+    contact,
+  });
+  session.tracePosition = { x: p.x, y: p.y, z: p.z };
+  if (session.trace.length >= TRACE_TICKS) sendTrace(session, player, "");
+}
+
+/** cm（ブロック/tick なら cm/tick）の整数で、x/y/z を / でつなぐ */
+function traceVector(v: Vector3 | null): string {
+  if (!v) return "-";
+  const f = (n: number) => {
+    const r = Math.round(n * 100);
+    return `${r >= 0 ? "+" : ""}${r}`;
+  };
+  return `${f(v.x)}/${f(v.y)}/${f(v.z)}`;
+}
+
+function sendTrace(session: MagnetStickSession, player: Player, reason: string): void {
+  const trace = session.trace;
+  session.trace = null;
+  if (!trace || trace.length === 0) return;
+  const parts = [
+    session.contactLabel,
+    ...trace.map((t, i) => {
+      const flags = `${t.onGround ? "g" : "a"}${t.predicted ? "p" : ""}${t.contact ? "c" : ""}`;
+      return `t${i} ${flags} v${traceVector(t.velocity)} d${traceVector(t.moved)} i${traceVector(t.impulse)}`;
+    }),
+  ];
+  if (reason) parts.push(reason);
+  try {
+    player.sendMessage(`§e[${TRACE_TAG}] C§f, ${parts.join(", ")}`);
+  } catch {
+    // プレイヤーが退出した場合などは無視する
+  }
 }
 
 function cm(n: number): string {
@@ -246,6 +322,7 @@ export function endMagnetStick(player: Player, reason: string): void {
   const session = sessions.get(player.id);
   if (!session) return;
   sessions.delete(player.id);
+  sendTrace(session, player, reason);
   if (
     magnetStickSettings.report &&
     reason === "release" &&

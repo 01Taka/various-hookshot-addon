@@ -14,6 +14,7 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
  *   /various_hookshot_addon:magsettle [report]
  *
  * - report: true で、固定されたとき（または吸着が終わったとき）に 1 行チャットに出す。省略で切り替え
+ *   center では、くっついてから 6 tick の読み取りとインパルス（MagTrace）も 1 行出す
  *
  * 方式は magstick の mode のまま（hold・center・legacy）。設定はワールド全体で共通、再読み込みで false に戻る。
  */
