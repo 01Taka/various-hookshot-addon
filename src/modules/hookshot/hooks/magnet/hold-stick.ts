@@ -17,7 +17,7 @@ import { magnetSettleSettings } from "./settle-report";
  *   HoldController で保持する（最初の tick に brake）。目標がブロックの中にあるので、面に垂直な軸は
  *   位置の誤差に比例した速さで面へ押し続け、どの面でも自然に押し付けになる（床も含む）。
  *   面に当たって届かない軸は contactError（MAGNET_CENTER_CONTACT_ERROR）で見つけ、古い読み取りの判定と
- *   予測から外す。くっついた面の向きには減速しない（keepToward。床を除く）ので、面にぶつかった後に
+ *   予測から外す。くっついた面の向きには減速しない（keepToward。床も含む）ので、面にぶつかった後に
  *   弾き返されない。どの面かは、この減速しない向きと計測の報告にだけ使う。
  * - legacy：今までの 3 段階（減速 → 面寄せ → 壁へ押し付け）。比べるために残す。
  *
@@ -71,7 +71,7 @@ interface MagnetStickSession {
   controller: HoldController | null;
   /** 次の update で brake を使うか（くっついた最初の tick） */
   brakeNext: boolean;
-  /** 減速しない向き（くっついた面の向き。床では減速する） */
+  /** 減速しない向き（くっついた面の向き） */
   keepToward: Vector3 | undefined;
   /** 目標 − 位置（blocks） */
   errors: Vector3[];
@@ -136,8 +136,9 @@ export function startMagnetStick(
     controlTarget: calculateMagnetCenterTarget(anchor),
     controller: mode === "center" ? new HoldController() : null,
     brakeNext: true,
-    // 床へ向かう速度を残すと、床に強く落ちて落下ダメージを受けるおそれがあるので、床では今までどおり打ち消す
-    keepToward: contactDir.y < 0 ? undefined : { ...contactDir },
+    // 床も含めて、面へ向かう速度は打ち消さない（地面が止める）。床で打ち消すと、着地の tick に読めた
+    // 下向きの速度（−0.42 など）の分だけ浮き上がり、空中の摩擦になって横の速度も残った
+    keepToward: { ...contactDir },
     errors: [],
     ticks: 0,
     staleTicks: 0,
