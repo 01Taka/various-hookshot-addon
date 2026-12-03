@@ -15,7 +15,7 @@
 | `magnetStickProbe` | `hookshot/hooks/magnet/stick-probe.ts`（start・stuck・sample・jumpLock・end） | `magstick-report.ts`（magstick の report）・`magsettle-report.ts`（magsettle の report と MagTrace） |
 | `antiGravityHoverProbe` | `hookshot/hooks/anti-gravity/hover-probe.ts`（毎 tick） | `hover-stat-command.ts`（hoverstat） |
 
-* マグネットの吸着の方式（`magnetStickSettings.mode`、center・legacy）は機能の設定なので、マグネットの側に残している（magstick コマンドが切り替える）。
+* マグネットの吸着は center（点保持）だけをマグネットの側に持つ（v1.0.10047〜）。比べるための legacy（減速 → 面寄せ → 押し付け）は `physics-debug/magnet-legacy-stick.ts` にあり、マグネットの差し替え口（`hookshot/hooks/magnet/stick-strategy.ts` の `setMagnetStickStrategy`）から差し替える。magstick の mode legacy で差し替え、center で戻す（次にくっついたときから効く）。`physics-debug` を外すと legacy のコードもなくなり、マグネットは center だけで動く。以前の hold（目標を面の手前に置く点保持）は削除済み。
 * `physics-debug` を外すときは、`src/main.ts` の `initPhysicsDebug()` とその import を消し、フォルダを消す。プローブは残っていても、聞く側がいなければ何もしない。
 
 ## 目標速度 0 の計測（`jitter`）

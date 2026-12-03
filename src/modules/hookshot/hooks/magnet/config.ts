@@ -5,12 +5,6 @@ export const MAGNET_ITEM_ID = "various_hookshot_addon:magnet_hookshot";
 
 export const MAGNET_STICK_RAY_EXTRA_DISTANCE = 0.25;
 export const MAGNET_HEAD_STICK_RADIUS = 1.0;
-export const MAGNET_STICK_DAMPING_SPEED_THRESHOLD = 0.25;
-export const MAGNET_STICK_ALIGN_GAIN = 0.8;
-export const MAGNET_STICK_ALIGN_MAX_SPEED = 0.7;
-export const MAGNET_STICK_ALIGN_TIMEOUT_TICKS = 12;
-export const MAGNET_STICK_LOCK_RADIUS = 0.2;
-export const MAGNET_STICK_LOCK_PRESS_SPEED = 0.04;
 /**
  * 吸着中にジャンプの入力を止めるときの、共通の入力ロックでの持ち主の名前。
  * 吸引のためにジャンプを押し続けるので、床に吸着すると着地のたびにジャンプして跳ねていた。

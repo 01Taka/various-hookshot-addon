@@ -1,9 +1,5 @@
 import { Player, Vector3 } from "@minecraft/server";
-import {
-  MagnetStickEvent,
-  MagnetStickMode,
-  magnetStickProbe,
-} from "../hookshot/hooks/magnet";
+import { MagnetStickEvent, magnetStickProbe } from "../hookshot/hooks/magnet";
 import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
 import { AxisStats, axisStats } from "./jitter-stats";
 
@@ -27,7 +23,7 @@ const MAX_SAMPLES = 6000;
 const MIN_REPORT_TICKS = 20;
 
 interface StickSession {
-  mode: MagnetStickMode;
+  mode: string;
   contactLabel: string;
   target: Vector3;
   /** 目標 − 位置（blocks） */

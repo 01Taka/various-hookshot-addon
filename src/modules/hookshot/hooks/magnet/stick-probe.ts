@@ -1,6 +1,5 @@
 import type { Player, Vector3 } from "@minecraft/server";
 import { createProbe } from "../../../../lib/addon-utils";
-import type { MagnetStickMode } from "./hold-stick";
 
 /**
  * マグネットの吸着で流す値。計測コマンド（magstick・magsettle）が受け取る。
@@ -8,8 +7,8 @@ import type { MagnetStickMode } from "./hold-stick";
  *
  * - start：くっついた tick（どの方式でも）。fixedLocation は今までの固定位置（面に触れる位置）
  * - stuck：吸着中の毎 tick（くっついた tick を含む。方式によらず状態の更新のときに流す）
- * - sample：center は HoldController でインパルスを計算した tick（hold にその結果）、
- *   legacy は面寄せ・押し付けの段階の tick（hold なし）
+ * - sample：center は HoldController でインパルスを計算した tick（hold にその結果）。
+ *   差し替えた方式は、その方式が自分で流す（hold なし）
  * - jumpLock：吸着中にジャンプの入力を止めている tick。止めている間もボタンが押されていると読めたか
  * - end：吸着が終わったとき（release・away・detach）
  */
@@ -17,7 +16,8 @@ export type MagnetStickEvent =
   | {
       kind: "start";
       player: Player;
-      mode: MagnetStickMode;
+      /** 吸着の方式の名前（center、または差し替えた方式の name） */
+      mode: string;
       anchor: Vector3;
       contactDir: Vector3;
       fixedLocation: Vector3;

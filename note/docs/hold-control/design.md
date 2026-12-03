@@ -181,7 +181,7 @@ player.applyImpulse(impulse);
 
 ## マグネットの吸着への組み込み
 
-**現在の方式（v1.0.10026〜）**：吸着は **center**（下の「ブロックの中心を目標にする方式」）が既定。比べるための legacy（今までの吸着）だけを残し、hold（目標を面の手前に置く点保持）と天井の押し付け（`press`）は削除した。center は天井で揺れがいちばん小さく、横の壁では hold と同じだったため。この節の hold・press の説明と計測は、経緯として残している。
+**現在の方式（v1.0.10026〜）**：吸着は **center**（下の「ブロックの中心を目標にする方式」）が既定。比べるための legacy（今までの吸着）だけを残し、hold（目標を面の手前に置く点保持）と天井の押し付け（`press`）は削除した。center は天井で揺れがいちばん小さく、横の壁では hold と同じだったため。この節の hold・press の説明と計測は、経緯として残している。 v1.0.10047 から、legacy はマグネットのコードから外し、計測の側（`physics-debug/magnet-legacy-stick.ts`）に移した。magstick の mode legacy のときだけ、マグネットの差し替え口（`stick-strategy.ts`）から使われる。
 
 実際に使う場面での誤差を測るため、マグネットの吸着を `HoldController` で行えるようにした（`src/modules/hookshot/hooks/magnet/hold-stick.ts`）。
 

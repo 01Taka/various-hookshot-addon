@@ -5,8 +5,9 @@ import {
   Player,
   system,
 } from "@minecraft/server";
-import { MagnetStickMode, magnetStickSettings } from "../hookshot/hooks/magnet";
+import { getMagnetStickStrategyName, setMagnetStickStrategy } from "../hookshot/hooks/magnet";
 import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
+import { magnetLegacyStick } from "./magnet-legacy-stick";
 import { isMagStickReportOn, setMagStickReport } from "./magstick-report";
 
 /**
@@ -14,8 +15,8 @@ import { isMagStickReportOn, setMagStickReport } from "./magstick-report";
  *
  *   /various_hookshot_addon:magstick [mode] [report]
  *
- * - mode: center（点保持。目標はブロックの中心で、面へ押し付けになる）、
- *   legacy（今までの吸着：減速 → 面寄せ → 壁へ押し付け。比べるために残している）
+ * - mode: center（点保持。目標はブロックの中心で、面へ押し付けになる。マグネットの既定）、
+ *   legacy（今までの吸着：減速 → 面寄せ → 壁へ押し付け。比べるためだけに magnet-legacy-stick.ts に残している）
  * - report: true で、吸着が終わるたびに目標からの誤差を 1 行チャットに出す
  *
  * 誤差の集計は magstick-report.ts（マグネットが流す値を受け取るだけ）。
@@ -25,7 +26,7 @@ import { isMagStickReportOn, setMagStickReport } from "./magstick-report";
 const COMMAND_NAME = "various_hookshot_addon:magstick";
 const TAG = "MagStick";
 const MODE_ENUM = "various_hookshot_addon:magstick_mode";
-const MODE_VALUES: MagnetStickMode[] = ["center", "legacy"];
+const MODE_VALUES = ["center", "legacy"];
 let initialized = false;
 
 export function initMagStickCommand(): void {
@@ -56,12 +57,13 @@ export function initMagStickCommand(): void {
         }
         system.run(() => {
           if (mode !== undefined && (MODE_VALUES as string[]).includes(mode)) {
-            magnetStickSettings.mode = mode as MagnetStickMode;
+            // center はマグネットの既定。legacy は計測の側の方式（magnet-legacy-stick.ts）に差し替える
+            setMagnetStickStrategy(mode === "legacy" ? magnetLegacyStick : null);
           }
           if (report !== undefined) setMagStickReport(report);
           if (!player.isValid) return;
           player.sendMessage(
-            `${CHAT_HEAD}[${TAG}]${CHAT_BODY} mode ${magnetStickSettings.mode}, report ${isMagStickReportOn()}` +
+            `${CHAT_HEAD}[${TAG}]${CHAT_BODY} mode ${getMagnetStickStrategyName()}, report ${isMagStickReportOn()}` +
               "（次にくっついたときから反映）",
           );
         });
