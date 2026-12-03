@@ -25,6 +25,11 @@ import {
   startMagnetStick,
 } from "./hold-stick";
 import {
+  endMagnetSettle,
+  recordMagnetSettle,
+  startMagnetSettle,
+} from "./settle-report";
+import {
   calculateMagnetEffectRatio,
   calculateMagnetFixedStickLocation,
   resolveMagnetContactAxis,
@@ -99,7 +104,10 @@ function clearMagnetStickState(
   state: MagnetHookshotState,
   reason: string,
 ): void {
-  if (state.isStuck) endMagnetStick(player, reason);
+  if (state.isStuck) {
+    endMagnetStick(player, reason);
+    endMagnetSettle(player, reason);
+  }
   state.isStuck = false;
   state.stuckPhase = undefined;
   state.stuckAlignTicks = 0;
@@ -129,16 +137,23 @@ function updateMagnetStickState(
       chestPos,
       state.anchor,
     );
-    if (
-      magnetStickSettings.mode === "hold" &&
-      canUseHoldForContact(contactDir)
-    ) {
+    const mode = magnetStickSettings.mode;
+    const useHold =
+      mode === "center" || (mode === "hold" && canUseHoldForContact(contactDir));
+    startMagnetSettle(
+      player,
+      useHold ? (mode === "center" ? "C" : "P") : "L",
+      state.anchor,
+      contactDir,
+    );
+    recordMagnetSettle(player);
+    if (useHold) {
       // 点保持：この tick から HoldController に任せる（最初の tick に 1 回だけ速度を 0 にする）
       state.stuckPhase = "holding";
       state.stuckContactDir = contactDir;
       state.stuckLocation = startMagnetStick(
         player,
-        "hold",
+        mode,
         state.anchor,
         contactDir,
       );
@@ -148,6 +163,8 @@ function updateMagnetStickState(
     state.stuckLocation = undefined;
     return;
   }
+
+  recordMagnetSettle(player);
 
   if (state.stuckPhase === "damping") {
     const speed = Vector3Utils.magnitude(player.getVelocity());
@@ -281,6 +298,7 @@ export function stepMagnetState(
  */
 export function onMagnetDetach(player: Player): void {
   endMagnetStick(player, "detach");
+  endMagnetSettle(player, "detach");
 }
 
 export function onMagnetImpulseApplied(

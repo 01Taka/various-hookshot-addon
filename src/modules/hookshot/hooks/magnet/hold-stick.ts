@@ -5,7 +5,9 @@ import {
   PlayerMedium,
 } from "../../../../lib/addon-utils";
 import { AxisStats, axisStats } from "../../../physics-debug/jitter-stats";
+import { PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import {
+  MAGNET_CENTER_CONTACT_ERROR,
   MAGNET_HOLD_SETTLE_DISTANCE,
   MAGNET_HOLD_SETTLE_MARGIN_TICKS,
   MAGNET_HOLD_WALL_GAP,
@@ -22,13 +24,19 @@ import { calculateMagnetFixedStickLocation } from "./math";
  *   天井では、ceilingPress が true なら縦の軸だけ天井へ押し付ける（MAGNET_STICK_LOCK_PRESS_SPEED）。
  *   上への行きすぎが天井で止まるので、縦の揺れが小さくなる（ゲーム内で、押し付ける今までの吸着のほうが
  *   天井では揺れが小さかった）。
+ * - center：胸の高さ（足元 + PLAYER_CHEST_HEIGHT_OFFSET）をブロックの中心に合わせる点を目標にして、
+ *   HoldController で保持する（最初の tick に brake）。目標がブロックの中にあるので、面に垂直な軸は
+ *   位置の誤差に比例した速さで面へ押し続け、どの面でも自然に押し付けになる（床も含む）。
+ *   面に当たって届かない軸は contactError（MAGNET_CENTER_CONTACT_ERROR）で見つけ、古い読み取りの判定と
+ *   予測から外す。どの面かは計測の報告にだけ使う。
  * - legacy：今までの 3 段階（減速 → 面寄せ → 壁へ押し付け）。比べるために残す。
  *
  * 計測（report が true のとき）：吸着が終わったときに、目標からの誤差を 1 行チャットに出す。
- * 目標は hold では保持の目標、legacy では今までの固定位置（くっついた tick の接触面で計算）。
+ * 誤差の基準は、hold では保持の目標、center と legacy では今までの固定位置（面に触れる位置。
+ * くっついた tick の接触面で計算）。
  */
 
-export type MagnetStickMode = "hold" | "legacy";
+export type MagnetStickMode = "hold" | "center" | "legacy";
 
 export const magnetStickSettings: {
   mode: MagnetStickMode;
@@ -50,7 +58,12 @@ const MIN_REPORT_TICKS = 20;
 interface MagnetStickSession {
   mode: MagnetStickMode;
   contactLabel: string;
+  /** 誤差の基準（報告用） */
   target: Vector3;
+  /** HoldController に渡す目標（center ではブロックの中） */
+  controlTarget: Vector3;
+  /** center のとき、面に当たっている軸を見つけるしきい値 */
+  contactError: number | undefined;
   controller: HoldController | null;
   /** 押し付ける軸と速さ（hold で天井のときだけ） */
   press: HoldPress | undefined;
@@ -62,6 +75,8 @@ interface MagnetStickSession {
   staleTicks: number;
   predictedTicks: number;
   guardedTicks: number;
+  /** center のとき、面に当たっている軸を見つけた tick の数 */
+  contactTicks: number;
   lastRawPosition: Vector3 | null;
 }
 
@@ -104,7 +119,18 @@ function readMedium(player: Player): PlayerMedium {
 }
 
 /**
- * 吸着を始めます（くっついた tick に呼ぶ）。hold のときは保持の目標を返します。
+ * center の目標：胸の高さをブロックの中心に合わせる点（ブロックの中にあり、届かない）。
+ */
+export function calculateMagnetCenterTarget(anchor: Vector3): Vector3 {
+  return {
+    x: anchor.x,
+    y: anchor.y - PLAYER_CHEST_HEIGHT_OFFSET,
+    z: anchor.z,
+  };
+}
+
+/**
+ * 吸着を始めます（くっついた tick に呼ぶ）。誤差の基準の点を返します（吸着をやめる判定に使う）。
  */
 export function startMagnetStick(
   player: Player,
@@ -124,7 +150,10 @@ export function startMagnetStick(
     mode,
     contactLabel: contactLabel(contactDir) + (press ? "+press" : ""),
     target,
-    controller: mode === "hold" ? new HoldController() : null,
+    controlTarget:
+      mode === "center" ? calculateMagnetCenterTarget(anchor) : target,
+    contactError: mode === "center" ? MAGNET_CENTER_CONTACT_ERROR : undefined,
+    controller: mode === "legacy" ? null : new HoldController(),
     press,
     brakeNext: true,
     errors: [],
@@ -132,6 +161,7 @@ export function startMagnetStick(
     staleTicks: 0,
     predictedTicks: 0,
     guardedTicks: 0,
+    contactTicks: 0,
     lastRawPosition: null,
   });
   return target;
@@ -168,7 +198,7 @@ export function recordLegacyMagnetStick(player: Player): void {
 }
 
 /**
- * hold の吸着中に毎 tick 呼び、加えるインパルスを返します。
+ * hold・center の吸着中に毎 tick 呼び、加えるインパルスを返します。
  */
 export function updateMagnetHold(player: Player): Vector3 {
   const session = sessions.get(player.id);
@@ -177,12 +207,14 @@ export function updateMagnetHold(player: Player): Vector3 {
   const result = session.controller.update({
     position: player.location,
     velocity: player.getVelocity(),
-    target: session.target,
+    target: session.controlTarget,
     medium: readMedium(player),
     onGround: player.isOnGround,
     brake: session.brakeNext,
     press: session.press,
+    contactError: session.contactError,
   });
+  if (result.contact) session.contactTicks++;
   session.brakeNext = false;
   if (result.predicted) session.predictedTicks++;
   if (result.guarded) session.guardedTicks++;
@@ -220,14 +252,15 @@ function formatReport(session: MagnetStickSession, reason: string): string {
   const ez = used.map((e) => e.z);
   const all = errs.reduce((m, e) => Math.max(m, dist(e)), 0);
   const head = [
-    `[${REPORT_TAG}] ${session.mode === "hold" ? "P" : "L"}`,
+    `[${REPORT_TAG}] ${session.mode === "hold" ? "P" : session.mode === "center" ? "C" : "L"}`,
     session.contactLabel,
     `${session.ticks}t`,
     `st${session.staleTicks}`,
   ];
-  if (session.mode === "hold") {
+  if (session.mode !== "legacy") {
     head.push(`pr${session.predictedTicks}`, `gd${session.guardedTicks}`);
   }
+  if (session.mode === "center") head.push(`ct${session.contactTicks}`);
   head.push(
     settleIndex >= 0 ? `set t${settleIndex}` : "set -",
     axisPart("x", axisStats(ex), maxAbs(ex)),
