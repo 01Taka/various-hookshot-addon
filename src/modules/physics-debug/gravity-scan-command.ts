@@ -15,6 +15,7 @@ import {
   checkFallSteps,
   estimateFallBias,
   FallCluster,
+  countFallJumpSizes,
   FallSample,
   findFallClusters,
   summarizeFallClusters,
@@ -29,7 +30,7 @@ import {
  *
  * - runs: 計測回数（省略時 6、最大 20）
  * - ticks: 1 回の計測 tick 数（省略時 60、最大 60）
- * - nudge: 毎 tick 加える上向きのインパルス（省略時 0.001、±0.01 まで）。
+ * - nudge: 毎 tick 加える上向きのインパルス（省略時 0.001、±0.08 まで）。
  *   0 以外なら、nudge あり・なしを交互に計測する（1 回目があり）。0 なら全部なし
  * - above: TP 先の高さ（建築限界からの距離。省略時 320）。高さで結果が変わるかを見るときに変える。
  *   建築限界より下にすると地形にぶつかることがある
@@ -51,7 +52,10 @@ const MAX_RUNS = 20;
 const DEFAULT_TICKS = 60;
 const MAX_TICKS = 60;
 const DEFAULT_NUDGE = 0.001;
-const MAX_NUDGE = 0.01;
+/** 重力の打ち消し（約 0.08）まで。インパルスが何回分効いたかを、重力 1 回分と区別できる大きさで測るため */
+const MAX_NUDGE = 0.08;
+/** 残ったずれを「インパルス n 回分」「重力 1 回分」に振り分けるときの幅 */
+const JUMP_SIZE_TOLERANCE = 0.01;
 /**
  * TP 先の高さ（建築限界からの距離）の既定値。待ち 20 tick と計測 60 tick を終端速度（約 3.9 ブロック/tick）で
  * 落ちても、建築限界より上に留まる
@@ -174,10 +178,19 @@ function sendSummary(player: Player, session: Session): void {
     const group = results.filter((r) => r.nudge === nudge);
     const s = summarizeFallClusters(group.flatMap((r) => r.clusters));
     const bias = group.reduce((a, r) => a + r.bias, 0) / group.length;
+    const air = MEASURED_PLAYER_VERTICAL.air;
+    // インパルス 1 回分が速度に効く大きさ（抗力 1 回）と、重力 1 回分
+    const sizes = countFallJumpSizes(
+      group.flatMap((r) => r.clusters),
+      air.drag * nudge,
+      -air.offset,
+      JUMP_SIZE_TOLERANCE,
+    );
     player.sendMessage(
       `${CHAT_BODY} n${fmtParam(nudge)}: ${group.length}r, st${group.reduce((a, r) => a + r.staleTicks, 0)}, ` +
         `cl ${s.clusters} (s${s.staleClusters}), up ${s.lostUp}, down ${s.lostDown}, ` +
-        `back ${s.recovered}, ? ${s.unknown}, bias ${milli1(bias)}`,
+        `back ${s.recovered}, ? ${s.unknown}, bias ${milli1(bias)}` +
+        `${nudge !== 0 ? `, ~1n ${sizes.nearOne}, ~2n ${sizes.nearTwo}` : ""}, ~g ${sizes.nearGravity}`,
     );
   }
 }

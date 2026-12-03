@@ -201,3 +201,32 @@ export function summarizeFallClusters(clusters: FallCluster[]): FallClusterSumma
     unknown: clusters.length - known.length,
   };
 }
+
+/** 残ったずれを、インパルス何回分・重力 1 回分のどれに近いかで数えます。 */
+export interface FallJumpSizes {
+  /** インパルス 1 回分（unit）に近い数 */
+  nearOne: number;
+  /** インパルス 2 回分に近い数 */
+  nearTwo: number;
+  /** 重力 1 回分（gravity）に近い数 */
+  nearGravity: number;
+}
+
+/**
+ * unit が 0 のとき（インパルスなし）は nearOne・nearTwo を数えません。
+ * 2 つの候補が tolerance 以内に重なるときは、両方に数えます（nudge は重ならない値を選ぶ）。
+ */
+export function countFallJumpSizes(
+  clusters: FallCluster[],
+  unit: number,
+  gravity: number,
+  tolerance: number,
+): FallJumpSizes {
+  const near = (p: number | null, target: number) =>
+    p !== null && Math.abs(p - target) < tolerance;
+  return {
+    nearOne: unit === 0 ? 0 : clusters.filter((c) => near(c.persistent, unit)).length,
+    nearTwo: unit === 0 ? 0 : clusters.filter((c) => near(c.persistent, 2 * unit)).length,
+    nearGravity: clusters.filter((c) => near(c.persistent, gravity)).length,
+  };
+}
