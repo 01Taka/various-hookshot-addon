@@ -36,8 +36,6 @@ import {
   getFloorFaceCenter,
   getProbeOrigins,
   isInsideCylinder,
-  PLAYER_HALF_WIDTH,
-  PLAYER_HEIGHT,
   replaceNormalComponent,
   isWithinAngle,
   stepVelocity,
@@ -570,8 +568,25 @@ function isInsideCurrentField(
 }
 
 /**
+ * ワープ先を、体がちょうど1列のマス（縦2マス）に収まる位置にそろえます（§6.10）。
+ * 重力の軸以外の2軸だけをそろえる: 水平の軸はブロックの中心（整数 + 0.5）、横向きの重力での高さ（足元）は整数。
+ * 重力の軸は、アンカーの面（ブロックの境目）からの WARP_FACE_GAP と 1 ブロック単位のずらしで、もともとそろっている。
+ */
+function snapToWarpGrid(feet: Vector3, gravityDir: Vector3): Vector3 {
+  const center = (v: number) => Math.floor(v) + 0.5;
+  if (Math.abs(gravityDir.y) > 0.5) {
+    return { x: center(feet.x), y: feet.y, z: center(feet.z) };
+  }
+  if (Math.abs(gravityDir.x) > 0.5) {
+    return { x: feet.x, y: Math.round(feet.y), z: center(feet.z) };
+  }
+  return { x: center(feet.x), y: Math.round(feet.y), z: feet.z };
+}
+
+/**
  * ワープ先（足元）を返します: 軸からのずれを保ったまま、重力の向きに沿って平行移動し、
- * 体の重力の向きを向いた面が、アンカーの面（中心から -N へ 0.5）の WARP_FACE_GAP 手前に来る位置。
+ * 体の重力の向きを向いた面が、アンカーの面（中心から -N へ 0.5）の WARP_FACE_GAP 手前に来る位置を、
+ * 体が1列のマスに収まるようにそろえたもの（snapToWarpGrid）。
  * 埋まるかどうかは確かめない（findWarpDestination で確かめる）。
  */
 export function getWarpDestination(
@@ -585,7 +600,10 @@ export function getWarpDestination(
     Vector3Utils.dot(face, gravityDir) -
     WARP_FACE_GAP -
     Vector3Utils.dot(extreme, gravityDir);
-  return Vector3Utils.add(feet, Vector3Utils.scale(gravityDir, shift));
+  return snapToWarpGrid(
+    Vector3Utils.add(feet, Vector3Utils.scale(gravityDir, shift)),
+    gravityDir,
+  );
 }
 
 /** 体が入っても埋まらないブロックか（空気・水。溶岩などほかの液体は除く） */
@@ -603,23 +621,19 @@ function isWarpSpaceBlock(dimension: Dimension, location: Vector3): boolean {
   }
 }
 
-/** 足元 feet に立ったとき、体の当たり判定（0.6 × 1.8）が重なるブロックがすべて空いているか */
+/**
+ * 足元 feet に立ったとき、体が入る2マスが空いているか。
+ * ワープ先は体がちょうど1列のマス（縦2マス）に収まる位置にそろえている（snapToWarpGrid）ので、
+ * 足のマスとその上のマスだけを見ればよく、空いていれば埋まらずに出られる。
+ */
 function isStandingSpaceFree(dimension: Dimension, feet: Vector3): boolean {
-  const margin = 0.01;
-  const xFrom = Math.floor(feet.x - PLAYER_HALF_WIDTH + margin);
-  const xTo = Math.floor(feet.x + PLAYER_HALF_WIDTH - margin);
-  const yFrom = Math.floor(feet.y + margin);
-  const yTo = Math.floor(feet.y + PLAYER_HEIGHT - margin);
-  const zFrom = Math.floor(feet.z - PLAYER_HALF_WIDTH + margin);
-  const zTo = Math.floor(feet.z + PLAYER_HALF_WIDTH - margin);
-  for (let x = xFrom; x <= xTo; x++) {
-    for (let y = yFrom; y <= yTo; y++) {
-      for (let z = zFrom; z <= zTo; z++) {
-        if (!isWarpSpaceBlock(dimension, { x, y, z })) return false;
-      }
-    }
-  }
-  return true;
+  const x = Math.floor(feet.x);
+  const y = Math.floor(feet.y + 0.01);
+  const z = Math.floor(feet.z);
+  return (
+    isWarpSpaceBlock(dimension, { x, y, z }) &&
+    isWarpSpaceBlock(dimension, { x, y: y + 1, z })
+  );
 }
 
 /**
