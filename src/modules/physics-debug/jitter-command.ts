@@ -68,24 +68,24 @@ function milli(n: number): string {
 function sendReport(player: Player, session: Session, report: JitterReport): void {
   const { velocity: v } = report;
   const axisLine = (name: string, a: JitterReport["velocity"]["x"]) =>
-    `§7 v${name} mean ${f(a.mean)} std ${f(a.std)} p-p ${f(a.peakToPeak)} ` +
+    `§f v${name} mean ${f(a.mean)} std ${f(a.std)} p-p ${f(a.peakToPeak)} ` +
     `flips ${a.signFlips} period ${a.periodTicks === null ? "-" : a.periodTicks.toFixed(1)}`;
 
   player.sendMessage(
-    `§a[Jitter] gain ${session.gain} order ${session.order} ` +
+    `§e[Jitter] gain ${session.gain} order ${session.order} ` +
       `start ${session.startedOnGround ? "ground" : "air"} / ${report.sampleCount}t (skip ${WARMUP_TICKS})`,
   );
   player.sendMessage(axisLine("x", v.x));
   player.sendMessage(axisLine("y", v.y));
   player.sendMessage(axisLine("z", v.z));
   player.sendMessage(
-    `§7 |v| mean ${f(report.speedMean)} max ${f(report.speedMax)} imp ${f(report.impulseMean)}`,
+    `§f |v| mean ${f(report.speedMean)} max ${f(report.speedMax)} imp ${f(report.impulseMean)}`,
   );
-  player.sendMessage(`§7 pos p-p ${vec(report.positionPeakToPeak)}`);
-  player.sendMessage(`§7 pos drift ${vec(report.positionDrift)}`);
-  player.sendMessage(`§7 sum v ${vec(report.velocityIntegral)}`);
+  player.sendMessage(`§f pos p-p ${vec(report.positionPeakToPeak)}`);
+  player.sendMessage(`§f pos drift ${vec(report.positionDrift)}`);
+  player.sendMessage(`§f sum v ${vec(report.velocityIntegral)}`);
   player.sendMessage(
-    `§7 ground ${report.groundTicks}t water ${report.waterTicks}t`,
+    `§f ground ${report.groundTicks}t water ${report.waterTicks}t`,
   );
 }
 
@@ -106,8 +106,8 @@ function sendDetail(player: Player, samples: JitterSample[]): void {
         return prev ? milli(s.location.y - prev.location.y) : "-";
       })
       .join(" ");
-    player.sendMessage(`§7t${chunk[0].tick} vy ${vy}`);
-    player.sendMessage(`§8t${chunk[0].tick} dy ${dy}`);
+    player.sendMessage(`§ft${chunk[0].tick} vy ${vy}`);
+    player.sendMessage(`§ft${chunk[0].tick} dy ${dy}`);
   }
 }
 
@@ -115,7 +115,7 @@ function finish(player: Player, session: Session): void {
   sessions.delete(player.id);
   const measured = session.samples.filter((s) => s.tick >= WARMUP_TICKS);
   if (measured.length === 0) {
-    player.sendMessage("§c[Jitter] 計測サンプルがありません（tick 数を増やしてください）");
+    player.sendMessage("§e[Jitter] 計測サンプルがありません（tick 数を増やしてください）");
     return;
   }
   sendReport(player, session, computeJitterReport(measured));
@@ -218,7 +218,7 @@ export function initJitterCommand(): void {
             samples: [],
           });
           player.sendMessage(
-            `§a[Jitter] 計測開始: ${options.totalTicks}t gain ${options.gain} order ${options.order}` +
+            `§e[Jitter] 計測開始: ${options.totalTicks}t gain ${options.gain} order ${options.order}` +
               `${options.detail ? " detail" : ""}（フックは使わずに）`,
           );
         });
