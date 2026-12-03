@@ -34,6 +34,8 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
  *   - new：地面（石）・氷・氷塊・青氷・浮遊・はしご・溶岩・クモの巣・粉雪
  *   - all：両方（check は含まない）
  *   - check：まだ決められなかったことだけ（空中・地面・溶岩・はしご・クモの巣。下を参照）
+ *   - effects：はしご（効果なし）と、地面・水中・溶岩・はしご・クモの巣・粉雪に低速落下・浮遊を付けたとき
+ *     （all には含まない。下を参照）
  *
  * 地面・はしご・溶岩・クモの巣・粉雪は、空中（airY の近く）に一時的にブロックを置いて測り、回ごとに元に戻します
  * （置く前が空気の所にだけ置き、空気でない所があればその状態を飛ばす）。溶岩はガラスで囲い、耐火を付けます。
@@ -51,6 +53,11 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
  * 地面の抗力（0.5335 と 0.546）、溶岩の効き、はしごの落下の上限、毎 tick 加え続けた水平の効きが約 0.85 になる
  * 理由（押しの大きさ 0.01・0.03・0.1 で比べる）、空中で浮かせたときの縦のずれ（0.0816 の食い違い）。
  *
+ * group effects は、状態ごとに低速落下・浮遊を付けたときに縦・水平が変わるかを見ます（効果なしの値は new・check と比べる）。
+ * 縦は v' = a·v + b の近似（vf）で比べます（はしごは落下の上限があるので fall で比べる）。地面に浮遊を付けると
+ * 浮き上がって地面の状態にならないので、地面は低速落下だけです。空中＋低速落下・水中＋低速落下・浮遊（空中）は
+ * base・new で測ってあります。
+ *
  * 縦のモデルを計測していない状態（浮遊・はしご・溶岩）は、インパルスなしの tick の v' を v の 1 次式
  * v' = a·v + b で近似し（`vf`）、縦の効き・浮かせるときの打ち消し・浮かせている間のずれは、この式で計算します。
  * 「仮の値」は、今のコードが使う値です（浮遊・はしご・溶岩は見分けていないので空中、地面は地面の摩擦 0.546）。
@@ -62,7 +69,7 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
 const COMMAND_NAME = "various_hookshot_addon:physscan";
 const TAG = "PScan";
 const GROUP_ENUM = "various_hookshot_addon:physscan_group";
-const GROUP_VALUES = ["all", "base", "new", "check"] as const;
+const GROUP_VALUES = ["all", "base", "new", "check", "effects"] as const;
 type Group = (typeof GROUP_VALUES)[number];
 const DEFAULT_RUNS = 3;
 const MAX_RUNS = 40;
@@ -113,7 +120,7 @@ interface Condition {
   hoverPushes?: number[];
 }
 
-type ConditionGroup = "base" | "new" | "check";
+type ConditionGroup = "base" | "new" | "check" | "effects";
 
 const BASE = { group: "base", slowFalling: false, levitation: false, setup: "none", vertical: true, knownVertical: true } as const;
 const FLOOR = { group: "new", inWater: false, slowFalling: false, levitation: false, setup: "floor", vertical: false, knownVertical: true } as const;
@@ -145,6 +152,18 @@ const CONDITIONS: Condition[] = [
   { ...NEW_VERTICAL, group: "check", label: "ladder", setup: "ladder", knownVertical: true, showFit: true, kickTicks: 100, kickEvery: 10, hoverTicks: 0 },
   // クモの巣：前の速度が残らないので、押しの大きさごとの水平の効きがきれいに測れる
   { ...NEW_VERTICAL, group: "check", label: "cobweb", setup: "fill", floorBlock: "minecraft:web", kickTicks: 40, kickEvery: 4, hoverTicks: 60, hoverPushes: PUSH_SWEEP },
+  // effects：低速落下・浮遊を付けたときに変わるか
+  { ...NEW_VERTICAL, group: "effects", label: "ladder", setup: "ladder", knownVertical: true, showFit: true, kickTicks: 100, kickEvery: 10, hoverTicks: 0 },
+  { ...NEW_VERTICAL, group: "effects", label: "ladder+slow", setup: "ladder", slowFalling: true, knownVertical: true, showFit: true, kickTicks: 100, kickEvery: 10, hoverTicks: 0 },
+  { ...NEW_VERTICAL, group: "effects", label: "ladder+lev", setup: "ladder", levitation: true, knownVertical: true, showFit: true, kickTicks: 100, kickEvery: 10, hoverTicks: 0 },
+  { ...FLOOR, group: "effects", label: "ground+slow", floorBlock: "minecraft:stone", slowFalling: true, kickTicks: 80, kickEvery: 8 },
+  { ...NEW_VERTICAL, group: "effects", label: "water+lev", inWater: true, levitation: true, setup: "none" },
+  { ...NEW_VERTICAL, group: "effects", label: "lava+slow", setup: "lava", slowFalling: true, kickTicks: 80, kickEvery: 8 },
+  { ...NEW_VERTICAL, group: "effects", label: "lava+lev", setup: "lava", levitation: true, kickTicks: 80, kickEvery: 8 },
+  { ...NEW_VERTICAL, group: "effects", label: "cobweb+slow", setup: "fill", floorBlock: "minecraft:web", slowFalling: true, kickTicks: 40, kickEvery: 4 },
+  { ...NEW_VERTICAL, group: "effects", label: "cobweb+lev", setup: "fill", floorBlock: "minecraft:web", levitation: true, kickTicks: 40, kickEvery: 4 },
+  { ...NEW_VERTICAL, group: "effects", label: "powder_snow+slow", setup: "fill", floorBlock: "minecraft:powder_snow", slowFalling: true, kickTicks: 40, kickEvery: 4 },
+  { ...NEW_VERTICAL, group: "effects", label: "powder_snow+lev", setup: "fill", floorBlock: "minecraft:powder_snow", levitation: true, kickTicks: 40, kickEvery: 4 },
 ];
 
 function kickTicksOf(c: Condition): number {
@@ -723,7 +742,7 @@ function sendResult(player: Player, conditionIndex: number, result: ConditionRes
     if (!condition.knownVertical || condition.showFit) {
       parts.push(shownFit ? `vf ${fit === null && condition.showFit ? "(" : ""}${shownFit.a.toFixed(4)}/${signedMilli(shownFit.b)}${fit === null && condition.showFit ? ")" : ""}` : "vf -");
     }
-    if (condition.group === "new" && result.vFree.length > 0) {
+    if (condition.group !== "base" && result.vFree.length > 0) {
       // インパルスなしの tick の後の、縦の速度の最小（落下の速さの上限を見る）
       parts.push(`fall ${milli(Math.min(...result.vFree.map((k) => k.after)))}`);
     }
@@ -733,13 +752,15 @@ function sendResult(player: Player, conditionIndex: number, result: ConditionRes
   }
   const pushes = [...new Set(result.hoverH.map((k) => k.impulse))].sort((a, b) => a - b);
   if (pushes.length > 1) {
-    // 押しの大きさごと：効き、と、失われた量（(1 − 効き)·押し、x1000）
+    // 押しの大きさごと：効き、と、失われた量（x1000）。失われた量はキック 1 回の効きとの差を、
+    // 倍率をかける前の量に直したもの（(he − 効き) / he · 押し。クモの巣のように he が 1 でない状態のため）
+    const kickEff = median(hEff) ?? 1;
     const each = pushes.map((push) => {
       const effs = result.hoverH.filter((k) => k.impulse === push).map(hoverEffOf);
       const m = median(effs);
       return m === null
         ? `${push}:-`
-        : `${push}:${m.toFixed(3)} n${effs.length} sd${std(effs).toFixed(3)} lost${signedMilli((1 - m) * push)}`;
+        : `${push}:${m.toFixed(3)} n${effs.length} sd${std(effs).toFixed(3)} lost${signedMilli(((kickEff - m) / kickEff) * push)}`;
     });
     parts.push(`hc ${each.join(" ")}`);
   } else if (result.hoverH.length > 0) {
@@ -750,14 +771,14 @@ function sendResult(player: Player, conditionIndex: number, result: ConditionRes
     // 水平の減り方 |v'| = a·|v| + b（b が負なら、一定の量ずつ減っている）
     parts.push(`hf ${hFit.a.toFixed(4)}/${signedMilli(hFit.b)}`);
   }
-  if (condition.group === "new") {
+  if (condition.group === "new" || condition.group === "effects") {
     const rx = median(result.moveRatioX);
     const ry = median(result.moveRatioY);
     parts.push(
       `dr x${rx === null ? "-" : rx.toFixed(3)} n${result.moveRatioX.length} y${ry === null ? "-" : ry.toFixed(3)} n${result.moveRatioY.length}`,
     );
   }
-  if (condition.group === "new" && Number.isFinite(result.minVy)) {
+  if ((condition.group === "new" || condition.group === "effects") && Number.isFinite(result.minVy)) {
     parts.push(`lim x${milli(result.maxAbsVx)} y${milli(result.minVy)}/${milli(result.maxVy)}`);
   }
   player.sendMessage(`${CHAT_HEAD}[${TAG}] ${condition.label}${CHAT_BODY}, ${parts.join(", ")}`);
@@ -897,7 +918,7 @@ export function initPhysicsScanCommand(): void {
             ? (group as Group)
             : "all";
           const conditions = CONDITIONS.map((c, i) => ({ c, i }))
-            .filter(({ c }) => (chosen === "all" ? c.group !== "check" : c.group === chosen))
+            .filter(({ c }) => (chosen === "all" ? c.group !== "check" && c.group !== "effects" : c.group === chosen))
             .map(({ i }) => i);
           const session: Session = {
             origin: {
