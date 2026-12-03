@@ -4,7 +4,6 @@ import {
   CustomCommandStatus,
   Player,
   system,
-  Vector3,
   world,
 } from "@minecraft/server";
 import {
@@ -15,6 +14,7 @@ import {
   fmtParam,
   sendVyDyDetail,
 } from "./chat-format";
+import { LAUNCH_SETTLE_TICKS, PairSample, selectPairs } from "./gravity-pairs";
 import { FallFit, fitFall } from "./gravity-stats";
 
 /**
@@ -23,12 +23,14 @@ import { FallFit, fitFall } from "./gravity-stats";
  *   /various_hookshot_addon:gravity [ticks] [launch] [detail]
  *
  * - ticks: 計測 tick 数（省略時 40、最大 400）
- * - launch: 開始時に与える上向きの速度 (blocks/tick)。省略時 0（何もしない）
+ * - launch: 実行した瞬間に与える上向きの速度 (blocks/tick)。省略時 0（何もしない）。
+ *   上昇中の重力を測るときは 1.0 など強めに与える
  * - detail: true で tick ごとの vy と実際の y 移動量もチャットに出す
  *
  * 計測中はインパルスを一切加えず、自由落下の速度を記録します（launch の 1 回だけ例外）。
  * 連続する 2 tick の速度から v' = a·v + b を当てはめ、抗力 a と重力加速度を求めます。
- * 空中・水中・低速落下などの環境ごとに分けて当てはめるので、途中で水に入っても混ざりません。
+ * 環境（空中・水中・低速落下など）と向き（上昇中・落下中）ごとに分けて当てはめます。
+ * ペアの選び方（launch 直後や古い読み取りの除外）は gravity-pairs.ts を参照。
  * 計測中にもう一度実行すると、その時点で打ち切って結果を表示します。
  */
 
@@ -82,52 +84,6 @@ function isFree(s: GravitySample): boolean {
   return !s.isOnGround && !s.isFlying && !s.isGliding;
 }
 
-interface EnvPairs {
-  velocity: Array<[number, number]>;
-  displacement: Array<[number, number]>;
-}
-
-/**
- * 環境ごとに、速度の読み取り値と実際の移動量 dy それぞれのペアを集めます。
- * - launch したときは、速度の tick 0 → 1 にインパルスが入るので使わない
- *   （tick 0 の速度はインパルスを加える前に読んでいる）
- * - dy は前 tick との差なので、3 サンプル連続で自由運動・同じ環境のときだけ使う。
- *   dy_1 = 位置_1 − 位置_0 はインパルスを加えた後の移動なので、launch しても使える
- * - dy が 0 ちょうどの tick は、位置の更新が届かなかったものとして使わない
- */
-function collectPairs(
-  samples: GravitySample[],
-  launched: boolean,
-): Map<string, EnvPairs> {
-  const groups = new Map<string, EnvPairs>();
-  const group = (key: string): EnvPairs => {
-    let g = groups.get(key);
-    if (!g) {
-      g = { velocity: [], displacement: [] };
-      groups.set(key, g);
-    }
-    return g;
-  };
-
-  for (let k = 0; k + 1 < samples.length; k++) {
-    const cur = samples[k];
-    const next = samples[k + 1];
-    if (!isFree(cur) || !isFree(next) || envKey(cur) !== envKey(next)) continue;
-    if (k > 0 || !launched) {
-      group(envKey(cur)).velocity.push([cur.velocity.y, next.velocity.y]);
-    }
-
-    if (k === 0) continue;
-    const prev = samples[k - 1];
-    if (!isFree(prev) || envKey(prev) !== envKey(cur)) continue;
-    const dyCur = cur.location.y - prev.location.y;
-    const dyNext = next.location.y - cur.location.y;
-    if (dyCur === 0 || dyNext === 0) continue;
-    group(envKey(cur)).displacement.push([dyCur, dyNext]);
-  }
-  return groups;
-}
-
 function fitLine(label: string, fit: FallFit | null): string {
   if (!fit) return `${CHAT_BODY}  ${label}: no data`;
   if (fit.dragFixed) {
@@ -144,30 +100,37 @@ function fitLine(label: string, fit: FallFit | null): string {
   );
 }
 
+function toPairSample(s: GravitySample): PairSample {
+  return { vy: s.velocity.y, y: s.location.y, free: isFree(s), env: envKey(s) };
+}
+
 function sendReport(player: Player, session: Session): void {
   const { samples } = session;
-  const groups = collectPairs(samples, session.launch !== 0);
+  const launched = session.launch !== 0;
+  const selection = selectPairs(samples.map(toPairSample), launched);
   const count = (pred: (s: GravitySample) => boolean) =>
     samples.filter(pred).length;
 
   player.sendMessage(
     `${CHAT_HEAD}[${TAG}] ${samples.length}t launch ${fmtParam(session.launch)} ` +
-      `start ${session.startedOnGround ? "ground" : "air"}`,
+      `start ${session.startedOnGround ? "ground" : "air"}` +
+      `${launched ? ` (skip t0-${LAUNCH_SETTLE_TICKS - 1})` : ""}`,
   );
   player.sendMessage(
     `${CHAT_BODY} ground ${count((s) => s.isOnGround)}t water ${count((s) => s.isInWater)}t ` +
-      `fly ${count((s) => s.isFlying)}t glide ${count((s) => s.isGliding)}t`,
+      `fly ${count((s) => s.isFlying)}t glide ${count((s) => s.isGliding)}t ` +
+      `stale ${selection.staleTicks}t (skip ${selection.staleVelocityPairs} pairs)`,
   );
-  if (groups.size === 0) {
+  if (selection.groups.length === 0) {
     player.sendMessage(
       `${CHAT_BODY} 自由落下のデータがありません（飛行・接地していないか確認してください）`,
     );
     return;
   }
-  for (const [key, pairs] of groups) {
-    player.sendMessage(`${CHAT_HEAD} env ${key}`);
-    player.sendMessage(fitLine("v ", fitFall(pairs.velocity)));
-    player.sendMessage(fitLine("dy", fitFall(pairs.displacement)));
+  for (const g of selection.groups) {
+    player.sendMessage(`${CHAT_HEAD} env ${g.env} ${g.direction}`);
+    player.sendMessage(fitLine("v ", fitFall(g.velocity)));
+    player.sendMessage(fitLine("dy", fitFall(g.displacement)));
   }
 }
 
@@ -178,26 +141,16 @@ function finish(player: Player, session: Session): void {
 }
 
 function stepSession(player: Player, session: Session): void {
-  const velocity: Vector3 = player.getVelocity();
   session.samples.push({
     tick: session.elapsed,
     location: { ...player.location },
-    velocity,
+    velocity: player.getVelocity(),
     isOnGround: player.isOnGround,
     isInWater: player.isInWater,
     isFlying: player.isFlying,
     isGliding: player.isGliding,
     effects: describeGravityEffects(player),
   });
-
-  // 開始 tick だけ、指定の上向き速度になるようにインパルスを加える
-  if (session.elapsed === 0 && session.launch !== 0) {
-    try {
-      player.applyImpulse({ x: 0, y: session.launch - velocity.y, z: 0 });
-    } catch {
-      // 適用できなければ launch なしの計測になる
-    }
-  }
 
   session.elapsed++;
   if (session.elapsed >= session.totalTicks) finish(player, session);
@@ -251,6 +204,15 @@ export function initGravityCommand(): void {
             startedOnGround: player.isOnGround,
             samples: [],
           };
+          // 実行した瞬間に、指定の上向き速度になるようにインパルスを加える
+          if (session.launch !== 0) {
+            try {
+              const vy = player.getVelocity().y;
+              player.applyImpulse({ x: 0, y: session.launch - vy, z: 0 });
+            } catch {
+              // 適用できなければ launch なしの計測になる
+            }
+          }
           sessions.set(player.id, session);
           player.sendMessage(
             `${CHAT_HEAD}[${TAG}] 計測開始: ${session.totalTicks}t launch ${fmtParam(session.launch)}` +
