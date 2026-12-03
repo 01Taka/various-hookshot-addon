@@ -1,10 +1,15 @@
 import { Player, Vector3 } from "@minecraft/server";
-import { HoldController, PlayerMedium } from "../../../../lib/addon-utils";
+import {
+  HoldController,
+  HoldPress,
+  PlayerMedium,
+} from "../../../../lib/addon-utils";
 import { AxisStats, axisStats } from "../../../physics-debug/jitter-stats";
 import {
   MAGNET_HOLD_SETTLE_DISTANCE,
   MAGNET_HOLD_SETTLE_MARGIN_TICKS,
   MAGNET_HOLD_WALL_GAP,
+  MAGNET_STICK_LOCK_PRESS_SPEED,
 } from "./config";
 import { calculateMagnetFixedStickLocation } from "./math";
 
@@ -14,6 +19,9 @@ import { calculateMagnetFixedStickLocation } from "./math";
  * - hold（既定）：くっついた tick に 1 回だけ速度を 0 にし（brake）、その後は HoldController で
  *   目標の点に留める。壁には押し付けない。目標は、横の壁では壁から MAGNET_HOLD_WALL_GAP 離した点、
  *   天井では今の固定位置（頭と天井の間が約 2 cm 空く）。床はブロックの上に立つだけなので、今までどおり。
+ *   天井では、ceilingPress が true なら縦の軸だけ天井へ押し付ける（MAGNET_STICK_LOCK_PRESS_SPEED）。
+ *   上への行きすぎが天井で止まるので、縦の揺れが小さくなる（ゲーム内で、押し付ける今までの吸着のほうが
+ *   天井では揺れが小さかった）。
  * - legacy：今までの 3 段階（減速 → 面寄せ → 壁へ押し付け）。比べるために残す。
  *
  * 計測（report が true のとき）：吸着が終わったときに、目標からの誤差を 1 行チャットに出す。
@@ -22,9 +30,15 @@ import { calculateMagnetFixedStickLocation } from "./math";
 
 export type MagnetStickMode = "hold" | "legacy";
 
-export const magnetStickSettings: { mode: MagnetStickMode; report: boolean } = {
+export const magnetStickSettings: {
+  mode: MagnetStickMode;
+  report: boolean;
+  /** hold のとき、天井では縦の軸を天井へ押し付ける */
+  ceilingPress: boolean;
+} = {
   mode: "hold",
   report: false,
+  ceilingPress: true,
 };
 
 const REPORT_TAG = "MagStick";
@@ -38,6 +52,8 @@ interface MagnetStickSession {
   contactLabel: string;
   target: Vector3;
   controller: HoldController | null;
+  /** 押し付ける軸と速さ（hold で天井のときだけ） */
+  press: HoldPress | undefined;
   /** 次の update で brake を使うか（くっついた最初の tick） */
   brakeNext: boolean;
   /** 目標 − 位置（blocks） */
@@ -100,11 +116,16 @@ export function startMagnetStick(
     mode === "hold"
       ? calculateMagnetHoldTarget(anchor, contactDir)
       : calculateMagnetFixedStickLocation(anchor, contactDir);
+  const press: HoldPress | undefined =
+    mode === "hold" && contactDir.y > 0 && magnetStickSettings.ceilingPress
+      ? { y: MAGNET_STICK_LOCK_PRESS_SPEED }
+      : undefined;
   sessions.set(player.id, {
     mode,
-    contactLabel: contactLabel(contactDir),
+    contactLabel: contactLabel(contactDir) + (press ? "+press" : ""),
     target,
     controller: mode === "hold" ? new HoldController() : null,
+    press,
     brakeNext: true,
     errors: [],
     ticks: 0,
@@ -160,6 +181,7 @@ export function updateMagnetHold(player: Player): Vector3 {
     medium: readMedium(player),
     onGround: player.isOnGround,
     brake: session.brakeNext,
+    press: session.press,
   });
   session.brakeNext = false;
   if (result.predicted) session.predictedTicks++;

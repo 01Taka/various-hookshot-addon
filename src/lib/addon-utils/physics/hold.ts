@@ -38,12 +38,20 @@ export const DEFAULT_HOLD_CONFIG: HoldConfig = {
   horizontalDrag: 0.91,
 };
 
+/**
+ * 軸ごとの押し付け：指定した軸は、位置で戻る速度がこの速さより小さいとき、この速度で押す
+ * （正なら +向き、負なら −向き）。天井や壁に押し付けて、行きすぎを面で止めるときに使う。
+ */
+export type HoldPress = Partial<Record<"x" | "y" | "z", number>>;
+
 export interface HoldAtPointParams {
   position: Vector3;
   velocity: Vector3;
   target: Vector3;
   medium: PlayerMedium;
   config?: Partial<HoldConfig>;
+  /** 押し付ける軸と速さ（省略時はどの軸も押し付けない） */
+  press?: HoldPress;
 }
 
 /**
@@ -109,6 +117,21 @@ export function calculateHoldVelocity(
 }
 
 /**
+ * 押し付ける軸の目標速度を、押し付けの速さ以上（押す向きに）にします。
+ * 面から離れて位置の誤差が大きいときは、位置で戻る速度のほうを使います。
+ */
+export function applyHoldPress(desired: Vector3, press?: HoldPress): Vector3 {
+  if (!press) return desired;
+  const axis = (v: number, p: number | undefined) =>
+    p === undefined ? v : p >= 0 ? Math.max(p, v) : Math.min(p, v);
+  return {
+    x: axis(desired.x, press.x),
+    y: axis(desired.y, press.y),
+    z: axis(desired.z, press.z),
+  };
+}
+
+/**
  * 目標座標に留めるために、今 tick 加えるインパルスを返します。
  */
 export function calculateHoldImpulse({
@@ -117,13 +140,12 @@ export function calculateHoldImpulse({
   target,
   medium,
   config,
+  press,
 }: HoldAtPointParams): Vector3 {
   const c = { ...DEFAULT_HOLD_CONFIG, ...config };
-  const desired = calculateHoldVelocity(
-    position,
-    target,
-    c.positionGain,
-    c.maxSpeed,
+  const desired = applyHoldPress(
+    calculateHoldVelocity(position, target, c.positionGain, c.maxSpeed),
+    press,
   );
   const vertical = getPlayerVerticalStep(medium, velocity.y);
   const hDrag = medium.inWater ? vertical.drag : c.horizontalDrag;

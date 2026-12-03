@@ -11,12 +11,14 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
 /**
  * マグネットの吸着の方式と、吸着中の誤差の計測を切り替えるコマンド。
  *
- *   /various_hookshot_addon:magstick [hold] [report]
+ *   /various_hookshot_addon:magstick [hold] [report] [press]
  *
  * - hold: true で点保持（HoldController）、false で今までの吸着（減速 → 面寄せ → 壁へ押し付け）
  * - report: true で、吸着が終わるたびに目標からの誤差を 1 行チャットに出す
+ * - press: true で、点保持のとき天井では縦の軸を天井へ押し付ける
  *
- * 省略した引数は今の設定のまま。設定はワールド全体で共通、再読み込みで既定（hold true・report false）に戻る。
+ * 省略した引数は今の設定のまま。設定はワールド全体で共通、再読み込みで既定（hold true・report false・
+ * press true）に戻る。
  */
 
 const COMMAND_NAME = "various_hookshot_addon:magstick";
@@ -38,9 +40,10 @@ export function initMagStickCommand(): void {
         optionalParameters: [
           { name: "hold", type: CustomCommandParamType.Boolean },
           { name: "report", type: CustomCommandParamType.Boolean },
+          { name: "press", type: CustomCommandParamType.Boolean },
         ],
       },
-      (origin, hold?: boolean, report?: boolean) => {
+      (origin, hold?: boolean, report?: boolean, press?: boolean) => {
         const player = origin.sourceEntity;
         if (!(player instanceof Player)) {
           return {
@@ -51,9 +54,10 @@ export function initMagStickCommand(): void {
         system.run(() => {
           if (hold !== undefined) magnetStickSettings.mode = hold ? "hold" : "legacy";
           if (report !== undefined) magnetStickSettings.report = report;
+          if (press !== undefined) magnetStickSettings.ceilingPress = press;
           if (!player.isValid) return;
           player.sendMessage(
-            `${CHAT_HEAD}[${TAG}]${CHAT_BODY} mode ${magnetStickSettings.mode}, report ${magnetStickSettings.report}` +
+            `${CHAT_HEAD}[${TAG}]${CHAT_BODY} mode ${magnetStickSettings.mode}, report ${magnetStickSettings.report}, press ${magnetStickSettings.ceilingPress}` +
               "（次にくっついたときから反映）",
           );
         });

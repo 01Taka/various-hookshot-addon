@@ -3,6 +3,7 @@ import {
   calculateHoldImpulse,
   DEFAULT_HOLD_CONFIG,
   HoldConfig,
+  HoldPress,
   predictHoldVelocity,
 } from "./hold";
 import { PlayerMedium } from "./player-physics";
@@ -36,6 +37,10 @@ import { PlayerMedium } from "./player-physics";
  * ラグで起きるインパルスのずれ（±0.04 前後の H6 のずれ）は、続けて大きくなっていかないので反応しない。
  * （向きの変わる回数だけで判定する版は、速く育つ揺れでは気づいたときに数 m になっていた。
  * ゲインをさらに下げていく版は、止まる位置のずれが大きくなり、かえって揺れが長引いた）
+ *
+ * 押し付け（press）：天井などに押し付ける軸は、位置で戻る速度が押し付けの速さより小さい間、
+ * その速さで面へ押す。行きすぎは面で止まるので、揺れは面と反対向きにしか出ない。
+ * その軸は面に当たって位置が変わらないので、古い読み取りの判定から外し、予測もしない。
  */
 
 export interface HoldControllerConfig extends HoldConfig {
@@ -90,6 +95,11 @@ export interface HoldUpdateParams {
    * 繰り返すので使わない）。加えたインパルスは記録されるので、次の tick の予測にも反映される。
    */
   brake?: boolean;
+  /**
+   * 押し付ける軸と速さ（calculateHoldImpulse の press）。押し付ける軸は面に当たって位置が変わらないので、
+   * 古い読み取りの判定に使わず、予測もしない（その軸は毎 tick の読み取りをそのまま使う）。
+   */
+  press?: HoldPress;
 }
 
 export interface HoldUpdateResult {
@@ -105,8 +115,36 @@ export interface HoldUpdateResult {
   velocity: Vector3;
 }
 
-function sameVector(a: Vector3, b: Vector3): boolean {
-  return a.x === b.x && a.y === b.y && a.z === b.z;
+/** 押し付けていない軸だけで、位置が同じか */
+function sameFreeAxes(a: Vector3, b: Vector3, press?: HoldPress): boolean {
+  return (
+    (press?.x !== undefined || a.x === b.x) &&
+    (press?.y !== undefined || a.y === b.y) &&
+    (press?.z !== undefined || a.z === b.z)
+  );
+}
+
+/** 押し付けていない軸だけの速さ */
+function freeSpeed(v: Vector3, press?: HoldPress): number {
+  return Math.hypot(
+    press?.x !== undefined ? 0 : v.x,
+    press?.y !== undefined ? 0 : v.y,
+    press?.z !== undefined ? 0 : v.z,
+  );
+}
+
+/** 押し付ける軸だけ、読み取りの値に戻す */
+function keepPressedAxes(
+  used: Vector3,
+  raw: Vector3,
+  press?: HoldPress,
+): Vector3 {
+  if (!press) return used;
+  return {
+    x: press.x !== undefined ? raw.x : used.x,
+    y: press.y !== undefined ? raw.y : used.y,
+    z: press.z !== undefined ? raw.z : used.z,
+  };
 }
 
 export class HoldController {
@@ -201,12 +239,13 @@ export class HoldController {
     medium,
     onGround = false,
     brake = false,
+    press,
   }: HoldUpdateParams): HoldUpdateResult {
     const stale =
       !onGround &&
       this.lastRawPosition !== null &&
-      sameVector(position, this.lastRawPosition) &&
-      Math.hypot(velocity.x, velocity.y, velocity.z) > STALE_MIN_SPEED;
+      sameFreeAxes(position, this.lastRawPosition, press) &&
+      freeSpeed(velocity, press) > STALE_MIN_SPEED;
 
     let usePosition = position;
     let useVelocity = velocity;
@@ -219,17 +258,22 @@ export class HoldController {
       this.lastImpulse &&
       this.lastMedium
     ) {
-      useVelocity = predictHoldVelocity(
+      const predictedVelocity = predictHoldVelocity(
         this.lastVelocity,
         this.lastImpulse,
         this.lastMedium,
         this.config,
       );
-      usePosition = {
-        x: this.lastPosition.x + useVelocity.x,
-        y: this.lastPosition.y + useVelocity.y,
-        z: this.lastPosition.z + useVelocity.z,
-      };
+      useVelocity = keepPressedAxes(predictedVelocity, velocity, press);
+      usePosition = keepPressedAxes(
+        {
+          x: this.lastPosition.x + useVelocity.x,
+          y: this.lastPosition.y + useVelocity.y,
+          z: this.lastPosition.z + useVelocity.z,
+        },
+        position,
+        press,
+      );
       predicted = true;
       this.predictRun++;
     } else if (!stale) {
@@ -253,6 +297,7 @@ export class HoldController {
       target,
       medium,
       config,
+      press,
     });
 
     this.lastRawPosition = { ...position };
