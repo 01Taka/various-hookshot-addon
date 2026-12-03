@@ -11,6 +11,14 @@ export const MAGNET_STICK_ALIGN_MAX_SPEED = 0.7;
 export const MAGNET_STICK_ALIGN_TIMEOUT_TICKS = 12;
 export const MAGNET_STICK_LOCK_RADIUS = 0.2;
 export const MAGNET_STICK_LOCK_PRESS_SPEED = 0.04;
+/** 点保持での吸着：横の壁から目標を離す距離 (blocks) */
+export const MAGNET_HOLD_WALL_GAP = 0.03;
+/** 点保持での吸着：目標からこれ以上離れ、くっつく条件も外れたら吸着をやめる (blocks) */
+export const MAGNET_HOLD_RELEASE_RADIUS = 1.5;
+/** 吸着の計測：目標に入ったとみなす距離 (blocks) */
+export const MAGNET_HOLD_SETTLE_DISTANCE = 0.05;
+/** 吸着の計測：目標に入ってから統計に使い始めるまでの tick 数 */
+export const MAGNET_HOLD_SETTLE_MARGIN_TICKS = 20;
 export const MAGNET_ARRIVAL_STOP_OFFSET = 0.8;
 export const MAGNET_ARRIVAL_MIN_SPEED = 0.5;
 export const MAGNET_CHARGE_PARTICLE_ID = "various_hookshot_addon:magnet_charge";

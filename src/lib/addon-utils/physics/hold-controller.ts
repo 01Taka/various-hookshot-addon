@@ -84,6 +84,12 @@ export interface HoldUpdateParams {
   medium: PlayerMedium;
   /** 接地しているか。true の tick は予測しない（省略時 false） */
   onGround?: boolean;
+  /**
+   * true の tick だけ、位置を見ずに速度を 0 に合わせる（velocityGain 1・positionGain 0）。
+   * 速い動きから保持に入る最初の 1 tick に使う（毎 tick 使うと、古い読み取りで同じ打ち消しを
+   * 繰り返すので使わない）。加えたインパルスは記録されるので、次の tick の予測にも反映される。
+   */
+  brake?: boolean;
 }
 
 export interface HoldUpdateResult {
@@ -194,6 +200,7 @@ export class HoldController {
     target,
     medium,
     onGround = false,
+    brake = false,
   }: HoldUpdateParams): HoldUpdateResult {
     const stale =
       !onGround &&
@@ -231,7 +238,9 @@ export class HoldController {
     }
 
     const guarded = this.updateGuard(useVelocity.y);
-    const config = guarded
+    const config = brake
+      ? { ...this.config, velocityGain: 1, positionGain: 0 }
+      : guarded
       ? {
           ...this.config,
           velocityGain: this.config.velocityGain * this.config.guardGainScale,

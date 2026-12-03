@@ -9,6 +9,7 @@ import {
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import {
   MAGNET_HEAD_STICK_RADIUS,
+  MAGNET_HOLD_RELEASE_RADIUS,
   MAGNET_STICK_ALIGN_TIMEOUT_TICKS,
   MAGNET_STICK_DAMPING_SPEED_THRESHOLD,
   MAGNET_STICK_LOCK_RADIUS,
@@ -16,6 +17,13 @@ import {
   MAGNET_STICK_SOUND_ID,
   magnetHookshotConfig,
 } from "./config";
+import {
+  canUseHoldForContact,
+  endMagnetStick,
+  magnetStickSettings,
+  recordLegacyMagnetStick,
+  startMagnetStick,
+} from "./hold-stick";
 import {
   calculateMagnetEffectRatio,
   calculateMagnetFixedStickLocation,
@@ -86,7 +94,12 @@ function canStickAtCurrentPosition(
   return { canStick, contactDir };
 }
 
-function clearMagnetStickState(state: MagnetHookshotState): void {
+function clearMagnetStickState(
+  player: Player,
+  state: MagnetHookshotState,
+  reason: string,
+): void {
+  if (state.isStuck) endMagnetStick(player, reason);
   state.isStuck = false;
   state.stuckPhase = undefined;
   state.stuckAlignTicks = 0;
@@ -101,7 +114,7 @@ function updateMagnetStickState(
   playSound: MagnetSoundPlayer,
 ): void {
   if (state.activeMode !== "attract") {
-    clearMagnetStickState(state);
+    clearMagnetStickState(player, state, "release");
     return;
   }
 
@@ -110,10 +123,29 @@ function updateMagnetStickState(
     if (!canStick) return;
 
     state.isStuck = true;
-    state.stuckPhase = "damping";
     state.stuckAlignTicks = 0;
-    state.stuckLocation = undefined;
     playSound(player, MAGNET_STICK_SOUND_ID, 1.4);
+    const { dir: contactDir } = resolveMagnetContactAxis(
+      chestPos,
+      state.anchor,
+    );
+    if (
+      magnetStickSettings.mode === "hold" &&
+      canUseHoldForContact(contactDir)
+    ) {
+      // 点保持：この tick から HoldController に任せる（最初の tick に 1 回だけ速度を 0 にする）
+      state.stuckPhase = "holding";
+      state.stuckContactDir = contactDir;
+      state.stuckLocation = startMagnetStick(
+        player,
+        "hold",
+        state.anchor,
+        contactDir,
+      );
+      return;
+    }
+    state.stuckPhase = "damping";
+    state.stuckLocation = undefined;
     return;
   }
 
@@ -131,6 +163,7 @@ function updateMagnetStickState(
         state.anchor,
         contactDir,
       );
+      startMagnetStick(player, "legacy", state.anchor, contactDir);
     }
     return;
   }
@@ -139,7 +172,17 @@ function updateMagnetStickState(
     ? Vector3Utils.distance(player.location, state.stuckLocation)
     : 0;
 
+  if (state.stuckPhase === "holding") {
+    // 目標から大きく離れ、くっつく条件も外れたら、通常の吸引へ戻す
+    if (distToTarget > MAGNET_HOLD_RELEASE_RADIUS) {
+      const { canStick } = canStickAtCurrentPosition(player, state, chestPos);
+      if (!canStick) clearMagnetStickState(player, state, "away");
+    }
+    return;
+  }
+
   if (state.stuckPhase === "aligning") {
+    recordLegacyMagnetStick(player);
     state.stuckAlignTicks = (state.stuckAlignTicks ?? 0) + 1;
     if (
       distToTarget <= MAGNET_STICK_LOCK_RADIUS ||
@@ -150,11 +193,12 @@ function updateMagnetStickState(
     return;
   }
 
+  recordLegacyMagnetStick(player);
   // locked: 目標位置から 0.2m 超えて離れ かつ 吸着条件を外れた場合は通常吸引へ戻す
   if (distToTarget > MAGNET_STICK_LOCK_RADIUS) {
     const { canStick } = canStickAtCurrentPosition(player, state, chestPos);
     if (!canStick) {
-      clearMagnetStickState(state);
+      clearMagnetStickState(player, state, "away");
     }
   }
 }
@@ -232,6 +276,13 @@ export function stepMagnetState(
   return true;
 }
 
+/**
+ * フック解除時の後片付け（吸着の計測を締めくくる）。
+ */
+export function onMagnetDetach(player: Player): void {
+  endMagnetStick(player, "detach");
+}
+
 export function onMagnetImpulseApplied(
   player: Player,
   state: MagnetHookshotState,
@@ -260,7 +311,9 @@ export function formatMagnetHudText(
   const modeText =
     state.activeMode === "attract"
       ? state.isStuck
-        ? state.stuckPhase === "damping"
+        ? state.stuckPhase === "holding"
+          ? "吸着:保持(Jump)"
+          : state.stuckPhase === "damping"
           ? "吸着S1:減速(Jump)"
           : state.stuckPhase === "aligning"
             ? "吸着S2:面寄せ(Jump)"

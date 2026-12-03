@@ -3,6 +3,7 @@ import { initGravityScanCommand } from "./gravity-scan-command";
 import { initHoldCommand } from "./hold-command";
 import { initHoldScanCommand } from "./hold-scan-command";
 import { initJitterCommand } from "./jitter-command";
+import { initMagStickCommand } from "./magstick-command";
 
 export { computeJitterReport } from "./jitter-stats";
 export type { JitterReport, JitterSample, AxisStats } from "./jitter-stats";
@@ -16,4 +17,5 @@ export function initPhysicsDebug(): void {
   initGravityScanCommand();
   initHoldCommand();
   initHoldScanCommand();
+  initMagStickCommand();
 }

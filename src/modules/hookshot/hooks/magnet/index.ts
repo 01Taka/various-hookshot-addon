@@ -1,10 +1,12 @@
 import { Vector3 } from "@minecraft/server";
 import { magnetHookshotConfig } from "./config";
+import { updateMagnetHold } from "./hold-stick";
 import { calculateMagnetHookshot } from "./math";
 import { renderMagnetHookshot } from "./runtime-render";
 import { onMagnetShot, onMagnetToggleWhileActive } from "./runtime-shot";
 import {
   formatMagnetHudText,
+  onMagnetDetach,
   onMagnetImpulseApplied,
   stepMagnetState,
 } from "./runtime-tick";
@@ -16,10 +18,19 @@ export * from "./math";
 export { createMagnetState } from "./runtime-shot";
 export { stepMagnetState } from "./runtime-tick";
 export { renderMagnetHookshot } from "./runtime-render";
+export { magnetStickSettings } from "./hold-stick";
+export type { MagnetStickMode } from "./hold-stick";
 
 export const magnetHookshotDefinition: MagnetHookshotDefinition = {
   ...magnetHookshotConfig,
   calculateImpulse: (player, state): Vector3 => {
+    if (
+      state.activeMode === "attract" &&
+      state.isStuck &&
+      state.stuckPhase === "holding"
+    ) {
+      return updateMagnetHold(player);
+    }
     return calculateMagnetHookshot(
       player,
       state.anchor,
@@ -50,6 +61,7 @@ export const magnetHookshotDefinition: MagnetHookshotDefinition = {
     }
     ctx.setActiveState(player, state);
   },
+  onDetach: (player) => onMagnetDetach(player),
   onImpulseApplied: (player, state, impulse) =>
     onMagnetImpulseApplied(player, state, impulse),
   render: (player, state) => renderMagnetHookshot(player, state),

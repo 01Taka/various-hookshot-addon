@@ -4,7 +4,8 @@ import { BaseHookshotDefinition, BaseHookshotState } from "../../types";
 export const MAGNET_HOOKSHOT_ID = "magnet";
 
 export type MagnetForceMode = "none" | "attract" | "repel";
-export type MagnetStuckPhase = "damping" | "aligning" | "locked";
+/** damping・aligning・locked は今までの吸着、holding は点保持（HoldController）での吸着 */
+export type MagnetStuckPhase = "damping" | "aligning" | "locked" | "holding";
 
 export interface MagnetPhysicsConfig {
   fullEffectDistance: number;
