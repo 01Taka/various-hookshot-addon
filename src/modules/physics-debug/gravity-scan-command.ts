@@ -10,27 +10,36 @@ import {
   world,
 } from "@minecraft/server";
 import { MEASURED_PLAYER_VERTICAL } from "../../lib/addon-utils";
-import { CHAT_BODY, CHAT_HEAD, fmt, fmtParam } from "./chat-format";
+import { CHAT_BODY, CHAT_HEAD, fmtParam } from "./chat-format";
 import {
-  FallEvent,
+  checkFallSteps,
+  estimateFallBias,
+  FallCluster,
   FallSample,
-  findFallEvents,
-  summarizeFallEvents,
+  findFallClusters,
+  summarizeFallClusters,
+  windowFallBias,
 } from "./fall-events";
 
 /**
- * 自由落下の自動計測コマンド。上空に TP して落下を何回か記録し、めぼしいデータが出たときだけチャットに出します。
+ * 自由落下の自動計測コマンド。上空に TP して落下を何回か記録し、めぼしいデータが出た回だけチャットに出します。
+ * 画面 1 回分で多く読めるよう、1 回の結果は 1〜2 行にまとめます（値は 0.001 単位）。
  *
- *   /various_hookshot_addon:gravityscan [runs] [ticks] [nudge]
+ *   /various_hookshot_addon:gravityscan [runs] [ticks] [nudge] [above]
  *
  * - runs: 計測回数（省略時 6、最大 20）
- * - ticks: 1 回の計測 tick 数（省略時 60、最大 60。上空から建築限界より上で落ち切れる長さ）
+ * - ticks: 1 回の計測 tick 数（省略時 60、最大 60）
  * - nudge: 毎 tick 加える上向きのインパルス（省略時 0.001、±0.01 まで）。
  *   0 以外なら、nudge あり・なしを交互に計測する（1 回目があり）。0 なら全部なし
+ * - above: TP 先の高さ（建築限界からの距離。省略時 320）。高さで結果が変わるかを見るときに変える。
+ *   建築限界より下にすると地形にぶつかることがある
  *
- * 1 回ごとに、実行した位置の真上（建築限界 + TELEPORT_ABOVE_LIMIT）へ TP し、SETTLE_TICKS 待ってから記録します。
- * 記録した落下を、新しい読み取りごとにモデル v' = 0.98(v − 0.08) + 0.98·nudge の予想と比べ、
- * 古い読み取りを挟んだ tick や、予想から外れた tick（fall-events.ts）が出た回だけ、その tick を表示します。
+ * 1 回ごとに、実行した位置の真上へ TP し、SETTLE_TICKS 待ってから記録します。
+ * 記録した落下を、新しい読み取りごとにモデル v' = 0.98(v − 0.08) + 0.98·nudge の予想と比べ（fall-events.ts）、
+ * - bias: 乱れのない tick の予想とのずれの平均（BIAS_WINDOW tick ごと）
+ * - 乱れ: 古い読み取りを挟んだ tick や、bias を足したモデルから外れた tick。近いものはまとめ、
+ *   乱れの前後の乱れのない読み取りを比べて、ずれが残ったか（重力の抜け）・戻ったか（読み取りのずれ）を調べる
+ * 乱れがあった回と、bias が BIAS_REPORT 以上の回だけ表示します。
  * 終わったら元の位置に TP し、落下ダメージを防ぐため短い時間「耐性 V」を付けます。
  * 計測中にもう一度実行すると、その時点で打ち切って元の位置に戻します。
  */
@@ -40,23 +49,32 @@ const TAG = "GScan";
 const DEFAULT_RUNS = 6;
 const MAX_RUNS = 20;
 const DEFAULT_TICKS = 60;
-/** 終端速度（約 3.9 ブロック/tick）で 60 tick 落ちても、建築限界より上に留まる */
 const MAX_TICKS = 60;
 const DEFAULT_NUDGE = 0.001;
 const MAX_NUDGE = 0.01;
-/** TP 先の高さ（建築限界からの距離） */
-const TELEPORT_ABOVE_LIMIT = 240;
-/** TP 直後に記録しない tick 数（TP 直後は位置の更新が乱れるため） */
-const SETTLE_TICKS = 5;
-/** 1 回の結果で表示する tick の最大数 */
-const MAX_EVENT_LINES = 8;
+/**
+ * TP 先の高さ（建築限界からの距離）の既定値。待ち 20 tick と計測 60 tick を終端速度（約 3.9 ブロック/tick）で
+ * 落ちても、建築限界より上に留まる
+ */
+const DEFAULT_ABOVE = 320;
+const MIN_ABOVE = -200;
+const MAX_ABOVE = 1000;
+/** TP 直後に記録しない tick 数（TP 直後は位置と速度の読み取りが乱れるため） */
+const SETTLE_TICKS = 20;
+/** bias を平均する区間 (tick) */
+const BIAS_WINDOW = 10;
+/** これ以上の bias（区間のどれか）があれば、乱れがなくても表示する */
+const BIAS_REPORT = 0.002;
+/** 1 行に並べる乱れのまとまりの最大数 */
+const MAX_CLUSTERS_SHOWN = 6;
 /** 戻ったあとに付ける耐性の長さ (tick) */
 const RESISTANCE_TICKS = 100;
 
 interface RunResult {
   nudge: number;
   staleTicks: number;
-  events: FallEvent[];
+  bias: number;
+  clusters: FallCluster[];
 }
 
 interface Session {
@@ -64,6 +82,7 @@ interface Session {
   runs: number;
   ticks: number;
   nudge: number;
+  above: number;
   run: number;
   phase: "settle" | "measure";
   phaseTick: number;
@@ -78,14 +97,22 @@ function runNudge(session: Session, run: number): number {
   return session.nudge !== 0 && run % 2 === 0 ? session.nudge : 0;
 }
 
-function signed(n: number): string {
-  return `${n >= 0 ? "+" : ""}${fmt(n)}`;
+/** 0.001 単位で、符号付き・小数 1 桁 */
+function milli1(n: number): string {
+  const v = Math.round(n * 10000) / 10;
+  return `${v >= 0 ? "+" : ""}${v.toFixed(1)}`;
+}
+
+/** 0.001 単位で、符号付き・整数 */
+function milli0(n: number): string {
+  const v = Math.round(n * 1000);
+  return `${v >= 0 ? "+" : ""}${v}`;
 }
 
 function teleportUp(player: Player, session: Session): void {
   const { location, dimension } = session.origin;
   player.teleport(
-    { x: location.x, y: dimension.heightRange.max + TELEPORT_ABOVE_LIMIT, z: location.z },
+    { x: location.x, y: dimension.heightRange.max + session.above, z: location.z },
     { dimension, keepVelocity: false },
   );
 }
@@ -105,53 +132,52 @@ function countStale(samples: FallSample[]): number {
   return n;
 }
 
+function formatCluster(c: FallCluster): string {
+  const span = c.start === c.end ? `t${c.start}` : `t${c.start}-${c.end}`;
+  const persistent = c.persistent === null ? "?" : milli0(c.persistent);
+  return `${span}${c.stale ? "s" : ""}${persistent}`;
+}
+
 function finishRun(player: Player, session: Session): void {
   const nudge = runNudge(session, session.run);
   const air = MEASURED_PLAYER_VERTICAL.air;
-  const events = findFallEvents(session.samples, {
-    drag: air.drag,
-    offset: air.offset + air.drag * nudge,
-  });
-  const result: RunResult = {
-    nudge,
-    staleTicks: countStale(session.samples),
-    events,
-  };
-  session.results.push(result);
+  const step = { drag: air.drag, offset: air.offset + air.drag * nudge };
+  const { samples } = session;
+  const checks = checkFallSteps(samples, step);
+  const bias = estimateFallBias(checks);
+  const windows = windowFallBias(checks, samples.length, BIAS_WINDOW);
+  const clusters = findFallClusters(samples, step, bias);
+  const staleTicks = countStale(samples);
+  session.results.push({ nudge, staleTicks, bias, clusters });
 
-  // めぼしいデータ（予想から外れた tick）が出た回だけ表示する
-  if (events.length > 0) {
-    player.sendMessage(
-      `${CHAT_HEAD}[${TAG}] run ${session.run + 1}/${session.runs}, nudge ${fmtParam(nudge)}, ` +
-        `stale ${result.staleTicks}t, events ${events.length}`,
-    );
-    for (const e of events.slice(0, MAX_EVENT_LINES)) {
-      player.sendMessage(
-        `${CHAT_BODY} t${e.tick}, n${e.steps}, jump ${signed(e.jump)}, dyErr ${signed(e.dyError)}, exp ${fmt(e.expectedVy, 3)}`,
-      );
-    }
-    if (events.length > MAX_EVENT_LINES) {
-      player.sendMessage(`${CHAT_BODY} … 他 ${events.length - MAX_EVENT_LINES} 件`);
-    }
+  // 乱れがあった回と、bias が大きい回だけ表示する（1 回 1〜2 行）
+  const biasNotable = windows.some((w) => w !== null && Math.abs(w) >= BIAS_REPORT);
+  if (clusters.length === 0 && !biasNotable) return;
+  player.sendMessage(
+    `${CHAT_HEAD}[${TAG}] r${session.run + 1}/${session.runs}, n${fmtParam(nudge)}, st${staleTicks}, ` +
+      `bias ${windows.map((w) => (w === null ? "-" : milli1(w))).join(", ")}`,
+  );
+  if (clusters.length > 0) {
+    const shown = clusters.slice(0, MAX_CLUSTERS_SHOWN).map(formatCluster);
+    const more = clusters.length - shown.length;
+    player.sendMessage(`${CHAT_BODY} cl ${shown.join(", ")}${more > 0 ? `, +${more}` : ""}`);
   }
 }
 
 function sendSummary(player: Player, session: Session): void {
   const { results } = session;
-  player.sendMessage(
-    `${CHAT_HEAD}[${TAG}] 終了: ${results.length}/${session.runs} runs, ` +
-      `events ありの回 ${results.filter((r) => r.events.length > 0).length}`,
-  );
   const nudges = [...new Set(results.map((r) => r.nudge))];
+  player.sendMessage(
+    `${CHAT_HEAD}[${TAG}] 終了 ${results.length}/${session.runs}, above ${session.above} (x1000)`,
+  );
   for (const nudge of nudges) {
     const group = results.filter((r) => r.nudge === nudge);
-    const s = summarizeFallEvents(group.flatMap((r) => r.events));
+    const s = summarizeFallClusters(group.flatMap((r) => r.clusters));
+    const bias = group.reduce((a, r) => a + r.bias, 0) / group.length;
     player.sendMessage(
-      `${CHAT_BODY} nudge ${fmtParam(nudge)}: ${group.length} runs, ` +
-        `stale ${group.reduce((a, r) => a + r.staleTicks, 0)}t, ` +
-        `stale後 ${s.staleEvents}, うち飛び ${s.staleBigJumps}, ` +
-        `jump mean ${s.staleJumpMean === null ? "-" : signed(s.staleJumpMean)}, ` +
-        `stale無し飛び ${s.freshBigJumps}`,
+      `${CHAT_BODY} n${fmtParam(nudge)}: ${group.length}r, st${group.reduce((a, r) => a + r.staleTicks, 0)}, ` +
+        `cl ${s.clusters} (s${s.staleClusters}), up ${s.lostUp}, down ${s.lostDown}, ` +
+        `back ${s.recovered}, ? ${s.unknown}, bias ${milli1(bias)}`,
     );
   }
 }
@@ -227,9 +253,10 @@ export function initGravityScanCommand(): void {
           { name: "runs", type: CustomCommandParamType.Integer },
           { name: "ticks", type: CustomCommandParamType.Integer },
           { name: "nudge", type: CustomCommandParamType.Float },
+          { name: "above", type: CustomCommandParamType.Integer },
         ],
       },
-      (origin, runs?: number, ticks?: number, nudge?: number) => {
+      (origin, runs?: number, ticks?: number, nudge?: number, above?: number) => {
         const player = origin.sourceEntity;
         if (!(player instanceof Player)) {
           return {
@@ -261,6 +288,7 @@ export function initGravityScanCommand(): void {
             runs: Math.min(MAX_RUNS, Math.max(1, runs ?? DEFAULT_RUNS)),
             ticks: Math.min(MAX_TICKS, Math.max(10, ticks ?? DEFAULT_TICKS)),
             nudge: Math.min(MAX_NUDGE, Math.max(-MAX_NUDGE, nudge ?? DEFAULT_NUDGE)),
+            above: Math.min(MAX_ABOVE, Math.max(MIN_ABOVE, above ?? DEFAULT_ABOVE)),
             run: 0,
             phase: "settle",
             phaseTick: 0,
@@ -270,8 +298,8 @@ export function initGravityScanCommand(): void {
           sessions.set(player.id, session);
           player.sendMessage(
             `${CHAT_HEAD}[${TAG}] 計測開始: ${session.runs} runs, ${session.ticks}t, ` +
-              `nudge ${fmtParam(session.nudge)}${session.nudge !== 0 ? " / 0 交互" : ""}` +
-              `（めぼしいデータが出た回だけ表示）`,
+              `nudge ${fmtParam(session.nudge)}${session.nudge !== 0 ? " / 0 交互" : ""}, ` +
+              `above ${session.above}（めぼしい回だけ表示）`,
           );
           startRun(player, session);
         });
