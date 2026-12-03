@@ -47,7 +47,6 @@ import {
   calculateCustomMovement,
   releaseVanillaMovementLock,
   setVanillaMovementLocked,
-  subscribeMovementLockCleanup,
 } from "./movement";
 import {
   ANTI_GRAVITY_FIELD_EFFECT_ID,
@@ -1165,5 +1164,4 @@ export function registerAntiGravityFieldEffect(): void {
     suppressesInertia: (_player, data) => !!data.body,
   });
   subscribeFallDamageCancel();
-  subscribeMovementLockCleanup();
 }
