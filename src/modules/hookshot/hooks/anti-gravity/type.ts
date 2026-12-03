@@ -98,6 +98,8 @@ export interface AntiGravityWarpConfig {
   graceTicks: number;
   /** 反発した瞬間の速さがしきい値のこの割合以上なら、graceTicks の間ワープを判定しない */
   graceRatio: number;
+  /** ワープ先が埋まっていたら、後ろ（重力の逆向き）→ 前（重力の向き）へこのブロック数まで空きを探す */
+  searchBlocks: number;
   /** 予告の音（しきい値に近づくほど高く鳴らす） */
   warnSoundId: string;
   warnSoundIntervalTicks: number;

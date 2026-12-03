@@ -75,6 +75,8 @@ export const antiGravityHookshotConfig: Omit<
     // 反発の瞬間の速さがしきい値の 70% 以上なら、そこから 40 tick ワープしない
     graceTicks: 40,
     graceRatio: 0.7,
+    // ワープ先が埋まっていたら、後ろ（重力の逆向き）→ 前（重力の向き）へこのブロック数まで空きを探す
+    searchBlocks: 10,
     warnSoundId: "note.chime",
     warnSoundIntervalTicks: 2,
     warnPitchFrom: 1.0,

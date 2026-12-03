@@ -1,5 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import {
+  Dimension,
   EntityDamageCause,
   EntityHurtBeforeEvent,
   MolangVariableMap,
@@ -35,6 +36,8 @@ import {
   getFloorFaceCenter,
   getProbeOrigins,
   isInsideCylinder,
+  PLAYER_HALF_WIDTH,
+  PLAYER_HEIGHT,
   replaceNormalComponent,
   isWithinAngle,
   stepVelocity,
@@ -569,7 +572,7 @@ function isInsideCurrentField(
 /**
  * ワープ先（足元）を返します: 軸からのずれを保ったまま、重力の向きに沿って平行移動し、
  * 体の重力の向きを向いた面が、アンカーの面（中心から -N へ 0.5）の WARP_FACE_GAP 手前に来る位置。
- * 埋まるかどうかは確かめない（強制。§6.10）。
+ * 埋まるかどうかは確かめない（findWarpDestination で確かめる）。
  */
 export function getWarpDestination(
   feet: Vector3,
@@ -583,6 +586,93 @@ export function getWarpDestination(
     WARP_FACE_GAP -
     Vector3Utils.dot(extreme, gravityDir);
   return Vector3Utils.add(feet, Vector3Utils.scale(gravityDir, shift));
+}
+
+/** 体が入っても埋まらないブロックか（空気・水。溶岩などほかの液体は除く） */
+function isWarpSpaceBlock(dimension: Dimension, location: Vector3): boolean {
+  try {
+    const block = dimension.getBlock(location);
+    if (!block) return false;
+    return (
+      block.isAir ||
+      block.typeId === "minecraft:water" ||
+      block.typeId === "minecraft:flowing_water"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** 足元 feet に立ったとき、体の当たり判定（0.6 × 1.8）が重なるブロックがすべて空いているか */
+function isStandingSpaceFree(dimension: Dimension, feet: Vector3): boolean {
+  const margin = 0.01;
+  const xFrom = Math.floor(feet.x - PLAYER_HALF_WIDTH + margin);
+  const xTo = Math.floor(feet.x + PLAYER_HALF_WIDTH - margin);
+  const yFrom = Math.floor(feet.y + margin);
+  const yTo = Math.floor(feet.y + PLAYER_HEIGHT - margin);
+  const zFrom = Math.floor(feet.z - PLAYER_HALF_WIDTH + margin);
+  const zTo = Math.floor(feet.z + PLAYER_HALF_WIDTH - margin);
+  for (let x = xFrom; x <= xTo; x++) {
+    for (let y = yFrom; y <= yTo; y++) {
+      for (let z = zFrom; z <= zTo; z++) {
+        if (!isWarpSpaceBlock(dimension, { x, y, z })) return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * ワープ先の候補を、探す順に返します（§6.10）:
+ * 軸からのずれを保ったアンカーの面 → 後ろ（重力の逆向き）へ 1〜searchBlocks → 前（重力の向き）へ 1〜searchBlocks。
+ * 1 ブロック単位でずらすので、面からのすき間（WARP_FACE_GAP）はブロックの境目にそろったまま。
+ */
+export function getWarpCandidates(
+  feet: Vector3,
+  anchorCenter: Vector3,
+  gravityDir: Vector3,
+  searchBlocks: number,
+): Vector3[] {
+  const base = getWarpDestination(feet, anchorCenter, gravityDir);
+  const candidates = [base];
+  for (let k = 1; k <= searchBlocks; k++) {
+    candidates.push(Vector3Utils.subtract(base, Vector3Utils.scale(gravityDir, k)));
+  }
+  for (let k = 1; k <= searchBlocks; k++) {
+    candidates.push(Vector3Utils.add(base, Vector3Utils.scale(gravityDir, k)));
+  }
+  return candidates;
+}
+
+/**
+ * 候補がすべて埋まっていたときのワープ先（足元）: アンカーの手前（§6.10）。
+ * 軸からのずれを 0 にし、体の床側の面をアンカーの面に合わせる（横向きなら足元をアンカーのブロックの下の面の高さに）。
+ * 撃ったときの線が通った「面に接した手前の 1 マス」に、体の床側が入る。
+ */
+export function getWarpFallback(anchorCenter: Vector3, gravityDir: Vector3): Vector3 {
+  const feetOnAxis = {
+    x: anchorCenter.x,
+    y: Math.abs(gravityDir.y) > 0.5 ? anchorCenter.y : anchorCenter.y - 0.5,
+    z: anchorCenter.z,
+  };
+  return getWarpDestination(feetOnAxis, anchorCenter, gravityDir);
+}
+
+/**
+ * ワープ先を決めます: 候補（getWarpCandidates）のうち最初に空いている位置。
+ * どれも埋まっていれば、アンカーの手前へ強制的に移す（getWarpFallback）。
+ */
+function findWarpDestination(player: Player, body: AntiGravityBody): Vector3 {
+  const candidates = getWarpCandidates(
+    player.location,
+    body.anchorCenter,
+    body.gravityDir,
+    antiGravityHookshotConfig.warp.searchBlocks,
+  );
+  for (const feet of candidates) {
+    if (isStandingSpaceFree(player.dimension, feet)) return feet;
+  }
+  return getWarpFallback(body.anchorCenter, body.gravityDir);
 }
 
 /** ワープの音とパーティクルを出します */
@@ -607,7 +697,8 @@ function playWarpEffect(player: Player, feet: Vector3): void {
 }
 
 /**
- * ワープします: 軸に沿ってアンカーの面へテレポートし（埋まっても強制）、速度を 0 にして落下距離を消し、
+ * ワープします: 軸に沿ってアンカーの面へテレポートし（埋まっていれば前後に空きを探し、なければアンカーの手前）、
+ * 速度を 0 にして落下距離を消し、
  * 重力場を解除する。体の重力は残し、経過時間を 0 に戻す（展開待ちはそのまま）。
  */
 function warpToAnchor(
@@ -616,11 +707,7 @@ function warpToAnchor(
   body: AntiGravityBody,
 ): void {
   const origin = player.location;
-  const destination = getWarpDestination(
-    origin,
-    body.anchorCenter,
-    body.gravityDir,
-  );
+  const destination = findWarpDestination(player, body);
   playWarpEffect(player, origin);
   try {
     player.teleport(destination, { dimension: player.dimension });
