@@ -8,6 +8,14 @@ import {
   world,
 } from "@minecraft/server";
 import { MINECRAFT_DRAG, MINECRAFT_GRAVITY } from "../../lib/addon-utils";
+import {
+  CHAT_BODY,
+  CHAT_HEAD,
+  fmt as f,
+  fmtParam,
+  fmtVec as vec,
+  sendVyDyDetail,
+} from "./chat-format";
 import { calculateZeroVelocityImpulse, PhysicsOrder } from "./jitter-control";
 import { computeJitterReport, JitterReport, JitterSample } from "./jitter-stats";
 
@@ -33,8 +41,6 @@ const DEFAULT_TICKS = 100;
 const MAX_TICKS = 1200;
 /** 開始直後の過渡応答（元の速度が抜けるまで）を統計から外す tick 数 */
 const WARMUP_TICKS = 5;
-/** detail 出力で 1 行に並べる tick 数 */
-const DETAIL_PER_LINE = 10;
 
 interface JitterOptions {
   totalTicks: number;
@@ -52,74 +58,39 @@ interface Session extends JitterOptions {
 const sessions = new Map<string, Session>();
 let initialized = false;
 
-function f(n: number, digits = 4): string {
-  return n.toFixed(digits);
-}
-
-function vec(v: Vector3, digits = 3): string {
-  return `(${f(v.x, digits)}, ${f(v.y, digits)}, ${f(v.z, digits)})`;
-}
-
-/** 0.001 単位の整数にして短く表示する */
-function milli(n: number): string {
-  return String(Math.round(n * 1000));
-}
-
 function sendReport(player: Player, session: Session, report: JitterReport): void {
   const { velocity: v } = report;
   const axisLine = (name: string, a: JitterReport["velocity"]["x"]) =>
-    `§f v${name} mean ${f(a.mean)} std ${f(a.std)} p-p ${f(a.peakToPeak)} ` +
+    `${CHAT_BODY} v${name} mean ${f(a.mean)} std ${f(a.std)} p-p ${f(a.peakToPeak)} ` +
     `flips ${a.signFlips} period ${a.periodTicks === null ? "-" : a.periodTicks.toFixed(1)}`;
 
   player.sendMessage(
-    `§e[Jitter] gain ${session.gain} order ${session.order} ` +
+    `${CHAT_HEAD}[Jitter] gain ${fmtParam(session.gain)} order ${session.order} ` +
       `start ${session.startedOnGround ? "ground" : "air"} / ${report.sampleCount}t (skip ${WARMUP_TICKS})`,
   );
   player.sendMessage(axisLine("x", v.x));
   player.sendMessage(axisLine("y", v.y));
   player.sendMessage(axisLine("z", v.z));
   player.sendMessage(
-    `§f |v| mean ${f(report.speedMean)} max ${f(report.speedMax)} imp ${f(report.impulseMean)}`,
+    `${CHAT_BODY} |v| mean ${f(report.speedMean)} max ${f(report.speedMax)} imp ${f(report.impulseMean)}`,
   );
-  player.sendMessage(`§f pos p-p ${vec(report.positionPeakToPeak)}`);
-  player.sendMessage(`§f pos drift ${vec(report.positionDrift)}`);
-  player.sendMessage(`§f sum v ${vec(report.velocityIntegral)}`);
+  player.sendMessage(`${CHAT_BODY} pos p-p ${vec(report.positionPeakToPeak)}`);
+  player.sendMessage(`${CHAT_BODY} pos drift ${vec(report.positionDrift)}`);
+  player.sendMessage(`${CHAT_BODY} sum v ${vec(report.velocityIntegral)}`);
   player.sendMessage(
-    `§f ground ${report.groundTicks}t water ${report.waterTicks}t`,
+    `${CHAT_BODY} ground ${report.groundTicks}t water ${report.waterTicks}t`,
   );
-}
-
-/**
- * tick ごとの vy と、実際の y 移動量 dy（前 tick の位置との差）を 0.001 単位でチャットに出します。
- * 接地していた tick には「g」を付けます。
- */
-function sendDetail(player: Player, samples: JitterSample[]): void {
-  player.sendMessage("§e[Jitter] detail (x1000) vy / dy, g=ground");
-  for (let i = 0; i < samples.length; i += DETAIL_PER_LINE) {
-    const chunk = samples.slice(i, i + DETAIL_PER_LINE);
-    const vy = chunk
-      .map((s) => milli(s.velocity.y) + (s.isOnGround ? "g" : ""))
-      .join(" ");
-    const dy = chunk
-      .map((s, j) => {
-        const prev = samples[i + j - 1];
-        return prev ? milli(s.location.y - prev.location.y) : "-";
-      })
-      .join(" ");
-    player.sendMessage(`§ft${chunk[0].tick} vy ${vy}`);
-    player.sendMessage(`§ft${chunk[0].tick} dy ${dy}`);
-  }
 }
 
 function finish(player: Player, session: Session): void {
   sessions.delete(player.id);
   const measured = session.samples.filter((s) => s.tick >= WARMUP_TICKS);
   if (measured.length === 0) {
-    player.sendMessage("§e[Jitter] 計測サンプルがありません（tick 数を増やしてください）");
+    player.sendMessage(`${CHAT_HEAD}[Jitter] 計測サンプルがありません（tick 数を増やしてください）`);
     return;
   }
   sendReport(player, session, computeJitterReport(measured));
-  if (session.detail) sendDetail(player, session.samples);
+  if (session.detail) sendVyDyDetail(player, "Jitter", session.samples);
 }
 
 function stepSession(player: Player, session: Session): void {
@@ -197,7 +168,7 @@ export function initJitterCommand(): void {
 
           const running = sessions.get(player.id);
           if (running) {
-            player.sendMessage("§e[Jitter] 計測を打ち切りました");
+            player.sendMessage(`${CHAT_HEAD}[Jitter] 計測を打ち切りました`);
             finish(player, running);
             return;
           }
@@ -218,7 +189,7 @@ export function initJitterCommand(): void {
             samples: [],
           });
           player.sendMessage(
-            `§e[Jitter] 計測開始: ${options.totalTicks}t gain ${options.gain} order ${options.order}` +
+            `${CHAT_HEAD}[Jitter] 計測開始: ${options.totalTicks}t gain ${fmtParam(options.gain)} order ${options.order}` +
               `${options.detail ? " detail" : ""}（フックは使わずに）`,
           );
         });
