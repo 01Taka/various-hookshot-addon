@@ -106,7 +106,7 @@ function getEffectData(player: Player): AntiGravityFieldEffectData | null {
  * - ブロックに当たった: 視線の向きから向きを確定し（今受けている体の重力と同じ向きは除く）、
  *   今の重力場を解除して新しい展開待ちを置く（体の重力はそのまま）
  * - 今受けている体の重力の向きから bounceAngleDeg 以内を狙った: 弾かれる（何も変えない。耐久値も消費しない）
- * - 空振り: 重力場・展開待ち・体の重力をすべて消す
+ * - 空振り: 弾かれたときと同じく、何も変えない（耐久値も消費しない）
  * どれでもクールダウン（固定）を始める。接続状態は作らない。
  */
 export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean {
@@ -114,12 +114,10 @@ export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean 
   ctx.startCooldown(player, ANTI_GRAVITY_HOOKSHOT_ID, config.cooldownTicks);
   ctx.playSound(player, config.shotSoundId);
 
+  // 空振りは弾かれたときと同じく、何も変えない（解除は Shift の長押し。§6.4・§8.2）
   const target = HookshotSystem.findShotTarget(player, config);
   if (!target || !target.valid) {
-    if (getEffectData(player)) {
-      HookshotSystem.endAfterEffect(player, ANTI_GRAVITY_FIELD_EFFECT_ID);
-      ctx.playSound(player, config.effects.cancelSoundId);
-    }
+    ctx.playSound(player, config.effects.bounceSoundId);
     return true;
   }
 
@@ -236,7 +234,11 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
     data.field = undefined;
     return false;
   }
-  if (!isPlayerInsideField(player, field)) return false;
+  if (!isPlayerInsideField(player, field)) {
+    // 広がりきった後に円柱の外にいれば、もう入ることはまずないので解除する（§5.1）
+    if (field.elapsedTicks >= config.field.radiusGrowTicks) data.field = undefined;
+    return false;
+  }
 
   const firstEntry = !field.entered;
   field.entered = true;
@@ -271,18 +273,52 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
   return true;
 }
 
-/** Jump・Shift で浮く高さを変えます（反重力フックショットを持っているときだけ） */
-function stepHoverInput(player: Player, body: AntiGravityBody): void {
-  if (getMainhandItem(player)?.typeId !== ANTI_GRAVITY_ITEM_ID) return;
-  const hover = antiGravityHookshotConfig.hover;
-  if (isInputButtonPressed(player, "Jump") || player.isJumping) {
-    body.hoverHeight = Math.min(
-      hover.heightMax,
-      body.hoverHeight + hover.heightStep,
-    );
-  } else if (isSneakButtonPressed(player)) {
-    body.hoverHeight = Math.max(0, body.hoverHeight - hover.heightStep);
+/**
+ * ホバー中か: 前の tick に測った床の面が、浮く力の届く範囲（浮く高さ + probeExtra）にある（接地を含む）。
+ */
+function isHovering(body: AntiGravityBody): boolean {
+  const distance = body.floorDistance;
+  return (
+    distance !== undefined &&
+    distance <= body.hoverHeight + antiGravityHookshotConfig.hover.probeExtra
+  );
+}
+
+/**
+ * Jump・Shift で浮く高さを変えます（§6.4）。反重力フックショットを持ち、ホバー中のときだけ効く。
+ * - Jump を押している間: heightMax まで上がる
+ * - Shift を押している間: heightMin まで下がる。下げきった瞬間に合図の音を鳴らし、
+ *   さらに cancelHoldTicks 押し続けたら true（すべて解除する）
+ * - どちらも押していない（またはホバー中でない・持っていない）: 基準の高さへ戻る
+ */
+function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
+  const { hover, effects } = antiGravityHookshotConfig;
+  const active =
+    getMainhandItem(player)?.typeId === ANTI_GRAVITY_ITEM_ID &&
+    isHovering(body);
+  const jump =
+    active && (isInputButtonPressed(player, "Jump") || player.isJumping);
+  const sneak = active && !jump && isSneakButtonPressed(player);
+
+  if (!sneak) body.shiftHoldTicks = 0;
+  if (jump) {
+    body.hoverHeight = Math.min(hover.heightMax, body.hoverHeight + hover.heightStep);
+  } else if (sneak) {
+    if (body.hoverHeight > hover.heightMin) {
+      body.hoverHeight = Math.max(hover.heightMin, body.hoverHeight - hover.heightStep);
+      if (body.hoverHeight <= hover.heightMin) {
+        playSoundSafe(player, effects.hoverBottomSoundId);
+      }
+    } else {
+      body.shiftHoldTicks = (body.shiftHoldTicks ?? 0) + 1;
+      if (body.shiftHoldTicks >= hover.cancelHoldTicks) return true;
+    }
+  } else if (body.hoverHeight < hover.height) {
+    body.hoverHeight = Math.min(hover.height, body.hoverHeight + hover.heightStep);
+  } else if (body.hoverHeight > hover.height) {
+    body.hoverHeight = Math.max(hover.height, body.hoverHeight - hover.heightStep);
   }
+  return false;
 }
 
 /**
@@ -649,7 +685,12 @@ export function tickAntiGravityField(
   const body = data.body;
   if (body) {
     const warped = stepWarp(player, data, body);
-    stepHoverInput(player, body);
+    if (stepHoverInput(player, body)) {
+      // Shift の長押しで、重力場・展開待ち・体の重力をすべて解除する（§8.2）。
+      // false を返すと余韻エフェクトが終わり、onEnd で落下距離を消し、移動の許可を戻す
+      playSoundSafe(player, config.effects.cancelSoundId);
+      return false;
+    }
     const customMove = shouldUseCustomMovement(player);
     setVanillaMovementLocked(player, customMove);
     if (!warped) applyBodyForces(player, body, redirect, customMove);
@@ -1013,7 +1054,7 @@ export function registerAntiGravityFieldEffect(): void {
     hookshotId: ANTI_GRAVITY_HOOKSHOT_ID,
     onTick: (player, data) => tickAntiGravityField(player, data),
     render: (player, data) => renderAntiGravityField(player, data),
-    // 空振り・ディメンション移動などで体の重力ごと消えたときも、落下距離を持ち越さない
+    // Shift の長押しでの解除・ディメンション移動などで体の重力ごと消えたときも、落下距離を持ち越さない
     // バニラの移動の許可を切っていれば戻す
     onEnd: (player, data) => {
       if (data.body) resetFallDistance(player);

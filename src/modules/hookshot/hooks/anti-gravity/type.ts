@@ -42,9 +42,13 @@ export interface AntiGravityBodyConfig {
 export interface AntiGravityHoverConfig {
   /** 床の面から浮く基準の高さ (blocks)。床・天井・壁で共通 */
   height: number;
-  /** Jump で上げられる最大の高さ (blocks) */
+  /** Jump を押している間に上がる最大の高さ (blocks) */
   heightMax: number;
-  /** Jump・Shift 長押しで1 tick に変わる高さ (blocks) */
+  /** Shift を押している間に下がる最小の高さ (blocks) */
+  heightMin: number;
+  /** 下げきってからこの tick 数 Shift を押し続けると、すべて解除する */
+  cancelHoldTicks: number;
+  /** Jump・Shift を押している間・離した後に、1 tick に変わる高さ (blocks) */
   heightStep: number;
   /** 高さのずれを戻す強さ k */
   spring: number;
@@ -158,8 +162,10 @@ export interface AntiGravityEffectsConfig {
   /** 接近ブレーキが働き始めた瞬間の効果音ID・ピッチ */
   brakeSoundId: string;
   brakeSoundPitch: number;
-  /** 空振りで消したときの効果音ID */
+  /** Shift の長押しで解除したときの効果音ID */
   cancelSoundId: string;
+  /** Shift で浮く高さを下げきった瞬間の効果音ID（このまま押し続けると解除する合図） */
+  hoverBottomSoundId: string;
   /** 弾かれたとき（今受けている体の重力と同じ向きを狙った）の効果音ID */
   bounceSoundId: string;
   /** 体の円・床の面の円の点の数・半径 (blocks)・描画間隔 */
@@ -208,6 +214,8 @@ export interface AntiGravityBody {
   hoverHeight: number;
   /** 前の tick に接近ブレーキが働いていたか（効果音を働き始めの1回にするため） */
   wasBraking: boolean;
+  /** 浮く高さを下げきってから Shift を押し続けている tick 数（解除の判定） */
+  shiftHoldTicks?: number;
   /** 自前の移動で前の tick に使った「前」の向き（向きが決まらない tick に使う） */
   moveForward?: Vector3;
   /** この tick に測った床の面までの距離 (blocks。面がなければ Infinity)。床の面の円に使う */

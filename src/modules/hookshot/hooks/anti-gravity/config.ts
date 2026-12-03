@@ -42,8 +42,11 @@ export const antiGravityHookshotConfig: Omit<
   },
   hover: {
     height: 2,
-    // 基準の高さから Jump で +2 まで上げられる
+    // Jump を押している間は基準の +2 まで上がり、Shift を押している間は 0.5 まで下がる（離すと基準へ戻る）
     heightMax: 4,
+    heightMin: 0.5,
+    // 下げきってからこの間 Shift を押し続けると、すべて解除する
+    cancelHoldTicks: 10,
     heightStep: 0.1,
     spring: 0.05,
     damping: 0.3,
@@ -119,6 +122,7 @@ export const antiGravityHookshotConfig: Omit<
     brakeSoundId: "mob.shulker.bullet.hit",
     brakeSoundPitch: 0.6,
     cancelSoundId: "mob.shulker.close",
+    hoverBottomSoundId: "random.click",
     bounceSoundId: "item.shield.block",
     indicatorDotCount: 6,
     indicatorRadius: 0.6,
