@@ -191,6 +191,8 @@ const FLOOR_HALF_X = 20;
 /** はしご：x は ±LADDER_HALF_X、高さ LADDER_HEIGHT（上の端が airY − 1） */
 const LADDER_HALF_X = 12;
 const LADDER_HEIGHT = 32;
+/** 浮遊のときに TP する、はしごの上の端からの深さ（上に 20 ブロックほど余裕を残す） */
+const LADDER_LEVITATION_DEPTH = 24;
 /** 溶岩：内側は x ±LAVA_HALF_X・z ±LAVA_HALF、深さ LAVA_DEPTH（上の端が airY − 1）。TP 先は上の端から LAVA_ENTRY 下 */
 const LAVA_HALF_X = 8;
 const LAVA_HALF = 2;
@@ -387,7 +389,9 @@ function buildSetup(session: Session, condition: Condition): Vector3 | undefined
           put(o.x + dx, o.y - dy, o.z, ladder);
         }
       }
-      return blocked ? undefined : { x: o.x + 0.5, y: o.y - 2, z: o.z + 0.5 };
+      // 浮遊では上っていくので、下の方（上の端から 24 ブロック下）に TP する
+      const dy = condition.levitation ? LADDER_LEVITATION_DEPTH : 2;
+      return blocked ? undefined : { x: o.x + 0.5, y: o.y - dy, z: o.z + 0.5 };
     }
     case "lava": {
       const top = o.y - 1;
@@ -767,7 +771,8 @@ function sendResult(player: Player, conditionIndex: number, result: ConditionRes
     parts.push(`hc ${stat(hoverEff, assumed.horizontal.efficiency)}`);
   }
   const hFit = fitLine(result.hFree);
-  if (hFit && condition.group !== "base") {
+  // クモの巣・粉雪は速度が毎 tick 0 に戻るので、減り方の近似は意味がない
+  if (hFit && condition.group !== "base" && condition.setup !== "fill") {
     // 水平の減り方 |v'| = a·|v| + b（b が負なら、一定の量ずつ減っている）
     parts.push(`hf ${hFit.a.toFixed(4)}/${signedMilli(hFit.b)}`);
   }
