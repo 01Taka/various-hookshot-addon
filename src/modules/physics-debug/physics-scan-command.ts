@@ -32,7 +32,8 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
  * - group: 測る状態（省略時 all）
  *   - base：空中・空中＋低速落下・水中・水中＋低速落下（縦のモデルを計測済みの 4 つ）
  *   - new：地面（石）・氷・氷塊・青氷・浮遊・はしご・溶岩・クモの巣・粉雪
- *   - all：両方
+ *   - all：両方（check は含まない）
+ *   - check：まだ決められなかったことだけ（空中・地面・溶岩・はしご・クモの巣。下を参照）
  *
  * 地面・はしご・溶岩・クモの巣・粉雪は、空中（airY の近く）に一時的にブロックを置いて測り、回ごとに元に戻します
  * （置く前が空気の所にだけ置き、空気でない所があればその状態を飛ばす）。溶岩はガラスで囲い、耐火を付けます。
@@ -40,11 +41,15 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
  * クモの巣・粉雪は、動いた量が速度の読み取りと合わない（Java 版では、動いた後に速度を 0 にする）可能性があるので、
  * new の状態では、前の tick からの位置の変化 d と速度の読み取り v の比（`dr`）も出します。
  *
- * 1 回ごとに TP し、SETTLE_TICKS 待ってから MEASURE_TICKS 記録します。
- * - キック（t0〜HOVER_START − 1）：H_KICK_TICKS の tick に水平（x）のインパルス ±H_KICK、
- *   V_KICK_TICKS の tick に縦のインパルス（V_KICK_SIGNS の向き。下・上・下）を加えます（地面は水平だけ）。
- * - 浮かせる（HOVER_START〜）：最初の tick に縦の速度を 0 にするインパルスを加え、その後は毎 tick、
- *   重力の打ち消しと水平 HOVER_PUSH を加え続けます（地面は水平だけ）。
+ * 1 回ごとに TP し、SETTLE_TICKS 待ってから記録します（長さは状態ごと。既定はキック 60 tick ＋ 浮かせる 40 tick）。
+ * - キック（t0〜kickTicks − 1）：kickEvery tick ごとに、水平（x）のインパルス ±H_KICK（t ≡ 2）と、
+ *   縦のインパルス ±V_KICK（t ≡ kickEvery / 2 + 2。下・上の交互）を加えます（地面は水平だけ）。
+ * - 浮かせる（kickTicks〜）：最初の tick に縦の速度を 0 にするインパルスを加え、その後は毎 tick、
+ *   重力の打ち消しと水平の押し（hoverPushes を順に、同じ長さずつ）を加え続けます（地面は水平だけ）。
+ *
+ * group check は、1 回の計測（v1.0.10038）でまだ決められなかったことだけを、キックを詰めて測ります：
+ * 地面の抗力（0.5335 と 0.546）、溶岩の効き、はしごの落下の上限、毎 tick 加え続けた水平の効きが約 0.85 になる
+ * 理由（押しの大きさ 0.01・0.03・0.1 で比べる）、空中で浮かせたときの縦のずれ（0.0816 の食い違い）。
  *
  * 縦のモデルを計測していない状態（浮遊・はしご・溶岩）は、インパルスなしの tick の v' を v の 1 次式
  * v' = a·v + b で近似し（`vf`）、縦の効き・浮かせるときの打ち消し・浮かせている間のずれは、この式で計算します。
@@ -57,7 +62,7 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
 const COMMAND_NAME = "various_hookshot_addon:physscan";
 const TAG = "PScan";
 const GROUP_ENUM = "various_hookshot_addon:physscan_group";
-const GROUP_VALUES = ["all", "base", "new"] as const;
+const GROUP_VALUES = ["all", "base", "new", "check"] as const;
 type Group = (typeof GROUP_VALUES)[number];
 const DEFAULT_RUNS = 3;
 const MAX_RUNS = 40;
@@ -65,18 +70,16 @@ const DEFAULT_AIR_Y = 300;
 const DEFAULT_WATER_Y = 60;
 /** TP 直後に記録しない tick 数（TP 直後は読み取りが乱れ、TP 前の速度も消えるまで待つ） */
 const SETTLE_TICKS = 20;
-const MEASURE_TICKS = 100;
-/** 浮かせ始める tick（それまではキック） */
-const HOVER_START = 60;
-/** 浮かせている間、毎 tick 加える水平（x）のインパルス */
-const HOVER_PUSH = 0.03;
-/** 水平のインパルスの大きさ (blocks/tick) と、加える tick */
+/** キックの段階の既定の長さ・キックの間隔、浮かせる段階の既定の長さ・水平の押し */
+const DEFAULT_KICK_TICKS = 60;
+const DEFAULT_KICK_EVERY = 20;
+const DEFAULT_HOVER_TICKS = 40;
+const DEFAULT_HOVER_PUSHES = [0.03];
+/** 押しの大きさで比べるときの、水平の押し */
+const PUSH_SWEEP = [0.01, 0.03, 0.1];
+/** 水平・縦のキックの大きさ (blocks/tick) */
 const H_KICK = 0.4;
-const H_KICK_TICKS = [2, 22, 42];
-/** 縦のインパルスの大きさ (blocks/tick) と、加える tick・向き */
 const V_KICK = 0.2;
-const V_KICK_TICKS = [12, 32, 52];
-const V_KICK_SIGNS = [-1, 1, -1];
 /** 水平の抗力を測るのに使う、tick の開始時の速さの下限 (blocks/tick) */
 const MIN_DRAG_SPEED = 0.02;
 /** 縦の 1 次式の近似に必要な組の数 */
@@ -89,7 +92,7 @@ type Setup = "none" | "floor" | "ladder" | "lava" | "fill";
 
 interface Condition {
   label: string;
-  group: "base" | "new";
+  group: ConditionGroup;
   /** TP 先：水中（waterY）か、それ以外（airY） */
   inWater: boolean;
   slowFalling: boolean;
@@ -103,7 +106,14 @@ interface Condition {
   knownVertical: boolean;
   /** knownVertical でも、参考に v' = a·v + b の近似（vf）を出す */
   showFit?: boolean;
+  /** キックの段階の長さとキックの間隔、浮かせる段階の長さと水平の押し（省略時は既定） */
+  kickTicks?: number;
+  kickEvery?: number;
+  hoverTicks?: number;
+  hoverPushes?: number[];
 }
+
+type ConditionGroup = "base" | "new" | "check";
 
 const BASE = { group: "base", slowFalling: false, levitation: false, setup: "none", vertical: true, knownVertical: true } as const;
 const FLOOR = { group: "new", inWater: false, slowFalling: false, levitation: false, setup: "floor", vertical: false, knownVertical: true } as const;
@@ -124,7 +134,35 @@ const CONDITIONS: Condition[] = [
   { ...NEW_VERTICAL, label: "lava", setup: "lava" },
   { ...NEW_VERTICAL, label: "cobweb", setup: "fill", floorBlock: "minecraft:web" },
   { ...NEW_VERTICAL, label: "powder_snow", setup: "fill", floorBlock: "minecraft:powder_snow" },
+  // check：1 回では決められなかったことだけを、キックを詰めて測る
+  // 空中：浮かせたときの縦のずれ（0.0816）と、押しの大きさごとの水平の効き
+  { ...BASE, group: "check", label: "air", inWater: false, hoverTicks: 120, hoverPushes: PUSH_SWEEP },
+  // 地面：抗力（速度がすぐ減るので 8 tick ごとにキック）と、押しの大きさごとの効き
+  { ...FLOOR, group: "check", label: "ground", floorBlock: "minecraft:stone", kickTicks: 80, kickEvery: 8, hoverTicks: 60, hoverPushes: PUSH_SWEEP },
+  // 溶岩：効き（抗力 0.5 なので 8 tick ごと）と、押しの大きさごとの効き
+  { ...NEW_VERTICAL, group: "check", label: "lava", setup: "lava", kickTicks: 80, kickEvery: 8, hoverTicks: 60, hoverPushes: PUSH_SWEEP },
+  // はしご：落下の上限（浮かせずに、キックと落下だけを長く見る）
+  { ...NEW_VERTICAL, group: "check", label: "ladder", setup: "ladder", knownVertical: true, showFit: true, kickTicks: 100, kickEvery: 10, hoverTicks: 0 },
+  // クモの巣：前の速度が残らないので、押しの大きさごとの水平の効きがきれいに測れる
+  { ...NEW_VERTICAL, group: "check", label: "cobweb", setup: "fill", floorBlock: "minecraft:web", kickTicks: 40, kickEvery: 4, hoverTicks: 60, hoverPushes: PUSH_SWEEP },
 ];
+
+function kickTicksOf(c: Condition): number {
+  return c.kickTicks ?? DEFAULT_KICK_TICKS;
+}
+
+function measureTicksOf(c: Condition): number {
+  return kickTicksOf(c) + (c.hoverTicks ?? DEFAULT_HOVER_TICKS);
+}
+
+/** 浮かせている tick t の水平の押し */
+function hoverPushAt(c: Condition, t: number): number {
+  const pushes = c.hoverPushes ?? DEFAULT_HOVER_PUSHES;
+  const hoverTicks = c.hoverTicks ?? DEFAULT_HOVER_TICKS;
+  const span = Math.max(1, Math.ceil((hoverTicks - 1) / pushes.length));
+  const index = Math.min(pushes.length - 1, Math.floor((t - kickTicksOf(c) - 1) / span));
+  return pushes[index];
+}
 
 /**
  * 床：x は ±FLOOR_HALF_X、z は ±1。青氷では 1 回のキックで約 4 ブロック、浮かせる段階の押し（+0.03 を 40 tick）で
@@ -135,7 +173,7 @@ const FLOOR_HALF_X = 20;
 const LADDER_HALF_X = 12;
 const LADDER_HEIGHT = 32;
 /** 溶岩：内側は x ±LAVA_HALF_X・z ±LAVA_HALF、深さ LAVA_DEPTH（上の端が airY − 1）。TP 先は上の端から LAVA_ENTRY 下 */
-const LAVA_HALF_X = 5;
+const LAVA_HALF_X = 8;
 const LAVA_HALF = 2;
 const LAVA_DEPTH = 16;
 const LAVA_ENTRY = 4;
@@ -168,6 +206,8 @@ interface ConditionResult {
   wrongTicks: number;
   staleTicks: number;
   hDrag: number[];
+  /** インパルスなしの tick の水平の組（|v| → 同じ向きの v'）。一定の量で減るかを見る */
+  hFree: Pair[];
   hKicks: Pair[];
   hoverH: Pair[];
   /** インパルスなしの tick の縦の組（before → after） */
@@ -219,6 +259,7 @@ function emptyResult(): ConditionResult {
     wrongTicks: 0,
     staleTicks: 0,
     hDrag: [],
+    hFree: [],
     hKicks: [],
     hoverH: [],
     vFree: [],
@@ -592,7 +633,11 @@ function analyzeRun(session: Session): void {
       continue;
     }
     if (a.impulse.x !== 0) result.hKicks.push(h);
-    else if (Math.abs(a.velocity.x) >= MIN_DRAG_SPEED) result.hDrag.push(b.velocity.x / a.velocity.x);
+    else if (Math.abs(a.velocity.x) >= MIN_DRAG_SPEED) {
+      result.hDrag.push(b.velocity.x / a.velocity.x);
+      const sign = Math.sign(a.velocity.x);
+      result.hFree.push({ before: Math.abs(a.velocity.x), after: b.velocity.x * sign, impulse: 0 });
+    }
     if (a.impulse.y !== 0) result.vKicks.push(v);
     else result.vFree.push(v);
   }
@@ -642,7 +687,8 @@ function sendResult(player: Player, conditionIndex: number, result: ConditionRes
   // 水平の効きは、この状態で測った抗力で計算する（測れなければ仮の値）
   const dragForEff = hDrag ?? assumed.horizontal.drag;
   const hEff = result.hKicks.map((k) => (k.after - dragForEff * k.before) / k.impulse);
-  const hoverEff = result.hoverH.map((k) => (k.after - dragForEff * k.before) / k.impulse);
+  const hoverEffOf = (k: Pair) => (k.after - dragForEff * k.before) / k.impulse;
+  const hoverEff = result.hoverH.map(hoverEffOf);
 
   const parts = [
     `${result.runs}r`,
@@ -685,7 +731,25 @@ function sendResult(player: Player, conditionIndex: number, result: ConditionRes
       `hov ${signedMilli(median(hoverResidual))} n${hoverResidual.length} sd${signedMilli(std(hoverResidual)).replace("+", "")}`,
     );
   }
-  parts.push(`hc ${stat(hoverEff, assumed.horizontal.efficiency)}`);
+  const pushes = [...new Set(result.hoverH.map((k) => k.impulse))].sort((a, b) => a - b);
+  if (pushes.length > 1) {
+    // 押しの大きさごと：効き、と、失われた量（(1 − 効き)·押し、x1000）
+    const each = pushes.map((push) => {
+      const effs = result.hoverH.filter((k) => k.impulse === push).map(hoverEffOf);
+      const m = median(effs);
+      return m === null
+        ? `${push}:-`
+        : `${push}:${m.toFixed(3)} n${effs.length} sd${std(effs).toFixed(3)} lost${signedMilli((1 - m) * push)}`;
+    });
+    parts.push(`hc ${each.join(" ")}`);
+  } else if (result.hoverH.length > 0) {
+    parts.push(`hc ${stat(hoverEff, assumed.horizontal.efficiency)}`);
+  }
+  const hFit = fitLine(result.hFree);
+  if (hFit && condition.group !== "base") {
+    // 水平の減り方 |v'| = a·|v| + b（b が負なら、一定の量ずつ減っている）
+    parts.push(`hf ${hFit.a.toFixed(4)}/${signedMilli(hFit.b)}`);
+  }
   if (condition.group === "new") {
     const rx = median(result.moveRatioX);
     const ry = median(result.moveRatioY);
@@ -734,8 +798,10 @@ function stepSession(player: Player, session: Session): void {
   const condition = currentCondition(session);
   const sample = readSample(player, condition);
   const medium = conditionMedium(condition);
-  const stop = t === HOVER_START;
-  const hover = t > HOVER_START;
+  const kickTicks = kickTicksOf(condition);
+  const hasHover = (condition.hoverTicks ?? DEFAULT_HOVER_TICKS) > 0;
+  const stop = hasHover && t === kickTicks;
+  const hover = hasHover && t > kickTicks;
   if (stop && !condition.knownVertical) {
     session.hoverFit = fitCurrentRun(session);
     session.hoverEff = session.hoverFit ? currentRunEff(session, session.hoverFit) : 1;
@@ -753,13 +819,16 @@ function stepSession(player: Player, session: Session): void {
     impulse = { x: 0, y: condition.vertical ? -free(sample.velocity.y) / session.hoverEff : 0, z: 0 };
   } else if (hover) {
     // 重力の打ち消し（速度 0 のまま保つ量）と、水平の一定の押し
-    impulse = { x: HOVER_PUSH, y: condition.vertical ? -free(0) / session.hoverEff : 0, z: 0 };
+    impulse = { x: hoverPushAt(condition, t), y: condition.vertical ? -free(0) / session.hoverEff : 0, z: 0 };
   } else {
-    const hIndex = H_KICK_TICKS.indexOf(t);
-    const vIndex = condition.vertical ? V_KICK_TICKS.indexOf(t) : -1;
+    const every = condition.kickEvery ?? DEFAULT_KICK_EVERY;
+    const k = Math.floor(t / every);
+    const hKick = t % every === 2 % every;
+    const vKick = condition.vertical && t % every === (Math.floor(every / 2) + 2) % every;
     impulse = {
-      x: hIndex >= 0 ? (hIndex % 2 === 0 ? H_KICK : -H_KICK) : 0,
-      y: vIndex >= 0 ? V_KICK * V_KICK_SIGNS[vIndex] : 0,
+      // 水平は +・−、縦は下・上の交互
+      x: hKick ? (k % 2 === 0 ? H_KICK : -H_KICK) : 0,
+      y: vKick ? (k % 2 === 0 ? -V_KICK : V_KICK) : 0,
       z: 0,
     };
   }
@@ -773,7 +842,7 @@ function stepSession(player: Player, session: Session): void {
   }
 
   session.phaseTick++;
-  if (session.phaseTick < MEASURE_TICKS) return;
+  if (session.phaseTick < measureTicksOf(condition)) return;
 
   analyzeRun(session);
   if (!advance(player, session)) endSession(player, session, false);
@@ -828,7 +897,7 @@ export function initPhysicsScanCommand(): void {
             ? (group as Group)
             : "all";
           const conditions = CONDITIONS.map((c, i) => ({ c, i }))
-            .filter(({ c }) => chosen === "all" || c.group === chosen)
+            .filter(({ c }) => (chosen === "all" ? c.group !== "check" : c.group === chosen))
             .map(({ i }) => i);
           const session: Session = {
             origin: {
@@ -852,7 +921,9 @@ export function initPhysicsScanCommand(): void {
           };
           sessions.set(player.id, session);
           const seconds = Math.ceil(
-            (conditions.length * session.runs * (SETTLE_TICKS + MEASURE_TICKS)) / 20,
+            (session.runs *
+              conditions.reduce((sum, i) => sum + SETTLE_TICKS + measureTicksOf(CONDITIONS[i]), 0)) /
+              20,
           );
           player.sendMessage(
             `${CHAT_HEAD}[${TAG}]${CHAT_BODY} 計測開始, ${chosen}, ${session.runs} runs × ${conditions.length}, ` +
