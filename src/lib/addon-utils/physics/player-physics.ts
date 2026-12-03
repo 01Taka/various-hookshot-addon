@@ -7,10 +7,11 @@
  *
  * MINECRAFT_DRAG（physics.constants.ts）は計測前の仮の値なので、ここでは使わない。
  *
- * インパルスの効き：縦は drag²（空中 0.9604。重力の打ち消しが 0.0816 のときに偏りが消えた）。
- * 水平（水中以外）はそのまま効く（v' = drag·v + I。マグネットの吸着の MagTrace で、地面 0.546 は十数組、
- * 空中 0.91 は 2 組が 1 cm/tick 以内で合った）。水中の水平は未計測で、縦と同じ drag 0.8・効き drag² とみなす。
- * 低速落下・水中の縦の効きも未計測で、drag² とみなす。
+ * 水平の抗力とインパルスの効きは physscan で計測した（空中・空中＋低速落下・水中・水中＋低速落下、各 38 回）。
+ * - 水平の抗力：空中 0.91（低速落下でも同じ）、水中 0.8。地面 0.546 はマグネットの吸着の MagTrace（十数組）
+ * - インパルスの効き：どの状態でも、縦・水平とも 1（v' = drag·v + offset + I。各 77〜105 回のキックで 1.000 ±0.001）
+ * （止まっているときの空中の重力の打ち消しは 0.0816 のほうが合う、という rholdscan の結果とは食い違う。
+ * hold.ts の holdGravityBias を参照）
  */
 
 import type { Vector3 } from "@minecraft/server";
@@ -60,9 +61,14 @@ export const MEASURED_PLAYER_HORIZONTAL = {
   airDrag: 0.91,
   /** 地面の抗力（摩擦 0.6 × 0.91）。どちらになるかは、動いた後に地面にいるかで決まるらしい */
   groundDrag: 0.546,
+  /** 水中の抗力（低速落下でも同じ） */
+  waterDrag: 0.8,
   /** インパルスの効き */
   impulseEfficiency: 1,
 } as const;
+
+/** 縦のインパルスの効き（どの状態でも 1） */
+export const MEASURED_PLAYER_VERTICAL_IMPULSE_EFFICIENCY = 1;
 
 /** 1 軸の 1 tick の更新 v' = drag·v + offset + efficiency·I */
 export interface PlayerAxisStep {
@@ -88,9 +94,20 @@ export function getPlayerStep(
   onGround: boolean,
 ): PlayerStep {
   const v = getPlayerVerticalStep(medium, vy);
-  const vertical = { drag: v.drag, offset: v.offset, efficiency: v.drag * v.drag };
+  const vertical = {
+    drag: v.drag,
+    offset: v.offset,
+    efficiency: MEASURED_PLAYER_VERTICAL_IMPULSE_EFFICIENCY,
+  };
   if (medium.inWater) {
-    return { horizontal: { drag: v.drag, offset: 0, efficiency: v.drag * v.drag }, vertical };
+    return {
+      horizontal: {
+        drag: MEASURED_PLAYER_HORIZONTAL.waterDrag,
+        offset: 0,
+        efficiency: MEASURED_PLAYER_HORIZONTAL.impulseEfficiency,
+      },
+      vertical,
+    };
   }
   return {
     horizontal: {

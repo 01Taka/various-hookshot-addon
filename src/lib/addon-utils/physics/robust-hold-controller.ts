@@ -5,9 +5,9 @@ import { getPlayerVerticalStep, PlayerMedium } from "./player-physics";
  * ラグに強い点保持。読み取りの乱れで激しく動くより、小さな揺れが続くほうを選ぶ設計です。
  * 根拠と仮説は note/docs/hold-control/README.md の「計測結果のまとめと仮説」。
  *
- * - 1 tick の更新は v' = drag·v + offset + bias + efficiency·I。efficiency は 0.9604（= 0.98²）で、
- *   止まっているときの重力の打ち消しが 0.0816 になる（rholdscan で HoldController の止まる位置がずれず、
- *   efficiency 1 では bias が毎回約 −0.003 になったことから）。
+ * - 1 tick の更新は v' = drag·v + offset + bias + efficiency·I。efficiency は 1（physscan で、どの状態でも
+ *   インパルスはそのまま効いた）。以前は 0.9604（= 0.98²）にしていた。rholdscan では efficiency 1 だと
+ *   bias が毎回約 −0.003 になったので、止まっているときはその分を bias として推定して打ち消す。
  * - 状態は推定値（位置・速度）として持ち、自分が送ったインパルスでモデルどおりに毎 tick 進める。
  *   古い読み取り（位置が前と同じ）の tick は推定だけで進むので、同じ補正を 2 回出すことはない。
  * - 新しい読み取りは、差が jumpGate 未満なら推定に混ぜる（既定は置き換え）。差が jumpGate 以上なら使わない。
@@ -51,9 +51,9 @@ export interface RobustHoldConfig {
   maxCorrection: number;
   /** 位置の誤差から差し引く幅 (blocks)。この内側では位置の補正をしない */
   deadband: number;
-  /** インパルスの効き。実測では 0.98²（止まっているときの重力の打ち消し 0.0816） */
+  /** インパルスの効き。physscan では 1 */
   impulseEfficiency: number;
-  /** 水平方向の抗力（未計測） */
+  /** 空中の水平方向の抗力（physscan で 0.91） */
   horizontalDrag: number;
   /** 新しい読み取りを推定に混ぜる割合（速度） */
   velocityBlend: number;
@@ -97,7 +97,7 @@ export const DEFAULT_ROBUST_HOLD_CONFIG: RobustHoldConfig = {
   fastRearmTicks: 10,
   maxCorrection: 0.5,
   deadband: 0.005,
-  impulseEfficiency: 0.98 * 0.98,
+  impulseEfficiency: 1,
   horizontalDrag: 0.91,
   velocityBlend: 1,
   positionBlend: 1,

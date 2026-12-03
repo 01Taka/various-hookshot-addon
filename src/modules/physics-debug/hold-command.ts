@@ -36,7 +36,7 @@ import { AxisStats } from "./jitter-stats";
  * - lift: 目標を実行した位置の何ブロック上にするか（省略時 1.0）
  * - gain: 速度の差を 1 tick で詰める割合 velocityGain（省略時 0.5）
  * - kp: 位置の誤差 1 ブロックあたりの戻る速度 positionGain（省略時 0.2）
- * - passes: インパルスに抗力が何回かかるとみなすか（1 か 2、省略時 2）
+ * - passes: インパルスに抗力が何回かかるとみなすか（0・1・2、省略時 0。physscan では 0＝効き 1）
  * - detail: true で tick ごとの位置の誤差・速度・実際の移動もチャットに出す
  * - predict: true（省略時）で HoldController（古い読み取りを予測で置き換える）を使う。
  *   false で状態を持たない calculateHoldImpulse をそのまま使う
@@ -301,7 +301,7 @@ export function initHoldCommand(): void {
             ...DEFAULT_HOLD_CONTROLLER_CONFIG,
             velocityGain: Math.min(1, Math.max(0.01, gain ?? DEFAULT_HOLD_CONTROLLER_CONFIG.velocityGain)),
             positionGain: Math.min(1, Math.max(0, kp ?? DEFAULT_HOLD_CONTROLLER_CONFIG.positionGain)),
-            impulseDragPasses: passes === 1 ? 1 : 2,
+            impulseDragPasses: passes === 1 ? 1 : passes === 2 ? 2 : 0,
           };
           const liftValue = lift ?? DEFAULT_LIFT;
           const at = player.location;

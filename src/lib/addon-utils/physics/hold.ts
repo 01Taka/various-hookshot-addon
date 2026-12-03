@@ -12,15 +12,18 @@ import { getPlayerVerticalStep, PlayerMedium } from "./player-physics";
  *   速度だけの制御では戻せない。
  *
  * 1 tick の更新を v' = drag·v + offset + efficiency·I とみなします。
- * efficiency（インパルスの効き）はまだ確定していないので、impulseDragPasses で切り替えます。
- * - 1: efficiency = drag（インパルスに抗力が 1 回かかる）
- * - 2: efficiency = drag²（2 回かかる。空中で重力の打ち消しが 0.0816 のときに偏りが消えたことと合う）
- * これは縦の軸（と水中）だけに使う。
+ * efficiency（インパルスの効き）は、physscan で空中・低速落下・水中のどれでも、縦・水平とも 1 だった
+ * （各 77〜105 回のキックで 1.000 ±0.001）。比べるために impulseDragPasses で drag・drag² にもできる
+ * （縦と水中の水平。以前の既定は drag² だった）。
  *
- * 水平（水中以外）は、ゲーム内の計測（マグネットの吸着の MagTrace）で v' = drag·v + I（インパルスはそのまま効く）
- * と合った。drag は地面で 0.546（0.6·0.91）、空中で 0.91。地面のほうは十数組の値が 1 cm/tick 以内で合い、
- * 空中のほうはまだ 2 組だけ。どちらの drag になるかは、動いた後に地面にいるかで決まるらしく、
- * インパルスを計算する時点の isOnGround では、地面と空中が入れ替わる tick だけ外れる。
+ * 止まっているときの重力の打ち消し：rholdscan では、efficiency 1 だと空中で bias が毎回約 −0.003 になり、
+ * 0.0816（= 0.0784 / 0.98²）で打ち消すと止まる位置がずれなかった。一方 physscan の下向きのキックでは
+ * efficiency は 1 だった。原因は分かっていないので、空中（低速落下なし）の縦の offset に holdGravityBias
+ * （−0.0032）を足し、止まっているときの打ち消しを今までどおり 0.0816 にしておく。
+ *
+ * 水平（水中以外）の drag は地面で 0.546（0.6·0.91）、空中で 0.91（physscan・MagTrace）。どちらの drag に
+ * なるかは、動いた後に地面にいるかで決まるらしく、インパルスを計算する時点の isOnGround では、
+ * 地面と空中が入れ替わる tick だけ外れる。水中の水平は 0.8（physscan）。
  */
 
 export interface HoldConfig {
@@ -30,8 +33,10 @@ export interface HoldConfig {
   velocityGain: number;
   /** 戻る速度の上限 (blocks/tick) */
   maxSpeed: number;
-  /** インパルスに抗力が何回かかるとみなすか（1 か 2） */
-  impulseDragPasses: 1 | 2;
+  /** インパルスに抗力が何回かかるとみなすか（0 か 1 か 2。縦と水中の水平。計測では 0） */
+  impulseDragPasses: 0 | 1 | 2;
+  /** 空中（低速落下なし）の縦の offset に足す量。止まっているときの重力の打ち消しを 0.0816 にする */
+  holdGravityBias: number;
   /** 空中の水平方向の抗力 */
   horizontalDrag: number;
   /** 地面の水平方向の抗力（摩擦 0.6 × 0.91） */
@@ -44,7 +49,8 @@ export const DEFAULT_HOLD_CONFIG: HoldConfig = {
   positionGain: 0.2,
   velocityGain: 0.5,
   maxSpeed: 0.5,
-  impulseDragPasses: 2,
+  impulseDragPasses: 0,
+  holdGravityBias: -0.0032,
   horizontalDrag: 0.91,
   groundHorizontalDrag: 0.546,
   horizontalImpulseEfficiency: 1,
@@ -60,6 +66,21 @@ export interface HoldAtPointParams {
   config?: Partial<HoldConfig>;
 }
 
+/** 縦の 1 tick のモデル（抗力・重力・インパルスの効き） */
+function holdVerticalStep(
+  medium: PlayerMedium,
+  vy: number,
+  c: HoldConfig,
+): { drag: number; offset: number; efficiency: number } {
+  const v = getPlayerVerticalStep(medium, vy);
+  const air = !medium.inWater && !medium.slowFalling;
+  return {
+    drag: v.drag,
+    offset: v.offset + (air ? c.holdGravityBias : 0),
+    efficiency: v.drag ** c.impulseDragPasses,
+  };
+}
+
 /** 水平の 1 tick のモデル（抗力とインパルスの効き） */
 function horizontalStep(
   medium: PlayerMedium,
@@ -68,10 +89,7 @@ function horizontalStep(
   c: HoldConfig,
 ): { drag: number; efficiency: number } {
   if (medium.inWater) {
-    return {
-      drag: verticalDrag,
-      efficiency: c.impulseDragPasses === 2 ? verticalDrag * verticalDrag : verticalDrag,
-    };
+    return { drag: verticalDrag, efficiency: verticalDrag ** c.impulseDragPasses };
   }
   return {
     drag: onGround ? c.groundHorizontalDrag : c.horizontalDrag,
@@ -110,13 +128,11 @@ export function predictHoldVelocity(
   onGround = false,
 ): Vector3 {
   const c = { ...DEFAULT_HOLD_CONFIG, ...config };
-  const vertical = getPlayerVerticalStep(medium, velocity.y);
-  const vEff =
-    c.impulseDragPasses === 2 ? vertical.drag * vertical.drag : vertical.drag;
+  const vertical = holdVerticalStep(medium, velocity.y, c);
   const h = horizontalStep(medium, onGround, vertical.drag, c);
   return {
     x: h.drag * velocity.x + h.efficiency * impulse.x,
-    y: vertical.drag * velocity.y + vertical.offset + vEff * impulse.y,
+    y: vertical.drag * velocity.y + vertical.offset + vertical.efficiency * impulse.y,
     z: h.drag * velocity.z + h.efficiency * impulse.z,
   };
 }
@@ -159,9 +175,7 @@ export function calculateHoldImpulse({
     c.positionGain,
     c.maxSpeed,
   );
-  const vertical = getPlayerVerticalStep(medium, velocity.y);
-  const vEff =
-    c.impulseDragPasses === 2 ? vertical.drag * vertical.drag : vertical.drag;
+  const vertical = holdVerticalStep(medium, velocity.y, c);
   const h = horizontalStep(medium, onGround, vertical.drag, c);
 
   return {
@@ -172,7 +186,7 @@ export function calculateHoldImpulse({
       vertical.drag,
       vertical.offset,
       c.velocityGain,
-      vEff,
+      vertical.efficiency,
     ),
     z: axisImpulse(velocity.z, desired.z, h.drag, 0, c.velocityGain, h.efficiency),
   };
