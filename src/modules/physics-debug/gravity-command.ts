@@ -12,8 +12,10 @@ import {
   DetailSample,
   fmt,
   fmtParam,
+  sendSeriesDetail,
   sendVyDyDetail,
 } from "./chat-format";
+import { computeReadbackReport } from "./impulse-readback";
 import { LAUNCH_SETTLE_TICKS, PairSample, selectPairs } from "./gravity-pairs";
 import { FallFit, fitFall } from "./gravity-stats";
 
@@ -52,6 +54,8 @@ interface GravitySample extends DetailSample {
   isGliding: boolean;
   /** 重力に効く効果（低速落下・浮遊）。なければ空文字 */
   effects: string;
+  /** nudge の applyImpulse の直後に読み直した速度の y。加えなかった tick は null */
+  vyAfter: number | null;
 }
 
 interface Session {
@@ -133,6 +137,7 @@ function sendReport(player: Player, session: Session): void {
       `fly ${count((s) => s.isFlying)}t, glide ${count((s) => s.isGliding)}t, ` +
       `stale ${selection.staleTicks}t, (skip ${selection.staleVelocityPairs} pairs)`,
   );
+  if (session.nudge !== 0) sendReadback(player, session);
   if (selection.groups.length === 0) {
     player.sendMessage(
       `${CHAT_BODY} 自由落下のデータがありません（飛行・接地していないか確認してください）`,
@@ -146,14 +151,57 @@ function sendReport(player: Player, session: Session): void {
   }
 }
 
+/** applyImpulse の直後に読み直した速度の集計を出す */
+function sendReadback(player: Player, session: Session): void {
+  const r = computeReadbackReport(
+    session.samples.map((s) => ({
+      vy: s.velocity.y,
+      vyAfter: s.vyAfter,
+      y: s.location.y,
+    })),
+    session.nudge,
+  );
+  player.sendMessage(
+    `${CHAT_HEAD} readback ${r.ticks}t: same ${r.unchanged}t, +nudge ${r.plusImpulse}t, ` +
+      `other ${r.other}t, diff mean ${fmt(r.meanDiff, 6)}`,
+  );
+  player.sendMessage(
+    `${CHAT_BODY} next stale ${r.staleNext}t: = before ${r.staleKeptBefore}t, = after ${r.staleKeptAfter}t`,
+  );
+}
+
+function sendDetail(player: Player, session: Session): void {
+  const { samples, nudge } = session;
+  if (nudge === 0) {
+    sendVyDyDetail(player, TAG, samples);
+    return;
+  }
+  // 直後の読み取りとの差を、nudge を 1 とした値で出す（0 = 変わらない、1 = インパルスの分だけ増えた）
+  sendSeriesDetail(player, TAG, "vy / dy / ra=(after-vy)/nudge", [
+    { label: "vy", values: samples.map((s) => s.velocity.y) },
+    {
+      label: "dy",
+      values: samples.map((s, k) =>
+        k === 0 ? "-" : s.location.y - samples[k - 1].location.y,
+      ),
+    },
+    {
+      label: "ra",
+      values: samples.map((s) =>
+        s.vyAfter === null ? "-" : fmtParam((s.vyAfter - s.velocity.y) / nudge),
+      ),
+    },
+  ]);
+}
+
 function finish(player: Player, session: Session): void {
   sessions.delete(player.id);
   sendReport(player, session);
-  if (session.detail) sendVyDyDetail(player, TAG, session.samples);
+  if (session.detail) sendDetail(player, session);
 }
 
 function stepSession(player: Player, session: Session): void {
-  session.samples.push({
+  const sample: GravitySample = {
     tick: session.elapsed,
     location: { ...player.location },
     velocity: player.getVelocity(),
@@ -162,12 +210,15 @@ function stepSession(player: Player, session: Session): void {
     isFlying: player.isFlying,
     isGliding: player.isGliding,
     effects: describeGravityEffects(player),
-  });
+    vyAfter: null,
+  };
+  session.samples.push(sample);
 
-  // 記録した後に、次の tick に効くインパルスを加える
+  // 記録した後に、次の tick に効くインパルスを加え、直後に速度を読み直す
   if (session.nudge !== 0) {
     try {
       player.applyImpulse({ x: 0, y: session.nudge, z: 0 });
+      sample.vyAfter = player.getVelocity().y;
     } catch {
       session.nudgeFailures++;
     }
