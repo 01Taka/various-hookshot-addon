@@ -1,6 +1,6 @@
 # 制御の設計
 
-> 関連：[README](README.md)（概要）・[commands.md](commands.md)（計測コマンド）・[design.md](design.md)（制御の設計）・[physics.md](physics.md)（プレイヤーの物理）・[log.md](log.md)（ゲーム内の検証の記録）
+> 関連：[README](README.md)（概要）・[commands.md](commands.md)（計測コマンド）・[design.md](design.md)（制御の設計）・[constants.md](constants.md)（定数のまとめ）・[physics.md](physics.md)（プレイヤーの物理）・[log.md](log.md)（ゲーム内の検証の記録）
 
 ## 点保持 `calculateHoldImpulse`
 
