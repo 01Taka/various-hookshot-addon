@@ -7,31 +7,45 @@ import {
   Vector3,
   world,
 } from "@minecraft/server";
-import { convertTargetVelocityToImpulse } from "../hookshot/math/physics-utils";
+import { MINECRAFT_DRAG, MINECRAFT_GRAVITY } from "../../lib/addon-utils";
+import { calculateZeroVelocityImpulse, PhysicsOrder } from "./jitter-control";
 import { computeJitterReport, JitterReport, JitterSample } from "./jitter-stats";
 
 /**
- * 留まる処理のジッター計測コマンド。
+ * 留まる処理のジッター計測コマンド。結果はすべてチャットに出します。
  *
- *   /various_hookshot_addon:jitter [ticks]
+ *   /various_hookshot_addon:jitter [ticks] [gain] [order] [detail]
  *
- * 実行したプレイヤーに、フックが使っているのと同じ変換
- * （convertTargetVelocityToImpulse：常に「空中」の抗力・重力を前提）で
- * 目標速度 {0,0,0} のインパルスを毎 tick 加え、実際の速度・位置の揺れを記録します。
+ * - ticks: 計測 tick 数（省略時 100、最大 1200）
+ * - gain: 速度の誤差を 1 tick で打ち消す割合（省略時 1.0 = 今のフックと同じ）
+ * - order: 重力と抗力の順番の想定。java（省略時、今のコードの前提）/ bedrock
+ * - detail: true で tick ごとの vy と実際の y 移動量もチャットに出す
+ *
+ * 実行したプレイヤーに、目標速度 {0,0,0} のインパルスを毎 tick 加え、速度と位置の揺れを記録します。
  * 位置の補正はしないので、ゆっくりした位置のずれ（drift）は想定どおりです。
  * 計測中にもう一度実行すると、その時点で打ち切って結果を表示します。
  */
 
 const COMMAND_NAME = "various_hookshot_addon:jitter";
+const ORDER_ENUM = "various_hookshot_addon:jitter_order";
+const ORDER_VALUES: PhysicsOrder[] = ["java", "bedrock"];
 const DEFAULT_TICKS = 100;
 const MAX_TICKS = 1200;
 /** 開始直後の過渡応答（元の速度が抜けるまで）を統計から外す tick 数 */
 const WARMUP_TICKS = 5;
-const ZERO: Vector3 = { x: 0, y: 0, z: 0 };
+/** detail 出力で 1 行に並べる tick 数 */
+const DETAIL_PER_LINE = 10;
 
-interface Session {
+interface JitterOptions {
   totalTicks: number;
+  gain: number;
+  order: PhysicsOrder;
+  detail: boolean;
+}
+
+interface Session extends JitterOptions {
   elapsed: number;
+  startedOnGround: boolean;
   samples: JitterSample[];
 }
 
@@ -42,44 +56,58 @@ function f(n: number, digits = 4): string {
   return n.toFixed(digits);
 }
 
-function vec(v: Vector3, digits = 4): string {
+function vec(v: Vector3, digits = 3): string {
   return `(${f(v.x, digits)}, ${f(v.y, digits)}, ${f(v.z, digits)})`;
 }
 
-function sendReport(player: Player, report: JitterReport, warmup: number): void {
+/** 0.001 単位の整数にして短く表示する */
+function milli(n: number): string {
+  return String(Math.round(n * 1000));
+}
+
+function sendReport(player: Player, session: Session, report: JitterReport): void {
   const { velocity: v } = report;
   const axisLine = (name: string, a: JitterReport["velocity"]["x"]) =>
-    `§7  v${name}: mean ${f(a.mean)} std ${f(a.std)} p-p ${f(a.peakToPeak)} ` +
-    `flips ${a.signFlips} period ${a.periodTicks === null ? "-" : a.periodTicks.toFixed(1) + "t"}`;
+    `§7 v${name} mean ${f(a.mean)} std ${f(a.std)} p-p ${f(a.peakToPeak)} ` +
+    `flips ${a.signFlips} period ${a.periodTicks === null ? "-" : a.periodTicks.toFixed(1)}`;
 
   player.sendMessage(
-    `§a[Jitter] 目標速度 0 / ${report.sampleCount} tick（先頭 ${warmup} tick 除外）`,
+    `§a[Jitter] gain ${session.gain} order ${session.order} ` +
+      `start ${session.startedOnGround ? "ground" : "air"} / ${report.sampleCount}t (skip ${WARMUP_TICKS})`,
   );
   player.sendMessage(axisLine("x", v.x));
   player.sendMessage(axisLine("y", v.y));
   player.sendMessage(axisLine("z", v.z));
   player.sendMessage(
-    `§7  |v| mean ${f(report.speedMean)} max ${f(report.speedMax)} / impulse mean ${f(report.impulseMean)}`,
+    `§7 |v| mean ${f(report.speedMean)} max ${f(report.speedMax)} imp ${f(report.impulseMean)}`,
   );
-  player.sendMessage(`§7  位置 p-p ${vec(report.positionPeakToPeak, 3)}`);
-  player.sendMessage(`§7  位置 drift ${vec(report.positionDrift, 3)}`);
+  player.sendMessage(`§7 pos p-p ${vec(report.positionPeakToPeak)}`);
+  player.sendMessage(`§7 pos drift ${vec(report.positionDrift)}`);
+  player.sendMessage(`§7 sum v ${vec(report.velocityIntegral)}`);
   player.sendMessage(
-    `§7  接地 ${report.groundTicks} tick / 水中 ${report.waterTicks} tick`,
+    `§7 ground ${report.groundTicks}t water ${report.waterTicks}t`,
   );
-  player.sendMessage("§8  tick ごとの記録はコンテンツログ（[jitter] 行）に出力しました");
 }
 
-function dumpSamples(player: Player, samples: JitterSample[]): void {
-  console.warn(
-    `[jitter] ${player.name} tick,x,y,z,vx,vy,vz,ix,iy,iz,ground,water`,
-  );
-  for (const s of samples) {
-    console.warn(
-      `[jitter] ${s.tick},${s.location.x.toFixed(4)},${s.location.y.toFixed(4)},${s.location.z.toFixed(4)},` +
-        `${s.velocity.x.toFixed(5)},${s.velocity.y.toFixed(5)},${s.velocity.z.toFixed(5)},` +
-        `${s.impulse.x.toFixed(5)},${s.impulse.y.toFixed(5)},${s.impulse.z.toFixed(5)},` +
-        `${s.isOnGround ? 1 : 0},${s.isInWater ? 1 : 0}`,
-    );
+/**
+ * tick ごとの vy と、実際の y 移動量 dy（前 tick の位置との差）を 0.001 単位でチャットに出します。
+ * 接地していた tick には「g」を付けます。
+ */
+function sendDetail(player: Player, samples: JitterSample[]): void {
+  player.sendMessage("§e[Jitter] detail (x1000) vy / dy, g=ground");
+  for (let i = 0; i < samples.length; i += DETAIL_PER_LINE) {
+    const chunk = samples.slice(i, i + DETAIL_PER_LINE);
+    const vy = chunk
+      .map((s) => milli(s.velocity.y) + (s.isOnGround ? "g" : ""))
+      .join(" ");
+    const dy = chunk
+      .map((s, j) => {
+        const prev = samples[i + j - 1];
+        return prev ? milli(s.location.y - prev.location.y) : "-";
+      })
+      .join(" ");
+    player.sendMessage(`§7t${chunk[0].tick} vy ${vy}`);
+    player.sendMessage(`§8t${chunk[0].tick} dy ${dy}`);
   }
 }
 
@@ -90,17 +118,23 @@ function finish(player: Player, session: Session): void {
     player.sendMessage("§c[Jitter] 計測サンプルがありません（tick 数を増やしてください）");
     return;
   }
-  dumpSamples(player, session.samples);
-  sendReport(player, computeJitterReport(measured), WARMUP_TICKS);
+  sendReport(player, session, computeJitterReport(measured));
+  if (session.detail) sendDetail(player, session.samples);
 }
 
 function stepSession(player: Player, session: Session): void {
   const velocity = player.getVelocity();
-  const impulse = convertTargetVelocityToImpulse(player, ZERO);
+  const impulse = calculateZeroVelocityImpulse({
+    velocity,
+    gain: session.gain,
+    order: session.order,
+    gravity: MINECRAFT_GRAVITY,
+    dragY: MINECRAFT_DRAG.air.y,
+  });
   try {
     player.applyImpulse(impulse);
   } catch {
-    // 適用できない tick はインパルス 0 として記録する
+    // 適用できない tick もそのまま記録する
   }
   session.samples.push({
     tick: session.elapsed,
@@ -114,6 +148,12 @@ function stepSession(player: Player, session: Session): void {
   if (session.elapsed >= session.totalTicks) finish(player, session);
 }
 
+function parseOrder(value: string | undefined): PhysicsOrder {
+  return ORDER_VALUES.includes(value as PhysicsOrder)
+    ? (value as PhysicsOrder)
+    : "java";
+}
+
 /**
  * ジッター計測コマンドを登録します。スクリプト読み込み時に呼んでください。
  */
@@ -122,6 +162,7 @@ export function initJitterCommand(): void {
   initialized = true;
 
   system.beforeEvents.startup.subscribe((event) => {
+    event.customCommandRegistry.registerEnum(ORDER_ENUM, ORDER_VALUES);
     event.customCommandRegistry.registerCommand(
       {
         name: COMMAND_NAME,
@@ -131,9 +172,18 @@ export function initJitterCommand(): void {
         cheatsRequired: false,
         optionalParameters: [
           { name: "ticks", type: CustomCommandParamType.Integer },
+          { name: "gain", type: CustomCommandParamType.Float },
+          { name: ORDER_ENUM, type: CustomCommandParamType.Enum },
+          { name: "detail", type: CustomCommandParamType.Boolean },
         ],
       },
-      (origin, ticks?: number) => {
+      (
+        origin,
+        ticks?: number,
+        gain?: number,
+        order?: string,
+        detail?: boolean,
+      ) => {
         const player = origin.sourceEntity;
         if (!(player instanceof Player)) {
           return {
@@ -152,13 +202,24 @@ export function initJitterCommand(): void {
             return;
           }
 
-          const totalTicks = Math.min(
-            MAX_TICKS,
-            Math.max(WARMUP_TICKS + 1, ticks ?? DEFAULT_TICKS),
-          );
-          sessions.set(player.id, { totalTicks, elapsed: 0, samples: [] });
+          const options: JitterOptions = {
+            totalTicks: Math.min(
+              MAX_TICKS,
+              Math.max(WARMUP_TICKS + 1, ticks ?? DEFAULT_TICKS),
+            ),
+            gain: Math.min(1, Math.max(0.01, gain ?? 1)),
+            order: parseOrder(order),
+            detail: detail ?? false,
+          };
+          sessions.set(player.id, {
+            ...options,
+            elapsed: 0,
+            startedOnGround: player.isOnGround,
+            samples: [],
+          });
           player.sendMessage(
-            `§a[Jitter] 計測開始: ${totalTicks} tick（フックは使わずに実行してください）`,
+            `§a[Jitter] 計測開始: ${options.totalTicks}t gain ${options.gain} order ${options.order}` +
+              `${options.detail ? " detail" : ""}（フックは使わずに）`,
           );
         });
 

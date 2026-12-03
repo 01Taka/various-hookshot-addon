@@ -35,6 +35,11 @@ export interface JitterReport {
   positionPeakToPeak: Vector3;
   /** 最初と最後の位置の差（ゆっくりしたずれ） */
   positionDrift: Vector3;
+  /**
+   * 読み取った速度から予想される移動量（2 サンプル目以降の速度の合計）。
+   * positionDrift と大きく違えば、getVelocity() が実際の移動を表していない。
+   */
+  velocityIntegral: Vector3;
   /** 加えたインパルスの大きさの平均 */
   impulseMean: number;
   groundTicks: number;
@@ -113,6 +118,15 @@ export function computeJitterReport(samples: JitterSample[]): JitterReport {
       y: last.y - first.y,
       z: last.z - first.z,
     },
+    // サンプル k の位置は、サンプル k の速度で動いた結果（読み取りは移動後）とみなす
+    velocityIntegral: samples.slice(1).reduce(
+      (a, s) => ({
+        x: a.x + s.velocity.x,
+        y: a.y + s.velocity.y,
+        z: a.z + s.velocity.z,
+      }),
+      { x: 0, y: 0, z: 0 },
+    ),
     impulseMean: impulses.reduce((a, b) => a + b, 0) / n,
     groundTicks: samples.filter((s) => s.isOnGround).length,
     waterTicks: samples.filter((s) => s.isInWater).length,
