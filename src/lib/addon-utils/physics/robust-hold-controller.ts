@@ -1,0 +1,318 @@
+import type { Vector3 } from "@minecraft/server";
+import { getPlayerVerticalStep, PlayerMedium } from "./player-physics";
+
+/**
+ * ラグに強い点保持。読み取りの乱れで激しく動くより、小さな揺れが続くほうを選ぶ設計です。
+ * 根拠と仮説は note/docs/hold-control/README.md の「計測結果のまとめと仮説」。
+ *
+ * - インパルスは抗力の後に足されるとみなす（H2）: v' = drag·v + offset + bias + efficiency·I
+ * - 状態は推定値（位置・速度）として持ち、自分が送ったインパルスでモデルどおりに毎 tick 進める。
+ *   古い読み取り（位置が前と同じ）の tick は推定だけで進むので、同じ補正を 2 回出すことはない。
+ * - 新しい読み取りは、差が jumpGate 未満なら推定に混ぜる（既定は置き換え）。差が jumpGate 以上なら、すぐには使わない。
+ *   - 位置も同じ向きに動いている（vy と dy が一致する）か、次の新しい読み取りでも差が jumpGate 以上なら、本当の飛び（インパルスの重複・抜け, H4）と確定し、
+ *     推定を読み取りに合わせ、1 回だけその速度の差を打ち消す。その後 lockoutTicks は打ち消さない。
+ *   - 差が消えていれば、読み取りの誤りとして捨てる。
+ * - モデルで説明できない一定の加速（H3 の −0.005 の段差の平均など）は bias として推定する。
+ *   乱れのない新しい読み取りの速度の差だけで更新し、位置の誤差は見ないので、位置の揺れから正のループにならない。
+ * - 補正は低いゲインで、1 tick の大きさを maxCorrection に抑える。位置の誤差は deadband だけ差し引く。
+ * - 直近 stormWindow tick のうち古い読み取りが stormStaleRatio を超えたら、ゲインを stormGainScale 倍に下げる。
+ */
+
+export interface RobustHoldConfig {
+  /** 位置の誤差 1 ブロックあたり、何ブロック/tick の速度で戻すか */
+  positionGain: number;
+  /** 目標速度との差を 1 tick で詰める割合 */
+  velocityGain: number;
+  /** 戻る速度の上限 (blocks/tick) */
+  maxSpeed: number;
+  /** 1 tick の補正（重力・bias の打ち消しを除く）の上限 (blocks/tick) */
+  maxCorrection: number;
+  /** 位置の誤差から差し引く幅 (blocks)。この内側では位置の補正をしない */
+  deadband: number;
+  /** インパルスの効き。H2 では 1（抗力の後に足される） */
+  impulseEfficiency: number;
+  /** 水平方向の抗力（未計測） */
+  horizontalDrag: number;
+  /** 新しい読み取りを推定に混ぜる割合（速度） */
+  velocityBlend: number;
+  /** 新しい読み取りを推定に混ぜる割合（位置） */
+  positionBlend: number;
+  /** bias の更新の割合 */
+  biasRate: number;
+  /** |bias| の上限 (blocks/tick) */
+  maxBias: number;
+  /** 速度の差がこれ以上なら、飛びの候補として扱う (blocks/tick) */
+  jumpGate: number;
+  /**
+   * 1 回目の外れでも、位置の差がこの割合 × 速度の差以上（同じ向き）なら、すぐに本当の飛びとみなす
+   */
+  moveConsistency: number;
+  /** 確定した飛びを打ち消す 1 回の上限 (blocks/tick) */
+  maxCancel: number;
+  /** 打ち消した後、次の打ち消しをしない tick 数 */
+  lockoutTicks: number;
+  /** 位置の差がこれ以上なら、推定を捨てて読み取りからやり直す (blocks) */
+  resetDistance: number;
+  /** ラグの判定に使う直近の tick 数 */
+  stormWindow: number;
+  /** 古い読み取りがこの割合を超えたらゲインを下げる */
+  stormStaleRatio: number;
+  /** ラグのときのゲインの倍率 */
+  stormGainScale: number;
+}
+
+export const DEFAULT_ROBUST_HOLD_CONFIG: RobustHoldConfig = {
+  positionGain: 0.12,
+  velocityGain: 0.3,
+  maxSpeed: 0.3,
+  maxCorrection: 0.05,
+  deadband: 0.015,
+  impulseEfficiency: 1,
+  horizontalDrag: 0.91,
+  velocityBlend: 1,
+  positionBlend: 1,
+  biasRate: 0.05,
+  maxBias: 0.01,
+  jumpGate: 0.02,
+  moveConsistency: 0.5,
+  maxCancel: 0.2,
+  lockoutTicks: 5,
+  resetDistance: 1.0,
+  stormWindow: 20,
+  stormStaleRatio: 0.5,
+  stormGainScale: 0.5,
+};
+
+export interface RobustHoldUpdateParams {
+  position: Vector3;
+  velocity: Vector3;
+  target: Vector3;
+  medium: PlayerMedium;
+  onGround?: boolean;
+}
+
+/** その tick に起きたこと（軸のうち最も目立つもの） */
+export type RobustHoldEvent =
+  | "none"
+  | "pending"
+  | "confirmed"
+  | "rejected"
+  | "reset";
+
+export interface RobustHoldUpdateResult {
+  impulse: Vector3;
+  /** 今 tick の読み取りを古いとみなしたか */
+  stale: boolean;
+  /** ラグとみなしてゲインを下げたか */
+  storm: boolean;
+  event: RobustHoldEvent;
+  /** 確定した飛びを打ち消したか */
+  cancelled: boolean;
+  /** 制御に使った推定 */
+  position: Vector3;
+  velocity: Vector3;
+  bias: Vector3;
+}
+
+type Axis = "x" | "y" | "z";
+const AXES: Axis[] = ["x", "y", "z"];
+
+const STALE_MIN_SPEED = 0.001;
+
+const EVENT_RANK: Record<RobustHoldEvent, number> = {
+  none: 0,
+  rejected: 1,
+  pending: 2,
+  confirmed: 3,
+  reset: 4,
+};
+
+function clamp(v: number, limit: number): number {
+  return Math.max(-limit, Math.min(limit, v));
+}
+
+function zero(): Vector3 {
+  return { x: 0, y: 0, z: 0 };
+}
+
+export class RobustHoldController {
+  private readonly config: RobustHoldConfig;
+  private lastRawPosition: Vector3 | null = null;
+  private estPosition: Vector3 | null = null;
+  private estVelocity: Vector3 = zero();
+  private bias: Vector3 = zero();
+  /** 飛びの候補（速度の差）。軸ごと */
+  private pending: Record<Axis, number | null> = { x: null, y: null, z: null };
+  private lockout = 0;
+  private ticksSinceFresh = 0;
+  private staleHistory: boolean[] = [];
+
+  constructor(config?: Partial<RobustHoldConfig>) {
+    this.config = { ...DEFAULT_ROBUST_HOLD_CONFIG, ...config };
+  }
+
+  reset(): void {
+    this.lastRawPosition = null;
+    this.estPosition = null;
+    this.estVelocity = zero();
+    this.bias = zero();
+    this.pending = { x: null, y: null, z: null };
+    this.lockout = 0;
+    this.ticksSinceFresh = 0;
+    this.staleHistory = [];
+  }
+
+  private step(axis: Axis, v: number, medium: PlayerMedium): { drag: number; offset: number } {
+    if (axis === "y") return getPlayerVerticalStep(medium, v);
+    const drag = medium.inWater ? getPlayerVerticalStep(medium, v).drag : this.config.horizontalDrag;
+    return { drag, offset: 0 };
+  }
+
+  private snap(position: Vector3, velocity: Vector3): void {
+    this.estPosition = { ...position };
+    this.estVelocity = { ...velocity };
+    this.pending = { x: null, y: null, z: null };
+  }
+
+  /** 1 tick 分の読み取りを受け取り、加えるインパルスを返します。毎 tick 1 回呼んでください。 */
+  update({
+    position,
+    velocity,
+    target,
+    medium,
+    onGround = false,
+  }: RobustHoldUpdateParams): RobustHoldUpdateResult {
+    const c = this.config;
+    const stale =
+      !onGround &&
+      this.lastRawPosition !== null &&
+      position.x === this.lastRawPosition.x &&
+      position.y === this.lastRawPosition.y &&
+      position.z === this.lastRawPosition.z &&
+      Math.hypot(velocity.x, velocity.y, velocity.z) > STALE_MIN_SPEED;
+    this.lastRawPosition = { ...position };
+
+    this.staleHistory.push(stale);
+    if (this.staleHistory.length > c.stormWindow) this.staleHistory.shift();
+    const staleCount = this.staleHistory.filter((s) => s).length;
+    const storm =
+      this.staleHistory.length >= c.stormWindow &&
+      staleCount / this.staleHistory.length > c.stormStaleRatio;
+
+    if (this.lockout > 0) this.lockout--;
+
+    let event: RobustHoldEvent = "none";
+    const raise = (e: RobustHoldEvent) => {
+      if (EVENT_RANK[e] > EVENT_RANK[event]) event = e;
+    };
+    /** 確定した飛びのうち、今 tick 打ち消す速度の差（読み取り − 飛びがなかった場合） */
+    const cancel: Record<Axis, number> = { x: 0, y: 0, z: 0 };
+
+    if (this.estPosition === null || onGround) {
+      // 最初の tick・接地中は読み取りをそのまま使う（接地中は速度の読み取りが当てにならない）
+      this.snap(position, velocity);
+      this.ticksSinceFresh = 0;
+    } else if (!stale) {
+      const steps = this.ticksSinceFresh + 1;
+      this.ticksSinceFresh = 0;
+      const far = AXES.some(
+        (a) => Math.abs(position[a] - (this.estPosition as Vector3)[a]) > c.resetDistance,
+      );
+      if (far) {
+        this.snap(position, velocity);
+        raise("reset");
+      } else {
+        let confirmed = false;
+        for (const a of AXES) {
+          const dv = velocity[a] - this.estVelocity[a];
+          const dp = position[a] - (this.estPosition as Vector3)[a];
+          const pend = this.pending[a];
+          if (Math.abs(dv) < c.jumpGate) {
+            if (pend !== null) raise("rejected");
+            this.pending[a] = null;
+            this.estVelocity[a] += c.velocityBlend * dv;
+            (this.estPosition as Vector3)[a] += c.positionBlend * dp;
+            if (steps === 1) {
+              this.bias[a] = clamp(this.bias[a] + c.biasRate * dv, c.maxBias);
+            }
+          } else if (
+            (pend !== null && Math.sign(pend) === Math.sign(dv)) ||
+            (Math.sign(dp) === Math.sign(dv) && Math.abs(dp) >= c.moveConsistency * Math.abs(dv))
+          ) {
+            // 本当の飛び。次のどちらか：
+            // - 推定から外れた読み取りが同じ向きに 2 回続いた（重複が続くと差は毎回変わるので、大きさは比べない。
+            //   逆向きの外れが続くのは読み違いが続いたとき）
+            // - 位置も速度の差と同じ向きに動いている（乱れのない tick では vy と dy が一致する。
+            //   速度だけの読み違いなら位置は動かない）
+            this.pending[a] = null;
+            this.estVelocity[a] = velocity[a];
+            (this.estPosition as Vector3)[a] = position[a];
+            confirmed = true;
+            raise("confirmed");
+            if (this.lockout === 0) cancel[a] = clamp(dv, c.maxCancel);
+          } else {
+            this.pending[a] = dv;
+            raise("pending");
+          }
+        }
+        if (confirmed && AXES.some((a) => cancel[a] !== 0)) this.lockout = c.lockoutTicks;
+      }
+    } else {
+      this.ticksSinceFresh++;
+    }
+
+    // 補正
+    const scale = storm ? c.stormGainScale : 1;
+    const est = this.estPosition as Vector3;
+    const err: Vector3 = zero();
+    for (const a of AXES) {
+      const e = target[a] - est[a];
+      err[a] = Math.abs(e) <= c.deadband ? 0 : e - Math.sign(e) * c.deadband;
+    }
+    let desired: Vector3 = {
+      x: err.x * c.positionGain * scale,
+      y: err.y * c.positionGain * scale,
+      z: err.z * c.positionGain * scale,
+    };
+    const speed = Math.hypot(desired.x, desired.y, desired.z);
+    if (speed > c.maxSpeed) {
+      const k = c.maxSpeed / speed;
+      desired = { x: desired.x * k, y: desired.y * k, z: desired.z * k };
+    }
+
+    const impulse: Vector3 = zero();
+    const nextVelocity: Vector3 = zero();
+    for (const a of AXES) {
+      const v = this.estVelocity[a];
+      const { drag, offset } = this.step(a, v, medium);
+      const free = drag * v;
+      // 打ち消す飛びは、飛びがなかったときの速度を基準に補正する（比例の補正で二重に打ち消さない）
+      const base = drag * (v - cancel[a]);
+      const correction =
+        base - free + clamp(c.velocityGain * scale * (desired[a] - base), c.maxCorrection);
+      // 次の速度 = free + correction になるように、重力と bias を打ち消す
+      impulse[a] = (correction - offset - this.bias[a]) / c.impulseEfficiency;
+      nextVelocity[a] = free + offset + this.bias[a] + c.impulseEfficiency * impulse[a];
+    }
+
+    const result: RobustHoldUpdateResult = {
+      impulse,
+      stale,
+      storm,
+      event,
+      cancelled: AXES.some((a) => cancel[a] !== 0),
+      position: { ...est },
+      velocity: { ...this.estVelocity },
+      bias: { ...this.bias },
+    };
+
+    // 次の tick の推定へ進める
+    this.estVelocity = nextVelocity;
+    this.estPosition = {
+      x: est.x + nextVelocity.x,
+      y: est.y + nextVelocity.y,
+      z: est.z + nextVelocity.z,
+    };
+    return result;
+  }
+}
