@@ -14,7 +14,10 @@ import { getPlayerVerticalStep, PlayerMedium } from "./player-physics";
  *   - 差が消えていれば、読み取りの誤りとして捨てる。
  * - モデルで説明できない一定の加速（H3 の −0.005 の段差の平均など）は bias として推定する。
  *   乱れのない新しい読み取りの速度の差だけで更新し、位置の誤差は見ないので、位置の揺れから正のループにならない。
- * - 補正は低いゲインで、1 tick の大きさを maxCorrection に抑える。位置の誤差は deadband だけ差し引く。
+ * - 補正は低いゲイン（velocityGain）で行う。落下中に止めるときなどの大きな速度の差は、
+ *   fastThreshold を超えた分だけ fastGain で速く詰める。大きな速度のまま向きが変わったら（行きすぎたら）、
+ *   速度が小さい状態が fastRearmTicks 続くまで fastGain を使わない。1 tick の大きさは maxCorrection まで。
+ *   位置の誤差は deadband だけ差し引く。
  * - 直近 stormWindow tick のうち古い読み取りが stormStaleRatio を超えたら、ゲインを stormGainScale 倍に下げる。
  */
 
@@ -25,6 +28,18 @@ export interface RobustHoldConfig {
   velocityGain: number;
   /** 戻る速度の上限 (blocks/tick) */
   maxSpeed: number;
+  /**
+   * 速度の差のうち fastThreshold を超えた分に使うゲイン。落下中に止めるときなど、大きな差を速く詰める。
+   * 小さな差（乱れ）には velocityGain だけが効くので、遅れのある読み取りでも揺れが増えない
+   */
+  fastGain: number;
+  /** fastGain を使い始める速度の差 (blocks/tick) */
+  fastThreshold: number;
+  /**
+   * 速度が fastThreshold を超えたまま向きが変わったら（速く止めようとして行きすぎたら）、
+   * 速度が小さい状態がこの tick 数続くまで fastGain を使わない。遅れた読み取りで大きく揺れ続けるのを防ぐ
+   */
+  fastRearmTicks: number;
   /** 1 tick の補正（重力・bias の打ち消しを除く）の上限 (blocks/tick) */
   maxCorrection: number;
   /** 位置の誤差から差し引く幅 (blocks)。この内側では位置の補正をしない */
@@ -65,7 +80,10 @@ export const DEFAULT_ROBUST_HOLD_CONFIG: RobustHoldConfig = {
   positionGain: 0.12,
   velocityGain: 0.3,
   maxSpeed: 0.3,
-  maxCorrection: 0.05,
+  fastGain: 0.6,
+  fastThreshold: 0.2,
+  fastRearmTicks: 10,
+  maxCorrection: 0.5,
   deadband: 0.015,
   impulseEfficiency: 1,
   horizontalDrag: 0.91,
@@ -146,6 +164,12 @@ export class RobustHoldController {
   private lockout = 0;
   private ticksSinceFresh = 0;
   private staleHistory: boolean[] = [];
+  /** 軸ごと：fastGain を使えるか、最後に大きかった速度の向き、速度が小さい状態が続いた tick 数 */
+  private fast: Record<Axis, { armed: boolean; sign: number; calm: number }> = {
+    x: { armed: true, sign: 0, calm: 0 },
+    y: { armed: true, sign: 0, calm: 0 },
+    z: { armed: true, sign: 0, calm: 0 },
+  };
 
   constructor(config?: Partial<RobustHoldConfig>) {
     this.config = { ...DEFAULT_ROBUST_HOLD_CONFIG, ...config };
@@ -160,6 +184,23 @@ export class RobustHoldController {
     this.lockout = 0;
     this.ticksSinceFresh = 0;
     this.staleHistory = [];
+    for (const a of AXES) this.fast[a] = { armed: true, sign: 0, calm: 0 };
+  }
+
+  /** 大きな速度の向きが変わったら fastGain を止め、速度が小さい状態が続いたら戻す */
+  private updateFast(a: Axis, v: number): boolean {
+    const c = this.config;
+    const f = this.fast[a];
+    if (Math.abs(v) > c.fastThreshold) {
+      const sign = Math.sign(v);
+      if (f.sign !== 0 && sign !== f.sign) f.armed = false;
+      f.sign = sign;
+      f.calm = 0;
+    } else if (++f.calm >= c.fastRearmTicks) {
+      f.armed = true;
+      f.sign = 0;
+    }
+    return f.armed;
   }
 
   private step(axis: Axis, v: number, medium: PlayerMedium): { drag: number; offset: number } {
@@ -288,8 +329,18 @@ export class RobustHoldController {
       const free = drag * v;
       // 打ち消す飛びは、飛びがなかったときの速度を基準に補正する（比例の補正で二重に打ち消さない）
       const base = drag * (v - cancel[a]);
+      const diff = desired[a] - base;
+      const fastArmed = this.updateFast(a, v);
+      const excess = fastArmed
+        ? Math.max(0, Math.abs(diff) - c.fastThreshold) * Math.sign(diff)
+        : 0;
       const correction =
-        base - free + clamp(c.velocityGain * scale * (desired[a] - base), c.maxCorrection);
+        base -
+        free +
+        clamp(
+          c.velocityGain * scale * diff + (c.fastGain - c.velocityGain) * scale * excess,
+          c.maxCorrection,
+        );
       // 次の速度 = free + correction になるように、重力と bias を打ち消す
       impulse[a] = (correction - offset - this.bias[a]) / c.impulseEfficiency;
       nextVelocity[a] = free + offset + this.bias[a] + c.impulseEfficiency * impulse[a];
