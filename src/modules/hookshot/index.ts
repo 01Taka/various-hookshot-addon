@@ -25,6 +25,7 @@ export {
   getConsecutiveAttaches,
   hasAirEvent,
 } from "./system/air-use";
+export type { InputLockOwner } from "./system/input-lock";
 
 export * from "./hooks/anti-gravity";
 export * from "./hooks/bamboo";

@@ -1,6 +1,7 @@
 import { Vector3Utils } from "@minecraft/math";
 import {
   BlockRaycastHit,
+  InputPermissionCategory,
   Player,
   system,
   Vector3,
@@ -62,6 +63,16 @@ import {
   PendingRaycastState,
   processPendingRaycast,
 } from "./system/raycast-grace";
+import {
+  InputLockOwner,
+  isInputLocked,
+  isInputLockedBy,
+  lockInput,
+  registerInputLockCleanup,
+  releaseAllInputLocks,
+  setInputLocked,
+  unlockInput,
+} from "./system/input-lock";
 import { handleReelInput } from "./system/reel";
 import {
   registerRetractEffect,
@@ -280,6 +291,61 @@ export class HookshotSystem {
   }
 
   /**
+   * 入力の許可（ジャンプ・左右前後の移動・スニークなど）を、持ち主 owner として止める・戻します。
+   * 同じ入力を複数の持ち主が止めていれば、全員が外すまで止まったまま。毎 tick 呼んでよい。
+   * owner はフックショットの ID や余韻エフェクトの ID など、持ち主ごとに一意の名前にする。
+   * 死亡・リスポーン・ログアウト・読み込み直しでは自動で戻る（続けたいなら次の tick に止め直す）。
+   */
+  public static setInputLocked(
+    player: Player,
+    owner: InputLockOwner,
+    categories: InputPermissionCategory | readonly InputPermissionCategory[],
+    locked: boolean,
+  ): void {
+    setInputLocked(player, owner, categories, locked);
+  }
+
+  /** 入力 categories を持ち主 owner として止めます（すでに止めていれば何もしない） */
+  public static lockInput(
+    player: Player,
+    owner: InputLockOwner,
+    categories: InputPermissionCategory | readonly InputPermissionCategory[],
+  ): void {
+    lockInput(player, owner, categories);
+  }
+
+  /** 持ち主 owner の入力のロックを外します（categories を省くと owner の全部） */
+  public static unlockInput(
+    player: Player,
+    owner: InputLockOwner,
+    categories?: InputPermissionCategory | readonly InputPermissionCategory[],
+  ): void {
+    unlockInput(player, owner, categories);
+  }
+
+  /** 持ち主 owner が入力 category（省くとどれか1つでも）を止めているか */
+  public static isInputLockedBy(
+    player: Player,
+    owner: InputLockOwner,
+    category?: InputPermissionCategory,
+  ): boolean {
+    return isInputLockedBy(player, owner, category);
+  }
+
+  /** 入力 category を誰かが止めているか */
+  public static isInputLocked(
+    player: Player,
+    category: InputPermissionCategory,
+  ): boolean {
+    return isInputLocked(player, category);
+  }
+
+  /** 持ち主にかかわらず、プレイヤーの入力のロックをすべて外します */
+  public static releaseAllInputLocks(player: Player): void {
+    releaseAllInputLocks(player);
+  }
+
+  /**
    * 視線の先から狙い先を求めます（anchorMode・validateTarget を反映）。
    * customShot のフックも、レイキャストとアンカー計算はこれを使います。
    */
@@ -442,6 +508,7 @@ export class HookshotSystem {
     if (this.isInitialized) return;
     this.isInitialized = true;
 
+    registerInputLockCleanup();
     InertiaFlightSystem.init();
     InertiaFlightSystem.registerSuppressor((player) => {
       const state = getActiveState(player);
