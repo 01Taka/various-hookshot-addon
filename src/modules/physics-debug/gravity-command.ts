@@ -88,15 +88,15 @@ function fitLine(label: string, fit: FallFit | null): string {
   if (!fit) return `${CHAT_BODY}  ${label}: no data`;
   if (fit.dragFixed) {
     return (
-      `${CHAT_BODY}  ${label}: 速度の範囲が狭く求められません。launch を付けて再計測（range ${fmt(fit.velocityRange, 3)} n ${fit.pairs}）`
+      `${CHAT_BODY}  ${label}: 速度の範囲が狭く求められません。launch を付けて再計測（range ${fmt(fit.velocityRange, 3)}, n ${fit.pairs}）`
     );
   }
   const terminal =
     fit.terminalVelocity === null ? "-" : fmt(fit.terminalVelocity, 3);
   return (
-    `${CHAT_BODY}  ${label}: drag ${fmt(fit.drag)} g(bedrock) ${fmt(fit.gravityBedrock)} ` +
-    `g(java) ${fmt(fit.gravityJava)} term ${terminal} rms ${fmt(fit.residualRms)} ` +
-    `n ${fit.pairs} out ${fit.outliers} range ${fmt(fit.velocityRange, 3)}`
+    `${CHAT_BODY}  ${label}: drag ${fmt(fit.drag)}, g(bedrock) ${fmt(fit.gravityBedrock)}, ` +
+    `g(java) ${fmt(fit.gravityJava)}, term ${terminal}, rms ${fmt(fit.residualRms)}, ` +
+    `n ${fit.pairs}, out ${fit.outliers}, range ${fmt(fit.velocityRange, 3)}`
   );
 }
 
@@ -112,14 +112,14 @@ function sendReport(player: Player, session: Session): void {
     samples.filter(pred).length;
 
   player.sendMessage(
-    `${CHAT_HEAD}[${TAG}] ${samples.length}t launch ${fmtParam(session.launch)} ` +
+    `${CHAT_HEAD}[${TAG}] ${samples.length}t, launch ${fmtParam(session.launch)}, ` +
       `start ${session.startedOnGround ? "ground" : "air"}` +
       `${launched ? ` (skip t0-${LAUNCH_SETTLE_TICKS - 1})` : ""}`,
   );
   player.sendMessage(
-    `${CHAT_BODY} ground ${count((s) => s.isOnGround)}t water ${count((s) => s.isInWater)}t ` +
-      `fly ${count((s) => s.isFlying)}t glide ${count((s) => s.isGliding)}t ` +
-      `stale ${selection.staleTicks}t (skip ${selection.staleVelocityPairs} pairs)`,
+    `${CHAT_BODY} ground ${count((s) => s.isOnGround)}t, water ${count((s) => s.isInWater)}t, ` +
+      `fly ${count((s) => s.isFlying)}t, glide ${count((s) => s.isGliding)}t, ` +
+      `stale ${selection.staleTicks}t, (skip ${selection.staleVelocityPairs} pairs)`,
   );
   if (selection.groups.length === 0) {
     player.sendMessage(
@@ -215,7 +215,7 @@ export function initGravityCommand(): void {
           }
           sessions.set(player.id, session);
           player.sendMessage(
-            `${CHAT_HEAD}[${TAG}] 計測開始: ${session.totalTicks}t launch ${fmtParam(session.launch)}` +
+            `${CHAT_HEAD}[${TAG}] 計測開始: ${session.totalTicks}t, launch ${fmtParam(session.launch)}` +
               `${session.detail ? " detail" : ""}（飛行は解除して）`,
           );
         });

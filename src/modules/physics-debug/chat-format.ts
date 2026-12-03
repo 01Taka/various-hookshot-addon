@@ -51,13 +51,13 @@ export function sendVyDyDetail(
     const chunk = samples.slice(i, i + DETAIL_PER_LINE);
     const vy = chunk
       .map((s) => milli(s.velocity.y) + (s.isOnGround ? "g" : ""))
-      .join(" ");
+      .join(", ");
     const dy = chunk
       .map((s, j) => {
         const prev = samples[i + j - 1];
         return prev ? milli(s.location.y - prev.location.y) : "-";
       })
-      .join(" ");
+      .join(", ");
     player.sendMessage(`${CHAT_BODY}t${chunk[0].tick} vy ${vy}`);
     player.sendMessage(`${CHAT_BODY}t${chunk[0].tick} dy ${dy}`);
   }
@@ -86,7 +86,7 @@ export function sendSeriesDetail(
       const row = s.values
         .slice(i, i + DETAIL_PER_LINE)
         .map((v) => (typeof v === "number" ? milli(v) : v))
-        .join(" ");
+        .join(", ");
       player.sendMessage(`${CHAT_BODY}t${i} ${s.label} ${row}`);
     }
   }

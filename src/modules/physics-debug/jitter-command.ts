@@ -61,24 +61,24 @@ let initialized = false;
 function sendReport(player: Player, session: Session, report: JitterReport): void {
   const { velocity: v } = report;
   const axisLine = (name: string, a: JitterReport["velocity"]["x"]) =>
-    `${CHAT_BODY} v${name} mean ${f(a.mean)} std ${f(a.std)} p-p ${f(a.peakToPeak)} ` +
-    `flips ${a.signFlips} period ${a.periodTicks === null ? "-" : a.periodTicks.toFixed(1)}`;
+    `${CHAT_BODY} v${name} mean ${f(a.mean)}, std ${f(a.std)}, p-p ${f(a.peakToPeak)}, ` +
+    `flips ${a.signFlips}, period ${a.periodTicks === null ? "-" : a.periodTicks.toFixed(1)}`;
 
   player.sendMessage(
-    `${CHAT_HEAD}[Jitter] gain ${fmtParam(session.gain)} order ${session.order} ` +
-      `start ${session.startedOnGround ? "ground" : "air"} / ${report.sampleCount}t (skip ${WARMUP_TICKS})`,
+    `${CHAT_HEAD}[Jitter] gain ${fmtParam(session.gain)}, order ${session.order}, ` +
+      `start ${session.startedOnGround ? "ground" : "air"} / ${report.sampleCount}t, (skip ${WARMUP_TICKS})`,
   );
   player.sendMessage(axisLine("x", v.x));
   player.sendMessage(axisLine("y", v.y));
   player.sendMessage(axisLine("z", v.z));
   player.sendMessage(
-    `${CHAT_BODY} |v| mean ${f(report.speedMean)} max ${f(report.speedMax)} imp ${f(report.impulseMean)}`,
+    `${CHAT_BODY} |v| mean ${f(report.speedMean)}, max ${f(report.speedMax)}, imp ${f(report.impulseMean)}`,
   );
   player.sendMessage(`${CHAT_BODY} pos p-p ${vec(report.positionPeakToPeak)}`);
   player.sendMessage(`${CHAT_BODY} pos drift ${vec(report.positionDrift)}`);
   player.sendMessage(`${CHAT_BODY} sum v ${vec(report.velocityIntegral)}`);
   player.sendMessage(
-    `${CHAT_BODY} ground ${report.groundTicks}t water ${report.waterTicks}t`,
+    `${CHAT_BODY} ground ${report.groundTicks}t, water ${report.waterTicks}t`,
   );
 }
 
@@ -189,7 +189,7 @@ export function initJitterCommand(): void {
             samples: [],
           });
           player.sendMessage(
-            `${CHAT_HEAD}[Jitter] 計測開始: ${options.totalTicks}t gain ${fmtParam(options.gain)} order ${options.order}` +
+            `${CHAT_HEAD}[Jitter] 計測開始: ${options.totalTicks}t, gain ${fmtParam(options.gain)}, order ${options.order}` +
               `${options.detail ? " detail" : ""}（フックは使わずに）`,
           );
         });

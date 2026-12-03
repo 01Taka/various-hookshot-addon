@@ -82,8 +82,8 @@ function mediumLabel(m: PlayerMedium): string {
 
 function axisLine(name: string, a: AxisStats): string {
   return (
-    `${CHAT_BODY} ${name} mean ${fmt(a.mean)} std ${fmt(a.std)} p-p ${fmt(a.peakToPeak)} ` +
-    `flips ${a.signFlips} period ${a.periodTicks === null ? "-" : a.periodTicks.toFixed(1)}`
+    `${CHAT_BODY} ${name} mean ${fmt(a.mean)}, std ${fmt(a.std)}, p-p ${fmt(a.peakToPeak)}, ` +
+    `flips ${a.signFlips}, period ${a.periodTicks === null ? "-" : a.periodTicks.toFixed(1)}`
   );
 }
 
@@ -91,23 +91,23 @@ function sendReport(player: Player, session: Session): void {
   const r = computeHoldReport(session.samples, session.target);
   const c = session.config;
   player.sendMessage(
-    `${CHAT_HEAD}[${TAG}] ${session.samples.length}t lift ${fmtParam(session.lift)} ` +
-      `gain ${fmtParam(c.velocityGain)} kp ${fmtParam(c.positionGain)} passes ${c.impulseDragPasses} ` +
-      `predict ${session.controller ? `on (${session.predictedTicks}t)` : "off"} ` +
+    `${CHAT_HEAD}[${TAG}] ${session.samples.length}t, lift ${fmtParam(session.lift)}, ` +
+      `gain ${fmtParam(c.velocityGain)}, kp ${fmtParam(c.positionGain)}, passes ${c.impulseDragPasses}, ` +
+      `predict ${session.controller ? `on (${session.predictedTicks}t)` : "off"}, ` +
       `medium ${[...session.mediums].join("/")}`,
   );
   player.sendMessage(
-    `${CHAT_BODY} settle ${r.settleTick === null ? `none (<${SETTLE_DISTANCE} 未到達、後半で集計)` : `t${r.settleTick}`} ` +
+    `${CHAT_BODY} settle ${r.settleTick === null ? `none (<${SETTLE_DISTANCE} 未到達、後半で集計)` : `t${r.settleTick}`}, ` +
       `stats from t${r.statsFromTick} / ${r.sampleCount}t`,
   );
   player.sendMessage(axisLine("ey", r.error.y));
   player.sendMessage(
-    `${CHAT_BODY} ey max ${fmt(r.maxAbsErrorY)} / ex p-p ${fmt(r.error.x.peakToPeak)} ez p-p ${fmt(r.error.z.peakToPeak)}`,
+    `${CHAT_BODY} ey max ${fmt(r.maxAbsErrorY)} / ex p-p ${fmt(r.error.x.peakToPeak)}, ez p-p ${fmt(r.error.z.peakToPeak)}`,
   );
   player.sendMessage(axisLine("vy", r.velocityY));
   player.sendMessage(
-    `${CHAT_BODY} imp y mean ${fmt(r.impulseYMean)} mismatch ${r.mismatchTicks}t ` +
-      `ground ${r.groundTicks}t water ${r.waterTicks}t`,
+    `${CHAT_BODY} imp y mean ${fmt(r.impulseYMean)}, mismatch ${r.mismatchTicks}t, ` +
+      `ground ${r.groundTicks}t, water ${r.waterTicks}t`,
   );
 }
 
@@ -254,9 +254,9 @@ export function initHoldCommand(): void {
           };
           sessions.set(player.id, session);
           player.sendMessage(
-            `${CHAT_HEAD}[${TAG}] 計測開始: ${session.totalTicks}t lift ${fmtParam(liftValue)} ` +
-              `gain ${fmtParam(config.velocityGain)} kp ${fmtParam(config.positionGain)} ` +
-              `passes ${config.impulseDragPasses} predict ${session.controller ? "on" : "off"}${session.detail ? " detail" : ""}（フックは使わずに）`,
+            `${CHAT_HEAD}[${TAG}] 計測開始: ${session.totalTicks}t, lift ${fmtParam(liftValue)}, ` +
+              `gain ${fmtParam(config.velocityGain)}, kp ${fmtParam(config.positionGain)}, ` +
+              `passes ${config.impulseDragPasses}, predict ${session.controller ? "on" : "off"}${session.detail ? " detail" : ""}（フックは使わずに）`,
           );
         });
 
