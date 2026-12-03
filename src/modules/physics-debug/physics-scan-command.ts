@@ -1,4 +1,5 @@
 import {
+  BlockPermutation,
   CommandPermissionLevel,
   CustomCommandParamType,
   CustomCommandStatus,
@@ -13,71 +14,150 @@ import { getPlayerStep, PlayerMedium } from "../../lib/addon-utils";
 import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
 
 /**
- * 仮の値（player-physics.ts）を確かめる自動計測コマンド。
- * 空中・空中＋低速落下・水中・水中＋低速落下の 4 つの状態で、
+ * プレイヤーの物理（player-physics.ts）を確かめる自動計測コマンド。
+ * 状態ごとに、
  * - 水平の抗力（インパルスなしの tick の v' / v）
  * - 水平のインパルスの効き（インパルスを加えた tick の (v' − 抗力·v) / I）
- * - 縦のインパルスの効き（インパルスを加えた tick の (v' − 計測済みの縦のモデル) / I）
+ * - 縦のインパルスの効き（下向き・上向きのキック。(v' − 縦のモデル) / I）
  * - 縦の計測済みのモデル（0.98·(v − 0.08) など）からのずれ（インパルスなしの tick）
+ * - 毎 tick インパルスを加え続けたとき（重力の打ち消しで浮かせる）の、縦のずれと水平の効き
  * を測り、状態ごとに 1 行チャットに出します。
  *
- *   /various_hookshot_addon:physscan [runs] [airY] [waterY]
+ *   /various_hookshot_addon:physscan [runs] [airY] [waterY] [group]
  *
- * - runs: 状態ごとの計測回数（省略時 3、最大 40。1 回 4 秒 × 4 状態なので、40 で約 10 分 40 秒）
- * - airY: 空中の計測で TP する高さ（省略時 300）。下まで空気のある高さにする
+ * - runs: 状態ごとの計測回数（省略時 3、最大 40。1 回 6 秒）
+ * - airY: 空中の計測で TP する高さ（省略時 300）。下まで 160 ブロックほど空気のある高さにする
  * - waterY: 水中の計測で TP する高さ（省略時 60）。上下とも十分に水のある高さにする
  *   （y16〜105 が水、y106 以上が空気の水のフラットワールドを想定）
+ * - group: 測る状態（省略時 all）
+ *   - base：空中・空中＋低速落下・水中・水中＋低速落下（縦のモデルを計測済みの 4 つ）
+ *   - new：地面（石）・氷・氷塊・青氷・浮遊・はしご・溶岩・クモの巣・粉雪
+ *   - all：両方
  *
- * 1 回ごとに、実行した位置の x・z のまま TP し、SETTLE_TICKS 待ってから MEASURE_TICKS 記録します。
- * 記録中は H_KICK_TICKS の tick に水平（x）のインパルス ±H_KICK、V_KICK_TICKS の tick に縦のインパルス V_KICK
- * （下向き。低速落下が効く落下中のままにするため）を加えます。
- * 位置が前の tick とまったく同じ読み取り（古い読み取り）を挟む組は使いません。
+ * 地面・はしご・溶岩・クモの巣・粉雪は、空中（airY の近く）に一時的にブロックを置いて測り、回ごとに元に戻します
+ * （置く前が空気の所にだけ置き、空気でない所があればその状態を飛ばす）。溶岩はガラスで囲い、耐火を付けます。
+ * 粉雪では凍えのダメージを防ぐため、耐性 V を付けます。
+ * クモの巣・粉雪は、動いた量が速度の読み取りと合わない（Java 版では、動いた後に速度を 0 にする）可能性があるので、
+ * new の状態では、前の tick からの位置の変化 d と速度の読み取り v の比（`dr`）も出します。
+ *
+ * 1 回ごとに TP し、SETTLE_TICKS 待ってから MEASURE_TICKS 記録します。
+ * - キック（t0〜HOVER_START − 1）：H_KICK_TICKS の tick に水平（x）のインパルス ±H_KICK、
+ *   V_KICK_TICKS の tick に縦のインパルス（V_KICK_SIGNS の向き。下・上・下）を加えます（地面は水平だけ）。
+ * - 浮かせる（HOVER_START〜）：最初の tick に縦の速度を 0 にするインパルスを加え、その後は毎 tick、
+ *   重力の打ち消しと水平 HOVER_PUSH を加え続けます（地面は水平だけ）。
+ *
+ * 縦のモデルを計測していない状態（浮遊・はしご・溶岩）は、インパルスなしの tick の v' を v の 1 次式
+ * v' = a·v + b で近似し（`vf`）、縦の効き・浮かせるときの打ち消し・浮かせている間のずれは、この式で計算します。
+ * 「仮の値」は、今のコードが使う値です（浮遊・はしご・溶岩は見分けていないので空中、地面は地面の摩擦 0.546）。
+ * 位置が前の tick とまったく同じ読み取り（古い読み取り）を挟む組と、状態が想定と違う tick の組は使いません。
  * 計測中は移動キーなどを押さないでください。もう一度実行すると打ち切ります。
- * 終わったら元の位置に戻し、低速落下を消して、落下ダメージを防ぐため短い時間「耐性 V」を付けます。
+ * 終わったら元の位置に戻し、付けた効果を消して、短い時間「耐性 V」と「耐火」を付けます。
  */
 
 const COMMAND_NAME = "various_hookshot_addon:physscan";
 const TAG = "PScan";
+const GROUP_ENUM = "various_hookshot_addon:physscan_group";
+const GROUP_VALUES = ["all", "base", "new"] as const;
+type Group = (typeof GROUP_VALUES)[number];
 const DEFAULT_RUNS = 3;
 const MAX_RUNS = 40;
 const DEFAULT_AIR_Y = 300;
 const DEFAULT_WATER_Y = 60;
 /** TP 直後に記録しない tick 数（TP 直後は読み取りが乱れ、TP 前の速度も消えるまで待つ） */
 const SETTLE_TICKS = 20;
-const MEASURE_TICKS = 60;
+const MEASURE_TICKS = 100;
+/** 浮かせ始める tick（それまではキック） */
+const HOVER_START = 60;
+/** 浮かせている間、毎 tick 加える水平（x）のインパルス */
+const HOVER_PUSH = 0.03;
 /** 水平のインパルスの大きさ (blocks/tick) と、加える tick */
 const H_KICK = 0.4;
 const H_KICK_TICKS = [2, 22, 42];
-/** 縦のインパルス (blocks/tick、下向き) と、加える tick */
-const V_KICK = -0.2;
+/** 縦のインパルスの大きさ (blocks/tick) と、加える tick・向き */
+const V_KICK = 0.2;
 const V_KICK_TICKS = [12, 32, 52];
+const V_KICK_SIGNS = [-1, 1, -1];
 /** 水平の抗力を測るのに使う、tick の開始時の速さの下限 (blocks/tick) */
 const MIN_DRAG_SPEED = 0.02;
+/** 縦の 1 次式の近似に必要な組の数 */
+const MIN_FIT_PAIRS = 8;
 const EFFECT_TICKS = 20000;
 const RESISTANCE_TICKS = 100;
 
+/** 一時的に置く構造 */
+type Setup = "none" | "floor" | "ladder" | "lava" | "fill";
+
 interface Condition {
   label: string;
+  group: "base" | "new";
+  /** TP 先：水中（waterY）か、それ以外（airY） */
   inWater: boolean;
   slowFalling: boolean;
+  levitation: boolean;
+  setup: Setup;
+  /** floor のときの床のブロック、fill のときに埋めるブロック */
+  floorBlock?: string;
+  /** 縦のキックと浮かせる段階を行うか（地面は行わない） */
+  vertical: boolean;
+  /** 縦のモデルを計測済みか（false なら v' = a·v + b で近似する） */
+  knownVertical: boolean;
 }
 
+const BASE = { group: "base", slowFalling: false, levitation: false, setup: "none", vertical: true, knownVertical: true } as const;
+const FLOOR = { group: "new", inWater: false, slowFalling: false, levitation: false, setup: "floor", vertical: false, knownVertical: true } as const;
+const NEW_VERTICAL = { group: "new", inWater: false, slowFalling: false, levitation: false, vertical: true, knownVertical: false } as const;
+
 const CONDITIONS: Condition[] = [
-  { label: "air", inWater: false, slowFalling: false },
-  { label: "air+slow", inWater: false, slowFalling: true },
-  { label: "water", inWater: true, slowFalling: false },
-  { label: "water+slow", inWater: true, slowFalling: true },
+  { ...BASE, label: "air", inWater: false },
+  { ...BASE, label: "air+slow", inWater: false, slowFalling: true },
+  { ...BASE, label: "water", inWater: true },
+  { ...BASE, label: "water+slow", inWater: true, slowFalling: true },
+  { ...FLOOR, label: "ground", floorBlock: "minecraft:stone" },
+  { ...FLOOR, label: "ice", floorBlock: "minecraft:ice" },
+  { ...FLOOR, label: "packed_ice", floorBlock: "minecraft:packed_ice" },
+  { ...FLOOR, label: "blue_ice", floorBlock: "minecraft:blue_ice" },
+  { ...NEW_VERTICAL, label: "levitation", levitation: true, setup: "none" },
+  { ...NEW_VERTICAL, label: "ladder", setup: "ladder" },
+  { ...NEW_VERTICAL, label: "lava", setup: "lava" },
+  { ...NEW_VERTICAL, label: "cobweb", setup: "fill", floorBlock: "minecraft:web" },
+  { ...NEW_VERTICAL, label: "powder_snow", setup: "fill", floorBlock: "minecraft:powder_snow" },
 ];
+
+/**
+ * 床：x は ±FLOOR_HALF_X、z は ±1。青氷では 1 回のキックで約 4 ブロック、浮かせる段階の押し（+0.03 を 40 tick）で
+ * 約 10 ブロック滑るので、x に長くする
+ */
+const FLOOR_HALF_X = 20;
+/** はしご：x は ±LADDER_HALF_X、高さ LADDER_HEIGHT（上の端が airY − 1） */
+const LADDER_HALF_X = 12;
+const LADDER_HEIGHT = 32;
+/** 溶岩：内側は x ±LAVA_HALF_X・z ±LAVA_HALF、深さ LAVA_DEPTH（上の端が airY − 1）。TP 先は上の端から LAVA_ENTRY 下 */
+const LAVA_HALF_X = 5;
+const LAVA_HALF = 2;
+const LAVA_DEPTH = 16;
+const LAVA_ENTRY = 4;
+/** クモの巣・粉雪：x ±FILL_HALF_X・z ±FILL_HALF、深さ FILL_DEPTH（上の端が airY − 1）。TP 先は上の端から FILL_ENTRY 下 */
+const FILL_HALF_X = 6;
+const FILL_HALF = 2;
+const FILL_DEPTH = 14;
+const FILL_ENTRY = 4;
+/** dr（位置の変化 / 速度）に使う、速度の読み取りの下限 (blocks/tick) */
+const MIN_DR_SPEED = 0.005;
 
 interface Sample {
   location: Vector3;
   velocity: Vector3;
-  inWater: boolean;
-  onGround: boolean;
-  slowFalling: boolean;
+  /** 状態が想定どおりか */
+  ok: boolean;
   /** この tick に加えたインパルス */
   impulse: Vector3;
+  /** 浮かせ始めの tick（縦の速度を 0 にする。計算には使わない） */
+  stop: boolean;
+  /** 浮かせている tick（毎 tick インパルスを加え続ける） */
+  hover: boolean;
 }
+
+type Pair = { before: number; after: number; impulse: number };
 
 interface ConditionResult {
   runs: number;
@@ -85,11 +165,24 @@ interface ConditionResult {
   wrongTicks: number;
   staleTicks: number;
   hDrag: number[];
-  /** 水平のキックの tick の (v_before, v_after, I) */
-  hKicks: Array<{ before: number; after: number; impulse: number }>;
-  vEff: number[];
-  /** インパルスなしの tick の、縦の計測済みモデルとのずれ */
-  vResidual: number[];
+  hKicks: Pair[];
+  hoverH: Pair[];
+  /** インパルスなしの tick の縦の組（before → after） */
+  vFree: Pair[];
+  vKicks: Pair[];
+  vHover: Pair[];
+  /** 位置の変化 / 速度の読み取り（同じ tick の新しい読み取り）。x と y */
+  moveRatioX: number[];
+  moveRatioY: number[];
+  /** 観測した速度の範囲（はしごの上限などを見る） */
+  maxAbsVx: number;
+  minVy: number;
+  maxVy: number;
+}
+
+interface PlacedBlock {
+  location: Vector3;
+  previous: string;
 }
 
 interface Session {
@@ -97,12 +190,19 @@ interface Session {
   runs: number;
   airY: number;
   waterY: number;
-  condition: number;
+  /** 測る状態（CONDITIONS の番号） */
+  conditions: number[];
+  /** conditions の何番目か */
+  index: number;
   run: number;
   phase: "settle" | "measure";
   phaseTick: number;
   samples: Sample[];
-  results: ConditionResult[];
+  results: Map<number, ConditionResult>;
+  /** 今の回のために置いたブロック（回ごとに戻す） */
+  placed: PlacedBlock[];
+  /** 浮かせるときの縦の打ち消しに使う、この回の縦の近似（knownVertical が false のとき） */
+  hoverFit: { a: number; b: number } | null;
 }
 
 const sessions = new Map<string, Session>();
@@ -115,102 +215,369 @@ function emptyResult(): ConditionResult {
     staleTicks: 0,
     hDrag: [],
     hKicks: [],
-    vEff: [],
-    vResidual: [],
+    hoverH: [],
+    vFree: [],
+    vKicks: [],
+    vHover: [],
+    moveRatioX: [],
+    moveRatioY: [],
+    maxAbsVx: 0,
+    minVy: Infinity,
+    maxVy: -Infinity,
   };
+}
+
+function currentCondition(session: Session): Condition {
+  return CONDITIONS[session.conditions[session.index]];
+}
+
+function conditionMedium(condition: Condition): PlayerMedium {
+  return { inWater: condition.inWater, slowFalling: condition.slowFalling };
 }
 
 function sameLocation(a: Vector3, b: Vector3): boolean {
   return a.x === b.x && a.y === b.y && a.z === b.z;
 }
 
-function setSlowFalling(player: Player, on: boolean): void {
+// ---- 一時的なブロック ----
+
+type Place = (dimension: Dimension, location: Vector3) => void;
+
+function setType(type: string): Place {
+  return (dimension, location) => dimension.setBlockType(location, type);
+}
+
+/** 空気の所にだけ置きます。置けなければ false */
+function placeBlock(session: Session, location: Vector3, place: Place): boolean {
+  const dimension = session.origin.dimension;
   try {
-    if (on) {
-      player.addEffect("slow_falling", EFFECT_TICKS, { amplifier: 0, showParticles: false });
-    } else {
-      player.removeEffect("slow_falling");
-    }
+    const block = dimension.getBlock(location);
+    if (!block || block.typeId !== "minecraft:air") return false;
+    session.placed.push({ location, previous: block.typeId });
+    place(dimension, location);
+    return true;
   } catch {
-    // 効果を付けられなかった場合は、記録した状態（slowFalling）で見分ける
+    return false;
   }
 }
 
-function startRun(player: Player, session: Session): void {
-  const condition = CONDITIONS[session.condition];
+/** 置いたブロックを戻します（溶岩などの液体を先に消してから、残りを後から置いたものから） */
+function removePlaced(session: Session): void {
+  const dimension = session.origin.dimension;
+  for (const liquidPass of [true, false]) {
+    for (let i = session.placed.length - 1; i >= 0; i--) {
+      const p = session.placed[i];
+      let isLiquid = false;
+      try {
+        const typeId = dimension.getBlock(p.location)?.typeId ?? "";
+        isLiquid = typeId.includes("lava") || typeId.includes("water");
+      } catch {}
+      if (isLiquid !== liquidPass) continue;
+      try {
+        dimension.setBlockType(p.location, p.previous);
+      } catch {}
+    }
+  }
+  session.placed = [];
+}
+
+/** 状態に必要なブロックを置き、TP 先を返します。置けない所があれば undefined */
+function buildSetup(session: Session, condition: Condition): Vector3 | undefined {
+  const { location } = session.origin;
+  const o = { x: Math.floor(location.x), y: session.airY, z: Math.floor(location.z) };
+  let blocked = false;
+  const put = (x: number, y: number, z: number, place: Place) => {
+    if (!placeBlock(session, { x, y, z }, place)) blocked = true;
+  };
+
+  switch (condition.setup) {
+    case "none":
+      return {
+        x: location.x,
+        y: condition.inWater ? session.waterY : session.airY,
+        z: location.z,
+      };
+    case "floor": {
+      const place = setType(condition.floorBlock ?? "minecraft:stone");
+      for (let dx = -FLOOR_HALF_X; dx <= FLOOR_HALF_X; dx++) {
+        for (let dz = -1; dz <= 1; dz++) put(o.x + dx, o.y - 1, o.z + dz, place);
+      }
+      return blocked ? undefined : { x: o.x + 0.5, y: o.y, z: o.z + 0.5 };
+    }
+    case "ladder": {
+      // 壁を z + 1 に置き、z の列に北向き（facing_direction 2）のはしごを付ける
+      let ladder: Place = setType("minecraft:ladder");
+      try {
+        const permutation = BlockPermutation.resolve("minecraft:ladder", { facing_direction: 2 });
+        ladder = (d, l) => d.setBlockPermutation(l, permutation);
+      } catch {
+        // 向きを指定できなければ、既定の向きで置く
+      }
+      const stone = setType("minecraft:stone");
+      for (let dy = 1; dy <= LADDER_HEIGHT; dy++) {
+        for (let dx = -LADDER_HALF_X; dx <= LADDER_HALF_X; dx++) put(o.x + dx, o.y - dy, o.z + 1, stone);
+      }
+      for (let dy = 1; dy <= LADDER_HEIGHT; dy++) {
+        for (let dx = -LADDER_HALF_X; dx <= LADDER_HALF_X; dx++) {
+          put(o.x + dx, o.y - dy, o.z, ladder);
+        }
+      }
+      return blocked ? undefined : { x: o.x + 0.5, y: o.y - 2, z: o.z + 0.5 };
+    }
+    case "lava": {
+      const top = o.y - 1;
+      const bottom = top - LAVA_DEPTH + 1;
+      const ringX = LAVA_HALF_X + 1;
+      const ring = LAVA_HALF + 1;
+      const glass = setType("minecraft:glass");
+      const lava = setType("minecraft:lava");
+      // 囲い（ガラス）：底と 4 方の壁。上は開けておく
+      for (let dx = -ringX; dx <= ringX; dx++) {
+        for (let dz = -ring; dz <= ring; dz++) put(o.x + dx, bottom - 1, o.z + dz, glass);
+      }
+      for (let y = bottom; y <= top; y++) {
+        for (let dx = -ringX; dx <= ringX; dx++) {
+          for (let dz = -ring; dz <= ring; dz++) {
+            if (Math.abs(dx) === ringX || Math.abs(dz) === ring) put(o.x + dx, y, o.z + dz, glass);
+          }
+        }
+      }
+      for (let y = bottom; y <= top; y++) {
+        for (let dx = -LAVA_HALF_X; dx <= LAVA_HALF_X; dx++) {
+          for (let dz = -LAVA_HALF; dz <= LAVA_HALF; dz++) put(o.x + dx, y, o.z + dz, lava);
+        }
+      }
+      return blocked ? undefined : { x: o.x + 0.5, y: top - LAVA_ENTRY, z: o.z + 0.5 };
+    }
+    case "fill": {
+      const top = o.y - 1;
+      const fill = setType(condition.floorBlock ?? "minecraft:web");
+      for (let y = top - FILL_DEPTH + 1; y <= top; y++) {
+        for (let dx = -FILL_HALF_X; dx <= FILL_HALF_X; dx++) {
+          for (let dz = -FILL_HALF; dz <= FILL_HALF; dz++) put(o.x + dx, y, o.z + dz, fill);
+        }
+      }
+      return blocked ? undefined : { x: o.x + 0.5, y: top - FILL_ENTRY, z: o.z + 0.5 };
+    }
+  }
+}
+
+// ---- 効果と状態 ----
+
+function setEffect(player: Player, id: string, on: boolean): void {
+  try {
+    if (on) player.addEffect(id, EFFECT_TICKS, { amplifier: 0, showParticles: false });
+    else player.removeEffect(id);
+  } catch {
+    // 付けられなかった場合は、状態の判定（ok）で外れる
+  }
+}
+
+function hasEffect(player: Player, id: string): boolean {
+  try {
+    return player.getEffect(id) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/** 足元か頭のブロックの typeId に text を含むか */
+function touchingBlock(player: Player, text: string): boolean {
+  try {
+    const p = player.location;
+    for (const dy of [0, 1]) {
+      const typeId =
+        player.dimension.getBlock({ x: Math.floor(p.x), y: Math.floor(p.y + dy), z: Math.floor(p.z) })?.typeId ?? "";
+      if (typeId.includes(text)) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function inLava(player: Player): boolean {
+  try {
+    const p = player.location;
+    const typeId =
+      player.dimension.getBlock({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) })?.typeId ?? "";
+    return typeId.includes("lava");
+  } catch {
+    return false;
+  }
+}
+
+function isExpectedState(player: Player, condition: Condition): boolean {
+  if (hasEffect(player, "slow_falling") !== condition.slowFalling) return false;
+  if (hasEffect(player, "levitation") !== condition.levitation) return false;
+  if (player.isInWater !== condition.inWater) return false;
+  switch (condition.setup) {
+    case "floor":
+      return player.isOnGround;
+    case "ladder":
+      return player.isClimbing && !player.isOnGround;
+    case "lava":
+      return inLava(player) && !player.isOnGround;
+    case "fill":
+      return touchingBlock(player, condition.floorBlock ?? "minecraft:web") && !player.isOnGround;
+    case "none":
+      return !player.isOnGround && !player.isClimbing && !inLava(player);
+  }
+}
+
+// ---- 1 回の流れ ----
+
+/** 状態の効果を付けます */
+function startCondition(player: Player, session: Session): void {
+  const condition = currentCondition(session);
+  setEffect(player, "slow_falling", condition.slowFalling);
+  setEffect(player, "levitation", condition.levitation);
+  setEffect(player, "water_breathing", condition.inWater);
+  setEffect(player, "fire_resistance", condition.setup === "lava");
+  // 粉雪の凍えのダメージを防ぐ（耐性 V）。それ以外の状態では、終わったときにだけ付ける
+  try {
+    if (condition.floorBlock === "minecraft:powder_snow") {
+      player.addEffect("resistance", EFFECT_TICKS, { amplifier: 4, showParticles: false });
+    } else {
+      player.removeEffect("resistance");
+    }
+  } catch {}
+}
+
+/** 1 回を始めます（ブロックを置き直して TP）。ブロックを置けなければ false */
+function startRun(player: Player, session: Session): boolean {
+  const condition = currentCondition(session);
   session.phase = "settle";
   session.phaseTick = 0;
   session.samples = [];
-  setSlowFalling(player, condition.slowFalling);
-  if (condition.inWater) {
-    try {
-      player.addEffect("water_breathing", EFFECT_TICKS, { amplifier: 0, showParticles: false });
-    } catch {}
+  session.hoverFit = null;
+  // ブロックは毎回置き直す（はしごや溶岩の状態を前の回から持ち越さない）
+  removePlaced(session);
+  const destination = buildSetup(session, condition);
+  if (!destination) {
+    removePlaced(session);
+    player.sendMessage(
+      `${CHAT_HEAD}[${TAG}]${CHAT_BODY} ${condition.label}: 空気でない所があり、ブロックを置けなかったので飛ばしました（airY を変えてください）`,
+    );
+    return false;
   }
-  const { location, dimension } = session.origin;
-  player.teleport(
-    { x: location.x, y: condition.inWater ? session.waterY : session.airY, z: location.z },
-    { dimension, keepVelocity: false },
-  );
+  player.teleport(destination, { dimension: session.origin.dimension, keepVelocity: false });
+  return true;
 }
 
-function readSample(player: Player): Omit<Sample, "impulse"> {
-  let slowFalling = false;
-  try {
-    slowFalling = player.getEffect("slow_falling") !== undefined;
-  } catch {}
+/** 次の回（または次の状態）へ進みます。全部終わったら false */
+function advance(player: Player, session: Session): boolean {
+  session.run++;
+  if (session.run >= session.runs) {
+    session.run = 0;
+    session.index++;
+    if (session.index >= session.conditions.length) return false;
+    startCondition(player, session);
+  }
+  // ブロックを置けない状態は飛ばす
+  while (!startRun(player, session)) {
+    session.run = 0;
+    session.index++;
+    if (session.index >= session.conditions.length) return false;
+    startCondition(player, session);
+  }
+  return true;
+}
+
+function readSample(
+  player: Player,
+  condition: Condition,
+): Omit<Sample, "impulse" | "stop" | "hover"> {
   const v = player.getVelocity();
   const p = player.location;
   return {
     location: { x: p.x, y: p.y, z: p.z },
     velocity: { x: v.x, y: v.y, z: v.z },
-    inWater: player.isInWater,
-    onGround: player.isOnGround,
-    slowFalling,
+    ok: isExpectedState(player, condition),
   };
+}
+
+/** 縦の 1 次式 v' = a·v + b の最小二乗近似 */
+function fitLine(pairs: Pair[]): { a: number; b: number } | null {
+  if (pairs.length < MIN_FIT_PAIRS) return null;
+  const n = pairs.length;
+  const mx = pairs.reduce((s, p) => s + p.before, 0) / n;
+  const my = pairs.reduce((s, p) => s + p.after, 0) / n;
+  let sxx = 0;
+  let sxy = 0;
+  for (const p of pairs) {
+    sxx += (p.before - mx) ** 2;
+    sxy += (p.before - mx) * (p.after - my);
+  }
+  if (sxx < 1e-9) return { a: 0, b: my };
+  const a = sxy / sxx;
+  return { a, b: my - a * mx };
+}
+
+/** 使える組（前後どちらも新しい読み取りで、状態が想定どおり） */
+function usablePairs(samples: Sample[]): Array<[Sample, Sample]> {
+  const fresh = (k: number) => k > 0 && !sameLocation(samples[k].location, samples[k - 1].location);
+  const pairs: Array<[Sample, Sample]> = [];
+  for (let k = 1; k + 1 < samples.length; k++) {
+    if (!fresh(k) || !fresh(k + 1) || !samples[k].ok || !samples[k + 1].ok) continue;
+    pairs.push([samples[k], samples[k + 1]]);
+  }
+  return pairs;
+}
+
+/** この回のキックの段階の、インパルスなしの tick から縦の近似を作ります（浮かせるときに使う） */
+function fitCurrentRun(session: Session): { a: number; b: number } | null {
+  const pairs: Pair[] = [];
+  for (const [a, b] of usablePairs(session.samples)) {
+    if (a.impulse.y === 0 && !a.stop && !a.hover) {
+      pairs.push({ before: a.velocity.y, after: b.velocity.y, impulse: 0 });
+    }
+  }
+  return fitLine(pairs);
 }
 
 /** 1 回分の記録を、状態ごとの結果に足す */
 function analyzeRun(session: Session): void {
-  const condition = CONDITIONS[session.condition];
-  const result = session.results[session.condition];
+  const conditionIndex = session.conditions[session.index];
+  let result = session.results.get(conditionIndex);
+  if (!result) {
+    result = emptyResult();
+    session.results.set(conditionIndex, result);
+  }
   const s = session.samples;
   result.runs++;
-  const medium: PlayerMedium = { inWater: condition.inWater, slowFalling: condition.slowFalling };
-  const fresh = (k: number) => k > 0 && !sameLocation(s[k].location, s[k - 1].location);
-  const ok = (k: number) =>
-    s[k].inWater === condition.inWater &&
-    s[k].slowFalling === condition.slowFalling &&
-    !s[k].onGround;
-
   for (let k = 0; k < s.length; k++) {
-    if (!ok(k)) result.wrongTicks++;
-    if (k > 0 && !fresh(k)) result.staleTicks++;
+    if (!s[k].ok) result.wrongTicks++;
+    if (k > 0 && sameLocation(s[k].location, s[k - 1].location)) result.staleTicks++;
+    if (s[k].ok) {
+      result.maxAbsVx = Math.max(result.maxAbsVx, Math.abs(s[k].velocity.x));
+      result.minVy = Math.min(result.minVy, s[k].velocity.y);
+      result.maxVy = Math.max(result.maxVy, s[k].velocity.y);
+    }
   }
 
-  for (let k = 1; k + 1 < s.length; k++) {
-    // 前後どちらの読み取りも新しく、どちらも想定どおりの状態の組だけ使う
-    if (!fresh(k) || !fresh(k + 1) || !ok(k) || !ok(k + 1)) continue;
-    const a = s[k];
-    const b = s[k + 1];
-
-    // 水平（x）
-    if (a.impulse.x !== 0) {
-      result.hKicks.push({ before: a.velocity.x, after: b.velocity.x, impulse: a.impulse.x });
-    } else if (Math.abs(a.velocity.x) >= MIN_DRAG_SPEED) {
-      result.hDrag.push(b.velocity.x / a.velocity.x);
+  for (const [a, b] of usablePairs(s)) {
+    // 位置の変化（a → b）と、b で読んだ速度の比（ふつうは 1）
+    const dx = b.location.x - a.location.x;
+    const dy = b.location.y - a.location.y;
+    if (Math.abs(b.velocity.x) >= MIN_DR_SPEED) result.moveRatioX.push(dx / b.velocity.x);
+    if (Math.abs(b.velocity.y) >= MIN_DR_SPEED) result.moveRatioY.push(dy / b.velocity.y);
+    if (a.stop) continue;
+    const h: Pair = { before: a.velocity.x, after: b.velocity.x, impulse: a.impulse.x };
+    const v: Pair = { before: a.velocity.y, after: b.velocity.y, impulse: a.impulse.y };
+    if (a.hover) {
+      if (a.impulse.x !== 0) result.hoverH.push(h);
+      if (a.impulse.y !== 0) result.vHover.push(v);
+      continue;
     }
-
-    // 縦：計測済みのモデル（抗力と重力）で、インパルスの分を取り出す
-    const vertical = getPlayerStep(medium, a.velocity.y, false).vertical;
-    const free = vertical.drag * a.velocity.y + vertical.offset;
-    if (a.impulse.y !== 0) {
-      result.vEff.push((b.velocity.y - free) / a.impulse.y);
-    } else {
-      result.vResidual.push(b.velocity.y - free);
-    }
+    if (a.impulse.x !== 0) result.hKicks.push(h);
+    else if (Math.abs(a.velocity.x) >= MIN_DRAG_SPEED) result.hDrag.push(b.velocity.x / a.velocity.x);
+    if (a.impulse.y !== 0) result.vKicks.push(v);
+    else result.vFree.push(v);
   }
 }
+
+// ---- 表示 ----
 
 function median(values: number[]): number | null {
   if (values.length === 0) return null;
@@ -232,48 +599,97 @@ function stat(values: number[], assumed: number | null, digits = 4): string {
   return `${m.toFixed(digits)}${assumedPart} n${values.length} sd${std(values).toFixed(digits)}`;
 }
 
+/** 0.001 単位、符号付き・小数 1 桁 */
 function signedMilli(n: number | null): string {
   if (n === null) return "-";
   const v = Math.round(n * 10000) / 10;
   return `${v >= 0 ? "+" : ""}${v.toFixed(1)}`;
 }
 
-function sendResult(player: Player, index: number, result: ConditionResult): void {
-  const condition = CONDITIONS[index];
-  const medium: PlayerMedium = { inWater: condition.inWater, slowFalling: condition.slowFalling };
-  // 仮の値：水平は接地なし。縦の効きは落下中の値で比べる（キックは下向き）
-  const assumed = getPlayerStep(medium, -0.1, false);
+/** 0.001 単位、整数 */
+function milli(n: number): string {
+  return String(Math.round(n * 1000));
+}
+
+function sendResult(player: Player, conditionIndex: number, result: ConditionResult): void {
+  const condition = CONDITIONS[conditionIndex];
+  const medium = conditionMedium(condition);
+  const onGround = condition.setup === "floor";
+  // 仮の値（今のコードが使う値）：縦の効きは落下中の値で比べる
+  const assumed = getPlayerStep(medium, -0.1, onGround);
   const hDrag = median(result.hDrag);
   // 水平の効きは、この状態で測った抗力で計算する（測れなければ仮の値）
   const dragForEff = hDrag ?? assumed.horizontal.drag;
   const hEff = result.hKicks.map((k) => (k.after - dragForEff * k.before) / k.impulse);
-  const vRes = median(result.vResidual);
-  player.sendMessage(
-    `${CHAT_HEAD}[${TAG}] ${condition.label}${CHAT_BODY}, ${result.runs}r, st${result.staleTicks}, ng${result.wrongTicks}, ` +
-      `hd ${stat(result.hDrag, assumed.horizontal.drag)}, ` +
-      `he ${stat(hEff, assumed.horizontal.efficiency)}, ` +
-      `ve ${stat(result.vEff, assumed.vertical.efficiency)}, ` +
-      `vr ${signedMilli(vRes)} n${result.vResidual.length}`,
-  );
+  const hoverEff = result.hoverH.map((k) => (k.after - dragForEff * k.before) / k.impulse);
+
+  const parts = [
+    `${result.runs}r`,
+    `st${result.staleTicks}`,
+    `ng${result.wrongTicks}`,
+    `hd ${stat(result.hDrag, assumed.horizontal.drag)}`,
+    `he ${stat(hEff, assumed.horizontal.efficiency)}`,
+  ];
+
+  if (condition.vertical) {
+    // 今のコードの縦のモデル（見分けていない状態では空中のもの）
+    const codeModel = (v: number) => {
+      const step = getPlayerStep(medium, v, false).vertical;
+      return step.drag * v + step.offset;
+    };
+    // 効きとずれの計算に使う縦のモデル：計測済みならそれ、そうでなければこの状態の 1 次式
+    const fit = condition.knownVertical ? null : fitLine(result.vFree);
+    const model = (v: number) => (fit ? fit.a * v + fit.b : codeModel(v));
+    const effOf = (k: Pair) => (k.after - model(k.before)) / k.impulse;
+    const effDown = result.vKicks.filter((k) => k.impulse < 0).map(effOf);
+    const effUp = result.vKicks.filter((k) => k.impulse > 0).map(effOf);
+    const vResidual = result.vFree.map((k) => k.after - codeModel(k.before));
+    const hoverResidual = result.vHover.map((k) => k.after - model(k.before) - k.impulse);
+    parts.push(
+      `veD ${stat(effDown, assumed.vertical.efficiency)}`,
+      `veU ${stat(effUp, assumed.vertical.efficiency)}`,
+      `vr ${signedMilli(median(vResidual))} n${vResidual.length}`,
+    );
+    if (!condition.knownVertical) {
+      parts.push(fit ? `vf ${fit.a.toFixed(4)}/${signedMilli(fit.b)}` : "vf -");
+    }
+    parts.push(
+      `hov ${signedMilli(median(hoverResidual))} n${hoverResidual.length} sd${signedMilli(std(hoverResidual)).replace("+", "")}`,
+    );
+  }
+  parts.push(`hc ${stat(hoverEff, assumed.horizontal.efficiency)}`);
+  if (condition.group === "new") {
+    const rx = median(result.moveRatioX);
+    const ry = median(result.moveRatioY);
+    parts.push(
+      `dr x${rx === null ? "-" : rx.toFixed(3)} n${result.moveRatioX.length} y${ry === null ? "-" : ry.toFixed(3)} n${result.moveRatioY.length}`,
+    );
+  }
+  if (condition.group === "new" && Number.isFinite(result.minVy)) {
+    parts.push(`lim x${milli(result.maxAbsVx)} y${milli(result.minVy)}/${milli(result.maxVy)}`);
+  }
+  player.sendMessage(`${CHAT_HEAD}[${TAG}] ${condition.label}${CHAT_BODY}, ${parts.join(", ")}`);
 }
 
 function endSession(player: Player, session: Session, aborted: boolean): void {
   sessions.delete(player.id);
+  removePlaced(session);
   const { location, rotation, dimension } = session.origin;
   try {
-    player.removeEffect("slow_falling");
-    player.removeEffect("water_breathing");
+    for (const id of ["slow_falling", "levitation", "water_breathing", "resistance"]) setEffect(player, id, false);
     player.teleport(location, { dimension, rotation, keepVelocity: false });
     player.addEffect("resistance", RESISTANCE_TICKS, { amplifier: 4, showParticles: false });
+    player.addEffect("fire_resistance", RESISTANCE_TICKS, { amplifier: 0, showParticles: false });
   } catch {
     player.sendMessage(`${CHAT_HEAD}[${TAG}]${CHAT_BODY} 元の位置に戻せませんでした`);
   }
   player.sendMessage(
-    `${CHAT_HEAD}[${TAG}]${CHAT_BODY} ${aborted ? "打ち切り" : "終了"}（測った値/仮の値、x1000 は vr だけ）`,
+    `${CHAT_HEAD}[${TAG}]${CHAT_BODY} ${aborted ? "打ち切り" : "終了"}（測った値/仮の値、x1000 は vr・vf の b・hov・lim だけ）`,
   );
-  session.results.forEach((result, index) => {
-    if (result.runs > 0) sendResult(player, index, result);
-  });
+  for (const conditionIndex of session.conditions) {
+    const result = session.results.get(conditionIndex);
+    if (result && result.runs > 0) sendResult(player, conditionIndex, result);
+  }
 }
 
 function stepSession(player: Player, session: Session): void {
@@ -287,13 +703,36 @@ function stepSession(player: Player, session: Session): void {
   }
 
   const t = session.phaseTick;
-  const kickIndex = H_KICK_TICKS.indexOf(t);
-  const impulse: Vector3 = {
-    x: kickIndex >= 0 ? (kickIndex % 2 === 0 ? H_KICK : -H_KICK) : 0,
-    y: V_KICK_TICKS.includes(t) ? V_KICK : 0,
-    z: 0,
+  const condition = currentCondition(session);
+  const sample = readSample(player, condition);
+  const medium = conditionMedium(condition);
+  const stop = t === HOVER_START;
+  const hover = t > HOVER_START;
+  if (stop && !condition.knownVertical) session.hoverFit = fitCurrentRun(session);
+  // 浮かせるときの縦のモデル（何もしないときの次の速度）
+  const free = (v: number) => {
+    const fit = session.hoverFit;
+    if (!condition.knownVertical && fit) return fit.a * v + fit.b;
+    const step = getPlayerStep(medium, v, false).vertical;
+    return step.drag * v + step.offset;
   };
-  session.samples.push({ ...readSample(player), impulse });
+  let impulse: Vector3;
+  if (stop) {
+    // 縦の速度を 0 にする
+    impulse = { x: 0, y: condition.vertical ? -free(sample.velocity.y) : 0, z: 0 };
+  } else if (hover) {
+    // 重力の打ち消し（速度 0 のまま保つ量）と、水平の一定の押し
+    impulse = { x: HOVER_PUSH, y: condition.vertical ? -free(0) : 0, z: 0 };
+  } else {
+    const hIndex = H_KICK_TICKS.indexOf(t);
+    const vIndex = condition.vertical ? V_KICK_TICKS.indexOf(t) : -1;
+    impulse = {
+      x: hIndex >= 0 ? (hIndex % 2 === 0 ? H_KICK : -H_KICK) : 0,
+      y: vIndex >= 0 ? V_KICK * V_KICK_SIGNS[vIndex] : 0,
+      z: 0,
+    };
+  }
+  session.samples.push({ ...sample, impulse, stop, hover });
   if (impulse.x !== 0 || impulse.y !== 0) {
     try {
       player.applyImpulse(impulse);
@@ -306,37 +745,33 @@ function stepSession(player: Player, session: Session): void {
   if (session.phaseTick < MEASURE_TICKS) return;
 
   analyzeRun(session);
-  session.run++;
-  if (session.run >= session.runs) {
-    session.run = 0;
-    session.condition++;
-  }
-  if (session.condition >= CONDITIONS.length) endSession(player, session, false);
-  else startRun(player, session);
+  if (!advance(player, session)) endSession(player, session, false);
 }
 
 /**
- * 仮の値を確かめる自動計測コマンドを登録します。スクリプト読み込み時に呼んでください。
+ * プレイヤーの物理を確かめる自動計測コマンドを登録します。スクリプト読み込み時に呼んでください。
  */
 export function initPhysicsScanCommand(): void {
   if (initialized) return;
   initialized = true;
 
   system.beforeEvents.startup.subscribe((event) => {
+    event.customCommandRegistry.registerEnum(GROUP_ENUM, [...GROUP_VALUES]);
     event.customCommandRegistry.registerCommand(
       {
         name: COMMAND_NAME,
         description:
-          "空中・水中と低速落下の有無で、水平の抗力とインパルスの効き（水平・縦）を自動で計測します（再実行で打ち切り）",
+          "空中・水中・低速落下・地面・氷・浮遊・はしご・溶岩・クモの巣・粉雪で、抗力とインパルスの効きを自動で計測します（再実行で打ち切り）",
         permissionLevel: CommandPermissionLevel.Any,
         cheatsRequired: false,
         optionalParameters: [
           { name: "runs", type: CustomCommandParamType.Integer },
           { name: "airY", type: CustomCommandParamType.Integer },
           { name: "waterY", type: CustomCommandParamType.Integer },
+          { name: GROUP_ENUM, type: CustomCommandParamType.Enum },
         ],
       },
-      (origin, runs?: number, airY?: number, waterY?: number) => {
+      (origin, runs?: number, airY?: number, waterY?: number, group?: string) => {
         const player = origin.sourceEntity;
         if (!(player instanceof Player)) {
           return {
@@ -358,6 +793,12 @@ export function initPhysicsScanCommand(): void {
             return;
           }
 
+          const chosen: Group = (GROUP_VALUES as readonly string[]).includes(group ?? "")
+            ? (group as Group)
+            : "all";
+          const conditions = CONDITIONS.map((c, i) => ({ c, i }))
+            .filter(({ c }) => chosen === "all" || c.group === chosen)
+            .map(({ i }) => i);
           const session: Session = {
             origin: {
               location: { ...player.location },
@@ -367,22 +808,26 @@ export function initPhysicsScanCommand(): void {
             runs: Math.min(MAX_RUNS, Math.max(1, runs ?? DEFAULT_RUNS)),
             airY: airY ?? DEFAULT_AIR_Y,
             waterY: waterY ?? DEFAULT_WATER_Y,
-            condition: 0,
-            run: 0,
+            conditions,
+            index: 0,
+            run: -1,
             phase: "settle",
             phaseTick: 0,
             samples: [],
-            results: CONDITIONS.map(() => emptyResult()),
+            results: new Map(),
+            placed: [],
+            hoverFit: null,
           };
           sessions.set(player.id, session);
           const seconds = Math.ceil(
-            (CONDITIONS.length * session.runs * (SETTLE_TICKS + MEASURE_TICKS)) / 20,
+            (conditions.length * session.runs * (SETTLE_TICKS + MEASURE_TICKS)) / 20,
           );
           player.sendMessage(
-            `${CHAT_HEAD}[${TAG}]${CHAT_BODY} 計測開始, ${session.runs} runs × ${CONDITIONS.length}, ` +
+            `${CHAT_HEAD}[${TAG}]${CHAT_BODY} 計測開始, ${chosen}, ${session.runs} runs × ${conditions.length}, ` +
               `air y${session.airY}, water y${session.waterY}, 約 ${seconds} 秒（キーに触らないでください）`,
           );
-          startRun(player, session);
+          startCondition(player, session);
+          if (!advance(player, session)) endSession(player, session, false);
         });
 
         return { status: CustomCommandStatus.Success };
@@ -396,8 +841,12 @@ export function initPhysicsScanCommand(): void {
       const session = sessions.get(player.id);
       if (session) stepSession(player, session);
     }
-    for (const id of sessions.keys()) {
-      if (!world.getEntity(id)) sessions.delete(id);
+    // 退出したプレイヤーのセッションは、置いたブロックを戻して破棄
+    for (const [id, session] of sessions) {
+      if (!world.getEntity(id)) {
+        removePlaced(session);
+        sessions.delete(id);
+      }
     }
   }, 1);
 }
