@@ -29,7 +29,7 @@ import { magnetSettleSettings } from "./settle-report";
  * （地面で読み取った速度が実際の動きと合っているか、最初の tick の brake で弾かれていないかを見るため）。
  *
  * 以前あった hold（目標を面の手前に置く点保持）と天井の押し付けは、center のほうが天井で揺れが小さく、
- * 横の壁では同じだったので削除した（note/docs/hold-control/README.md）。
+ * 横の壁では同じだったので削除した（note/docs/hold-control/log.md）。
  */
 
 export type MagnetStickMode = "center" | "legacy";

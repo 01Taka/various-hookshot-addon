@@ -3,7 +3,7 @@
  *
  * インパルスを加えない自由落下で、1 tick の速度の変化は v' = drag·v + offset になる。
  * 計測コマンド /various_hookshot_addon:gravity で、どれも 2 回以上・残差 0.0001 以下で一致した
- * （詳細は note/docs/hold-control/README.md）。
+ * （詳細は note/docs/hold-control/physics.md）。
  *
  * MINECRAFT_DRAG（physics.constants.ts）は計測前の仮の値なので、ここでは使わない。
  *

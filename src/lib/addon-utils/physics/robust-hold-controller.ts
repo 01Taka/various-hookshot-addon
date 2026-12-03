@@ -3,7 +3,7 @@ import { getPlayerVerticalStep, PlayerMedium } from "./player-physics";
 
 /**
  * ラグに強い点保持。読み取りの乱れで激しく動くより、小さな揺れが続くほうを選ぶ設計です。
- * 根拠と仮説は note/docs/hold-control/README.md の「計測結果のまとめと仮説」。
+ * 根拠と仮説は note/docs/hold-control/physics.md の「計測結果のまとめと仮説」。
  *
  * - 1 tick の更新は v' = drag·v + offset + bias + efficiency·I。efficiency は 1（physscan で、どの状態でも
  *   インパルスはそのまま効いた）。以前は 0.9604（= 0.98²）にしていた。rholdscan では efficiency 1 だと

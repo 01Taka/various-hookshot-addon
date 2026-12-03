@@ -4,7 +4,7 @@ import { getPlayerVerticalStep, PlayerMedium } from "./player-physics";
 /**
  * 点保持：指定した座標にプレイヤーを留めるインパルスを計算します（純粋関数）。
  *
- * 計測（note/docs/hold-control/README.md）で決めた方針：
+ * 計測（note/docs/hold-control/physics.md・design.md）で決めた方針：
  * - 重力の打ち消しは、媒質ごとの計測値で毎 tick 全量行う（フィードフォワード）。
  * - 速度の誤差は全部は打ち消さない（velocityGain 0.3〜0.5）。1 で全部打ち消すと、
  *   一度入った乱れが同じ大きさで揺れ続ける。
