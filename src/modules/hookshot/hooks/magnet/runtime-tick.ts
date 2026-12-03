@@ -1,5 +1,10 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, system, Vector3 } from "@minecraft/server";
+import {
+  InputPermissionCategory,
+  Player,
+  system,
+  Vector3,
+} from "@minecraft/server";
 import {
   isBlockGone,
   isInputButtonPressed,
@@ -8,8 +13,14 @@ import {
 } from "../../../../lib/addon-utils";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import {
+  isInputLockedBy,
+  setInputLocked,
+  unlockInput,
+} from "../../system/input-lock";
+import {
   MAGNET_HEAD_STICK_RADIUS,
   MAGNET_HOLD_RELEASE_RADIUS,
+  MAGNET_JUMP_LOCK_OWNER,
   MAGNET_STICK_ALIGN_TIMEOUT_TICKS,
   MAGNET_STICK_DAMPING_SPEED_THRESHOLD,
   MAGNET_STICK_LOCK_RADIUS,
@@ -21,6 +32,7 @@ import {
   endMagnetStick,
   magnetStickSettings,
   recordLegacyMagnetStick,
+  recordMagnetJumpLock,
   startMagnetStick,
 } from "./hold-stick";
 import {
@@ -229,6 +241,16 @@ export function stepMagnetState(
     return false;
   }
 
+  // 吸着中はジャンプの入力を止めている。止めている間もボタンが押されていると読めるかを記録する
+  // （読めないと吸引が切れて外れる）
+  if (isInputLockedBy(player, MAGNET_JUMP_LOCK_OWNER, InputPermissionCategory.Jump)) {
+    let buttonPressed = false;
+    try {
+      buttonPressed = isInputButtonPressed(player, "Jump");
+    } catch {}
+    recordMagnetJumpLock(player, buttonPressed);
+  }
+
   const desiredMode = resolveDesiredMagnetMode(player);
   if (desiredMode !== "none") {
     state.canAutoDetachOnGround = true;
@@ -268,6 +290,14 @@ export function stepMagnetState(
   };
 
   updateMagnetStickState(player, state, chestPos, playSound);
+  // 吸着中はジャンプの入力を止める（床で着地のたびにジャンプして跳ねないように）。
+  // 毎 tick 設定する（死亡などで共通の入力ロックが外したときも、次の tick に止め直す）
+  setInputLocked(
+    player,
+    MAGNET_JUMP_LOCK_OWNER,
+    InputPermissionCategory.Jump,
+    !!state.isStuck,
+  );
 
   if (state.activeMode !== "none") {
     const dist = Vector3Utils.distance(chestPos, state.anchor);
@@ -290,6 +320,7 @@ export function stepMagnetState(
  * フック解除時の後片付け（吸着の計測を締めくくる）。
  */
 export function onMagnetDetach(player: Player): void {
+  unlockInput(player, MAGNET_JUMP_LOCK_OWNER, InputPermissionCategory.Jump);
   endMagnetStick(player, "detach");
   endMagnetSettle(player, "detach");
 }

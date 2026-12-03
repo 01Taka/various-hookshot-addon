@@ -63,6 +63,9 @@ interface MagnetStickSession {
   guardedTicks: number;
   /** center のとき、面に当たっている軸を見つけた tick の数 */
   contactTicks: number;
+  /** ジャンプの入力を止めていた tick の数と、そのうちジャンプのボタンが押されていると読めた tick の数 */
+  jumpLockedTicks: number;
+  jumpButtonTicks: number;
   lastRawPosition: Vector3 | null;
 }
 
@@ -120,6 +123,8 @@ export function startMagnetStick(
     predictedTicks: 0,
     guardedTicks: 0,
     contactTicks: 0,
+    jumpLockedTicks: 0,
+    jumpButtonTicks: 0,
     lastRawPosition: null,
   });
   return target;
@@ -220,6 +225,7 @@ function formatReport(session: MagnetStickSession, reason: string): string {
       `pr${session.predictedTicks}`,
       `gd${session.guardedTicks}`,
       `ct${session.contactTicks}`,
+      `jl${session.jumpButtonTicks}/${session.jumpLockedTicks}`,
     );
   }
   head.push(
@@ -240,12 +246,35 @@ export function endMagnetStick(player: Player, reason: string): void {
   const session = sessions.get(player.id);
   if (!session) return;
   sessions.delete(player.id);
+  if (
+    magnetStickSettings.report &&
+    reason === "release" &&
+    session.jumpLockedTicks > 0 &&
+    session.jumpButtonTicks === 0
+  ) {
+    // ジャンプを止めると、ボタンも押していないと読めてしまい、吸引が切れて外れた可能性がある
+    try {
+      player.sendMessage(
+        `§e[${REPORT_TAG}]§f ジャンプを止めていた ${session.jumpLockedTicks} tick の間、ジャンプのボタンが一度も読めずに外れました`,
+      );
+    } catch {}
+  }
   if (!magnetStickSettings.report || session.ticks < MIN_REPORT_TICKS) return;
   try {
     player.sendMessage(formatReport(session, reason));
   } catch {
     // プレイヤーが退出した場合などは無視する
   }
+}
+
+/**
+ * 吸着中、ジャンプの入力を止めている tick に呼び、ジャンプのボタンが押されていると読めたかを記録します。
+ */
+export function recordMagnetJumpLock(player: Player, buttonPressed: boolean): void {
+  const session = sessions.get(player.id);
+  if (!session) return;
+  session.jumpLockedTicks++;
+  if (buttonPressed) session.jumpButtonTicks++;
 }
 
 export function hasMagnetStickSession(player: Player): boolean {
