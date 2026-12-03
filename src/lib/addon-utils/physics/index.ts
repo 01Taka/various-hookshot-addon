@@ -3,3 +3,4 @@ export * from "./physics.types";
 export * from "./physics.utils";
 export * from "./player-physics";
 export * from "./hold";
+export * from "./hold-controller";

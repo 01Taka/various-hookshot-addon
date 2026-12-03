@@ -9,8 +9,9 @@ import {
 } from "@minecraft/server";
 import {
   calculateHoldImpulse,
-  DEFAULT_HOLD_CONFIG,
-  HoldConfig,
+  DEFAULT_HOLD_CONTROLLER_CONFIG,
+  HoldController,
+  HoldControllerConfig,
   PlayerMedium,
 } from "../../lib/addon-utils";
 import {
@@ -26,7 +27,7 @@ import { AxisStats } from "./jitter-stats";
 /**
  * 点保持（calculateHoldImpulse）の計測コマンド。結果はすべてチャットに出します。
  *
- *   /various_hookshot_addon:hold [ticks] [lift] [gain] [kp] [passes] [detail]
+ *   /various_hookshot_addon:hold [ticks] [lift] [gain] [kp] [passes] [detail] [predict]
  *
  * - ticks: 計測 tick 数（省略時 100、最大 1200）
  * - lift: 目標を実行した位置の何ブロック上にするか（省略時 1.0）
@@ -34,6 +35,8 @@ import { AxisStats } from "./jitter-stats";
  * - kp: 位置の誤差 1 ブロックあたりの戻る速度 positionGain（省略時 0.2）
  * - passes: インパルスに抗力が何回かかるとみなすか（1 か 2、省略時 2）
  * - detail: true で tick ごとの位置の誤差・速度・実際の移動もチャットに出す
+ * - predict: true（省略時）で HoldController（古い読み取りを予測で置き換える）を使う。
+ *   false で状態を持たない calculateHoldImpulse をそのまま使う
  *
  * 目標の座標は実行した瞬間に決まります。計測中にもう一度実行すると、その時点で打ち切って結果を表示します。
  */
@@ -47,8 +50,12 @@ const DEFAULT_LIFT = 1.0;
 interface Session {
   totalTicks: number;
   lift: number;
-  config: HoldConfig;
+  config: HoldControllerConfig;
   detail: boolean;
+  /** predict が true のときの点保持（状態を持つ） */
+  controller: HoldController | null;
+  /** 予測を使った tick の数 */
+  predictedTicks: number;
   target: Vector3;
   elapsed: number;
   samples: HoldSample[];
@@ -86,6 +93,7 @@ function sendReport(player: Player, session: Session): void {
   player.sendMessage(
     `${CHAT_HEAD}[${TAG}] ${session.samples.length}t lift ${fmtParam(session.lift)} ` +
       `gain ${fmtParam(c.velocityGain)} kp ${fmtParam(c.positionGain)} passes ${c.impulseDragPasses} ` +
+      `predict ${session.controller ? `on (${session.predictedTicks}t)` : "off"} ` +
       `medium ${[...session.mediums].join("/")}`,
   );
   player.sendMessage(
@@ -133,13 +141,26 @@ function stepSession(player: Player, session: Session): void {
   const medium = readMedium(player);
   session.mediums.add(mediumLabel(medium));
 
-  const impulse = calculateHoldImpulse({
-    position: location,
-    velocity,
-    target: session.target,
-    medium,
-    config: session.config,
-  });
+  let impulse;
+  if (session.controller) {
+    const result = session.controller.update({
+      position: location,
+      velocity,
+      target: session.target,
+      medium,
+      onGround: player.isOnGround,
+    });
+    impulse = result.impulse;
+    if (result.predicted) session.predictedTicks++;
+  } else {
+    impulse = calculateHoldImpulse({
+      position: location,
+      velocity,
+      target: session.target,
+      medium,
+      config: session.config,
+    });
+  }
   try {
     player.applyImpulse(impulse);
   } catch {
@@ -180,6 +201,7 @@ export function initHoldCommand(): void {
           { name: "kp", type: CustomCommandParamType.Float },
           { name: "passes", type: CustomCommandParamType.Integer },
           { name: "detail", type: CustomCommandParamType.Boolean },
+          { name: "predict", type: CustomCommandParamType.Boolean },
         ],
       },
       (
@@ -190,6 +212,7 @@ export function initHoldCommand(): void {
         kp?: number,
         passes?: number,
         detail?: boolean,
+        predict?: boolean,
       ) => {
         const player = origin.sourceEntity;
         if (!(player instanceof Player)) {
@@ -209,10 +232,10 @@ export function initHoldCommand(): void {
             return;
           }
 
-          const config: HoldConfig = {
-            ...DEFAULT_HOLD_CONFIG,
-            velocityGain: Math.min(1, Math.max(0.01, gain ?? DEFAULT_HOLD_CONFIG.velocityGain)),
-            positionGain: Math.min(1, Math.max(0, kp ?? DEFAULT_HOLD_CONFIG.positionGain)),
+          const config: HoldControllerConfig = {
+            ...DEFAULT_HOLD_CONTROLLER_CONFIG,
+            velocityGain: Math.min(1, Math.max(0.01, gain ?? DEFAULT_HOLD_CONTROLLER_CONFIG.velocityGain)),
+            positionGain: Math.min(1, Math.max(0, kp ?? DEFAULT_HOLD_CONTROLLER_CONFIG.positionGain)),
             impulseDragPasses: passes === 1 ? 1 : 2,
           };
           const liftValue = lift ?? DEFAULT_LIFT;
@@ -222,6 +245,8 @@ export function initHoldCommand(): void {
             lift: liftValue,
             config,
             detail: detail ?? false,
+            controller: (predict ?? true) ? new HoldController(config) : null,
+            predictedTicks: 0,
             target: { x: at.x, y: at.y + liftValue, z: at.z },
             elapsed: 0,
             samples: [],
@@ -231,7 +256,7 @@ export function initHoldCommand(): void {
           player.sendMessage(
             `${CHAT_HEAD}[${TAG}] 計測開始: ${session.totalTicks}t lift ${fmtParam(liftValue)} ` +
               `gain ${fmtParam(config.velocityGain)} kp ${fmtParam(config.positionGain)} ` +
-              `passes ${config.impulseDragPasses}${session.detail ? " detail" : ""}（フックは使わずに）`,
+              `passes ${config.impulseDragPasses} predict ${session.controller ? "on" : "off"}${session.detail ? " detail" : ""}（フックは使わずに）`,
           );
         });
 

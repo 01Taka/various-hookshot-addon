@@ -66,6 +66,29 @@ function axisImpulse(
 }
 
 /**
+ * calculateHoldImpulse と同じ 1 tick のモデル v' = drag·v + offset + efficiency·I で、
+ * インパルス impulse を加えた次 tick の速度を予測します（純粋関数）。
+ * 状態を持つ HoldController が、古い読み取りを予測で置き換えるときに使います。
+ */
+export function predictHoldVelocity(
+  velocity: Vector3,
+  impulse: Vector3,
+  medium: PlayerMedium,
+  config?: Partial<HoldConfig>,
+): Vector3 {
+  const c = { ...DEFAULT_HOLD_CONFIG, ...config };
+  const vertical = getPlayerVerticalStep(medium, velocity.y);
+  const hDrag = medium.inWater ? vertical.drag : c.horizontalDrag;
+  const eff = (drag: number) =>
+    c.impulseDragPasses === 2 ? drag * drag : drag;
+  return {
+    x: hDrag * velocity.x + eff(hDrag) * impulse.x,
+    y: vertical.drag * velocity.y + vertical.offset + eff(vertical.drag) * impulse.y,
+    z: hDrag * velocity.z + eff(hDrag) * impulse.z,
+  };
+}
+
+/**
  * 目標座標へ戻る速度（位置の誤差 × positionGain、大きさは maxSpeed まで）を返します。
  */
 export function calculateHoldVelocity(

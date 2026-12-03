@@ -172,10 +172,48 @@ I      = (v_next − drag·v − offset) / efficiency
 
 `passes` が実際と合っていないと、止まる位置が一定量ずれる（足りなければ下、多すぎれば上）。ゲーム内で止まった位置のずれを見れば、インパルスの効き方を確かめられる。
 
+## 状態を持つ点保持 `HoldController`
+
+`calculateHoldImpulse` は状態を持たないので、読み取りが古いかどうかを判断できない。古い読み取りでも新しいものとして補正し、すでに加えたのと同じ補正をもう一度かけてしまう（行きすぎ → 押し戻し → … のばねのような揺れ）。`HoldController` は、前回の状態と前回のインパルスを覚えておき、古い読み取りを予測で置き換えてから `calculateHoldImpulse` を呼ぶ。実装は `src/lib/addon-utils/physics/hold-controller.ts`。`calculateHoldImpulse` はそのまま残っている。
+
+```ts
+const controller = new HoldController({ velocityGain: 0.5, positionGain: 0.2 });
+// 毎 tick 1 回
+const { impulse } = controller.update({
+  position: player.location,
+  velocity: player.getVelocity(),
+  target,
+  medium,
+  onGround: player.isOnGround,
+});
+player.applyImpulse(impulse);
+// 保持をやめたら
+controller.reset();
+```
+
+* **古い読み取りとみなす条件**：位置が前回の読み取りとまったく同じで、速度の読み取りは動いている（|v| > 0.001）。壁や床で本当に止まっているときは、速度の読み取りも 0 になるので当てはまらない。
+* **予測**：`予測の速度 = drag·前回の速度 + offset + efficiency·前回のインパルス`、`予測の位置 = 前回の位置 + 予測の速度`。モデルは `calculateHoldImpulse` と同じもの（`predictHoldVelocity`）を使う。
+* **安全策**：接地中（`onGround`）は予測しない（接地中も速度を 0 以外で報告することがあるため）。連続して予測を使うのは `maxPredictTicks`（既定 5）tick までで、上限に達したら、新しい読み取り（位置が変わった tick）が来るまで予測しない。
+
+### シミュレーション（空中、開始時に +0.08 の乱れ、200 tick）
+
+| 読み取りの状態 | `calculateHoldImpulse` | `HoldController` |
+| --- | --- | --- |
+| 遅れなし | 最大 57 mm → 0 | 最大 57 mm → 0 |
+| 常に 1 tick 遅れ | 最大 39 mm → 0 | 最大 54 mm → 0 |
+| 2 tick に 1 回だけ更新＋1 tick 遅れ（水中で実際に起きた） | 最大 108 mm → 0 | **最大 57 mm** → 0 |
+| 3 tick に 1 回だけ更新＋1 tick 遅れ | 最大 189 mm、**34 mm 揺れ続ける** | **最大 57 mm → 0.6 mm** |
+| 30% の tick で古い読み取り | 最大 54 mm → 0 | 最大 57 mm → 0 |
+| **常に 2 tick 遅れ** | **発散** | **発散** |
+| 床で止まっていて、速度は 0 と報告 | — | 予測 0 tick |
+| 床で止まっていて、速度は −0.0784 と報告（onGround なし） | — | 予測 5 tick（1 回だけ） |
+
+**限界**：常に 2 tick 遅れている読み取りは、毎 tick 値が変わる（ただ遅れているだけ）ので、古いと判定できず、予測では防げない。この条件では、gain を下げる（velocityGain 0.3・positionGain 0.1 で収まる）しかない。ゲーム内でこの状態が続くかは、まだ分かっていない。
+
 ## 点保持の計測コマンド
 
 ```text
-/various_hookshot_addon:hold [ticks] [lift] [gain] [kp] [passes] [detail]
+/various_hookshot_addon:hold [ticks] [lift] [gain] [kp] [passes] [detail] [predict]
 ```
 
 | 引数 | 省略時 | 意味 |
@@ -186,6 +224,7 @@ I      = (v_next − drag·v − offset) / efficiency
 | `kp` | 0.2 | `positionGain` |
 | `passes` | 2 | `impulseDragPasses`（1 か 2） |
 | `detail` | false | true で、tick ごとの位置の誤差 `ey`・速度 `vy`・実際の移動 `dy` もチャットに出す |
+| `predict` | true | true で `HoldController`（古い読み取りを予測で置き換える）、false で `calculateHoldImpulse` をそのまま使う。1 行目に `predict on (12t)` のように、予測を使った tick 数が出る |
 
 * 目標の座標は実行した瞬間に決まる。媒質（空中・水中・低速落下）は毎 tick 判定する。
 * 統計は、目標から 0.05 ブロック以内に届いてから 20 tick 後に取り始める（届かなければ後半）。
@@ -210,6 +249,8 @@ I      = (v_next − drag·v − offset) / efficiency
 /various_hookshot_addon:hold 100 1.0 0.5 0.2 2 true
 /various_hookshot_addon:hold 100 1.0 0.5 0.2 1
 ```
+
+予測の効果を比べるときは、最後に `false` を付けて同じ条件で実行する（`hold 100 1.0 0.5 0.2 2 true false`）。
 
 低速落下（`/effect @s slow_falling 30 0 true`）と水中でも、同じ 2 つを実行する。
 
