@@ -2,6 +2,7 @@ import { world } from "@minecraft/server";
 import { PlayerStateManager } from "./lib/addon-utils";
 import { initHookshotSystem } from "./modules/hookshot";
 import { initHookshotHudSystem } from "./modules/hud";
+import { initPhysicsDebug } from "./modules/physics-debug";
 import { initSubItems } from "./modules/sub-items";
 
 // プレイヤー切断時の状態自動クリーンアップを登録
@@ -19,3 +20,6 @@ initHookshotSystem();
 
 // アクションバーHUDシステム初期化
 initHookshotHudSystem();
+
+// 物理制御の計測コマンド（/various_hookshot_addon:jitter）
+initPhysicsDebug();

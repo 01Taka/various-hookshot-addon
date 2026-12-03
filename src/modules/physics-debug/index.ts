@@ -1,0 +1,11 @@
+import { initJitterCommand } from "./jitter-command";
+
+export { computeJitterReport } from "./jitter-stats";
+export type { JitterReport, JitterSample, AxisStats } from "./jitter-stats";
+
+/**
+ * 物理制御のデバッグ・計測用コマンドを初期化します。
+ */
+export function initPhysicsDebug(): void {
+  initJitterCommand();
+}
