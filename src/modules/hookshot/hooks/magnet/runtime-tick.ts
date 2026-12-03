@@ -18,7 +18,6 @@ import {
   magnetHookshotConfig,
 } from "./config";
 import {
-  canUseHoldForContact,
   endMagnetStick,
   magnetStickSettings,
   recordLegacyMagnetStick,
@@ -138,14 +137,8 @@ function updateMagnetStickState(
       state.anchor,
     );
     const mode = magnetStickSettings.mode;
-    const useHold =
-      mode === "center" || (mode === "hold" && canUseHoldForContact(contactDir));
-    startMagnetSettle(
-      player,
-      useHold ? (mode === "center" ? "C" : "P") : "L",
-      state.anchor,
-      contactDir,
-    );
+    const useHold = mode === "center";
+    startMagnetSettle(player, useHold ? "C" : "L", state.anchor, contactDir);
     recordMagnetSettle(player);
     if (useHold) {
       // 点保持：この tick から HoldController に任せる（最初の tick に 1 回だけ速度を 0 にする）

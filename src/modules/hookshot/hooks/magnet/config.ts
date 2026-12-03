@@ -11,11 +11,9 @@ export const MAGNET_STICK_ALIGN_MAX_SPEED = 0.7;
 export const MAGNET_STICK_ALIGN_TIMEOUT_TICKS = 12;
 export const MAGNET_STICK_LOCK_RADIUS = 0.2;
 export const MAGNET_STICK_LOCK_PRESS_SPEED = 0.04;
-/** 点保持での吸着：横の壁から目標を離す距離 (blocks) */
-export const MAGNET_HOLD_WALL_GAP = 0.03;
 /** center の吸着：目標との差がこれより大きく位置が変わらない軸を、面に当たっているとみなす (blocks) */
 export const MAGNET_CENTER_CONTACT_ERROR = 0.3;
-/** 点保持での吸着：目標からこれ以上離れ、くっつく条件も外れたら吸着をやめる (blocks) */
+/** 点保持（center）での吸着：誤差の基準の点からこれ以上離れ、くっつく条件も外れたら吸着をやめる (blocks) */
 export const MAGNET_HOLD_RELEASE_RADIUS = 1.5;
 /** 吸着の計測：目標に入ったとみなす距離 (blocks) */
 export const MAGNET_HOLD_SETTLE_DISTANCE = 0.05;

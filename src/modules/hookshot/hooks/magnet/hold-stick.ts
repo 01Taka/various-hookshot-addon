@@ -1,52 +1,40 @@
 import { Player, Vector3 } from "@minecraft/server";
-import {
-  HoldController,
-  HoldPress,
-  PlayerMedium,
-} from "../../../../lib/addon-utils";
+import { HoldController, PlayerMedium } from "../../../../lib/addon-utils";
 import { AxisStats, axisStats } from "../../../physics-debug/jitter-stats";
 import { PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import {
   MAGNET_CENTER_CONTACT_ERROR,
   MAGNET_HOLD_SETTLE_DISTANCE,
   MAGNET_HOLD_SETTLE_MARGIN_TICKS,
-  MAGNET_HOLD_WALL_GAP,
-  MAGNET_STICK_LOCK_PRESS_SPEED,
 } from "./config";
 import { calculateMagnetFixedStickLocation } from "./math";
 
 /**
  * マグネットの吸着を、点保持（HoldController）で行う処理と、吸着中の誤差の計測。
  *
- * - hold（既定）：くっついた tick に 1 回だけ速度を 0 にし（brake）、その後は HoldController で
- *   目標の点に留める。壁には押し付けない。目標は、横の壁では壁から MAGNET_HOLD_WALL_GAP 離した点、
- *   天井では今の固定位置（頭と天井の間が約 2 cm 空く）。床はブロックの上に立つだけなので、今までどおり。
- *   天井では、ceilingPress が true なら縦の軸だけ天井へ押し付ける（MAGNET_STICK_LOCK_PRESS_SPEED）。
- *   上への行きすぎが天井で止まるので、縦の揺れが小さくなる（ゲーム内で、押し付ける今までの吸着のほうが
- *   天井では揺れが小さかった）。
- * - center：胸の高さ（足元 + PLAYER_CHEST_HEIGHT_OFFSET）をブロックの中心に合わせる点を目標にして、
+ * - center（既定）：胸の高さ（足元 + PLAYER_CHEST_HEIGHT_OFFSET）をブロックの中心に合わせる点を目標にして、
  *   HoldController で保持する（最初の tick に brake）。目標がブロックの中にあるので、面に垂直な軸は
  *   位置の誤差に比例した速さで面へ押し続け、どの面でも自然に押し付けになる（床も含む）。
  *   面に当たって届かない軸は contactError（MAGNET_CENTER_CONTACT_ERROR）で見つけ、古い読み取りの判定と
- *   予測から外す。どの面かは計測の報告にだけ使う。
+ *   予測から外す。くっついた面の向きには減速しない（keepToward。床を除く）ので、面にぶつかった後に
+ *   弾き返されない。どの面かは、この減速しない向きと計測の報告にだけ使う。
  * - legacy：今までの 3 段階（減速 → 面寄せ → 壁へ押し付け）。比べるために残す。
  *
  * 計測（report が true のとき）：吸着が終わったときに、目標からの誤差を 1 行チャットに出す。
- * 誤差の基準は、hold では保持の目標、center と legacy では今までの固定位置（面に触れる位置。
- * くっついた tick の接触面で計算）。
+ * 誤差の基準は、今までの固定位置（面に触れる位置。くっついた tick の接触面で計算）。
+ *
+ * 以前あった hold（目標を面の手前に置く点保持）と天井の押し付けは、center のほうが天井で揺れが小さく、
+ * 横の壁では同じだったので削除した（note/docs/hold-control/README.md）。
  */
 
-export type MagnetStickMode = "hold" | "center" | "legacy";
+export type MagnetStickMode = "center" | "legacy";
 
 export const magnetStickSettings: {
   mode: MagnetStickMode;
   report: boolean;
-  /** hold のとき、天井では縦の軸を天井へ押し付ける */
-  ceilingPress: boolean;
 } = {
-  mode: "hold",
+  mode: "center",
   report: false,
-  ceilingPress: true,
 };
 
 const REPORT_TAG = "MagStick";
@@ -62,11 +50,7 @@ interface MagnetStickSession {
   target: Vector3;
   /** HoldController に渡す目標（center ではブロックの中） */
   controlTarget: Vector3;
-  /** center のとき、面に当たっている軸を見つけるしきい値 */
-  contactError: number | undefined;
   controller: HoldController | null;
-  /** 押し付ける軸と速さ（hold で天井のときだけ） */
-  press: HoldPress | undefined;
   /** 次の update で brake を使うか（くっついた最初の tick） */
   brakeNext: boolean;
   /** 減速しない向き（くっついた面の向き。床では減速する） */
@@ -88,26 +72,6 @@ function contactLabel(contactDir: Vector3): string {
   if (contactDir.x !== 0) return contactDir.x > 0 ? "wall+x" : "wall-x";
   if (contactDir.z !== 0) return contactDir.z > 0 ? "wall+z" : "wall-z";
   return contactDir.y > 0 ? "ceiling" : "floor";
-}
-
-/** 床（下向きの接触）は保持せず、今までどおりの処理にする */
-export function canUseHoldForContact(contactDir: Vector3): boolean {
-  return contactDir.y >= 0;
-}
-
-/**
- * 点保持の目標：今の固定位置から、横の壁では壁と反対向きに MAGNET_HOLD_WALL_GAP ずらした点。
- */
-export function calculateMagnetHoldTarget(
-  anchor: Vector3,
-  contactDir: Vector3,
-): Vector3 {
-  const base = calculateMagnetFixedStickLocation(anchor, contactDir);
-  return {
-    x: base.x - contactDir.x * MAGNET_HOLD_WALL_GAP,
-    y: base.y,
-    z: base.z - contactDir.z * MAGNET_HOLD_WALL_GAP,
-  };
 }
 
 function readMedium(player: Player): PlayerMedium {
@@ -140,23 +104,13 @@ export function startMagnetStick(
   anchor: Vector3,
   contactDir: Vector3,
 ): Vector3 {
-  const target =
-    mode === "hold"
-      ? calculateMagnetHoldTarget(anchor, contactDir)
-      : calculateMagnetFixedStickLocation(anchor, contactDir);
-  const press: HoldPress | undefined =
-    mode === "hold" && contactDir.y > 0 && magnetStickSettings.ceilingPress
-      ? { y: MAGNET_STICK_LOCK_PRESS_SPEED }
-      : undefined;
+  const target = calculateMagnetFixedStickLocation(anchor, contactDir);
   sessions.set(player.id, {
     mode,
-    contactLabel: contactLabel(contactDir) + (press ? "+press" : ""),
+    contactLabel: contactLabel(contactDir),
     target,
-    controlTarget:
-      mode === "center" ? calculateMagnetCenterTarget(anchor) : target,
-    contactError: mode === "center" ? MAGNET_CENTER_CONTACT_ERROR : undefined,
-    controller: mode === "legacy" ? null : new HoldController(),
-    press,
+    controlTarget: calculateMagnetCenterTarget(anchor),
+    controller: mode === "center" ? new HoldController() : null,
     brakeNext: true,
     // 床へ向かう速度を残すと、床に強く落ちて落下ダメージを受けるおそれがあるので、床では今までどおり打ち消す
     keepToward: contactDir.y < 0 ? undefined : { ...contactDir },
@@ -202,7 +156,7 @@ export function recordLegacyMagnetStick(player: Player): void {
 }
 
 /**
- * hold・center の吸着中に毎 tick 呼び、加えるインパルスを返します。
+ * center の吸着中に毎 tick 呼び、加えるインパルスを返します。
  */
 export function updateMagnetHold(player: Player): Vector3 {
   const session = sessions.get(player.id);
@@ -216,8 +170,7 @@ export function updateMagnetHold(player: Player): Vector3 {
     onGround: player.isOnGround,
     brake: session.brakeNext,
     keepToward: session.keepToward,
-    press: session.press,
-    contactError: session.contactError,
+    contactError: MAGNET_CENTER_CONTACT_ERROR,
   });
   if (result.contact) session.contactTicks++;
   session.brakeNext = false;
@@ -257,15 +210,18 @@ function formatReport(session: MagnetStickSession, reason: string): string {
   const ez = used.map((e) => e.z);
   const all = errs.reduce((m, e) => Math.max(m, dist(e)), 0);
   const head = [
-    `[${REPORT_TAG}] ${session.mode === "hold" ? "P" : session.mode === "center" ? "C" : "L"}`,
+    `[${REPORT_TAG}] ${session.mode === "center" ? "C" : "L"}`,
     session.contactLabel,
     `${session.ticks}t`,
     `st${session.staleTicks}`,
   ];
-  if (session.mode !== "legacy") {
-    head.push(`pr${session.predictedTicks}`, `gd${session.guardedTicks}`);
+  if (session.mode === "center") {
+    head.push(
+      `pr${session.predictedTicks}`,
+      `gd${session.guardedTicks}`,
+      `ct${session.contactTicks}`,
+    );
   }
-  if (session.mode === "center") head.push(`ct${session.contactTicks}`);
   head.push(
     settleIndex >= 0 ? `set t${settleIndex}` : "set -",
     axisPart("x", axisStats(ex), maxAbs(ex)),

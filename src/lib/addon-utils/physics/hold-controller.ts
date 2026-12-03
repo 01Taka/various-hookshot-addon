@@ -3,7 +3,6 @@ import {
   calculateHoldImpulse,
   DEFAULT_HOLD_CONFIG,
   HoldConfig,
-  HoldPress,
   predictHoldVelocity,
 } from "./hold";
 import { PlayerMedium } from "./player-physics";
@@ -38,14 +37,12 @@ import { PlayerMedium } from "./player-physics";
  * （向きの変わる回数だけで判定する版は、速く育つ揺れでは気づいたときに数 m になっていた。
  * ゲインをさらに下げていく版は、止まる位置のずれが大きくなり、かえって揺れが長引いた）
  *
- * 押し付け（press）：天井などに押し付ける軸は、位置で戻る速度が押し付けの速さより小さい間、
- * その速さで面へ押す。行きすぎは面で止まるので、揺れは面と反対向きにしか出ない。
- * その軸が面に当たっている tick（位置が変わらず、速度の読み取りもほぼ 0）は、古い読み取りの判定から外し、
- * 予測もしない（速度が残っていれば、面ではなく古い読み取りとして扱う）。
- *
  * 届かない目標（contactError）：目標をブロックの中に置くと、面に垂直な軸は位置の誤差に比例した速さで
- * 面へ押し続ける（どの面かを指定しなくても押し付けになる）。誤差が contactError より大きく位置が
- * 変わらない軸を、押し付けの軸と同じく古い読み取りの判定と予測から外す。
+ * 面へ押し続ける（どの面かを指定しなくても押し付けになる）。誤差が contactError より大きく、位置が
+ * 変わらず、速度の読み取りもほぼ 0 の軸を、面に当たっているとみなし、古い読み取りの判定と予測から外す
+ * （速度が残っていれば、面ではなく古い読み取りとして扱う）。
+ * （以前は軸ごとに一定の速さで押し付ける press もあったが、目標をブロックの中に置くほうが天井で揺れが
+ * 小さかったので削除した）
  */
 
 export interface HoldControllerConfig extends HoldConfig {
@@ -108,16 +105,9 @@ export interface HoldUpdateParams {
    */
   keepToward?: Vector3;
   /**
-   * 押し付ける軸と速さ（calculateHoldImpulse の press）。押し付ける軸が面に当たっている tick
-   * （位置が変わらず、速度の読み取りもほぼ 0）は、その軸を古い読み取りの判定に使わず、予測もしない
-   * （その軸は読み取りをそのまま使う）。
-   */
-  press?: HoldPress;
-  /**
    * 目標が面の向こう（ブロックの中など）にあって届かない軸を見つけるための、位置の誤差のしきい値 (blocks)。
    * 目標との差がこれより大きく、位置が前の tick とまったく同じで、速度の読み取りもほぼ 0 の軸は
-   * 「面に当たっている」とみなし、
-   * press の軸と同じく古い読み取りの判定と予測から外す（省略時は見つけない）。
+   * 「面に当たっている」とみなし、古い読み取りの判定と予測から外す（省略時は見つけない）。
    */
   contactError?: number;
 }
@@ -137,7 +127,7 @@ export interface HoldUpdateResult {
   velocity: Vector3;
 }
 
-/** 面に当たっている軸（押し付ける軸・届かない軸）。古い読み取りの判定と予測から外す */
+/** 面に当たっている軸（届かない目標の軸）。古い読み取りの判定と予測から外す */
 interface ContactAxes {
   x: boolean;
   y: boolean;
@@ -268,14 +258,12 @@ export class HoldController {
     onGround = false,
     brake = false,
     keepToward,
-    press,
     contactError,
   }: HoldUpdateParams): HoldUpdateResult {
     const last = this.lastRawPosition;
     // 面に当たっている軸は、位置が変わらず、速度の読み取りもほぼ 0（衝突で消える）。
     // 速度が残っていれば、面ではなく古い読み取りとみなす（面から離れた所で古い読み取りが来たとき、
     // 面に当たっていると間違えて、同じ打ち消しを繰り返さないため）。
-    // 押し付ける軸（press）はこれだけで、届かない目標（contactError）は目標との差も見る
     const touching = (axis: "x" | "y" | "z") =>
       last !== null &&
       position[axis] === last[axis] &&
@@ -283,15 +271,10 @@ export class HoldController {
     const unreachable = (axis: "x" | "y" | "z") =>
       contactError !== undefined &&
       Math.abs(target[axis] - position[axis]) > contactError;
-    const found = {
+    const contact: ContactAxes = {
       x: touching("x") && unreachable("x"),
       y: touching("y") && unreachable("y"),
       z: touching("z") && unreachable("z"),
-    };
-    const contact: ContactAxes = {
-      x: (press?.x !== undefined && touching("x")) || found.x,
-      y: (press?.y !== undefined && touching("y")) || found.y,
-      z: (press?.z !== undefined && touching("z")) || found.z,
     };
     const stale =
       !onGround &&
@@ -349,7 +332,6 @@ export class HoldController {
       target,
       medium,
       config,
-      press,
     });
     if (keepToward) {
       // 面へ進んでいる軸は減速しない：何もしないとき（重力の打ち消しだけ）より面と反対向きのインパルスにしない
@@ -378,7 +360,7 @@ export class HoldController {
       impulse,
       predicted,
       guarded,
-      contact: found.x || found.y || found.z,
+      contact: contact.x || contact.y || contact.z,
       position: usePosition,
       velocity: useVelocity,
     };

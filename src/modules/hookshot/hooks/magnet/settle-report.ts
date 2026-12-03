@@ -8,7 +8,7 @@ import { calculateMagnetFixedStickLocation } from "./math";
 
 /**
  * マグネットの吸着で、くっついてから固定されるまで（目標の近くに来てから止まるまでのブレ）の計測。
- * どの方式（hold・center・legacy）でも、くっついた tick から同じ基準で測る。
+ * どの方式（center・legacy）でも、くっついた tick から同じ基準で測る。
  *
  * 基準の点は今までの固定位置（面に触れる位置。くっついた tick の接触面で計算）。
  * - set：基準から MAGNET_SETTLE_LOCK_DISTANCE（10 cm）以内に初めて入った tick

@@ -536,15 +536,17 @@ player.applyImpulse(impulse);
 
 ## マグネットの吸着への組み込み
 
+**現在の方式（v1.0.10026〜）**：吸着は **center**（下の「ブロックの中心を目標にする方式」）が既定。比べるための legacy（今までの吸着）だけを残し、hold（目標を面の手前に置く点保持）と天井の押し付け（`press`）は削除した。center は天井で揺れがいちばん小さく、横の壁では hold と同じだったため。この節の hold・press の説明と計測は、経緯として残している。
+
 実際に使う場面での誤差を測るため、マグネットの吸着を `HoldController` で行えるようにした（`src/modules/hookshot/hooks/magnet/hold-stick.ts`）。
 
 * **今までの吸着（legacy）**：減速（速度 0 を毎 tick 全量）→ 面寄せ（位置の誤差 × 0.8、最大 0.7、12 tick まで）→ 固定（壁へ 0.04 で押すだけで、位置は見ない）。インパルスの効き 1・重力の打ち消し 0.08 で計算している。
-* **点保持（hold、既定）**：くっついた tick に目標を決め、その tick だけ速度を 0 にし（`HoldController.update` の `brake`）、その後は `HoldController` で目標に留める。壁には押し付けない。
+* **点保持（hold、削除済み）**：くっついた tick に目標を決め、その tick だけ速度を 0 にし（`HoldController.update` の `brake`）、その後は `HoldController` で目標に留める。壁には押し付けない。
   * 目標：横の壁では今の固定位置から壁と反対向きに 3 cm（`MAGNET_HOLD_WALL_GAP`）離した点。天井では今の固定位置（頭と天井の間が約 2 cm 空く）。
   * 床（下向きの接触）はブロックの上に立つだけなので、今までどおり。
   * 目標から 1.5 ブロック（`MAGNET_HOLD_RELEASE_RADIUS`）以上離れ、くっつく条件も外れたら、通常の吸引へ戻す。
   * `brake` は最初の 1 tick だけ。毎 tick 使うと、古い読み取りで同じ打ち消しを繰り返すので使わない。加えたインパルスは記録されるので、次の tick が古い読み取りでも予測が合う。
-* **天井の押し付け**（既定で有効）：天井では縦の軸だけ、天井へ 0.04 blocks/tick で押し付ける（`HoldController.update` の `press`）。ゲーム内の 1 回目で、天井では押し付ける今までの吸着のほうが揺れが小さかったため。
+* **天井の押し付け**（削除済み）：天井では縦の軸だけ、天井へ 0.04 blocks/tick で押し付ける（`HoldController.update` の `press`）。ゲーム内の 1 回目で、天井では押し付ける今までの吸着のほうが揺れが小さかったため。
   * 押し付ける軸の目標速度は「位置で戻る速度」と「押し付けの速さ」の、押す向きに大きいほう。天井から離れて誤差が大きいときは、位置で戻る。
   * 押し付ける軸は天井に当たって位置が変わらないので、古い読み取りの判定に使わず（ほかの軸だけで判定）、予測もしない（その軸は毎 tick の読み取りをそのまま使う）。
   * 目標は今の固定位置（頭と天井の間が約 2 cm）のままなので、押し付けると目標より 2 cm 上（m −2.0）で止まる。
@@ -612,16 +614,15 @@ L = 今までの吸着（縦だけ）、P = HoldController（brake なし）、P
 ### ゲーム内での計測（`magstick`）
 
 ```text
-/various_hookshot_addon:magstick [mode] [report] [press]
+/various_hookshot_addon:magstick [mode] [report]
 ```
 
 | 引数 | 意味 |
 | --- | --- |
-| `mode` | `hold`（点保持。目標は面の手前）、`center`（点保持。目標はブロックの中心）、`legacy`（今までの吸着）。省略で今のまま |
+| `mode` | `center`（点保持。目標はブロックの中心）、`legacy`（今までの吸着）。省略で今のまま（以前は `hold` もあった） |
 | `report` | true で、吸着が終わるたびに誤差を 1 行チャットに出す。省略で今のまま |
-| `press` | true で、点保持のとき天井では縦の軸を押し付ける。省略で今のまま |
 
-設定はワールド全体で共通で、次にくっついたときから反映する。スクリプトの再読み込みで既定（mode hold・report false・press true）に戻る。20 tick より短い吸着は報告しない。
+設定はワールド全体で共通で、次にくっついたときから反映する。スクリプトの再読み込みで既定（mode center・report false）に戻る。20 tick より短い吸着は報告しない。
 
 ```text
 [MagStick] P, wall+x, 412t, st31, pr28, gd0, set t9, x m+0.1 s0.3 pp1.2 mx0.9, y m-0.8 s1.2 pp5.0 mx3.4, z m+0.0 s0.2 pp0.8 mx0.6, all58.0, release
@@ -629,11 +630,11 @@ L = 今までの吸着（縦だけ）、P = HoldController（brake なし）、P
 
 | 項目 | 意味 |
 | --- | --- |
-| `P` / `C` / `L` | hold / center / legacy |
-| `wall+x` など | 接触した面（`wall±x`・`wall±z`・`ceiling`・`floor`。符号はプレイヤーから見た壁の向き）。天井で押し付けたときは `ceiling+press` |
+| `C` / `L` | center / legacy（以前の記録の `P` は hold） |
+| `wall+x` など | 接触した面（`wall±x`・`wall±z`・`ceiling`・`floor`。符号はプレイヤーから見た壁の向き）。以前の記録の `ceiling+press` は、hold で天井へ押し付けたとき |
 | `412t` | 計測した tick 数（P はくっついてから、L は面寄せが始まってから） |
 | `st` | 古い読み取り（位置が前と同じ）の tick 数 |
-| `pr, gd` | P・C のとき：予測を使った tick 数、大きな揺れのガードでゲインを下げた tick 数 |
+| `pr, gd` | C のとき（以前は P も）：予測を使った tick 数、大きな揺れのガードでゲインを下げた tick 数 |
 | `ct` | C のとき：面に当たっている軸を見つけた tick 数 |
 | `set` | 目標から 5 cm 以内に入った tick |
 | `x/y/z m, s, pp, mx` | 入ってから 20 tick 後以降の、軸ごとの誤差（目標 − 位置）の平均・標準偏差・p-p・最大 \|誤差\|（入らなければ後半）。cm |
@@ -658,7 +659,7 @@ L = 今までの吸着（縦だけ）、P = HoldController（brake なし）、P
 
 | 項目 | 意味 |
 | --- | --- |
-| `P` / `C` / `L` | hold / center / legacy（hold で床のときは L） |
+| `C` / `L` | center / legacy（以前の記録の `P` は hold） |
 | `d0` | くっついた tick の基準との距離（cm） |
 | `vn` / `vt` | くっついた tick の速度の、面へ向かう成分と面に沿った成分（blocks/tick） |
 | `set` | 基準から 10 cm 以内に初めて入った tick |
