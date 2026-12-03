@@ -20,6 +20,8 @@ export { stepMagnetState } from "./runtime-tick";
 export { renderMagnetHookshot } from "./runtime-render";
 export { magnetStickSettings } from "./hold-stick";
 export type { MagnetStickMode } from "./hold-stick";
+export { magnetStickProbe } from "./stick-probe";
+export type { MagnetStickEvent } from "./stick-probe";
 
 export const magnetHookshotDefinition: MagnetHookshotDefinition = {
   ...magnetHookshotConfig,

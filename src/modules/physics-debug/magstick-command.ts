@@ -5,11 +5,9 @@ import {
   Player,
   system,
 } from "@minecraft/server";
-import {
-  MagnetStickMode,
-  magnetStickSettings,
-} from "../hookshot/hooks/magnet/hold-stick";
+import { MagnetStickMode, magnetStickSettings } from "../hookshot/hooks/magnet";
 import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
+import { isMagStickReportOn, setMagStickReport } from "./magstick-report";
 
 /**
  * マグネットの吸着の方式と、吸着中の誤差の計測を切り替えるコマンド。
@@ -20,6 +18,7 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
  *   legacy（今までの吸着：減速 → 面寄せ → 壁へ押し付け。比べるために残している）
  * - report: true で、吸着が終わるたびに目標からの誤差を 1 行チャットに出す
  *
+ * 誤差の集計は magstick-report.ts（マグネットが流す値を受け取るだけ）。
  * 省略した引数は今の設定のまま。設定はワールド全体で共通、再読み込みで既定（mode center・report false）に戻る。
  */
 
@@ -59,10 +58,10 @@ export function initMagStickCommand(): void {
           if (mode !== undefined && (MODE_VALUES as string[]).includes(mode)) {
             magnetStickSettings.mode = mode as MagnetStickMode;
           }
-          if (report !== undefined) magnetStickSettings.report = report;
+          if (report !== undefined) setMagStickReport(report);
           if (!player.isValid) return;
           player.sendMessage(
-            `${CHAT_HEAD}[${TAG}]${CHAT_BODY} mode ${magnetStickSettings.mode}, report ${magnetStickSettings.report}` +
+            `${CHAT_HEAD}[${TAG}]${CHAT_BODY} mode ${magnetStickSettings.mode}, report ${isMagStickReportOn()}` +
               "（次にくっついたときから反映）",
           );
         });

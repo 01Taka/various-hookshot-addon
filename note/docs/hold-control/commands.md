@@ -1,6 +1,22 @@
 # 計測コマンド
 
-> 関連：[README](README.md)（概要）・[commands.md](commands.md)（計測コマンド）・[design.md](design.md)（制御の設計）・[physics.md](physics.md)（プレイヤーの物理）・[log.md](log.md)（ゲーム内の検証の記録）
+> 関連：[README](README.md)（概要）・[commands.md](commands.md)（計測コマンド）・[design.md](design.md)（制御の設計）・[constants.md](constants.md)（定数のまとめ）・[physics.md](physics.md)（プレイヤーの物理）・[log.md](log.md)（ゲーム内の検証の記録）
+
+## 計測コマンドとアドオンの切り離し（v1.0.10046〜）
+
+計測コマンドは `src/modules/physics-debug/` にまとめ、後でアドオンから外せるようにしている。
+
+* 依存の向きは「計測 → 機能」だけ。機能（フックショットなど）から `physics-debug` を import しない。
+* 機能の中の値が要るときは、機能の側に「プローブ」（`src/lib/addon-utils/debug/probe.ts` の `createProbe`）を置き、`if (probe.active) probe.emit({...})` で値を流すだけにする。機能の側は計測のことを知らず、聞いている計測がなければ値も作らない。集計・表示はすべて `physics-debug` の側で行う。
+* 計測の設定（report など）は `physics-debug` の側に持ち、report が true の間だけプローブを購読する。
+
+| プローブ | 機能の側 | 受け取る計測 |
+| --- | --- | --- |
+| `magnetStickProbe` | `hookshot/hooks/magnet/stick-probe.ts`（start・stuck・sample・jumpLock・end） | `magstick-report.ts`（magstick の report）・`magsettle-report.ts`（magsettle の report と MagTrace） |
+| `antiGravityHoverProbe` | `hookshot/hooks/anti-gravity/hover-probe.ts`（毎 tick） | `hover-stat-command.ts`（hoverstat） |
+
+* マグネットの吸着の方式（`magnetStickSettings.mode`、center・legacy）は機能の設定なので、マグネットの側に残している（magstick コマンドが切り替える）。
+* `physics-debug` を外すときは、`src/main.ts` の `initPhysicsDebug()` とその import を消し、フォルダを消す。プローブは残っていても、聞く側がいなければ何もしない。
 
 ## 目標速度 0 の計測（`jitter`）
 
@@ -588,3 +604,40 @@ verify で増える出力：
 * 地面の 0.005/1 で効きが 0 に近ければ、押しが損失より小さいと動かない。
 
 ラグについての仮説 H2〜H6 は、verify では確かめない。ラグの多いセッションでしか出ないので、`gravityscan`・`rholdscan` のほうで確かめる。
+
+## 反重力の浮く高さの計測（`hoverstat`、v1.0.10045〜）
+
+```text
+/various_hookshot_addon:hoverstat [window] [detail]
+```
+
+| 引数 | 省略時 | 意味 |
+| --- | --- | --- |
+| `window` | 100 | 何 tick ごとに 1 行出すか（20〜1200） |
+| `detail` | false | true で、1 行ごとに tick ごとの `e`・`vn`・`iN` も出す |
+
+* 実行すると計測を始め、反重力で浮いて落ち着いている tick を数える。もう一度実行すると止める（たまっている分があれば出す）。
+* 数える tick：体の重力の強さが 1、反発の tick でない、接地していない、床の面までの距離が h + probeExtra（3）以内。浮き始め・高さを変えた直後・重力の向きや媒質が変わった直後の 20 tick は数えない。
+* 重力の向き・媒質・高さが変わったら、たまっている分を（20 tick 以上なら「途中」として）出して数え直す。
+* ジャンプ・スニークで高さを変えずに、移動キーも押さずに浮いていると、止まっているときの誤差になる。移動しながらの誤差を見たいときは、移動キーを押したまま測る（`vt` が速さ）。
+
+```text
+[HoverStat] down, air, h2.0, 100t, e m-3.1 s1.2 pp4.8 mx5.0, vn s0.9 fl14, iN m-81.6, vt m0.0, st6, br0
+```
+
+| 項目 | 意味 |
+| --- | --- |
+| `down` など | 体の重力の向き（down・up・±x・±z） |
+| `air` など | 媒質（`readPlayerMedium`：air・water・lava・cobweb・powder_snow・ladder、`+ice`・`+slow`・`+lev1` など） |
+| `h` | 浮かせる高さ |
+| `e` | 床の面からの距離 − h（cm）。`m` 平均（負で目標より低い）、`s` 標準偏差、`pp` 振れ幅、`mx` 最大の \|e\| |
+| `vn` | 床の面へ向かう速度（cm/tick）の標準偏差と、向きが変わった回数（0.5 cm/tick 以上のときだけ数える） |
+| `iN` | 床の向きのインパルスの平均（x1000。負で床から離れる向き。下向きの重力で止まっているなら約 −80） |
+| `vt` | 床の面に沿った速さの平均（cm/tick） |
+| `st` | 古い読み取り（位置が前の tick とまったく同じ）の tick 数 |
+| `br` | 接近ブレーキをかけた tick 数 |
+| `add` | 他のフックショットに接続中で、バニラとの差分だけを足した tick 数（あるときだけ） |
+
+* 計測の値は、反重力の側（`anti-gravity/hover-probe.ts` の `antiGravityHoverProbe`）が流す。反重力は計測のことを知らず、`hoverstat` が聞いているときだけ値を作る。`physics-debug` を外しても反重力の動きは変わらない（依存は「計測 → 反重力」の向きだけ。仕組みは `src/lib/addon-utils/debug/probe.ts`）。
+* 見たいこと：今の計算（古い `calculateVelocityImpulse`、いつも空中のモデル）で、空中・水中などで `e` の平均がどれだけずれるか、`s`・`pp` がどれだけか。直した後に同じ条件で比べる。
+

@@ -31,15 +31,9 @@ import {
 import {
   endMagnetStick,
   magnetStickSettings,
-  recordLegacyMagnetStick,
-  recordMagnetJumpLock,
   startMagnetStick,
 } from "./hold-stick";
-import {
-  endMagnetSettle,
-  recordMagnetSettle,
-  startMagnetSettle,
-} from "./settle-report";
+import { copyVector, magnetStickProbe } from "./stick-probe";
 import {
   calculateMagnetEffectRatio,
   calculateMagnetFixedStickLocation,
@@ -110,14 +104,35 @@ function canStickAtCurrentPosition(
   return { canStick, contactDir };
 }
 
+/** 計測へ、吸着中の tick を流す */
+function emitStuck(player: Player): void {
+  magnetStickProbe.emit({
+    kind: "stuck",
+    player,
+    location: copyVector(player.location),
+    velocity: copyVector(player.getVelocity()),
+  });
+}
+
+/** 計測へ、legacy の面寄せ・押し付けの tick を流す */
+function emitLegacySample(player: Player): void {
+  magnetStickProbe.emit({
+    kind: "sample",
+    player,
+    location: copyVector(player.location),
+    velocity: copyVector(player.getVelocity()),
+    onGround: player.isOnGround,
+  });
+}
+
 function clearMagnetStickState(
   player: Player,
   state: MagnetHookshotState,
   reason: string,
 ): void {
   if (state.isStuck) {
-    endMagnetStick(player, reason);
-    endMagnetSettle(player, reason);
+    endMagnetStick(player);
+    if (magnetStickProbe.active) magnetStickProbe.emit({ kind: "end", player, reason });
   }
   state.isStuck = false;
   state.stuckPhase = undefined;
@@ -149,19 +164,23 @@ function updateMagnetStickState(
       state.anchor,
     );
     const mode = magnetStickSettings.mode;
-    const useHold = mode === "center";
-    startMagnetSettle(player, useHold ? "C" : "L", state.anchor, contactDir);
-    recordMagnetSettle(player);
-    if (useHold) {
+    if (magnetStickProbe.active) {
+      magnetStickProbe.emit({
+        kind: "start",
+        player,
+        mode,
+        anchor: copyVector(state.anchor),
+        contactDir: copyVector(contactDir),
+        fixedLocation: calculateMagnetFixedStickLocation(state.anchor, contactDir),
+        velocity: copyVector(player.getVelocity()),
+      });
+      emitStuck(player);
+    }
+    if (mode === "center") {
       // 点保持：この tick から HoldController に任せる（最初の tick に 1 回だけ速度を 0 にする）
       state.stuckPhase = "holding";
       state.stuckContactDir = contactDir;
-      state.stuckLocation = startMagnetStick(
-        player,
-        mode,
-        state.anchor,
-        contactDir,
-      );
+      state.stuckLocation = startMagnetStick(player, state.anchor, contactDir);
       return;
     }
     state.stuckPhase = "damping";
@@ -169,7 +188,7 @@ function updateMagnetStickState(
     return;
   }
 
-  recordMagnetSettle(player);
+  if (magnetStickProbe.active) emitStuck(player);
 
   if (state.stuckPhase === "damping") {
     const speed = Vector3Utils.magnitude(player.getVelocity());
@@ -185,7 +204,6 @@ function updateMagnetStickState(
         state.anchor,
         contactDir,
       );
-      startMagnetStick(player, "legacy", state.anchor, contactDir);
     }
     return;
   }
@@ -204,7 +222,7 @@ function updateMagnetStickState(
   }
 
   if (state.stuckPhase === "aligning") {
-    recordLegacyMagnetStick(player);
+    if (magnetStickProbe.active) emitLegacySample(player);
     state.stuckAlignTicks = (state.stuckAlignTicks ?? 0) + 1;
     if (
       distToTarget <= MAGNET_STICK_LOCK_RADIUS ||
@@ -215,7 +233,7 @@ function updateMagnetStickState(
     return;
   }
 
-  recordLegacyMagnetStick(player);
+  if (magnetStickProbe.active) emitLegacySample(player);
   // locked: 目標位置から 0.2m 超えて離れ かつ 吸着条件を外れた場合は通常吸引へ戻す
   if (distToTarget > MAGNET_STICK_LOCK_RADIUS) {
     const { canStick } = canStickAtCurrentPosition(player, state, chestPos);
@@ -243,12 +261,15 @@ export function stepMagnetState(
 
   // 吸着中はジャンプの入力を止めている。止めている間もボタンが押されていると読めるかを記録する
   // （読めないと吸引が切れて外れる）
-  if (isInputLockedBy(player, MAGNET_JUMP_LOCK_OWNER, InputPermissionCategory.Jump)) {
+  if (
+    magnetStickProbe.active &&
+    isInputLockedBy(player, MAGNET_JUMP_LOCK_OWNER, InputPermissionCategory.Jump)
+  ) {
     let buttonPressed = false;
     try {
       buttonPressed = isInputButtonPressed(player, "Jump");
     } catch {}
-    recordMagnetJumpLock(player, buttonPressed);
+    magnetStickProbe.emit({ kind: "jumpLock", player, buttonPressed });
   }
 
   const desiredMode = resolveDesiredMagnetMode(player);
@@ -321,8 +342,8 @@ export function stepMagnetState(
  */
 export function onMagnetDetach(player: Player): void {
   unlockInput(player, MAGNET_JUMP_LOCK_OWNER, InputPermissionCategory.Jump);
-  endMagnetStick(player, "detach");
-  endMagnetSettle(player, "detach");
+  endMagnetStick(player);
+  if (magnetStickProbe.active) magnetStickProbe.emit({ kind: "end", player, reason: "detach" });
 }
 
 export function onMagnetImpulseApplied(

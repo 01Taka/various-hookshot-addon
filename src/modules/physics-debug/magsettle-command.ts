@@ -5,8 +5,8 @@ import {
   Player,
   system,
 } from "@minecraft/server";
-import { magnetSettleSettings } from "../hookshot/hooks/magnet/settle-report";
 import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
+import { isMagSettleReportOn, setMagSettleReport } from "./magsettle-report";
 
 /**
  * マグネットの吸着で、くっついてから固定されるまでのブレを計測するコマンド。
@@ -16,7 +16,8 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
  * - report: true で、固定されたとき（または吸着が終わったとき）に 1 行チャットに出す。省略で切り替え
  *   center では、くっついてから 6 tick の読み取りとインパルス（MagTrace）も 1 行出す
  *
- * 方式は magstick の mode のまま（hold・center・legacy）。設定はワールド全体で共通、再読み込みで false に戻る。
+ * 方式は magstick の mode のまま（center・legacy）。設定はワールド全体で共通、再読み込みで false に戻る。
+ * 集計は magsettle-report.ts（マグネットが流す値を受け取るだけ）。
  */
 
 const COMMAND_NAME = "various_hookshot_addon:magsettle";
@@ -46,10 +47,10 @@ export function initMagSettleCommand(): void {
           };
         }
         system.run(() => {
-          magnetSettleSettings.report = report ?? !magnetSettleSettings.report;
+          setMagSettleReport(report ?? !isMagSettleReportOn());
           if (!player.isValid) return;
           player.sendMessage(
-            `${CHAT_HEAD}[${TAG}]${CHAT_BODY} report ${magnetSettleSettings.report}（次にくっついたときから反映）`,
+            `${CHAT_HEAD}[${TAG}]${CHAT_BODY} report ${isMagSettleReportOn()}（次にくっついたときから反映）`,
           );
         });
         return { status: CustomCommandStatus.Success };

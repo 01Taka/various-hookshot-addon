@@ -24,6 +24,7 @@ import {
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
+import { antiGravityHoverProbe } from "./hover-probe";
 import { HookshotContext } from "../../types";
 import { ANTI_GRAVITY_ITEM_ID, antiGravityHookshotConfig } from "./config";
 import {
@@ -516,6 +517,23 @@ function applyBodyForces(
     try {
       player.applyImpulse(impulse);
     } catch {}
+  }
+  if (antiGravityHoverProbe.active) {
+    antiGravityHoverProbe.emit({
+      player,
+      location: player.location,
+      velocity,
+      gravityDir: n,
+      hoverHeight: body.hoverHeight,
+      distance,
+      normalSpeed,
+      strength,
+      onGround: player.isOnGround,
+      additive: target === null,
+      redirect,
+      braking,
+      impulse,
+    });
   }
 }
 
