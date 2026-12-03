@@ -23,7 +23,7 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
  *
  *   /various_hookshot_addon:physscan [runs] [airY] [waterY]
  *
- * - runs: 状態ごとの計測回数（省略時 3、最大 10）
+ * - runs: 状態ごとの計測回数（省略時 3、最大 40。1 回 4 秒 × 4 状態なので、40 で約 10 分 40 秒）
  * - airY: 空中の計測で TP する高さ（省略時 300）。下まで空気のある高さにする
  * - waterY: 水中の計測で TP する高さ（省略時 60）。上下とも十分に水のある高さにする
  *   （y16〜105 が水、y106 以上が空気の水のフラットワールドを想定）
@@ -39,7 +39,7 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
 const COMMAND_NAME = "various_hookshot_addon:physscan";
 const TAG = "PScan";
 const DEFAULT_RUNS = 3;
-const MAX_RUNS = 10;
+const MAX_RUNS = 40;
 const DEFAULT_AIR_Y = 300;
 const DEFAULT_WATER_Y = 60;
 /** TP 直後に記録しない tick 数（TP 直後は読み取りが乱れ、TP 前の速度も消えるまで待つ） */
