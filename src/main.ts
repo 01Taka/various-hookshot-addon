@@ -21,5 +21,5 @@ initHookshotSystem();
 // アクションバーHUDシステム初期化
 initHookshotHudSystem();
 
-// 物理制御の計測コマンド（/various_hookshot_addon:jitter・gravity・gravityscan・hold・rhold）
+// 物理制御の計測コマンド（/various_hookshot_addon:jitter・gravity・gravityscan・hold・rhold・rholdscan）
 initPhysicsDebug();
