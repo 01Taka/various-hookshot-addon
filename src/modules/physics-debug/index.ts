@@ -5,6 +5,7 @@ import { initHoldScanCommand } from "./hold-scan-command";
 import { initJitterCommand } from "./jitter-command";
 import { initMagSettleCommand } from "./magsettle-command";
 import { initMagStickCommand } from "./magstick-command";
+import { initPhysicsScanCommand } from "./physics-scan-command";
 
 export { computeJitterReport } from "./jitter-stats";
 export type { JitterReport, JitterSample, AxisStats } from "./jitter-stats";
@@ -20,4 +21,5 @@ export function initPhysicsDebug(): void {
   initHoldScanCommand();
   initMagStickCommand();
   initMagSettleCommand();
+  initPhysicsScanCommand();
 }
