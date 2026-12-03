@@ -101,6 +101,8 @@ interface Condition {
   vertical: boolean;
   /** 縦のモデルを計測済みか（false なら v' = a·v + b で近似する） */
   knownVertical: boolean;
+  /** knownVertical でも、参考に v' = a·v + b の近似（vf）を出す */
+  showFit?: boolean;
 }
 
 const BASE = { group: "base", slowFalling: false, levitation: false, setup: "none", vertical: true, knownVertical: true } as const;
@@ -117,7 +119,8 @@ const CONDITIONS: Condition[] = [
   { ...FLOOR, label: "packed_ice", floorBlock: "minecraft:packed_ice" },
   { ...FLOOR, label: "blue_ice", floorBlock: "minecraft:blue_ice" },
   { ...NEW_VERTICAL, label: "levitation", levitation: true, setup: "none" },
-  { ...NEW_VERTICAL, label: "ladder", setup: "ladder" },
+  // はしごは落下の速さに上限があり 1 次式で近似できないので、空中のモデルで計算する（落下の上限は fall で見る）
+  { ...NEW_VERTICAL, label: "ladder", setup: "ladder", knownVertical: true, showFit: true },
   { ...NEW_VERTICAL, label: "lava", setup: "lava" },
   { ...NEW_VERTICAL, label: "cobweb", setup: "fill", floorBlock: "minecraft:web" },
   { ...NEW_VERTICAL, label: "powder_snow", setup: "fill", floorBlock: "minecraft:powder_snow" },
@@ -203,6 +206,8 @@ interface Session {
   placed: PlacedBlock[];
   /** 浮かせるときの縦の打ち消しに使う、この回の縦の近似（knownVertical が false のとき） */
   hoverFit: { a: number; b: number } | null;
+  /** 浮かせるときに使う、この回のキックで測った縦の効き（knownVertical が false のとき。それ以外は 1） */
+  hoverEff: number;
 }
 
 const sessions = new Map<string, Session>();
@@ -451,6 +456,7 @@ function startRun(player: Player, session: Session): boolean {
   session.phaseTick = 0;
   session.samples = [];
   session.hoverFit = null;
+  session.hoverEff = 1;
   // ブロックは毎回置き直す（はしごや溶岩の状態を前の回から持ち越さない）
   removePlaced(session);
   const destination = buildSetup(session, condition);
@@ -534,6 +540,21 @@ function fitCurrentRun(session: Session): { a: number; b: number } | null {
     }
   }
   return fitLine(pairs);
+}
+
+/**
+ * この回のキックで測った縦の効き（fit で計算）。クモの巣（0.05）・粉雪（1.5）のように 1 でない状態で、
+ * 浮かせるときの打ち消しをこれで割る。測れなければ 1
+ */
+function currentRunEff(session: Session, fit: { a: number; b: number }): number {
+  const effs: number[] = [];
+  for (const [a, b] of usablePairs(session.samples)) {
+    if (a.impulse.y !== 0 && !a.stop && !a.hover) {
+      effs.push((b.velocity.y - (fit.a * a.velocity.y + fit.b)) / a.impulse.y);
+    }
+  }
+  const eff = median(effs);
+  return eff === null || !Number.isFinite(eff) || Math.abs(eff) < 0.01 ? 1 : eff;
 }
 
 /** 1 回分の記録を、状態ごとの結果に足す */
@@ -638,20 +659,27 @@ function sendResult(player: Player, conditionIndex: number, result: ConditionRes
       return step.drag * v + step.offset;
     };
     // 効きとずれの計算に使う縦のモデル：計測済みならそれ、そうでなければこの状態の 1 次式
-    const fit = condition.knownVertical ? null : fitLine(result.vFree);
+    const shownFit = condition.knownVertical && !condition.showFit ? null : fitLine(result.vFree);
+    const fit = condition.knownVertical ? null : shownFit;
     const model = (v: number) => (fit ? fit.a * v + fit.b : codeModel(v));
     const effOf = (k: Pair) => (k.after - model(k.before)) / k.impulse;
     const effDown = result.vKicks.filter((k) => k.impulse < 0).map(effOf);
     const effUp = result.vKicks.filter((k) => k.impulse > 0).map(effOf);
+    // 浮かせている間のずれ：縦のモデルが分からない状態は、キックで測った効きを使う（1 でない状態があるため）
+    const effAll = condition.knownVertical ? 1 : median([...effDown, ...effUp]) ?? 1;
     const vResidual = result.vFree.map((k) => k.after - codeModel(k.before));
-    const hoverResidual = result.vHover.map((k) => k.after - model(k.before) - k.impulse);
+    const hoverResidual = result.vHover.map((k) => k.after - model(k.before) - effAll * k.impulse);
     parts.push(
       `veD ${stat(effDown, assumed.vertical.efficiency)}`,
       `veU ${stat(effUp, assumed.vertical.efficiency)}`,
       `vr ${signedMilli(median(vResidual))} n${vResidual.length}`,
     );
-    if (!condition.knownVertical) {
-      parts.push(fit ? `vf ${fit.a.toFixed(4)}/${signedMilli(fit.b)}` : "vf -");
+    if (!condition.knownVertical || condition.showFit) {
+      parts.push(shownFit ? `vf ${fit === null && condition.showFit ? "(" : ""}${shownFit.a.toFixed(4)}/${signedMilli(shownFit.b)}${fit === null && condition.showFit ? ")" : ""}` : "vf -");
+    }
+    if (condition.group === "new" && result.vFree.length > 0) {
+      // インパルスなしの tick の後の、縦の速度の最小（落下の速さの上限を見る）
+      parts.push(`fall ${milli(Math.min(...result.vFree.map((k) => k.after)))}`);
     }
     parts.push(
       `hov ${signedMilli(median(hoverResidual))} n${hoverResidual.length} sd${signedMilli(std(hoverResidual)).replace("+", "")}`,
@@ -684,7 +712,7 @@ function endSession(player: Player, session: Session, aborted: boolean): void {
     player.sendMessage(`${CHAT_HEAD}[${TAG}]${CHAT_BODY} 元の位置に戻せませんでした`);
   }
   player.sendMessage(
-    `${CHAT_HEAD}[${TAG}]${CHAT_BODY} ${aborted ? "打ち切り" : "終了"}（測った値/仮の値、x1000 は vr・vf の b・hov・lim だけ）`,
+    `${CHAT_HEAD}[${TAG}]${CHAT_BODY} ${aborted ? "打ち切り" : "終了"}（測った値/仮の値、x1000 は vr・vf の b・fall・hov・lim だけ）`,
   );
   for (const conditionIndex of session.conditions) {
     const result = session.results.get(conditionIndex);
@@ -708,7 +736,10 @@ function stepSession(player: Player, session: Session): void {
   const medium = conditionMedium(condition);
   const stop = t === HOVER_START;
   const hover = t > HOVER_START;
-  if (stop && !condition.knownVertical) session.hoverFit = fitCurrentRun(session);
+  if (stop && !condition.knownVertical) {
+    session.hoverFit = fitCurrentRun(session);
+    session.hoverEff = session.hoverFit ? currentRunEff(session, session.hoverFit) : 1;
+  }
   // 浮かせるときの縦のモデル（何もしないときの次の速度）
   const free = (v: number) => {
     const fit = session.hoverFit;
@@ -718,11 +749,11 @@ function stepSession(player: Player, session: Session): void {
   };
   let impulse: Vector3;
   if (stop) {
-    // 縦の速度を 0 にする
-    impulse = { x: 0, y: condition.vertical ? -free(sample.velocity.y) : 0, z: 0 };
+    // 縦の速度を 0 にする（効きが 1 でない状態は、その効きで割る）
+    impulse = { x: 0, y: condition.vertical ? -free(sample.velocity.y) / session.hoverEff : 0, z: 0 };
   } else if (hover) {
     // 重力の打ち消し（速度 0 のまま保つ量）と、水平の一定の押し
-    impulse = { x: HOVER_PUSH, y: condition.vertical ? -free(0) : 0, z: 0 };
+    impulse = { x: HOVER_PUSH, y: condition.vertical ? -free(0) / session.hoverEff : 0, z: 0 };
   } else {
     const hIndex = H_KICK_TICKS.indexOf(t);
     const vIndex = condition.vertical ? V_KICK_TICKS.indexOf(t) : -1;
@@ -817,6 +848,7 @@ export function initPhysicsScanCommand(): void {
             results: new Map(),
             placed: [],
             hoverFit: null,
+            hoverEff: 1,
           };
           sessions.set(player.id, session);
           const seconds = Math.ceil(
