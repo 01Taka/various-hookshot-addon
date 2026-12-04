@@ -3,7 +3,9 @@
 motiontest（[motion-test-workflow.md](motion-test-workflow.md)）で MotionSystem の補正を確かめ終えた後の段階。
 motiontest は v1.0.485 で区切った（残した小さい片寄りは results の「知っていて害のないもの」。ロープ系で見ることも書いてある）。
 フックショットの機能を 1 つずつ MotionSystem に移し、**今のコードと切り替えて**実機で比べる。
-移す順と中身は [motion-system.md](motion-system.md) の「移し方」2〜5。
+移す順と中身は [motion-system.md](motion-system.md) の「移し方」2〜5、機能ごとの要求の形は [motion-migration-plan.md](motion-migration-plan.md)。
+直接の `applyImpulse` は v1.0.487 で全部 `motionSystem.addImpulse` を通るようにした（橋渡し。今の方式の動きは変わらない）。
+切り替えは共通の口（移す計画の 0-7：`motionModes` と `motionmode` コマンド）で持つ。
 
 ## 進め方（機能ごとに同じ）
 
@@ -32,8 +34,9 @@ motiontest は v1.0.485 で区切った（残した小さい片寄りは results
 | 2 | マグネットの吸着（`magnet/`） | `holdPoint` | 切り替えコマンドを足す。壁・天井に吸着して止まっているときの震え、離したときの落ち方 | 未着手 |
 | 3 | 剛体ワイヤー・骨（`rigid/`・`bone/`） | `sphereInside`・`sphereSurface` の制約 | 振り子の長さが保たれるか、振れが減りすぎないか（motiontest 2-1 の実機版） | 未着手 |
 | 4 | ジップライン（`zipline/`） | 線の制約 | 線に沿って進むときの揺れ・端での止まり方 | 未着手 |
-| 5 | サイクロン・その他の `applyImpulse` | `addVelocity`・`addAcceleration`・`addImpulseRaw` | 今の方式と見た目が変わらないこと | 未着手 |
-| 6 | 直接の `applyImpulse` を禁止 | grep のチェック | `npm run all` で落ちること | 未着手 |
+| 4.5 | ロッド・竹・ばね・伸びるロープ（`rod/`・`bamboo/`・`spring/`・`elastic/`） | `sphereSurface`・`sphereInside` + ばねの力は追加の力 | 伸び縮みの手応えが変わらないこと | 未着手 |
+| 5 | サイクロン・レッドストーン・その他の `applyImpulse` | `addVelocity`・`addAcceleration`・目標、テレポートは `teleported` | 今の方式と見た目が変わらないこと | 橋渡し済み（`addImpulse` を通る。v1.0.487） |
+| 6 | 直接の `applyImpulse` を禁止 | `src/dev/check-direct-impulse.mjs --strict` | `npm run all` で落ちること | 済み（v1.0.487） |
 
 ## 結果
 

@@ -412,7 +412,7 @@ out.constraint({
    （フックごとの順番・前提の検証・橋渡しの段階は [motion-migration-plan.md](motion-migration-plan.md)）
 5. 全部移したら、直接の `applyImpulse` を禁止する（lint か grep のチェック）。
 
-   **橋渡しは済み（v1.0.10056）**：直接の `applyImpulse` は全部 `motionSystem.addImpulse`・`teleported` を通る（計算は今のまま）。
+   **橋渡しは済み（v1.0.487）**：直接の `applyImpulse` は全部 `motionSystem.addImpulse`・`teleported` を通る（計算は今のまま）。
    チェックは `node src/dev/check-direct-impulse.mjs`。2〜4 のネイティブに移す段階と順番は [motion-migration-plan.md](motion-migration-plan.md)。
 
 ## 決めたこと
