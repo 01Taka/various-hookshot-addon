@@ -194,6 +194,8 @@ interface Session {
   intervalId: number;
   log: ReportLine[];
   onDone?: TestDoneCallback;
+  /** チャットに本文を出さない（all） */
+  quiet: boolean;
 }
 
 const sessions = new Map<string, Session>();
@@ -220,16 +222,17 @@ export function stopTest(player: Player): void {
   finish(player, s, "停止", true);
 }
 
-function out(player: Player, tag: string, log?: ReportLine[]): ReportOutput {
+/** quiet のときはチャットに出さず、コンテンツログ（console.log）と log だけに残す（all で、チャットが流れないように） */
+function out(player: Player, tag: string, log?: ReportLine[], quiet = false): ReportOutput {
   return {
     head: (text) => {
       log?.push({ head: true, text });
-      player.sendMessage(`${CHAT_HEAD}[MT ${tag}] ${text}`);
+      if (!quiet) player.sendMessage(`${CHAT_HEAD}[MT ${tag}] ${text}`);
       console.log(`[MT ${tag}] ${text}`);
     },
     line: (text) => {
       log?.push({ head: false, text });
-      player.sendMessage(`${CHAT_BODY}${text}`);
+      if (!quiet) player.sendMessage(`${CHAT_BODY}${text}`);
       console.log(`[MT ${tag}]   ${text}`);
     },
   };
@@ -273,12 +276,14 @@ function finish(player: Player, s: Session, message: string, stopped = false): v
   try {
     player.teleport(s.origin, { dimension: s.dimension, keepVelocity: false });
   } catch {}
-  const o = out(player, s.test.tag, s.log);
+  const o = out(player, s.test.tag, s.log, s.quiet);
   if (s.runs.length > 0) {
     try {
       s.test.report(o, s.runs, s.detail);
     } catch (e) {
-      o.line(`集計で失敗: ${String(e)}`);
+      // 失敗は quiet でもチャットに出し、まとめにも出るよう「判定」の見出しで出す
+      o.head(`判定：集計で失敗: ${String(e)}`);
+      if (s.quiet) player.sendMessage(`${CHAT_HEAD}[MT ${s.test.tag}]${CHAT_BODY} 集計で失敗: ${String(e)}`);
     }
     // 飛行中・読み取りが止まっていたケースは、どのテストでも結果を使わない（まとめに出るよう「判定」の見出しで出す）
     const unusable = s.runs.filter((r) => /飛んでいた|読み取りが止まっていた/.test(r.note));
@@ -321,7 +326,7 @@ function startCase(player: Player, s: Session): void {
   s.ctx = { player, base: s.base, start: add(s.base, c.start), t: 0, records: [], data: {} };
   s.core = null;
   s.shadowCore = null;
-  if (c.prompt) out(player, s.test.tag).head(`${CHAT_BODY}${c.label}：${c.prompt}`);
+  if (c.prompt) out(player, s.test.tag, undefined, s.quiet).head(`${CHAT_BODY}${c.label}：${c.prompt}`);
 }
 
 function makeCore(s: Session, c: MotionTestCase): MotionCore<Player> {
@@ -407,7 +412,7 @@ function runTick(player: Player, s: Session): void {
     c.onStart?.(ctx);
   }
   for (const m of c.messages ?? []) {
-    if (m.at === ctx.t) out(player, s.test.tag).head(`${CHAT_BODY}${m.text}`);
+    if (m.at === ctx.t) out(player, s.test.tag, undefined, s.quiet).head(`${CHAT_BODY}${m.text}`);
   }
 
   if (ctx.t === 0) s.flyingTicks = 0;
@@ -569,7 +574,8 @@ function simulateCase(c: MotionTestCase, ctx: CaseContext): CaseRun["sim"] {
   return result;
 }
 
-export function startTest(player: Player, test: MotionTest, detail: boolean, onDone?: TestDoneCallback): void {
+/** quiet：本文をチャットに出さない（all から。判定は onDone に渡す log からまとめに出る） */
+export function startTest(player: Player, test: MotionTest, detail: boolean, onDone?: TestDoneCallback, quiet = false): void {
   const origin = copy(player.location);
   const dimension = player.dimension;
   const maxY = dimension.heightRange.max;
@@ -598,10 +604,11 @@ export function startTest(player: Player, test: MotionTest, detail: boolean, onD
     intervalId: 0,
     log: [],
     onDone,
+    quiet,
   };
   sessions.set(player.id, s);
   const ticks = cases.reduce((n, c) => n + c.ticks + (c.settleTicks ?? DEFAULT_SETTLE) + 1, 0);
-  out(player, test.tag).head(
+  out(player, test.tag, undefined, quiet).head(
     `${CHAT_BODY}${test.title}：開始、${cases.length} ケース、約 ${Math.ceil(ticks / 20)} 秒（もう一度実行で停止）`,
   );
   startCase(player, s);

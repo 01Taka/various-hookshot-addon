@@ -5,8 +5,9 @@ import { MotionTest, ReportLine, startTest, stopTest, isRunning } from "./harnes
 /**
  * 入力の要らないテストを、順に全部走らせる（motiontest の all）。
  *
- * テストごとの結果はいつもどおりチャットに出し、全部終わったら（または止めたら）判定の部分だけをまとめて出し直す
- * （チャットは遡れる行数に限りがあるので、最後のまとめだけ見れば全体が分かるように）。
+ * チャットは遡れる行数に限りがあるので、テストごとの本文はチャットに出さず、コンテンツログ（[MT …] の行）にだけ出す。
+ * チャットには、テストごとの進み具合を 1 行と、全部終わったら（または止めたら）判定の部分だけのまとめを出す。
+ * まとめは、テストの番号を行の頭に付け、「予想どおり」のケースは 1 行にまとめる（数値はコンテンツログにある）。
  * 実行中にもう一度実行すると、今のテストを止めて、そこまでのまとめを出す。
  * 確かめ終わったテスト（settled）も走らせない（単独では走らせられる）。
  */
@@ -46,16 +47,33 @@ export function judgementLines(lines: ReportLine[]): string[] {
   return out;
 }
 
+/** 「ラベル: 予想どおり（…）」の行を 1 行にまとめる。ほかの行はそのまま */
+export function compactJudgements(lines: string[]): string[] {
+  const ok: string[] = [];
+  const rest: string[] = [];
+  for (const l of lines) {
+    const m = l.match(/^(.+?)[：:]\s*予想どおり/);
+    if (m && m[1].length <= 20) ok.push(m[1]);
+    else rest.push(l);
+  }
+  if (ok.length >= 2) return [`予想どおり：${ok.join("、")}`, ...rest];
+  return lines;
+}
+
 function summarize(player: Player, suite: Suite, message: string): void {
   suites.delete(player.id);
   if (!player.isValid) return;
   const seconds = Math.round((system.currentTick - suite.startTick) / 20);
-  player.sendMessage(`${CHAT_HEAD}[MT 全部] まとめ（判定だけ）${CHAT_BODY} ${message}、${suite.results.length}/${suite.tests.length} テスト、${seconds} 秒`);
+  const send = (text: string) => {
+    player.sendMessage(text);
+    console.log(`[MT 全部] ${text.replace(/§./g, "")}`);
+  };
+  send(`${CHAT_HEAD}[MT 全部] まとめ${CHAT_BODY} ${message}、${suite.results.length}/${suite.tests.length} テスト、${seconds} 秒（本文はコンテンツログの [MT …]）`);
   for (const r of suite.results) {
-    player.sendMessage(`${CHAT_HEAD}${r.test.tag} ${r.test.title}${r.stopped ? "（途中で停止）" : ""}`);
-    const lines = judgementLines(r.lines);
-    if (lines.length === 0) player.sendMessage(`${CHAT_BODY}（判定なし）`);
-    for (const l of lines) player.sendMessage(`${CHAT_BODY}${l}`);
+    const lines = compactJudgements(judgementLines(r.lines));
+    const tag = `${CHAT_HEAD}${r.test.tag}${CHAT_BODY} ${r.stopped ? "（途中で停止）" : ""}`;
+    if (lines.length === 0) send(`${tag}（判定なし）`);
+    for (const l of lines) send(`${tag}${l}`);
   }
 }
 
@@ -71,7 +89,11 @@ function runNext(player: Player, suite: Suite): void {
   }
   const test = suite.tests[suite.index];
   player.sendMessage(`${CHAT_HEAD}[MT 全部]${CHAT_BODY} ${suite.index + 1}/${suite.tests.length}：${test.tag} ${test.title}`);
-  startTest(player, test, suite.detail, (lines, stopped) => {
+  startTest(
+    player,
+    test,
+    suite.detail,
+    (lines, stopped) => {
     suite.results.push({ test, lines, stopped });
     suite.index++;
     if (stopped) {
@@ -79,7 +101,9 @@ function runNext(player: Player, suite: Suite): void {
       return;
     }
     system.runTimeout(() => runNext(player, suite), GAP_TICKS);
-  });
+    },
+    true,
+  );
 }
 
 export function startSuite(player: Player, tests: MotionTest[], detail: boolean): void {
@@ -99,7 +123,9 @@ export function startSuite(player: Player, tests: MotionTest[], detail: boolean)
     `${CHAT_HEAD}[MT 全部]${CHAT_BODY} 入力の要らない ${auto.length} テストを順に走らせます。約 ${Math.ceil(ticks / 20 / 60)} 分（もう一度実行で停止）`,
   );
   if (skipped.length > 0) {
-    player.sendMessage(`${CHAT_BODY}確かめ終わったので走らせない：${skipped.map((t) => `${t.tag}（${t.settled}）`).join("、")}`);
+    // 理由はコンテンツログにだけ出す
+    player.sendMessage(`${CHAT_BODY}確かめ終わったので走らせない：${skipped.map((t) => t.tag).join("・")}`);
+    for (const t of skipped) console.log(`[MT 全部] 走らせない ${t.tag}：${t.settled}`);
   }
   runNext(player, suite);
 }

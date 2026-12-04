@@ -305,9 +305,7 @@ export const test1_2: MotionTest = {
       else if (before[1] === "E") unknown.push(...values);
       else none.push(...values);
     }
-    out.line(`前の前にシステムが加えた（補正あり）: ${withN(known)}`);
-    out.line(`前の前は外だけ（システムは知らない）: ${withN(unknown)}`);
-    out.line(`前の前は何も加えていない: ${withN(none)}`);
+    out.line(`前の前：システム（補正あり）${withN(known)}・外だけ ${withN(unknown)}・何もない ${withN(none)}`);
     const u = meanOf(unknown);
     out.line(
       Math.abs(u + VERTICAL_CONSECUTIVE_LOSS) < 0.0012
