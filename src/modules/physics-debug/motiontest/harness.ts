@@ -1,0 +1,509 @@
+import { BlockPermutation, Dimension, Player, system, Vector3 } from "@minecraft/server";
+import {
+  ContributeSnapshot,
+  getPlayerAxisModels,
+  MotionCore,
+  motionOwner,
+  MotionOutput,
+  MotionSolveOptions,
+  PlayerMedium,
+  predictAxisModelVelocity,
+  readPlayerMedium,
+  tickMotionPlayer,
+} from "../../../lib/addon-utils";
+import { CHAT_BODY, CHAT_HEAD, sendSeriesDetail } from "../chat-format";
+
+/**
+ * MotionSystem の実機検証（motiontest）の共通の部分：ケースを順に、場所の準備 → 計測 → 片付けで回し、
+ * tick ごとの記録を残す。集計・表示はテストごと（tests-*.ts）。
+ *
+ * 1 ケースの流れ：
+ *   1. 準備：基準の位置（実行した位置の真上の高い空）+ start へ移し、ブロックを置き、settle tick 止める。
+ *      最後の tick に kick の初速を与える。
+ *   2. waitFor があれば、それが true になるまで待つ（止めない。P-3 のダッシュジャンプ・落下）
+ *   3. 計測：毎 tick、記録 → 加える。
+ *      - contribute だけ：システム（テスト用の MotionCore を tickMotionPlayer で）で加える
+ *      - direct だけ：direct が返すインパルスを直接加える（システムを通さない）
+ *      - 両方：システムで加えたあと、direct を「システムの外のインパルス」として加える（1-2）
+ *      - 両方 + shadow：direct で加え、システムは裏で回すだけ（加えない。インパルスの差を記録）
+ *   4. 片付け：置いたブロックを戻す
+ */
+
+export interface BlockSpec {
+  /** 基準の位置からのずれ（ブロックの座標） */
+  min: Vector3;
+  max?: Vector3;
+  type: string;
+}
+
+export interface MotionTestRecord {
+  t: number;
+  location: Vector3;
+  velocity: Vector3;
+  onGround: boolean;
+  medium: PlayerMedium;
+  /** 古い読み取り（位置が前の tick と同じで、速さが 0.001 より大きいか、速度もまったく同じ） */
+  stale: boolean;
+  /** システムが予測で置き換えたか */
+  predicted: boolean;
+  /** システムが使った位置（予測込み） */
+  position: Vector3;
+  /** 予測した次の tick の速度（システムの次の速度、またはバニラ + 外のインパルスの分） */
+  next: Vector3;
+  /** 加えたインパルス（全部） */
+  impulse: Vector3;
+  systemImpulse: Vector3;
+  externalImpulse: Vector3;
+  /** 外のインパルスを加えた回数 */
+  externalCalls: number;
+  intervened: boolean;
+  clamped: boolean;
+  constraintImpulse: Vector3;
+  /** 裏で回したシステムのインパルス（shadow のとき） */
+  shadowImpulse: Vector3 | null;
+  view: Vector3;
+  input: { x: number; y: number } | null;
+  jumping: boolean;
+  sneaking: boolean;
+  values: Record<string, number>;
+}
+
+export interface CaseContext {
+  player: Player;
+  /** 基準の位置（ブロックの角） */
+  base: Vector3;
+  /** 始めた位置（基準の位置 + start） */
+  start: Vector3;
+  /** 計測の tick（0 から） */
+  t: number;
+  records: MotionTestRecord[];
+  /** ケースが自由に使う置き場所 */
+  data: Record<string, unknown>;
+}
+
+export interface MotionTestCase {
+  label: string;
+  /** 集計で使う、ケースの条件 */
+  meta?: Record<string, unknown>;
+  ticks: number;
+  /** 始める位置（基準の位置からのずれ） */
+  start: Vector3;
+  blocks?: BlockSpec[];
+  /** 準備の最後の tick に与える初速（インパルス） */
+  kick?: Vector3;
+  /** 準備で止める tick 数（省略時 3） */
+  settleTicks?: number;
+  /** 始める前に出すメッセージ */
+  prompt?: string;
+  /** 計測の途中で出すメッセージ（t の tick に） */
+  messages?: { at: number; text: string }[];
+  /** true になるまで計測を始めない（止めない） */
+  waitFor?: (ctx: CaseContext) => boolean;
+  /** waitFor の上限（省略時 400 tick） */
+  waitTimeout?: number;
+  /** 計測の最初の tick に 1 回呼ぶ（始めた位置を覚えるなど） */
+  onStart?: (ctx: CaseContext) => void;
+  solveOptions?: MotionSolveOptions;
+  contribute?: (ctx: CaseContext, snapshot: ContributeSnapshot, out: MotionOutput) => void;
+  /** 直接加えるインパルス（配列なら別々に applyImpulse する） */
+  direct?: (ctx: CaseContext) => Vector3 | Vector3[] | null;
+  /** contribute を裏で回すだけにして、direct で動かす */
+  shadow?: boolean;
+  /** tick ごとの追加の値 */
+  values?: (ctx: CaseContext, record: MotionTestRecord) => Record<string, number>;
+  /** true で早めに終える */
+  stop?: (ctx: CaseContext, record: MotionTestRecord) => boolean;
+}
+
+export interface CaseRun {
+  testCase: MotionTestCase;
+  records: MotionTestRecord[];
+  base: Vector3;
+  data: Record<string, unknown>;
+  /** 終わった理由（ticks・stop 以外なら書く） */
+  note: string;
+}
+
+export interface MotionTest {
+  id: string;
+  /** チャットの見出し（例：1-1） */
+  tag: string;
+  title: string;
+  cases: () => MotionTestCase[];
+  report: (out: ReportOutput, runs: CaseRun[], detail: boolean) => void;
+}
+
+export interface ReportOutput {
+  head(text: string): void;
+  line(text: string): void;
+}
+
+const ZERO: Vector3 = { x: 0, y: 0, z: 0 };
+const BASE_Y = 260;
+const DEFAULT_SETTLE = 3;
+const DEFAULT_WAIT_TIMEOUT = 400;
+/** 基準の位置からこれより下に落ちたら止める */
+const FALL_LIMIT = 80;
+const STALE_MIN_SPEED = 0.001;
+const OWNER = motionOwner("motiontest");
+
+type Phase = "prepare" | "wait" | "run";
+
+interface Session {
+  test: MotionTest;
+  cases: MotionTestCase[];
+  index: number;
+  detail: boolean;
+  origin: Vector3;
+  dimension: Dimension;
+  base: Vector3;
+  phase: Phase;
+  phaseTicks: number;
+  ctx: CaseContext | null;
+  core: MotionCore<Player> | null;
+  shadowCore: MotionCore<Player> | null;
+  placed: { location: Vector3; permutation: BlockPermutation }[];
+  runs: CaseRun[];
+  intervalId: number;
+}
+
+const sessions = new Map<string, Session>();
+
+function copy(v: Vector3): Vector3 {
+  return { x: v.x, y: v.y, z: v.z };
+}
+
+function add(a: Vector3, b: Vector3): Vector3 {
+  return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
+}
+
+function isZero(v: Vector3): boolean {
+  return v.x === 0 && v.y === 0 && v.z === 0;
+}
+
+export function isRunning(player: Player): boolean {
+  return sessions.has(player.id);
+}
+
+export function stopTest(player: Player): void {
+  const s = sessions.get(player.id);
+  if (!s) return;
+  finish(player, s, "停止");
+}
+
+function out(player: Player, tag: string): ReportOutput {
+  return {
+    head: (text) => player.sendMessage(`${CHAT_HEAD}[MT ${tag}] ${text}`),
+    line: (text) => player.sendMessage(`${CHAT_BODY}${text}`),
+  };
+}
+
+function restoreBlocks(s: Session): void {
+  for (let i = s.placed.length - 1; i >= 0; i--) {
+    const p = s.placed[i];
+    try {
+      s.dimension.getBlock(p.location)?.setPermutation(p.permutation);
+    } catch {}
+  }
+  s.placed = [];
+}
+
+function placeBlocks(s: Session, blocks: BlockSpec[] | undefined): void {
+  if (!blocks) return;
+  for (const spec of blocks) {
+    const max = spec.max ?? spec.min;
+    for (let x = Math.min(spec.min.x, max.x); x <= Math.max(spec.min.x, max.x); x++) {
+      for (let y = Math.min(spec.min.y, max.y); y <= Math.max(spec.min.y, max.y); y++) {
+        for (let z = Math.min(spec.min.z, max.z); z <= Math.max(spec.min.z, max.z); z++) {
+          const location = { x: s.base.x + x, y: s.base.y + y, z: s.base.z + z };
+          try {
+            const block = s.dimension.getBlock(location);
+            if (!block) continue;
+            s.placed.push({ location, permutation: block.permutation });
+            block.setType(spec.type);
+          } catch {}
+        }
+      }
+    }
+  }
+}
+
+function finish(player: Player, s: Session, message: string): void {
+  system.clearRun(s.intervalId);
+  sessions.delete(player.id);
+  restoreBlocks(s);
+  if (!player.isValid) return;
+  try {
+    player.teleport(s.origin, { dimension: s.dimension, keepVelocity: false });
+  } catch {}
+  const o = out(player, s.test.tag);
+  if (s.runs.length > 0) {
+    try {
+      s.test.report(o, s.runs, s.detail);
+    } catch (e) {
+      o.line(`集計で失敗: ${String(e)}`);
+    }
+    if (s.detail) sendDetail(player, s);
+  }
+  o.head(`${CHAT_BODY}${message}（${s.runs.length}/${s.cases.length} ケース）`);
+}
+
+/** tick ごとの予測と実測の差（古い読み取りの tick は "-"） */
+function sendDetail(player: Player, s: Session): void {
+  for (const run of s.runs) {
+    const recs = run.records;
+    const series = (["x", "y", "z"] as const).map((a) => ({
+      label: `r${a}`,
+      values: recs.map((r, i): number | string => {
+        const prev = recs[i - 1];
+        if (!prev || r.stale || prev.stale) return "-";
+        return r.velocity[a] - prev.next[a];
+      }),
+    }));
+    sendSeriesDetail(player, `MT ${s.test.tag}`, `${run.testCase.label} 予測と実測の差`, series);
+  }
+}
+
+function startCase(player: Player, s: Session): void {
+  restoreBlocks(s);
+  if (s.index >= s.cases.length) {
+    finish(player, s, "完了");
+    return;
+  }
+  const c = s.cases[s.index];
+  s.phase = "prepare";
+  s.phaseTicks = 0;
+  s.ctx = { player, base: s.base, start: add(s.base, c.start), t: 0, records: [], data: {} };
+  s.core = null;
+  s.shadowCore = null;
+  if (c.prompt) out(player, s.test.tag).head(`${CHAT_BODY}${c.label}：${c.prompt}`);
+}
+
+function makeCore(s: Session, c: MotionTestCase): MotionCore<Player> {
+  const core = new MotionCore<Player>(c.solveOptions ?? {});
+  core.register(OWNER, {
+    order: 0,
+    contribute: (_player, snapshot, output) => {
+      if (s.ctx && c.contribute) c.contribute(s.ctx, snapshot, output);
+    },
+  });
+  return core;
+}
+
+function vanillaNext(medium: PlayerMedium, velocity: Vector3, onGround: boolean, impulse: Vector3): Vector3 {
+  const models = getPlayerAxisModels(medium, velocity.y, onGround, { holdGravityBias: 0 });
+  return predictAxisModelVelocity(models, velocity, impulse);
+}
+
+function readInput(player: Player): { x: number; y: number } | null {
+  try {
+    const v = player.inputInfo.getMovementVector();
+    return { x: v.x, y: v.y };
+  } catch {
+    return null;
+  }
+}
+
+function runTick(player: Player, s: Session): void {
+  const c = s.cases[s.index];
+  const ctx = s.ctx!;
+  const startLocation = add(s.base, c.start);
+
+  if (s.phase === "prepare") {
+    const settle = c.settleTicks ?? DEFAULT_SETTLE;
+    try {
+      // 止めている間は毎 tick 始める位置に戻す（重力で落ちた分を残さない）
+      player.teleport(startLocation, { dimension: s.dimension, keepVelocity: false });
+      if (s.phaseTicks === 1) placeBlocks(s, c.blocks);
+      player.clearVelocity();
+    } catch {}
+    s.phaseTicks++;
+    if (s.phaseTicks > settle) {
+      if (c.kick && !isZero(c.kick)) {
+        try {
+          player.applyImpulse(c.kick);
+        } catch {}
+      }
+      s.phase = c.waitFor ? "wait" : "run";
+      s.phaseTicks = 0;
+    }
+    return;
+  }
+
+  if (s.phase === "wait") {
+    s.phaseTicks++;
+    if (c.waitFor!(ctx)) {
+      s.phase = "run";
+      s.phaseTicks = 0;
+    } else if (s.phaseTicks > (c.waitTimeout ?? DEFAULT_WAIT_TIMEOUT)) {
+      s.runs.push({ testCase: c, records: [], base: s.base, data: ctx.data, note: "待ち時間切れ" });
+      s.index++;
+      startCase(player, s);
+      return;
+    } else {
+      return;
+    }
+  }
+
+  // 計測
+  if (ctx.t === 0) {
+    s.core = c.contribute ? makeCore(s, c) : null;
+    if (c.shadow) {
+      s.shadowCore = s.core;
+      s.core = null;
+    }
+    c.onStart?.(ctx);
+  }
+  for (const m of c.messages ?? []) {
+    if (m.at === ctx.t) out(player, s.test.tag).head(`${CHAT_BODY}${m.text}`);
+  }
+
+  const medium = readPlayerMedium(player);
+  const location = copy(player.location);
+  const velocity = copy(player.getVelocity());
+  const onGround = player.isOnGround;
+  const last = ctx.records[ctx.records.length - 1];
+  const stale =
+    last !== undefined &&
+    last.location.x === location.x &&
+    last.location.y === location.y &&
+    last.location.z === location.z &&
+    (Math.hypot(velocity.x, velocity.y, velocity.z) > STALE_MIN_SPEED ||
+      // 止まりかけでも、速度までまったく同じなら古い読み取りとみなす（集計から外すだけ。システムの判定とは別）
+      (last.velocity.x === velocity.x && last.velocity.y === velocity.y && last.velocity.z === velocity.z));
+
+  let systemImpulse = copy(ZERO);
+  let next: Vector3 | null = null;
+  let predicted = false;
+  let position = location;
+  let intervened = false;
+  let clamped = false;
+  let constraintImpulse = copy(ZERO);
+  let shadowImpulse: Vector3 | null = null;
+
+  if (s.core) {
+    s.core.beginTick();
+    const { result } = tickMotionPlayer(s.core, player, true);
+    predicted = result.snapshot.predicted;
+    position = copy(result.snapshot.position);
+    intervened = result.intervened;
+    if (result.intervened) systemImpulse = copy(result.impulse);
+    if (result.solve) {
+      clamped = result.solve.clamped;
+      for (const r of result.solve.constraintResults.values()) constraintImpulse = add(constraintImpulse, r.impulse);
+      if (result.intervened) next = copy(result.solve.nextVelocity);
+    }
+  }
+  if (s.shadowCore) {
+    s.shadowCore.beginTick();
+    const { result } = tickMotionPlayer(s.shadowCore, player, false);
+    shadowImpulse = result.intervened ? copy(result.impulse) : copy(ZERO);
+  }
+
+  let externalImpulse = copy(ZERO);
+  let externalCalls = 0;
+  if (c.direct) {
+    const d = c.direct(ctx);
+    const list = d === null ? [] : Array.isArray(d) ? d : [d];
+    for (const i of list) {
+      if (isZero(i)) continue;
+      try {
+        player.applyImpulse(i);
+        externalImpulse = add(externalImpulse, i);
+        externalCalls++;
+      } catch {}
+    }
+  }
+
+  // 予測した次の速度：システムの次の速度（介入しなければバニラ）+ 外のインパルスの分
+  const base = next ?? vanillaNext(medium, velocity, onGround, ZERO);
+  const models = getPlayerAxisModels(medium, velocity.y, onGround, { holdGravityBias: 0 });
+  next = {
+    x: base.x + models.x.efficiency * externalImpulse.x,
+    y: base.y + models.y.efficiency * externalImpulse.y,
+    z: base.z + models.z.efficiency * externalImpulse.z,
+  };
+
+  const record: MotionTestRecord = {
+    t: ctx.t,
+    location,
+    velocity,
+    onGround,
+    medium,
+    stale,
+    predicted,
+    position,
+    next,
+    impulse: add(systemImpulse, externalImpulse),
+    systemImpulse,
+    externalImpulse,
+    externalCalls,
+    intervened,
+    clamped,
+    constraintImpulse,
+    shadowImpulse,
+    view: copy(player.getViewDirection()),
+    input: readInput(player),
+    jumping: player.isJumping,
+    sneaking: player.isSneaking,
+    values: {},
+  };
+  if (c.values) record.values = c.values(ctx, record);
+  ctx.records.push(record);
+  ctx.t++;
+
+  const fell = location.y < s.base.y - FALL_LIMIT;
+  if (ctx.t >= c.ticks || c.stop?.(ctx, record) || fell) {
+    s.runs.push({ testCase: c, records: ctx.records, base: s.base, data: ctx.data, note: fell ? "落ちすぎで中断" : "" });
+    s.index++;
+    startCase(player, s);
+  }
+}
+
+export function startTest(player: Player, test: MotionTest, detail: boolean): void {
+  const origin = copy(player.location);
+  const dimension = player.dimension;
+  const maxY = dimension.heightRange.max;
+  const base = {
+    x: Math.floor(origin.x),
+    y: Math.min(BASE_Y, maxY - 50),
+    z: Math.floor(origin.z),
+  };
+  const cases = test.cases();
+  const s: Session = {
+    test,
+    cases,
+    index: 0,
+    detail,
+    origin,
+    dimension,
+    base,
+    phase: "prepare",
+    phaseTicks: 0,
+    ctx: null,
+    core: null,
+    shadowCore: null,
+    placed: [],
+    runs: [],
+    intervalId: 0,
+  };
+  sessions.set(player.id, s);
+  const ticks = cases.reduce((n, c) => n + c.ticks + (c.settleTicks ?? DEFAULT_SETTLE) + 1, 0);
+  out(player, test.tag).head(
+    `${CHAT_BODY}${test.title}：開始、${cases.length} ケース、約 ${Math.ceil(ticks / 20)} 秒（もう一度実行で停止）`,
+  );
+  startCase(player, s);
+  s.intervalId = system.runInterval(() => {
+    if (!player.isValid) {
+      system.clearRun(s.intervalId);
+      sessions.delete(player.id);
+      restoreBlocks(s);
+      return;
+    }
+    try {
+      runTick(player, s);
+    } catch (e) {
+      finish(player, s, `失敗: ${String(e)}`);
+    }
+  }, 1);
+}

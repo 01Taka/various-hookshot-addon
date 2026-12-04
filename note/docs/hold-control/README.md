@@ -25,4 +25,5 @@
 | [constants.md](constants.md) | 一連の計測で分かったプレイヤーの物理の定数のまとめ（抗力・重力・インパルスの効き・状態と効果ごとの値・Script API の読み取りの性質・Java 版との違い） |
 | [physics.md](physics.md) | 計測で確かめたプレイヤーの物理（縦・水平の抗力、重力、インパルスの効き、状態・効果ごとの値）と仮説 |
 | [motion-system.md](motion-system.md) | 重力・抗力・インパルスの付与を一元管理する仕組みの設計案（要求の登録、優先順位、追加の力・目標・移動制限範囲、移し方） |
+| [motion-test-plan.md](motion-test-plan.md) | MotionSystem の実機検証の計画（`motiontest` の各テストの手順・測るもの・予想・ずれたら直すところ） |
 | [log.md](log.md) | ゲーム内の検証の記録（版ごとの結果と、それを受けた修正） |

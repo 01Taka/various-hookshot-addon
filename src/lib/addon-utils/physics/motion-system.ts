@@ -1,6 +1,7 @@
 import { Player, system, world } from "@minecraft/server";
 import { createProbe } from "../debug/probe";
 import { MotionContributor, MotionCore, MotionTickResult } from "./motion/core";
+import type { RawReading } from "./motion/predict";
 import type { MotionOwner, MotionSolveOptions } from "./motion/types";
 import { readPlayerMedium } from "./player-velocity";
 
@@ -75,26 +76,40 @@ export class MotionSystem {
       if (!player.isValid) continue;
       let result: MotionTickResult;
       try {
-        result = this.core.tickPlayer(
-          player.id,
-          player,
-          { location: player.location, velocity: player.getVelocity(), onGround: player.isOnGround },
-          () => readPlayerMedium(player),
-        );
+        result = tickMotionPlayer(this.core, player).result;
       } catch (e) {
         console.warn("[MotionSystem] tick failed:", e);
         continue;
       }
-      if (result.intervened) {
-        try {
-          player.applyImpulse(result.impulse);
-        } catch {
-          // 付与できない状態（ロード中など）は飛ばす
-        }
-      }
       if (motionProbe.active) motionProbe.emit({ player, tick: this.tick, result });
     }
   }
+}
+
+/**
+ * 1 人分の 1 tick（読み取り → 解決 → 介入するときだけインパルスを加える）。motionSystem と、実機の検証
+ * （physics-debug の motiontest）で同じ手順を使うために分けている。apply が false なら加えない（裏で回すとき）。
+ * core.beginTick() は呼び出し側が tick の始めに 1 回呼ぶ。
+ */
+export function tickMotionPlayer(
+  core: MotionCore<Player>,
+  player: Player,
+  apply = true,
+): { raw: RawReading; result: MotionTickResult } {
+  const raw: RawReading = {
+    location: { ...player.location },
+    velocity: { ...player.getVelocity() },
+    onGround: player.isOnGround,
+  };
+  const result = core.tickPlayer(player.id, player, raw, () => readPlayerMedium(player));
+  if (apply && result.intervened) {
+    try {
+      player.applyImpulse(result.impulse);
+    } catch {
+      // 付与できない状態（ロード中など）は飛ばす
+    }
+  }
+  return { raw, result };
 }
 
 export const motionSystem = new MotionSystem();

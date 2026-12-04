@@ -1,0 +1,714 @@
+import type { Vector3 } from "@minecraft/server";
+import {
+  HoldController,
+  keepToward,
+  proportional,
+  readPlayerMedium,
+} from "../../../lib/addon-utils";
+import { calculateRigidHookshot } from "../../hookshot/hooks/rigid/math";
+import { rigidHookshotConfig } from "../../hookshot/hooks/rigid/config";
+import { calculateRodHookshot } from "../../hookshot/hooks/rod/math";
+import { getAirDrag } from "../../hookshot/math/physics-utils";
+import type { MotionOutput, MotionSnapshot } from "../../../lib/addon-utils";
+import {
+  addV,
+  dotV,
+  f,
+  len,
+  linearFit,
+  m,
+  norm,
+  residuals,
+  rms,
+  scaleV,
+  signFlips,
+  stats,
+  sub,
+} from "./analysis";
+import type { CaseContext, CaseRun, MotionTest, MotionTestCase, MotionTestRecord } from "./harness";
+import { AIR_START, platform, STONE } from "./scenes";
+
+/** 優先度 2（制約）と P-2・P-3 の検証。今のフックショットの計算（ロッド・剛体・HoldController）と比べる */
+
+const X: Vector3 = { x: 1, y: 0, z: 0 };
+const UP: Vector3 = { x: 0, y: 1, z: 0 };
+const ROD_BAUMGARTE = 0.15;
+const RIGID_BAUMGARTE = rigidHookshotConfig.baumgarteFactor ?? 0.15;
+const RIGID_GAIN = rigidHookshotConfig.physics.radialCorrectionGain;
+
+function meanOf(values: number[]): number {
+  return values.length ? values.reduce((a, b) => a + b, 0) / values.length : NaN;
+}
+
+function reject(v: Vector3, n: Vector3): Vector3 {
+  return sub(v, scaleV(n, dotV(v, n)));
+}
+
+function anchorOf(ctx: CaseContext): Vector3 {
+  return ctx.data.anchor as Vector3;
+}
+
+function legacyRod(length: number): MotionTestCase["direct"] {
+  return (ctx) => calculateRodHookshot(ctx.player, anchorOf(ctx), length, ROD_BAUMGARTE);
+}
+
+function legacyRigid(length: number): MotionTestCase["direct"] {
+  return (ctx) =>
+    calculateRigidHookshot(ctx.player, anchorOf(ctx), length, {
+      isReelingIn: false,
+      enableSteering: false,
+      hasAeroVest: false,
+      aboveAnchorTicks: 0,
+      baumgarteFactor: RIGID_BAUMGARTE,
+      physics: rigidHookshotConfig.physics,
+      steering: rigidHookshotConfig.steering,
+      swingPumpAccel: 0,
+    });
+}
+
+/**
+ * フックショットの抗力（横は getAirDrag：0.99、速いと強くなる。縦はバニラの 0.98）。今のロッド・剛体はこの抗力で
+ * 目標速度を決めているので、システムの側も同じ抗力を指定して比べる（移すときも同じ指定になる）
+ */
+function hookDrag(snap: MotionSnapshot, out: MotionOutput): void {
+  const v = snap.velocity;
+  out.drag({ kind: "constant", drag: { y: 0.98, xz: getAirDrag(Math.hypot(v.x, v.y, v.z)) } }, "active");
+}
+
+function surface(length: number, strength = ROD_BAUMGARTE, velocityGain?: number): MotionTestCase["contribute"] {
+  return (ctx, snap, out) => {
+    hookDrag(snap, out);
+    out.constraint({
+      shape: { kind: "sphereSurface", center: anchorOf(ctx), radius: length },
+      strength,
+      velocityGain,
+    });
+  };
+}
+
+function inside(length: number, strength = RIGID_BAUMGARTE, velocityGain = RIGID_GAIN): MotionTestCase["contribute"] {
+  return (ctx, snap, out) => {
+    hookDrag(snap, out);
+    out.constraint({
+      shape: { kind: "sphereInside", center: anchorOf(ctx), radius: length },
+      strength,
+      velocityGain,
+    });
+  };
+}
+
+/** アンカーを始めた位置からのずれで決める */
+function anchorAt(offset: Vector3): (ctx: CaseContext) => void {
+  return (ctx) => {
+    ctx.data.anchor = addV(ctx.start, offset);
+  };
+}
+
+interface RopeResult {
+  errors: number[];
+  meanAbs: number;
+  max: number;
+  min: number;
+  flips: number;
+  amps: number[];
+  shadowDiff: number;
+}
+
+function rope(run: CaseRun, length: number): RopeResult {
+  const anchor = run.data.anchor as Vector3;
+  const recs = run.records;
+  const errors = recs.map((r) => len(sub(r.location, anchor)) - length);
+  const amps: number[] = [];
+  for (let i = 1; i < recs.length; i++) {
+    const a = recs[i - 1].velocity.x;
+    const b = recs[i].velocity.x;
+    if (a !== 0 && Math.sign(a) !== Math.sign(b)) amps.push(Math.abs(recs[i].location.x - anchor.x));
+  }
+  const s = stats(errors);
+  const shadow = recs.filter((r) => r.shadowImpulse).map((r) => len(sub(r.shadowImpulse!, r.impulse)));
+  return {
+    errors,
+    meanAbs: meanOf(errors.map(Math.abs)),
+    max: s.max,
+    min: s.min,
+    flips: signFlips(errors, 0.005),
+    amps,
+    shadowDiff: meanOf(shadow),
+  };
+}
+
+function ropeLine(label: string, r: RopeResult, note: string): string {
+  const first = r.amps[0];
+  const last = r.amps[r.amps.length - 1];
+  const decay = r.amps.length > 1 ? Math.pow(last / first, 1 / (r.amps.length - 1)) : NaN;
+  const shadow = Number.isFinite(r.shadowDiff) ? ` 裏のシステムとの差 ${m(r.shadowDiff).replace("+", "")}` : "";
+  return (
+    `${label}: 長さの誤差 平均 ${m(r.meanAbs).replace("+", "")} 最大 ${m(r.max)} 最小 ${m(r.min)} 震え ${r.flips}` +
+    ` 振れ幅 ${f(first, 2)}→${f(last, 2)}（${r.amps.length} 回、1 回ごと ×${f(decay)}）${shadow}${note ? ` ${note}` : ""}`
+  );
+}
+
+// ---------------------------------------------------------------- 2-1
+
+export const test2_1: MotionTest = {
+  id: "t2_1",
+  tag: "2-1",
+  title: "sphereSurface の振り子",
+  cases: () => {
+    const common = { ticks: 200, start: AIR_START, kick: { x: 0.5, y: 0, z: 0 }, onStart: anchorAt({ x: 0, y: 4, z: 0 }) };
+    return [
+      { label: "システム", ...common, contribute: surface(4) },
+      { label: "今のロッド", ...common, contribute: surface(4), direct: legacyRod(4), shadow: true },
+    ];
+  },
+  report: (out, runs) => {
+    out.head("×1000（振れ幅はブロック）。震え = 長さの誤差の符号の反転の回数");
+    const results = runs.map((run) => ({ label: run.testCase.label, r: rope(run, 4), note: run.note }));
+    for (const { label, r, note } of results) out.line(ropeLine(label, r, note));
+    const sys = results.find((x) => x.label === "システム")?.r;
+    const old = results.find((x) => x.label === "今のロッド")?.r;
+    if (sys && old) {
+      out.head("判定");
+      out.line(
+        sys.meanAbs <= old.meanAbs * 1.1 && sys.flips <= old.flips + 2
+          ? "予想どおり（誤差・震えは今のロッド以下）"
+          : "今のロッドより誤差か震えが大きい → 補正のかけ方を直す",
+      );
+    }
+  },
+};
+
+// ---------------------------------------------------------------- 2-2
+
+interface SnapResult {
+  overshoot: number;
+  bounce: number;
+  maxCorrection: number;
+  retention: number;
+  tautTick: number;
+}
+
+function snap(run: CaseRun, length: number, system: boolean): SnapResult {
+  const anchor = run.data.anchor as Vector3;
+  const recs = run.records;
+  const errors = recs.map((r) => len(sub(r.location, anchor)) - length);
+  const k = errors.findIndex((e) => e >= -0.01);
+  const radial = (r: MotionTestRecord) => dotV(r.velocity, norm(sub(r.location, anchor)));
+  const tangent = (r: MotionTestRecord) => len(reject(r.velocity, norm(sub(r.location, anchor))));
+  let bounce = NaN;
+  let maxCorrection = NaN;
+  let retention = NaN;
+  if (k >= 0) {
+    const after = recs.slice(k, k + 6);
+    bounce = Math.min(...after.map(radial));
+    maxCorrection = system
+      ? Math.max(...recs.map((r) => len(r.constraintImpulse)))
+      : Math.max(...recs.slice(k, k + 4).map((r) => len(r.impulse)));
+    if (k >= 1 && recs[k + 2]) {
+      // 張る前の接線は、張った tick の法線で測る
+      const nk = norm(sub(recs[k].location, anchor));
+      retention = tangent(recs[k + 2]) / Math.max(1e-6, len(reject(recs[k - 1].velocity, nk)));
+    }
+  }
+  return { overshoot: Math.max(...errors), bounce, maxCorrection, retention, tautTick: k };
+}
+
+export const test2_2: MotionTest = {
+  id: "t2_2",
+  tag: "2-2",
+  title: "sphereInside で外へ飛び出す",
+  cases: () => {
+    const cases: MotionTestCase[] = [];
+    for (const v of [0.3, 0.8, 1.5]) {
+      const common = { ticks: 40, start: AIR_START, kick: { x: v, y: 0, z: v * 0.5 }, onStart: anchorAt({ x: -2, y: 0, z: 0 }) };
+      cases.push({ label: `システム ${v}`, meta: { system: true }, ...common, contribute: inside(4) });
+      cases.push({
+        label: `今の剛体 ${v}`,
+        meta: { system: false },
+        ...common,
+        contribute: inside(4),
+        direct: legacyRigid(4),
+        shadow: true,
+      });
+    }
+    return cases;
+  },
+  report: (out, runs) => {
+    out.head("×1000。超え = 長さを超えた量の最大、跳ね = 張った後 5 tick の動径の速さの最小（負で内向き）、直し = 1 tick に直した量の最大、接線 = 接線の速さが残った割合");
+    const rows: { label: string; r: SnapResult }[] = [];
+    for (const run of runs) {
+      const r = snap(run, 4, (run.testCase.meta as { system: boolean }).system);
+      rows.push({ label: run.testCase.label, r });
+      out.line(
+        `${run.testCase.label}: 張った tick ${r.tautTick} 超え ${m(r.overshoot)} 跳ね ${m(r.bounce)} 直し ${m(r.maxCorrection).replace("+", "")} 接線 ${f(r.retention, 2)}${run.note ? ` ${run.note}` : ""}`,
+      );
+    }
+    out.head("判定");
+    for (const v of ["0.3", "0.8", "1.5"]) {
+      const s = rows.find((x) => x.label === `システム ${v}`)?.r;
+      const o = rows.find((x) => x.label === `今の剛体 ${v}`)?.r;
+      if (!s || !o) continue;
+      const ok = s.overshoot <= o.overshoot + 0.01 && !(s.bounce < -0.05) && s.retention > 0.8;
+      out.line(`${v}: ${ok ? "予想どおり" : "超え・跳ね返り・接線のどれかが予想と違う → 張った瞬間の削り方を直す"}`);
+    }
+  },
+};
+
+// ---------------------------------------------------------------- 2-3
+
+interface SweepMeta {
+  shape: "rod" | "rigid";
+  legacy: boolean;
+  strength: number;
+  velocityGain: number;
+}
+
+export const test2_3: MotionTest = {
+  id: "t2_3",
+  tag: "2-3",
+  title: "今の値で同じ戻り方になるか",
+  cases: () => {
+    const rodCommon = { ticks: 100, start: AIR_START, kick: { x: 0.5, y: 0, z: 0 }, onStart: anchorAt({ x: 0, y: 4, z: 0 }) };
+    const rigidCommon = { ticks: 40, start: AIR_START, kick: { x: 0.8, y: 0, z: 0 }, onStart: anchorAt({ x: -2, y: 0, z: 0 }) };
+    const cases: MotionTestCase[] = [
+      { label: "今のロッド", meta: { shape: "rod", legacy: true, strength: ROD_BAUMGARTE, velocityGain: 1 }, ...rodCommon, direct: legacyRod(4) },
+      {
+        label: "今の剛体",
+        meta: { shape: "rigid", legacy: true, strength: RIGID_BAUMGARTE, velocityGain: RIGID_GAIN },
+        ...rigidCommon,
+        direct: legacyRigid(4),
+      },
+    ];
+    for (const strength of [0.15, 0.2, 0.5, 1]) {
+      for (const velocityGain of [0.5, 0.7, 1]) {
+        cases.push({
+          label: `ロッド形 ${strength}/${velocityGain}`,
+          meta: { shape: "rod", legacy: false, strength, velocityGain },
+          ...rodCommon,
+          contribute: surface(4, strength, velocityGain),
+        });
+        cases.push({
+          label: `剛体形 ${strength}/${velocityGain}`,
+          meta: { shape: "rigid", legacy: false, strength, velocityGain },
+          ...rigidCommon,
+          contribute: inside(4, strength, velocityGain),
+        });
+      }
+    }
+    return cases;
+  },
+  report: (out, runs) => {
+    for (const shape of ["rod", "rigid"] as const) {
+      const legacy = runs.find((r) => (r.testCase.meta as unknown as SweepMeta).shape === shape && (r.testCase.meta as unknown as SweepMeta).legacy);
+      if (!legacy) continue;
+      const base = rope(legacy, 4).errors;
+      out.head(`${shape === "rod" ? "ロッド形（sphereSurface）" : "剛体形（sphereInside）"}：今の計算との差 ×1000（長さの誤差の二乗平均）`);
+      const rows: { meta: SweepMeta; diff: number; own: RopeResult }[] = [];
+      for (const run of runs) {
+        const meta = run.testCase.meta as unknown as SweepMeta;
+        if (meta.shape !== shape || meta.legacy) continue;
+        const own = rope(run, 4);
+        const n = Math.min(base.length, own.errors.length);
+        const diff = rms(own.errors.slice(0, n).map((e, i) => e - base[i]));
+        rows.push({ meta, diff, own });
+        out.line(`${meta.strength}/${meta.velocityGain}: 差 ${m(diff).replace("+", "")} 誤差 平均 ${m(own.meanAbs).replace("+", "")} 最大 ${m(own.max)} 震え ${own.flips}`);
+      }
+      const legacyOwn = rope(legacy, 4);
+      out.line(`今の計算: 誤差 平均 ${m(legacyOwn.meanAbs).replace("+", "")} 最大 ${m(legacyOwn.max)} 震え ${legacyOwn.flips}`);
+      rows.sort((a, b) => a.diff - b.diff);
+      out.line(`近い順: ${rows.slice(0, 3).map((r) => `${r.meta.strength}/${r.meta.velocityGain}（${m(r.diff).replace("+", "")}）`).join("、")}`);
+      const meta = legacy.testCase.meta as unknown as SweepMeta;
+      const current = rows.find((r) => r.meta.strength === meta.strength && r.meta.velocityGain === meta.velocityGain);
+      if (current) {
+        const rank = rows.indexOf(current) + 1;
+        out.line(
+          rank === 1
+            ? `判定：予想どおり（今の値 ${meta.strength}/${meta.velocityGain} がいちばん近い）`
+            : `判定：今の値 ${meta.strength}/${meta.velocityGain} は ${rank} 番目 → 読み替え表を作る`,
+        );
+      }
+    }
+  },
+};
+
+// ---------------------------------------------------------------- 2-4
+
+interface RailMeta {
+  dir: Vector3;
+  speed: number;
+}
+
+const RAIL_MOVE_TICKS = 50;
+
+function railCenter(ctx: CaseContext, meta: RailMeta, t: number): Vector3 {
+  return addV(anchorOf(ctx), scaleV(meta.dir, meta.speed * Math.min(t, RAIL_MOVE_TICKS)));
+}
+
+export const test2_4: MotionTest = {
+  id: "t2_4",
+  tag: "2-4",
+  title: "中心が動く sphereInside",
+  cases: () => {
+    const cases: MotionTestCase[] = [];
+    for (const [name, dir] of [
+      ["水平", X],
+      ["斜め上", norm({ x: 1, y: 0.3, z: 0 })],
+    ] as [string, Vector3][]) {
+      for (const speed of [0.1, 0.3, 0.6]) {
+        const meta: RailMeta = { dir, speed };
+        cases.push({
+          label: `${name} ${speed}`,
+          meta: meta as unknown as Record<string, unknown>,
+          ticks: 80,
+          start: AIR_START,
+          onStart: anchorAt({ x: 0, y: 4, z: 0 }),
+          contribute: (ctx, snap, out) => {
+            hookDrag(snap, out);
+            out.constraint({
+              shape: {
+                kind: "sphereInside",
+                center: railCenter(ctx, meta, ctx.t),
+                radius: 4,
+                velocity: ctx.t < RAIL_MOVE_TICKS ? scaleV(dir, speed) : { x: 0, y: 0, z: 0 },
+              },
+              strength: RIGID_BAUMGARTE,
+              velocityGain: RIGID_GAIN,
+            });
+          },
+          values: (ctx, rec) => {
+            const c = railCenter(ctx, meta, rec.t);
+            return { cx: c.x, cy: c.y, cz: c.z };
+          },
+        });
+      }
+    }
+    return cases;
+  },
+  report: (out, runs) => {
+    out.head("遅れ = 動いている間（20〜49 tick）のレールの向きの遅れ（ブロック。負は先行）、超え = 長さを超えた量の最大 ×1000、前へ = 止めた後の前への振れ（ブロック）");
+    for (const run of runs) {
+      const meta = run.testCase.meta as unknown as RailMeta;
+      const dirH = norm({ x: meta.dir.x, y: 0, z: meta.dir.z });
+      const recs = run.records;
+      const center = (r: MotionTestRecord) => ({ x: r.values.cx, y: r.values.cy, z: r.values.cz });
+      const errors = recs.map((r) => len(sub(r.location, center(r))) - 4);
+      const lag = meanOf(recs.filter((r) => r.t >= 20 && r.t < RAIL_MOVE_TICKS).map((r) => dotV(sub(center(r), r.location), dirH)));
+      const after = recs.filter((r) => r.t >= RAIL_MOVE_TICKS);
+      const forward = Math.max(...after.map((r) => dotV(sub(r.location, center(r)), dirH)));
+      const res = residuals(recs).map((r) => len(r.r));
+      const flips = signFlips(errors.slice(RAIL_MOVE_TICKS), 0.005);
+      out.line(
+        `${run.testCase.label}: 遅れ ${f(lag, 2)} 超え ${m(Math.max(...errors))} 前へ ${f(forward, 2)} 止めた後の震え ${flips} 差 平均 ${m(meanOf(res)).replace("+", "")} 最大 ${m(Math.max(...res)).replace("+", "")}${run.note ? ` ${run.note}` : ""}`,
+      );
+    }
+    out.head("判定：遅れの大きさが 0.5 以下・超えが 50 以下・止めた後の震えが少なければ予想どおり");
+  },
+};
+
+// ---------------------------------------------------------------- 2-5
+
+const PUMP_ACCEL = 0.02;
+const OUTWARD_ACCEL = 0.05;
+const GRAVITY = 0.08;
+
+export const test2_5: MotionTest = {
+  id: "t2_5",
+  tag: "2-5",
+  title: "制約 + addAcceleration",
+  cases: () => {
+    const make = (label: string, tangent: boolean, outward: boolean): MotionTestCase => ({
+      label,
+      ticks: 100,
+      start: AIR_START,
+      kick: { x: 0.3, y: 0, z: 0 },
+      onStart: anchorAt({ x: 0, y: 4, z: 0 }),
+      contribute: (ctx, snap, out) => {
+        surface(4)!(ctx, snap, out);
+        const n = norm(sub(snap.position, anchorOf(ctx)));
+        const vt = reject(snap.velocity, n);
+        const t = len(vt) > 1e-3 ? norm(vt) : norm(reject(X, n));
+        let a = { x: 0, y: 0, z: 0 };
+        if (tangent) a = addV(a, scaleV(t, PUMP_ACCEL));
+        if (outward) a = addV(a, scaleV(n, OUTWARD_ACCEL));
+        if (tangent || outward) out.addAcceleration(a);
+      },
+      values: (ctx, rec) => {
+        const n = norm(sub(rec.location, anchorOf(ctx)));
+        return {
+          energy: 0.5 * dotV(rec.velocity, rec.velocity) + GRAVITY * (rec.location.y - anchorOf(ctx).y),
+          vt: len(reject(rec.velocity, n)),
+        };
+      },
+    });
+    return [make("なし", false, false), make("接線", true, false), make("外向き", false, true), make("両方", true, true)];
+  },
+  report: (out, runs) => {
+    out.head("×1000。エネルギーの増え方 = 力学的エネルギーの傾き（/tick）、割合 =（「なし」との差）÷（0.02 × 接線の速さの平均）");
+    const slope = (run: CaseRun) =>
+      linearFit(
+        run.records.map((r) => r.t),
+        run.records.map((r) => r.values.energy),
+      ).slope;
+    const none = runs.find((r) => r.testCase.label === "なし");
+    const base = none ? slope(none) : NaN;
+    for (const run of runs) {
+      const r = rope(run, 4);
+      const s = slope(run);
+      const vt = meanOf(run.records.map((x) => x.values.vt));
+      const ratio = (s - base) / (PUMP_ACCEL * vt);
+      out.line(
+        `${run.testCase.label}: 長さの誤差 平均 ${m(r.meanAbs).replace("+", "")} 最大 ${m(r.max)} エネルギーの増え方 ${m(s, 2)} 割合 ${f(ratio, 2)}${run.note ? ` ${run.note}` : ""}`,
+      );
+    }
+    out.head("判定：長さの誤差が「なし」と同じくらい、接線・両方の割合が 1 に近く、外向きが 0 に近ければ予想どおり");
+  },
+};
+
+// ---------------------------------------------------------------- 2-7
+
+interface StickMeta {
+  /** 面へ向かう向き */
+  dir: Vector3;
+  /** ブロックの中心（基準の位置からのずれ） */
+  anchor: Vector3;
+  legacy: boolean;
+}
+
+const CHEST = 1.0;
+
+function stickTarget(ctx: CaseContext, meta: StickMeta): Vector3 {
+  const a = addV(ctx.base, meta.anchor);
+  return { x: a.x, y: a.y - CHEST, z: a.z };
+}
+
+export const test2_7: MotionTest = {
+  id: "t2_7",
+  tag: "2-7",
+  title: "keepToward（マグネットの吸着）",
+  cases: () => {
+    const geometries: { name: string; dir: Vector3; block: Vector3; start: Vector3; extra?: MotionTestCase["blocks"] }[] = [
+      { name: "壁 東", dir: X, block: { x: 2, y: 1, z: 0 }, start: { x: 0.5, y: 0.5, z: 0.5 } },
+      { name: "壁 北", dir: { x: 0, y: 0, z: -1 }, block: { x: 0, y: 1, z: -2 }, start: { x: 0.5, y: 0.5, z: 0.5 } },
+      { name: "天井", dir: UP, block: { x: 0, y: 4, z: 0 }, start: { x: 0.5, y: 0.5, z: 0.5 } },
+      { name: "床", dir: { x: 0, y: -1, z: 0 }, block: { x: 0, y: -1, z: 0 }, start: { x: 0.5, y: 2, z: 0.5 } },
+    ];
+    const cases: MotionTestCase[] = [];
+    for (const g of geometries) {
+      for (const legacy of [false, true]) {
+        const meta: StickMeta = { dir: g.dir, anchor: addV(g.block, { x: 0.5, y: 0.5, z: 0.5 }), legacy };
+        const contribute: MotionTestCase["contribute"] = (ctx, _snap, out) =>
+          out.target({ axes: "xyz", approach: keepToward(meta.dir, proportional(stickTarget(ctx, meta))) });
+        cases.push({
+          label: `${g.name} ${legacy ? "今の HoldController" : "システム"}`,
+          meta: meta as unknown as Record<string, unknown>,
+          ticks: 60,
+          start: g.start,
+          blocks: [{ min: g.block, type: STONE }],
+          kick: scaleV(g.dir, 0.5),
+          contribute,
+          ...(legacy
+            ? {
+                shadow: true,
+                onStart: (ctx: CaseContext) => {
+                  ctx.data.controller = new HoldController();
+                  ctx.data.first = true;
+                },
+                direct: (ctx: CaseContext) => {
+                  const controller = ctx.data.controller as HoldController;
+                  const p = ctx.player;
+                  const result = controller.update({
+                    position: p.location,
+                    velocity: p.getVelocity(),
+                    target: stickTarget(ctx, meta),
+                    medium: readPlayerMedium(p),
+                    onGround: p.isOnGround,
+                    brake: ctx.data.first === true,
+                    keepToward: meta.dir,
+                    contactError: 0.3,
+                  });
+                  ctx.data.first = false;
+                  return result.impulse;
+                },
+              }
+            : {}),
+        });
+      }
+    }
+    return cases;
+  },
+  report: (out, runs) => {
+    out.head("×1000。沿う誤差 = 面に沿った軸の位置の誤差（後半 20 tick）、離れ = 面に当たった後に離れた量の最大、震え = 面に沿った軸の速度の符号の反転");
+    for (const run of runs) {
+      const meta = run.testCase.meta as unknown as StickMeta;
+      const recs = run.records;
+      const target = addV(run.base, { x: meta.anchor.x, y: meta.anchor.y - CHEST, z: meta.anchor.z });
+      const along = (["x", "y", "z"] as const).filter((a) => meta.dir[a] === 0);
+      const late = recs.filter((r) => r.t >= recs.length - 20);
+      const tangentErr = meanOf(late.map((r) => Math.hypot(...along.map((a) => r.location[a] - target[a]))));
+      const toward = recs.map((r) => dotV(r.location, meta.dir));
+      const reach = Math.max(...toward);
+      const reachedAt = toward.findIndex((v) => v >= reach - 0.01);
+      const retreat = Math.max(0, ...toward.slice(reachedAt).map((v) => reach - v));
+      const flips = along.reduce((n, a) => n + signFlips(recs.map((r) => r.velocity[a]), 0.005), 0);
+      const shadow = recs.filter((r) => r.shadowImpulse).map((r) => len(sub(r.shadowImpulse!, r.impulse)));
+      out.line(
+        `${run.testCase.label}: 沿う誤差 ${m(tangentErr).replace("+", "")} 離れ ${m(retreat).replace("+", "")} 震え ${flips}` +
+          (shadow.length ? ` 裏のシステムとの差 平均 ${m(meanOf(shadow)).replace("+", "")} 最大 ${m(Math.max(...shadow)).replace("+", "")}` : "") +
+          (run.note ? ` ${run.note}` : ""),
+      );
+    }
+    out.head("判定：システムと今の HoldController の値が近く、裏のシステムとの差が小さければ、そのまま移せる");
+  },
+};
+
+// ---------------------------------------------------------------- 2-8
+
+const FLOOR_ANCHOR: Vector3 = { x: 0.5, y: 3, z: 0.5 };
+
+export const test2_8: MotionTest = {
+  id: "t2_8",
+  tag: "2-8",
+  title: "制約 + 床",
+  cases: () => {
+    const make = (label: string, start: Vector3, iterations: number, kick?: Vector3): MotionTestCase => ({
+      label,
+      ticks: 40,
+      start,
+      kick,
+      blocks: platform(STONE, -6, 6, -6, 6),
+      solveOptions: { constraintIterations: iterations },
+      onStart: (ctx) => {
+        ctx.data.anchor = addV(ctx.base, FLOOR_ANCHOR);
+      },
+      contribute: (ctx, snap, out) => {
+        inside(4)!(ctx, snap, out);
+        out.constraint({ shape: { kind: "halfSpace", point: ctx.base, normal: UP } });
+      },
+    });
+    const outside = { x: 0.5 + 2.9, y: 0, z: 0.5 };
+    return [
+      make("a 超えた位置から（3 回）", outside, 3),
+      make("b 内側から外へ 0.4（3 回）", { x: 0.5 + 2.3, y: 0, z: 0.5 }, 3, { x: 0.4, y: 0, z: 0 }),
+      make("c 超えた位置から（1 回）", outside, 1),
+      make("d 超えた位置から（5 回）", outside, 5),
+    ];
+  },
+  report: (out, runs) => {
+    out.head("×1000。超え = 長さを超えた量、入り込み = 床より下に入った量の最大");
+    for (const run of runs) {
+      const r = rope(run, 4);
+      const late = r.errors.slice(-20);
+      const penetration = Math.max(0, ...run.records.map((x) => run.base.y - x.location.y));
+      const res = residuals(run.records).map((x) => len(x.r));
+      out.line(
+        `${run.testCase.label}: 超え 最大 ${m(r.max)} 後半 ${m(meanOf(late))} 入り込み ${m(penetration).replace("+", "")} 震え ${r.flips} 差 平均 ${m(meanOf(res)).replace("+", "")}${run.note ? ` ${run.note}` : ""}`,
+      );
+    }
+    out.head("判定：3 回で超え・入り込みが 0 近く、震えが少なければ予想どおり（1 回・5 回と比べる）");
+  },
+};
+
+// ---------------------------------------------------------------- P-2
+
+export const testP2: MotionTest = {
+  id: "p2",
+  tag: "P-2",
+  title: "ロープにぶら下がって WASD で振る",
+  cases: () => {
+    const prompt = "WASD で自由に振ってください（30 秒）";
+    const common = { ticks: 600, start: AIR_START, prompt, settleTicks: 40, onStart: anchorAt({ x: 0, y: 4, z: 0 }) };
+    return [
+      { label: "システム sphereSurface", ...common, contribute: surface(4) },
+      { label: "今のロッド", ...common, contribute: surface(4), direct: legacyRod(4), shadow: true },
+      { label: "システム sphereInside", ...common, contribute: inside(4) },
+      { label: "今の剛体", ...common, contribute: inside(4), direct: legacyRigid(4), shadow: true },
+    ];
+  },
+  report: (out, runs) => {
+    out.head("×1000（振れ幅はブロック）。震え = 長さの誤差の符号の反転の回数");
+    for (const run of runs) {
+      const r = rope(run, 4);
+      const speed = Math.max(...run.records.map((x) => len(x.velocity)));
+      out.line(`${ropeLine(run.testCase.label, r, run.note)} 最大の速さ ${f(speed, 2)}`);
+    }
+    out.head("判定：システムの誤差・震えが今の計算以下なら予想どおり");
+  },
+};
+
+// ---------------------------------------------------------------- P-3
+
+interface StartMeta {
+  kind: "hold" | "inside";
+}
+
+export const testP3: MotionTest = {
+  id: "p3",
+  tag: "P-3",
+  title: "動いている最中に始める",
+  cases: () => {
+    const onStart = (ctx: CaseContext) => {
+      const loc = { ...ctx.player.location };
+      ctx.data.target = loc;
+      ctx.data.anchor = addV(loc, { x: 0, y: 3, z: 0 });
+    };
+    const contribute = (kind: StartMeta["kind"]): MotionTestCase["contribute"] => (ctx, snap, out) => {
+      if (kind === "hold") out.target({ axes: "xyz", approach: proportional(ctx.data.target as Vector3) });
+      else inside(3)!(ctx, snap, out);
+    };
+    const sprint = (kind: StartMeta["kind"]): MotionTestCase => ({
+      label: `ダッシュジャンプ ${kind === "hold" ? "点保持" : "sphereInside"}`,
+      meta: { kind },
+      ticks: 20,
+      start: AIR_START,
+      blocks: platform(STONE, -2, 2, -2, 40),
+      prompt: "南（+z）へダッシュジャンプしてください",
+      waitFor: (ctx) => {
+        const p = ctx.player;
+        const v = p.getVelocity();
+        return !p.isOnGround && Math.hypot(v.x, v.z) > 0.2;
+      },
+      onStart,
+      contribute: contribute(kind),
+    });
+    const fall = (kind: StartMeta["kind"]): MotionTestCase => ({
+      label: `落下 ${kind === "hold" ? "点保持" : "sphereInside"}`,
+      meta: { kind },
+      ticks: 20,
+      start: { x: 0.5, y: 30, z: 0.5 },
+      waitFor: (ctx) => ctx.player.getVelocity().y < -1.0,
+      onStart,
+      contribute: contribute(kind),
+    });
+    return [sprint("hold"), sprint("inside"), fall("hold"), fall("inside")];
+  },
+  report: (out, runs) => {
+    out.head("×1000。差 = 予測と実測の差（t1〜t5 は始めてからの tick、縦の値）、誤差 = 点保持の位置の誤差 / 長さの誤差");
+    for (const run of runs) {
+      if (run.records.length === 0) {
+        out.line(`${run.testCase.label}: ${run.note || "記録なし"}`);
+        continue;
+      }
+      const meta = run.testCase.meta as unknown as StartMeta;
+      const recs = run.records;
+      const res = residuals(recs);
+      const resAt = (i: number) => res.find((r) => r.i === i);
+      const error = (r: MotionTestRecord) =>
+        meta.kind === "hold"
+          ? len(sub(r.location, run.data.target as Vector3))
+          : len(sub(r.location, run.data.anchor as Vector3)) - 3;
+      const early = [1, 2, 3, 4, 5].map((i) => {
+        const r = resAt(i);
+        return r ? m(r.r.y) : "古";
+      });
+      const lateRes = res.filter((r) => r.i >= 10).map((r) => r.r.y);
+      const earlyErr = recs.slice(0, 6).map((r) => f(error(r), 2));
+      const lateErr = meanOf(recs.filter((r) => r.t >= 10).map(error));
+      out.line(
+        `${run.testCase.label}: 差 ${early.join(", ")}（10〜19 平均 ${m(meanOf(lateRes))}） 誤差 ${earlyErr.join(", ")}（10〜19 平均 ${f(lateErr, 2)}）${run.note ? ` ${run.note}` : ""}`,
+      );
+    }
+    out.head("判定：差が t1 だけ約 −3.2 で、そのほかが 10〜19 と同じくらいなら予想どおり");
+  },
+};
+
+export const CONSTRAINT_TESTS: MotionTest[] = [test2_1, test2_2, test2_3, test2_4, test2_5, test2_7, test2_8, testP2, testP3];

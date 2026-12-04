@@ -7,6 +7,7 @@ import { initHoverStatCommand } from "./hover-stat-command";
 import { initJitterCommand } from "./jitter-command";
 import { initMagSettleCommand } from "./magsettle-command";
 import { initMagStickCommand } from "./magstick-command";
+import { initMotionTestCommand } from "./motiontest/motiontest-command";
 import { initPhysicsScanCommand } from "./physics-scan-command";
 import { initZeroGCommand } from "./zerog-command";
 
@@ -28,4 +29,5 @@ export function initPhysicsDebug(): void {
   initHoverStatCommand();
   initAgHoverCommand();
   initZeroGCommand();
+  initMotionTestCommand();
 }

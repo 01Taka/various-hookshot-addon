@@ -683,3 +683,15 @@ verify で増える出力：
   * どちらも同じ値 → モデルがずれている。stop の y は重力の打ち消しのずれ（正で打ち消しが多い）。移動のパターンで変われば、損失が速さ・向きで変わる。
   * `εv` と `εp` が食い違う → 速度の読みが実際の動きと合っていない（読みが一定量ずれていると、εv だけが ずれ × (1 − 抗力) になる）。
 * 計測なしのシミュレーション（`zerog-analysis.ts`）：ずれ +2/−1（×1000）を、古い読み取り 30 % でも ±0.01 で求められた。
+
+## MotionSystem の実機検証（`motiontest`、v1.0.10053〜）
+
+```text
+/various_hookshot_addon:motiontest <test> [detail]
+```
+
+* `test`：`t1_1`〜`t1_5`・`t2_1`〜`t2_8`・`p1`〜`p3`。各テストの手順・測るもの・予想・ずれたら直すところは [motion-test-plan.md](motion-test-plan.md)。実行中にもう一度実行すると止める。
+* `detail`：true で、ケースごとに tick ごとの予測と実測の差（rx・ry・rz、×1000）も出す。
+* 実行した位置の真上の高い空（y 260 付近）で走らせ、終わったら元の位置へ戻す。壁・床・水槽はコマンドが置いて、ケースの終わりに戻す。オーバーワールドで実行すること。
+* 置き場所：`src/modules/physics-debug/motiontest/`。`harness.ts`（ケースを回す・記録）、`tests-model.ts`（優先度 1 と 2-6）、`tests-constraint.ts`（優先度 2）。
+
