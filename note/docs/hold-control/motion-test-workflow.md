@@ -71,7 +71,8 @@ npx tsx src/dev/verify-motion-system.ts
 | 解く部分（純粋関数） | `src/lib/addon-utils/physics/motion/`：`solver.ts`（1 tick の解決）・`constraints.ts`（制約）・`predict.ts`（古い読み取り）・`core.ts`（要求を集める）・`engine-simulator.ts`（理想のエンジン） |
 | 実行の部分 | `src/lib/addon-utils/physics/motion-system.ts`（`tickMotionPlayer`） |
 | 物理モデル（効き・抗力・損失） | `src/lib/addon-utils/physics/player-axis-model.ts`・`player-physics.ts` |
-| 補助定数（実機で測った補正・しきい値：続けて加えたときの損失、古い読み取りの判定、ゼロとみなす量など） | `src/lib/addon-utils/physics/correction.constants.ts`（値を変えたら results に理由を書く） |
+| 物理演算に必要な定数（実機で測った補正・読み取りのしきい値：続けて加えたときの損失、古い読み取りの判定、ゼロとみなす量など） | `src/lib/addon-utils/physics/correction.constants.ts`（値を変えたら results に理由を書く） |
+| システム要件の定数（安全・バランス：インパルスの上限、予測を続ける tick 数、制約のくり返し回数、点保持の既定の強さ） | `src/lib/addon-utils/physics/tuning.constants.ts` |
 | テストの共通部分 | `src/modules/physics-debug/motiontest/harness.ts`（ケースの流れ・kick・`simulate`）・`suite.ts`（`all`・まとめ）・`analysis.ts`（集計の道具）・`scenes.ts`（ブロック） |
 | テスト | `tests-model.ts`（1-1〜1-5・2-6・P-1）・`tests-constraint.ts`（2-1〜2-8・P-2・P-3） |
 | 今のフックショットの計算（比べる相手） | `src/modules/hookshot/hooks/rod/math.ts`・`hooks/rigid/math.ts` |

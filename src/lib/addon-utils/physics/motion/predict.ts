@@ -1,5 +1,6 @@
 import type { Vector3 } from "@minecraft/server";
-import { STALE_PREDICT_MAX_TICKS, STALE_READING_MIN_SPEED } from "../correction.constants";
+import { STALE_READING_MIN_SPEED } from "../correction.constants";
+import { STALE_PREDICT_MAX_TICKS } from "../tuning.constants";
 import { add, length } from "./vec";
 
 /**

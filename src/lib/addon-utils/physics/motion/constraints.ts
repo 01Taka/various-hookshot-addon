@@ -1,5 +1,6 @@
 import type { Vector3 } from "@minecraft/server";
 import { MOTION_CONSTRAINT_EPS as EPS } from "../correction.constants";
+import { CONSTRAINT_ITERATIONS } from "../tuning.constants";
 import type { ConstraintRequest, ConstraintShape, MotionOwner } from "./types";
 import { add, dot, length, normalize, reject, scale, sub, ZERO } from "./vec";
 
@@ -86,7 +87,7 @@ export function applyConstraints(
   position: Vector3,
   constraints: { owner: MotionOwner; request: ConstraintRequest }[],
   forcedBasis: Vector3[],
-  iterations = 3,
+  iterations = CONSTRAINT_ITERATIONS,
   incoming?: Vector3,
 ): ConstraintSolveResult {
   const results = new Map<MotionOwner, { impulse: Vector3; overridden: boolean }>();

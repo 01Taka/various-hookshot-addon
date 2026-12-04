@@ -1,9 +1,6 @@
 import type { Vector3 } from "@minecraft/server";
-import {
-  HORIZONTAL_CONSECUTIVE_LOSS,
-  MOTION_IMPULSE_EPS as IMPULSE_EPS,
-  MOTION_MAX_IMPULSE,
-} from "../correction.constants";
+import { HORIZONTAL_CONSECUTIVE_LOSS, MOTION_IMPULSE_EPS as IMPULSE_EPS } from "../correction.constants";
+import { CONSTRAINT_ITERATIONS, MOTION_MAX_IMPULSE } from "../tuning.constants";
 import { calculateAxisModelImpulse, getPlayerAxisModels } from "../player-axis-model";
 import { applyConstraints } from "./constraints";
 import { getMotionSituation, resolveDrag, resolveGravity } from "./resolve";
@@ -146,7 +143,7 @@ export function solveMotion(
     position,
     requests.constraints,
     forcedBasis,
-    options.constraintIterations ?? 3,
+    options.constraintIterations ?? CONSTRAINT_ITERATIONS,
     velocity,
   );
   next = constrained.velocity;

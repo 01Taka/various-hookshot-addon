@@ -1,12 +1,14 @@
 /**
- * 補助定数：バニラの物理（physics.constants.ts・player-physics.ts）の上にのせる、実機で測った補正と判定のしきい値。
+ * 物理演算に必要な定数：バニラの物理（physics.constants.ts・player-physics.ts）の上にのせる、実機で測った補正と、
+ * 読み取り・計算を正しく行うためのしきい値。変えると、予測した動きと実機が合わなくなる（遊びやすさの調整には使わない）。
  *
  * ここに置くもの：
- * - 実機の計測から決めた補正（続けて加えたときの損失など）
- * - 読み取り・計算のしきい値（古い読み取りの判定、ゼロとみなす量、インパルスの上限）
+ * - 実機の計測から決めた補正（続けて加えたときの損失）
+ * - 読み取りのしきい値（古い読み取りの判定、足元のブロックの見方）
+ * - 計算で 0 とみなす量・0 で割らないための下限
  * ここに置かないもの：
+ * - 安全・バランスのために決めた値（インパルスの上限・予測の長さ・点保持の強さなど）：tuning.constants.ts
  * - バニラの物理の値（重力・抗力・効き）：physics.constants.ts・player-physics.ts
- * - 機能ごとの調整値（ホールドのゲインなど）：それぞれの設定の既定値
  *
  * 値を変えたら、理由と計測を note/docs/hold-control/motion-test-results.md に書く。
  */
@@ -35,13 +37,7 @@ export const HORIZONTAL_CONSECUTIVE_LOSS = 0.0023;
  */
 export const STALE_READING_MIN_SPEED = 0.001;
 
-/** 古い読み取りを、前の tick に狙った速度で予測して置き換える最大の連続 tick 数（MotionSystem・hover-precise） */
-export const STALE_PREDICT_MAX_TICKS = 5;
-
-// ---------------------------------------------------------------- MotionSystem の計算
-
-/** 1 tick に加えるインパルスの大きさの上限の既定値（MotionSolveOptions.maxImpulse の省略時） */
-export const MOTION_MAX_IMPULSE = 10;
+// ---------------------------------------------------------------- 計算
 
 /** これ以下のインパルスは 0 とみなす（介入したか・前の tick に加えたかの判定） */
 export const MOTION_IMPULSE_EPS = 1e-9;

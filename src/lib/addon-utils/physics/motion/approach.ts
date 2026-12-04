@@ -1,4 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
+import { HOLD_MAX_SPEED, HOLD_POSITION_GAIN, HOLD_VELOCITY_GAIN } from "../tuning.constants";
 import type { ApproachContext, ApproachFn } from "./types";
 import { add, dot, length, mul, normalize, scale, sub } from "./vec";
 
@@ -44,9 +45,9 @@ export interface ProportionalOptions {
  * 戻る速度 v_des = clamp(gain·誤差, maxSpeed) に、velocityGain の割合で近づく（今の点保持 calculateHoldImpulse と同じ）。
  */
 export function proportional(target: Vector3, options: ProportionalOptions = {}): ApproachFn {
-  const gain = options.gain ?? 0.2;
-  const maxSpeed = options.maxSpeed ?? 0.5;
-  const velocityGain = options.velocityGain ?? 0.5;
+  const gain = options.gain ?? HOLD_POSITION_GAIN;
+  const maxSpeed = options.maxSpeed ?? HOLD_MAX_SPEED;
+  const velocityGain = options.velocityGain ?? HOLD_VELOCITY_GAIN;
   return named("proportional", (ctx) => {
     const desired = clampLength(scale(sub(target, ctx.position), gain), maxSpeed);
     const free = dragOnly(ctx);

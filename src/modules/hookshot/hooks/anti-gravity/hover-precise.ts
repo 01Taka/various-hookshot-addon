@@ -1,9 +1,7 @@
 import type { Player, Vector3 } from "@minecraft/server";
 // 計測なしで試せるよう、@minecraft/server を読み込まない物理の部分だけを直接使う
-import {
-  STALE_PREDICT_MAX_TICKS as PREDICT_MAX_TICKS,
-  STALE_READING_MIN_SPEED as STALE_MIN_SPEED,
-} from "../../../../lib/addon-utils/physics/correction.constants";
+import { STALE_READING_MIN_SPEED as STALE_MIN_SPEED } from "../../../../lib/addon-utils/physics/correction.constants";
+import { STALE_PREDICT_MAX_TICKS as PREDICT_MAX_TICKS } from "../../../../lib/addon-utils/physics/tuning.constants";
 import type { PlayerMedium } from "../../../../lib/addon-utils/physics/player-physics";
 import { calculateAxisModelImpulse, getPlayerAxisModels } from "../../../../lib/addon-utils/physics/player-axis-model";
 
