@@ -94,3 +94,17 @@ npx tsx src/dev/verify-motion-system.ts
 * コミットメッセージの最後：`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
 
 * ミニエンジンは既定で古い読み取りを「クライアントがその tick を進めない」（skip、v1.0.478 の実機と同じ）にする。`MT_STALE=show` で「表示だけ」（物理は進む）、`MT_STALE=mix` で半分ずつの世界にできる（`MT_STALE=show node …/mt.cjs t2_4`）。
+
+## 5. 区切り（motiontest の繰り返しを終える。2026-12-04 に決めた）
+
+残りの `all`（1-1・1-2・1-4・2-1・2-4）は、落ち着いた回（ワールドに入り直した直後、「判定：古い読み取りが多い回」が出ない）を **1 回だけ** 見て区切る。
+重い回（古い読み取りが 15% 超え）しか取れなかったときは、その回では何も直さず、もう 1 回だけ頼む。
+
+| テスト | 区切りの決め方 |
+| --- | --- |
+| 1-1 | 縦の続が「予想どおり（前の tick の向きに逆らう約 3.2）」、横・水中が予想どおりなら settled。外れても標準誤差の 2 倍以内なら settled（値は直さない） |
+| 1-2・1-4 | 小さい片寄り（回ごとに符号が変わる ±10 程度）は「知っていて害のないもの」として results に書き、settled |
+| 2-1・2-4 | 「古い読み取りの見方」でいちばん良い重みを見る。show（0）がいちばん良いか「どちらとも言えない」なら show のまま settled。mix・skip がはっきり良いときだけ `STALE_SKIP_WEIGHT` を変えて settled |
+
+全部 settled にしたら `all` は空になり、motiontest の繰り返しは終わり。以後は `feature-check.md`（実際の機能で確かめる）に移る。
+MotionSystem を直したときの確かめは `npx tsx src/dev/verify-motion-system.ts` と、関係するテストの単独実行（`motiontest t2_4` など）だけにする。
