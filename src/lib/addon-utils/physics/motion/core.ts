@@ -55,6 +55,8 @@ interface PlayerState {
   results: Map<MotionOwner, MotionOwnerResult>;
   staleHistory: boolean[];
   staleCount: number;
+  /** contributor が指定した古い読み取りの見方の重み（未指定なら null で既定値） */
+  staleSkipWeight: number | null;
 }
 
 export interface MotionTickResult {
@@ -142,10 +144,11 @@ export class MotionCore<P> {
         results: new Map(),
         staleHistory: [],
         staleCount: 0,
+        staleSkipWeight: null,
       };
       this.players.set(playerId, state);
     }
-    const skipWeight = this.options.staleSkipWeight ?? STALE_SKIP_WEIGHT;
+    const skipWeight = state.staleSkipWeight ?? this.options.staleSkipWeight ?? STALE_SKIP_WEIGHT;
     const reading = predictReading(raw, state.predict, undefined, skipWeight);
     state.staleHistory.push(reading.predicted);
     if (reading.predicted) state.staleCount++;
@@ -177,10 +180,20 @@ export class MotionCore<P> {
     const requests = emptyRequests();
     const owners = new Set<MotionOwner>();
     let sequence = 0;
+    let requestedSkipWeight: number | null = null;
     const st = state;
     for (const entry of this.contributors) {
       const owner = entry.owner;
-      const out = this.createOutput(owner, requests, st, () => sequence++, () => owners.add(owner));
+      const out = this.createOutput(
+        owner,
+        requests,
+        st,
+        () => sequence++,
+        () => owners.add(owner),
+        (w) => {
+          requestedSkipWeight = Math.max(0, Math.min(1, w));
+        },
+      );
       const snap: ContributeSnapshot = Object.create(snapshot, {
         last: { value: st.results.get(owner) ?? EMPTY_RESULT, enumerable: true },
       });
@@ -190,6 +203,7 @@ export class MotionCore<P> {
         // 1 つの機能の失敗で、ほかの機能を止めない
       }
     }
+    st.staleSkipWeight = requestedSkipWeight;
 
     // 重力の since：続けて出していない owner は忘れる
     const gravityOwners = new Set(requests.gravity.map((g) => g.owner));
@@ -242,6 +256,7 @@ export class MotionCore<P> {
     state: PlayerState,
     nextOrder: () => number,
     mark: () => void,
+    setSkipWeight: (weight: number) => void,
   ): MotionOutput {
     const tick = this.tickCount;
     return {
@@ -290,6 +305,9 @@ export class MotionCore<P> {
       constraint: (request) => {
         mark();
         requests.constraints.push({ owner, request });
+      },
+      staleSkipWeight: (weight) => {
+        setSkipWeight(weight);
       },
     };
   }

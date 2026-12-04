@@ -146,6 +146,8 @@ export interface MotionOutput {
   addImpulseRaw(i: Vector3, options?: { whenOnGround?: WhenOnGround }): void;
   target(request: TargetRequest): void;
   constraint(request: ConstraintRequest): void;
+  /** 古い読み取りの見方の重みを指定する（0 = show、1 = skip。未指定の tick は既定値に戻る） */
+  staleSkipWeight?(weight: number): void;
 }
 
 /** 前の tick の、この owner の結果 */

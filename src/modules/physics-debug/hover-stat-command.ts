@@ -65,6 +65,8 @@ interface Tick {
   additive: boolean;
   staleRatio: number;
   hoverMode: string;
+  bobPhase: "up" | "down" | null;
+  stepOut: boolean;
 }
 
 interface HoverSession {
@@ -127,12 +129,7 @@ function milli(n: number): string {
   return `${v >= 0 ? "+" : ""}${v.toFixed(1)}`;
 }
 
-function report(player: Player, session: HoverSession, partial: boolean): void {
-  const ticks = session.ticks;
-  session.ticks = [];
-  if (ticks.length < MIN_REPORT_TICKS || !player.isValid) return;
-  const e = ticks.map((t) => t.error);
-  const vn = ticks.map((t) => t.normalSpeed);
+function countFlips(vn: number[]): number {
   let flips = 0;
   let lastSign = 0;
   for (const v of vn) {
@@ -141,6 +138,23 @@ function report(player: Player, session: HoverSession, partial: boolean): void {
     if (lastSign !== 0 && sign !== lastSign) flips++;
     lastSign = sign;
   }
+  return flips;
+}
+
+function summarizePhase(label: string, subset: Tick[]): string {
+  if (subset.length === 0) return `${label}(0t)`;
+  const vn = subset.map((t) => t.normalSpeed);
+  const imp = subset.map((t) => t.impulseN);
+  return `${label}(${subset.length}t): vn s${cm(std(vn))} fl${countFlips(vn)} iN s${milli(std(imp))}`;
+}
+
+function report(player: Player, session: HoverSession, partial: boolean): void {
+  const ticks = session.ticks;
+  session.ticks = [];
+  if (ticks.length < MIN_REPORT_TICKS || !player.isValid) return;
+  const e = ticks.map((t) => t.error);
+  const vn = ticks.map((t) => t.normalSpeed);
+  const flips = countFlips(vn);
   const count = (f: (t: Tick) => boolean) => ticks.filter(f).length;
   const parts = [
     `${ticks.length}t${partial ? "（途中）" : ""}`,
@@ -152,6 +166,7 @@ function report(player: Player, session: HoverSession, partial: boolean): void {
     `pr${count((t) => t.predicted)}`,
     `lag${Math.round(mean(ticks.map((t) => t.staleRatio)) * 100)}%`,
     `mode:${ticks[ticks.length - 1].hoverMode}`,
+    `so${count((t) => t.stepOut)}`,
     `br${count((t) => t.braking)}`,
   ];
   // 縦：読んだ速度の平均と、位置の変化から求めた速さ（壁で上っていくときに、読みと実際が合っているか）
@@ -160,6 +175,32 @@ function report(player: Player, session: HoverSession, partial: boolean): void {
   const additive = count((t) => t.additive);
   if (additive > 0) parts.push(`add${additive}`);
   player.sendMessage(`${CHAT_HEAD}[${TAG}] ${session.label}${CHAT_BODY}, ${parts.join(", ")}`);
+  const upTicks = ticks.filter((t) => t.bobPhase === "up");
+  const dnTicks = ticks.filter((t) => t.bobPhase === "down");
+  if (upTicks.length > 0 || dnTicks.length > 0) {
+    player.sendMessage(
+      `${CHAT_HEAD}[${TAG}]${CHAT_BODY} ${summarizePhase("up", upTicks)} | ${summarizePhase("dn", dnTicks)}`,
+    );
+  }
+  const afterPrImp: number[] = [];
+  const afterPrDvn: number[] = [];
+  const normImp: number[] = [];
+  const normDvn: number[] = [];
+  for (let i = 1; i < ticks.length; i++) {
+    const dvn = ticks[i].normalSpeed - ticks[i - 1].normalSpeed;
+    if (ticks[i - 1].predicted || ticks[i - 1].stale) {
+      afterPrImp.push(ticks[i].impulseN);
+      afterPrDvn.push(dvn);
+    } else {
+      normImp.push(ticks[i].impulseN);
+      normDvn.push(dvn);
+    }
+  }
+  if (afterPrImp.length > 0) {
+    player.sendMessage(
+      `${CHAT_HEAD}[${TAG}]${CHAT_BODY} afterPr(${afterPrImp.length}t): iN s${milli(std(afterPrImp))} dvn s${cm(std(afterPrDvn))} | norm(${normImp.length}t): iN s${milli(std(normImp))} dvn s${cm(std(normDvn))}`,
+    );
+  }
   if (session.detail) {
     sendSeriesDetail(player, TAG, "e = d − h・vn・iN", [
       { label: "e", values: e },
@@ -224,6 +265,8 @@ function onSample(sample: AntiGravityHoverSample): void {
     additive: sample.additive,
     staleRatio: sample.staleRatio,
     hoverMode: sample.hoverMode,
+    bobPhase: sample.bobPhase,
+    stepOut: sample.stepOut,
   });
   if (session.ticks.length >= session.window) report(player, session, false);
 }

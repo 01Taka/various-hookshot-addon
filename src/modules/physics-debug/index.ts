@@ -4,6 +4,7 @@ import { initGravityScanCommand } from "./gravity-scan-command";
 import { initHoldCommand } from "./hold-command";
 import { initHoldScanCommand } from "./hold-scan-command";
 import { initHoverLagCommand } from "./hoverlag-command";
+import { initHoverSlowCommand } from "./hoverslow-command";
 import { initHoverStatCommand } from "./hover-stat-command";
 import { initJitterCommand } from "./jitter-command";
 import { initMagSettleCommand } from "./magsettle-command";
@@ -30,6 +31,7 @@ export function initPhysicsDebug(): void {
   initPhysicsScanCommand();
   initHoverStatCommand();
   initHoverLagCommand();
+  initHoverSlowCommand();
   initAgHoverCommand();
   initMotionModeCommand();
   initZeroGCommand();
