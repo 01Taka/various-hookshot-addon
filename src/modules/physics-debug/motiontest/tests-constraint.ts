@@ -259,6 +259,7 @@ export const test2_2: MotionTest = {
   id: "t2_2",
   tag: "2-2",
   title: "sphereInside で外へ飛び出す",
+  settled: "v1.0.475 で 0.3・0.8・1.5 とも予想どおり（初速が見えるまで待つようにしてから）。v1.0.470 でも 0.8 は予想どおり",
   cases: () => {
     const cases: MotionTestCase[] = [];
     for (const v of [0.3, 0.8, 1.5]) {
