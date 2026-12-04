@@ -1,4 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
+import { DRAG_ALONG_AXIS_MIN_COMPONENT as ALONG } from "../correction.constants";
 import type { PlayerAxisModels } from "../player-axis-model";
 import type { PlayerMedium } from "../player-physics";
 import type {
@@ -43,9 +44,9 @@ export function axisDragToVector(drag: AxisDrag): Vector3 {
   if ("along" in drag) {
     const a = drag.axis;
     return {
-      x: Math.abs(a.x) > 0.5 ? drag.along : drag.across,
-      y: Math.abs(a.y) > 0.5 ? drag.along : drag.across,
-      z: Math.abs(a.z) > 0.5 ? drag.along : drag.across,
+      x: Math.abs(a.x) > ALONG ? drag.along : drag.across,
+      y: Math.abs(a.y) > ALONG ? drag.along : drag.across,
+      z: Math.abs(a.z) > ALONG ? drag.along : drag.across,
     };
   }
   if ("xz" in drag) return vec(drag.xz, drag.y, drag.xz);

@@ -1,4 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
+import { STALE_READING_MIN_SPEED as STALE_MIN_SPEED } from "./correction.constants";
 import { getPlayerVerticalStep, PlayerMedium } from "./player-physics";
 
 /**
@@ -147,7 +148,6 @@ export interface RobustHoldUpdateResult {
 type Axis = "x" | "y" | "z";
 const AXES: Axis[] = ["x", "y", "z"];
 
-const STALE_MIN_SPEED = 0.001;
 
 const EVENT_RANK: Record<RobustHoldEvent, number> = {
   none: 0,

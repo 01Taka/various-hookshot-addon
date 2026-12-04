@@ -1,4 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
+import { VERTICAL_CONSECUTIVE_LOSS } from "./correction.constants";
 import { getPlayerStep, PlayerMedium } from "./player-physics";
 
 /**
@@ -29,16 +30,9 @@ export interface PlayerAxisModelConfig {
   horizontalImpulseEfficiency: number;
 }
 
-/**
- * 空中で、前の tick にも同じ水平の軸へインパルスを加えていると、インパルスがこれだけ弱くなる（向きと逆）。
- * motiontest 1-1 で +2.2・+2.3（×1000）。振り子（2-1）の実機の減り方 ×0.843 は、理想のエンジンにこの損失を入れると
- * ちょうど同じになる（入れないと ×0.893）。縦の 0.0032 は holdGravityBias（下向きの片寄り）で別に扱う。
- */
-export const HORIZONTAL_CONSECUTIVE_LOSS = 0.0023;
-
 export const DEFAULT_PLAYER_AXIS_MODEL_CONFIG: PlayerAxisModelConfig = {
   impulseDragPasses: 0,
-  holdGravityBias: -0.0032,
+  holdGravityBias: -VERTICAL_CONSECUTIVE_LOSS,
   horizontalDrag: 0.91,
   groundHorizontalDrag: 0.546,
   horizontalImpulseEfficiency: 1,

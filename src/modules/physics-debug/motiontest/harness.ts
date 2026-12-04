@@ -13,6 +13,7 @@ import {
   readPlayerMedium,
   tickMotionPlayer,
 } from "../../../lib/addon-utils";
+import { STALE_READING_MIN_SPEED as STALE_MIN_SPEED } from "../../../lib/addon-utils/physics/correction.constants";
 import { CHAT_BODY, CHAT_HEAD, sendSeriesDetail } from "../chat-format";
 
 /**
@@ -169,7 +170,6 @@ const DEFAULT_SETTLE = 3;
 const DEFAULT_WAIT_TIMEOUT = 400;
 /** 基準の位置からこれより下に落ちたら止める */
 const FALL_LIMIT = 80;
-const STALE_MIN_SPEED = 0.001;
 const OWNER = motionOwner("motiontest");
 
 type Phase = "prepare" | "kick" | "wait" | "run";

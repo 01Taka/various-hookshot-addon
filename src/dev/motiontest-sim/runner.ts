@@ -4,6 +4,7 @@
 // ミニエンジン：player-physics.ts の物理、ブロックとの当たり（箱）、続けて加えたときの縦の損失 0.0032（弱める向き、全媒質）、
 // 10% の tick は古い読み取り。入力はなし（ダッシュジャンプは待ち時間切れになる）。引数 all で motiontest all と同じ流れ。
 import * as mc from "@minecraft/server";
+import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS } from "../../lib/addon-utils/physics/correction.constants";
 import { getPlayerStep } from "../../lib/addon-utils/physics/player-physics";
 import { startTest } from "../../modules/physics-debug/motiontest/harness";
 import { startSuite } from "../../modules/physics-debug/motiontest/suite";
@@ -76,7 +77,7 @@ class FakePlayer {
     const eff = (a: "x" | "y" | "z") => {
       const i = this.pending[a];
       if (i === 0 || this.lastImpulse[a] === 0) return i;
-      const l = a === "y" ? 0.0032 : airH ? 0.0023 : 0;
+      const l = a === "y" ? VERTICAL_CONSECUTIVE_LOSS : airH ? HORIZONTAL_CONSECUTIVE_LOSS : 0;
       return i - Math.sign(i) * Math.min(Math.abs(i), l);
     };
     const next = {

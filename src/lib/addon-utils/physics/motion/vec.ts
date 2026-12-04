@@ -1,4 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
+import { VECTOR_NORMALIZE_EPS } from "../correction.constants";
 
 /** motion/ の中だけで使う、小さなベクトルの計算（@minecraft/math を読み込まずに試せるように） */
 
@@ -34,7 +35,7 @@ export function length(a: Vector3): number {
 
 export function normalize(a: Vector3): Vector3 {
   const l = length(a);
-  return l > 1e-12 ? scale(a, 1 / l) : { ...ZERO };
+  return l > VECTOR_NORMALIZE_EPS ? scale(a, 1 / l) : { ...ZERO };
 }
 
 export function isFiniteVector(a: Vector3): boolean {

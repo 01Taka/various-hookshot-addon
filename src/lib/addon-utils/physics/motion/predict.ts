@@ -1,4 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
+import { STALE_PREDICT_MAX_TICKS, STALE_READING_MIN_SPEED } from "../correction.constants";
 import { add, length } from "./vec";
 
 /**
@@ -33,10 +34,6 @@ export interface PredictedReading {
   predicted: boolean;
 }
 
-/** 速度の読み取りがこれより大きいのに位置が変わらなければ、古い読み取りとみなす */
-export const MOTION_STALE_MIN_SPEED = 0.001;
-export const MOTION_PREDICT_MAX_TICKS = 5;
-
 function sameLocation(a: Vector3, b: Vector3): boolean {
   return a.x === b.x && a.y === b.y && a.z === b.z;
 }
@@ -44,13 +41,13 @@ function sameLocation(a: Vector3, b: Vector3): boolean {
 export function predictReading(
   raw: RawReading,
   last: MotionPredictState | null,
-  maxTicks = MOTION_PREDICT_MAX_TICKS,
+  maxTicks = STALE_PREDICT_MAX_TICKS,
 ): PredictedReading {
   if (
     last &&
     last.nextVelocity &&
     sameLocation(last.rawLocation, raw.location) &&
-    length(raw.velocity) > MOTION_STALE_MIN_SPEED &&
+    length(raw.velocity) > STALE_READING_MIN_SPEED &&
     last.predictTicks < maxTicks
   ) {
     const v = last.nextVelocity;

@@ -1,4 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
+import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS } from "../../../lib/addon-utils/physics/correction.constants";
 import {
   getPlayerAxisModels,
   predictAxisModelVelocity,
@@ -208,14 +209,14 @@ export const test1_1: MotionTest = {
     const vc = meanOf(airV.weak.c);
     const vRaw = meanOf(airV.raw.c);
     out.line(
-      Math.abs(vc - 0.0032) < 0.001 || Math.abs(vRaw - 0.0032) < 0.001
+      Math.abs(vc - VERTICAL_CONSECUTIVE_LOSS) < 0.001 || Math.abs(vRaw - VERTICAL_CONSECUTIVE_LOSS) < 0.001
         ? `空中の縦の続：予想どおり（約 3.2）。弱める向き ${m(vc)}、下向き ${m(vRaw)}（反転したケースで、大きいほうが損失の向き）`
         : `空中の縦の続：予想と違う（弱める向き ${m(vc)}、下向き ${m(vRaw)}）→ 補正の値を直す`,
     );
     const hc = meanOf(airH.weak.c);
     // 空中の横の損失 0.0023 は v1.0.471 からシステムで補正している（HORIZONTAL_CONSECUTIVE_LOSS）
     out.line(
-      Math.abs(hc - 0.0023) < 0.001
+      Math.abs(hc - HORIZONTAL_CONSECUTIVE_LOSS) < 0.001
         ? `空中の横の続：予想どおり（約 2.3、${m(hc)}。システムで補正している）`
         : `空中の横の続：予想と違う（${m(hc)}。補正は 2.3）→ HORIZONTAL_CONSECUTIVE_LOSS を直す`,
     );
@@ -309,7 +310,7 @@ export const test1_2: MotionTest = {
     out.line(`前の前は何も加えていない: ${withN(none)}`);
     const u = meanOf(unknown);
     out.line(
-      Math.abs(u + 0.0032) < 0.0012
+      Math.abs(u + VERTICAL_CONSECUTIVE_LOSS) < 0.0012
         ? "外だけの後でも損失が起きる → 損失はプレイヤー全体で決まる。外のインパルスをシステムに知らせる口を足すか、全部を一度に移す"
         : Math.abs(u) < 0.0012
           ? "外だけの後は損失なし → システムの判定（自分の分だけ）のままでよい"

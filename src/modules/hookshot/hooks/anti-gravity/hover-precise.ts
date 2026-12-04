@@ -1,5 +1,9 @@
 import type { Player, Vector3 } from "@minecraft/server";
 // 計測なしで試せるよう、@minecraft/server を読み込まない物理の部分だけを直接使う
+import {
+  STALE_PREDICT_MAX_TICKS as PREDICT_MAX_TICKS,
+  STALE_READING_MIN_SPEED as STALE_MIN_SPEED,
+} from "../../../../lib/addon-utils/physics/correction.constants";
 import type { PlayerMedium } from "../../../../lib/addon-utils/physics/player-physics";
 import { calculateAxisModelImpulse, getPlayerAxisModels } from "../../../../lib/addon-utils/physics/player-axis-model";
 
@@ -36,10 +40,6 @@ const POSITION_GAIN = 0.2;
 const VELOCITY_GAIN = 0.5;
 /** 戻る速度の上限 (blocks/tick) */
 const MAX_SPEED = 0.5;
-/** 古い読み取りを予測で置き換える最大の連続 tick 数 */
-const PREDICT_MAX_TICKS = 5;
-/** 速度の読み取りがこれより大きいのに位置が変わらなければ、古い読み取りとみなす */
-const STALE_MIN_SPEED = 0.001;
 
 interface PredictState {
   /** 前の tick の生の位置 */

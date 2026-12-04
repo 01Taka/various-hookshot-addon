@@ -1,5 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
-import { HORIZONTAL_CONSECUTIVE_LOSS } from "../player-axis-model";
+import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS } from "../correction.constants";
 import { getPlayerStep, PlayerMedium } from "../player-physics";
 import type { RawReading } from "./predict";
 import { add } from "./vec";
@@ -61,7 +61,7 @@ export class EngineSimulator {
     const { horizontal: h, vertical: v } = getPlayerStep(this.medium, this.velocity.y, this.onGround);
     const airH = !this.medium.inWater && !this.medium.surrounding && !(this.medium.levitation ?? 0) && !this.onGround;
     const h0 = airH ? HORIZONTAL_CONSECUTIVE_LOSS : 0;
-    const loss = this.options.consecutiveLoss ?? { x: h0, y: 0.0032, z: h0 };
+    const loss = this.options.consecutiveLoss ?? { x: h0, y: VERTICAL_CONSECUTIVE_LOSS, z: h0 };
     const effective = (axis: "x" | "y" | "z") => {
       const i = impulse[axis];
       if (i === 0 || this.lastImpulse[axis] === 0) return i;

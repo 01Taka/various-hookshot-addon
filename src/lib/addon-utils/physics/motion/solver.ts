@@ -1,5 +1,10 @@
 import type { Vector3 } from "@minecraft/server";
-import { calculateAxisModelImpulse, getPlayerAxisModels, HORIZONTAL_CONSECUTIVE_LOSS } from "../player-axis-model";
+import {
+  HORIZONTAL_CONSECUTIVE_LOSS,
+  MOTION_IMPULSE_EPS as IMPULSE_EPS,
+  MOTION_MAX_IMPULSE,
+} from "../correction.constants";
+import { calculateAxisModelImpulse, getPlayerAxisModels } from "../player-axis-model";
 import { applyConstraints } from "./constraints";
 import { getMotionSituation, resolveDrag, resolveGravity } from "./resolve";
 import type {
@@ -26,8 +31,6 @@ import { add, isFiniteVector, isZero, length, mul, normalize, project, reject, s
  * 介入なし（インパルス 0）。
  */
 
-const DEFAULT_MAX_IMPULSE = 10;
-const IMPULSE_EPS = 1e-9;
 
 /** 制御する軸を、正規直交な軸の組にする */
 export function targetBasis(axes: TargetAxes): Vector3[] {
@@ -176,7 +179,7 @@ export function solveMotion(
       impulse = { ...ZERO };
       clamped = true;
     } else {
-      const max = options.maxImpulse ?? DEFAULT_MAX_IMPULSE;
+      const max = options.maxImpulse ?? MOTION_MAX_IMPULSE;
       const l = length(impulse);
       if (l > max) {
         impulse = scale(impulse, max / l);

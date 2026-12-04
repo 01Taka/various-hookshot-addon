@@ -1,4 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
+import { MOTION_CONSTRAINT_EPS as EPS } from "../correction.constants";
 import type { ConstraintRequest, ConstraintShape, MotionOwner } from "./types";
 import { add, dot, length, normalize, reject, scale, sub, ZERO } from "./vec";
 
@@ -19,8 +20,6 @@ export interface ConstraintRow {
   /** 球の制約：接線の速さで次の位置が外へ出る分（円弧のずれ）を見込む。内側の行は +1、外側の行は −1 */
   arc?: { radius: number; sign: 1 | -1 };
 }
-
-const EPS = 1e-9;
 
 function sphereRow(center: Vector3, radius: number, position: Vector3, outside: boolean): ConstraintRow | null {
   const offset = sub(position, center);
