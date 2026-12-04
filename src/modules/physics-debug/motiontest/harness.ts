@@ -283,7 +283,7 @@ function finish(player: Player, s: Session, message: string, stopped = false): v
     // 飛行中・読み取りが止まっていたケースは、どのテストでも結果を使わない（まとめに出るよう「判定」の見出しで出す）
     const unusable = s.runs.filter((r) => /飛んでいた|読み取りが止まっていた/.test(r.note));
     if (unusable.length > 0) {
-      o.head(`判定：${unusable.length}/${s.runs.length} ケースは結果を使わない → 飛行を解除し、ゲームが重くないときに走らせ直す`);
+      o.head(`判定：${unusable.length}/${s.runs.length} ケースは結果を使わない → 飛行中・スリープの後などでクライアントが止まっていた。ワールドに入り直して走らせ直す`);
       const shown = unusable.slice(0, 5).map((r) => `${r.testCase.label}（${r.note}）`);
       o.line(shown.join("、") + (unusable.length > 5 ? ` ほか ${unusable.length - 5} ケース` : ""));
     }
@@ -517,7 +517,7 @@ function runTick(player: Player, s: Session): void {
     const notes = [
       fell ? "落ちすぎで中断" : "",
       s.flyingTicks > 0 ? `飛んでいた（${s.flyingTicks} tick）` : "",
-      // 半分を超える tick が古い読み取りなら、位置がほとんど届いていない（飛行中・重い）。結果は使わない
+      // 半分を超える tick が古い読み取りなら、位置がほとんど届いていない（スリープの後にクライアントが止まった・重い）。結果は使わない
       stale > ctx.records.length / 2 ? `読み取りが止まっていた（動いているのに古い ${stale}/${ctx.records.length}）` : "",
       kickMissed(c, ctx.records) ? "初速が入らなかった" : "",
     ].filter(Boolean);
