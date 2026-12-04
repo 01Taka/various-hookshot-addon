@@ -391,6 +391,13 @@ out.constraint({
 
 1. `MotionSystem` を lib（`src/lib/addon-utils/physics/motion-system.ts`）に作る。解く部分は純粋関数にする。あわせてエンジンのシミュレーターを作り、
    今の `calculateHoldImpulse`・precise のホバーと同じインパルスになることを確かめる。
+   **済み（v1.0.10052）**：純粋な部分は `physics/motion/`（`solver.ts` の `solveMotion`、`core.ts` の `MotionCore`、
+   `approach.ts`・`constraints.ts`・`resolve.ts`・`predict.ts`、シミュレーターは `engine-simulator.ts`）、実行の部分は
+   `physics/motion-system.ts`（`motionSystem`・`motionProbe`。登録があるときだけ runInterval を回す）。
+   `npx tsx src/dev/verify-motion-system.ts` で確かめる：点保持 3600 通り・precise のホバー 3600 通り（媒質 9 種 × 接地の有無）で
+   インパルスが一致（差 ≤ 2.2e-16）。シミュレーターでは、空中の点保持（古い読み取りが 4 tick に 1 回でも）・ホバーが誤差 1e-12 以下で止まる。
+   水中の点保持は 0.032 下がる（シミュレーターは水中にも続けて加えたときの損失 0.0032 を入れているが、補正は空中の縦だけのため。
+   水中で損失があるかは未計測）。
 2. 反重力を移す（重力・抗力 + `halfSpace` の制約 + 移動の加速度）。`aghover` に `system` を足して、今の precise と比べられるようにする。
 3. マグネットの吸着（`holdPoint`）・骨・剛体ワイヤー（`sphereInside`・`sphereSurface` の制約。「剛体ワイヤーの移し方」）を移す。
 4. サイクロン・慣性飛行・その他の `applyImpulse` を、`addVelocity`・`addAcceleration`・`addImpulseRaw` に置き換える。

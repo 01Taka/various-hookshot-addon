@@ -1,0 +1,192 @@
+import type { Vector3 } from "@minecraft/server";
+import { calculateAxisModelImpulse, getPlayerAxisModels } from "../player-axis-model";
+import { applyConstraints } from "./constraints";
+import { getMotionSituation, resolveDrag, resolveGravity } from "./resolve";
+import type {
+  ApproachContext,
+  CollectedRequests,
+  MotionSnapshot,
+  MotionSolveOptions,
+  MotionSolveResult,
+  TargetAxes,
+} from "./types";
+import { add, isFiniteVector, isZero, length, mul, normalize, project, reject, scale, vec, ZERO } from "./vec";
+
+/**
+ * 1 tick の解決（純粋関数）。集めた要求と snapshot から、加えるインパルスを求めます。
+ *
+ *   1. 重力・抗力を解決する（resolve.ts）
+ *   2. 次の速度の候補 v' = d⊙v + offset + d⊙Σ加速度 + Σ追加速度（offset は重力の、抗力の後の分）
+ *   3. 目標がある軸は、追加の力を除いて計算し直し、目標のコールバックが返す速度で上書きする
+ *   4. 移動制限範囲で、外へ出る向きの成分だけを直す（forced の目標の軸は直さない）
+ *   5. インパルス = 無重力部分 + 制御部分（player-axis-model.ts。エンジンの実際の物理を逆算）+ 生のインパルス
+ *
+ * 損失の補正（空中の縦の holdGravityBias −0.0032）は、前の tick に縦のインパルスを加えていたときだけ入れる
+ * （続けて加えたときだけ約 0.003 失われる）。重力・抗力がバニラで、追加の力・目標・制約が何も変えなければ、
+ * 介入なし（インパルス 0）。
+ */
+
+const DEFAULT_MAX_IMPULSE = 10;
+const IMPULSE_EPS = 1e-9;
+
+/** 制御する軸を、正規直交な軸の組にする */
+export function targetBasis(axes: TargetAxes): Vector3[] {
+  if (typeof axes === "object") {
+    const d = normalize(axes.dir);
+    return length(d) > 0 ? [d] : [];
+  }
+  const basis: Vector3[] = [];
+  if (axes.includes("x")) basis.push(vec(1, 0, 0));
+  if (axes.includes("y")) basis.push(vec(0, 1, 0));
+  if (axes.includes("z")) basis.push(vec(0, 0, 1));
+  return basis;
+}
+
+function sum(values: { value: Vector3 }[]): Vector3 {
+  let r = { ...ZERO };
+  for (const v of values) r = add(r, v.value);
+  return r;
+}
+
+/** 接地中に効かせない要求（whenOnGround: "skip"）を除く */
+export function filterOnGround(requests: CollectedRequests, onGround: boolean): CollectedRequests {
+  if (!onGround) return requests;
+  const keep = <T extends { whenOnGround?: string }>(list: T[]) => list.filter((r) => r.whenOnGround !== "skip");
+  return {
+    gravity: keep(requests.gravity),
+    drag: keep(requests.drag),
+    velocity: keep(requests.velocity),
+    acceleration: keep(requests.acceleration),
+    raw: keep(requests.raw),
+    targets: requests.targets.filter((t) => t.request.whenOnGround !== "skip"),
+    constraints: requests.constraints.filter((c) => c.request.whenOnGround !== "skip"),
+  };
+}
+
+/** 効く目標を 1 つ選ぶ（forced が優先、同じなら後から来たもの） */
+export function chooseTarget(targets: CollectedRequests["targets"]): CollectedRequests["targets"][number] | null {
+  let chosen: CollectedRequests["targets"][number] | null = null;
+  for (const t of targets) {
+    if (!chosen) {
+      chosen = t;
+      continue;
+    }
+    const tf = t.request.forced ? 1 : 0;
+    const cf = chosen.request.forced ? 1 : 0;
+    if (tf > cf || (tf === cf && t.order >= chosen.order)) chosen = t;
+  }
+  return chosen;
+}
+
+export function solveMotion(
+  snapshot: MotionSnapshot,
+  allRequests: CollectedRequests,
+  options: MotionSolveOptions = {},
+): MotionSolveResult {
+  const requests = filterOnGround(allRequests, snapshot.onGround);
+  const { medium, onGround, velocity, position } = snapshot;
+  const situation = getMotionSituation(medium, onGround);
+  // エンジンの物理：バニラの重力・抗力は補正なし、インパルスへの逆算は前の tick に縦に加えたときだけ補正あり
+  const engine = getPlayerAxisModels(medium, velocity.y, onGround, { holdGravityBias: 0 });
+  const consecutive = Math.abs(snapshot.lastImpulse.y) > IMPULSE_EPS;
+  const engineForImpulse = consecutive ? getPlayerAxisModels(medium, velocity.y, onGround) : engine;
+
+  const drag = resolveDrag(requests.drag, situation, engine);
+  const gravity = resolveGravity(requests.gravity, situation, engine, drag.drag);
+
+  const base = add(mul(drag.drag, velocity), gravity.offset);
+  const additions = add(mul(drag.drag, sum(requests.acceleration)), sum(requests.velocity));
+  const raw = sum(requests.raw);
+
+  // 目標
+  let target = chooseTarget(requests.targets);
+  let basis = target ? targetBasis(target.request.axes) : [];
+  let next = add(base, additions);
+  let targetFailed = false;
+  if (target && basis.length > 0) {
+    const free = add(base, reject(additions, basis));
+    const ctx: ApproachContext = {
+      position,
+      velocity,
+      free,
+      gravity: gravity.gravity,
+      drag: drag.drag,
+      medium,
+      onGround,
+      ticks: target.ticks,
+      state: target.state,
+    };
+    let desired: Vector3 | null = null;
+    try {
+      desired = target.request.approach(ctx);
+    } catch {
+      desired = null;
+    }
+    if (desired && isFiniteVector(desired)) {
+      next = add(reject(free, basis), project(desired, basis));
+    } else {
+      // 失敗したら目標なしとして続ける
+      targetFailed = true;
+      target = null;
+      basis = [];
+    }
+  } else {
+    target = null;
+    basis = [];
+  }
+  const rawApplied = basis.length > 0 ? reject(raw, basis) : raw;
+
+  // 移動制限範囲
+  const forcedBasis = target?.request.forced ? basis : [];
+  const constrained = applyConstraints(
+    next,
+    position,
+    requests.constraints,
+    forcedBasis,
+    options.constraintIterations ?? 3,
+  );
+  next = constrained.velocity;
+  let constraintChanged = false;
+  for (const r of constrained.results.values()) {
+    if (!isZero(r.impulse, IMPULSE_EPS)) constraintChanged = true;
+  }
+
+  const dragVanilla = drag.vanilla.x && drag.vanilla.y && drag.vanilla.z;
+  const intervened =
+    !(gravity.vanilla && dragVanilla) ||
+    target !== null ||
+    !isZero(additions, IMPULSE_EPS) ||
+    !isZero(rawApplied, IMPULSE_EPS) ||
+    constraintChanged;
+
+  let impulse = { ...ZERO };
+  let clamped = false;
+  if (intervened) {
+    impulse = add(calculateAxisModelImpulse(engineForImpulse, velocity, next), rawApplied);
+    if (!isFiniteVector(impulse)) {
+      impulse = { ...ZERO };
+      clamped = true;
+    } else {
+      const max = options.maxImpulse ?? DEFAULT_MAX_IMPULSE;
+      const l = length(impulse);
+      if (l > max) {
+        impulse = scale(impulse, max / l);
+        clamped = true;
+      }
+    }
+  }
+
+  return {
+    impulse,
+    intervened,
+    nextVelocity: next,
+    gravity: gravity.gravity,
+    drag: drag.drag,
+    gravityOwner: gravity.owner,
+    dragOwners: drag.owners,
+    targetOwner: target ? target.owner : null,
+    targetFailed,
+    constraintResults: constrained.results,
+    clamped,
+  };
+}

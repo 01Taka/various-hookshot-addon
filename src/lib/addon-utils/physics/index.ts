@@ -7,3 +7,5 @@ export * from "./player-axis-model";
 export * from "./hold";
 export * from "./hold-controller";
 export * from "./robust-hold-controller";
+export * from "./motion";
+export * from "./motion-system";

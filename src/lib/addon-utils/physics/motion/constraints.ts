@@ -1,0 +1,162 @@
+import type { Vector3 } from "@minecraft/server";
+import type { ConstraintRequest, ConstraintShape, MotionOwner } from "./types";
+import { add, dot, length, normalize, reject, scale, sub, ZERO } from "./vec";
+
+/**
+ * 移動制限範囲（制約）の計算（純粋関数）。直し方は Baumgarte と同じ考え方：
+ * 境界の外向きの法線 n、今の位置での「範囲の外にはみ出た量」C（中なら負）、形の動く速さ u について、
+ *   中にいる（C ≤ 0）：v'_n − u_n ≤ −C（次の位置がちょうど境界に止まるまで）
+ *   外にいる（C > 0）：v'_n − u_n ≤ −strength·C（はみ出た分を 1 tick に strength の割合で戻す）
+ * 直すのは外向きの成分だけ（上限を超えた分 × velocityGain、maxCorrection まで）。
+ */
+
+/** 1 本の拘束の行（外向きの法線・はみ出た量・球の半径） */
+export interface ConstraintRow {
+  normal: Vector3;
+  violation: number;
+  /** 球の制約の半径（restoreTangent に使う） */
+  radius?: number;
+}
+
+const EPS = 1e-9;
+
+function sphereRow(center: Vector3, radius: number, position: Vector3, outside: boolean): ConstraintRow | null {
+  const offset = sub(position, center);
+  const r = length(offset);
+  if (r < EPS) return null;
+  const n = scale(offset, 1 / r);
+  return outside
+    ? { normal: scale(n, -1), violation: radius - r }
+    : { normal: n, violation: r - radius, radius };
+}
+
+/** 形から、今の位置での拘束の行を作る */
+export function constraintRows(shape: ConstraintShape, position: Vector3): ConstraintRow[] {
+  const rows: (ConstraintRow | null)[] = [];
+  switch (shape.kind) {
+    case "sphereInside":
+      rows.push(sphereRow(shape.center, shape.radius, position, false));
+      break;
+    case "sphereOutside":
+      rows.push(sphereRow(shape.center, shape.radius, position, true));
+      break;
+    case "sphereSurface":
+      rows.push(sphereRow(shape.center, shape.radius, position, false));
+      rows.push(sphereRow(shape.center, shape.radius, position, true));
+      break;
+    case "halfSpace": {
+      const n = normalize(shape.normal);
+      // 許す側は (p − point)·normal ≥ 0。外向き（はみ出す向き）は −normal
+      rows.push({ normal: scale(n, -1), violation: -dot(sub(position, shape.point), n) });
+      break;
+    }
+    case "segment": {
+      const ab = sub(shape.b, shape.a);
+      const len2 = dot(ab, ab);
+      const t = len2 > EPS ? Math.max(0, Math.min(1, dot(sub(position, shape.a), ab) / len2)) : 0;
+      const q = add(shape.a, scale(ab, t));
+      rows.push(sphereRow(q, shape.radius, position, false));
+      break;
+    }
+    case "box":
+      for (const axis of ["x", "y", "z"] as const) {
+        const unit = { x: 0, y: 0, z: 0, [axis]: 1 } as Vector3;
+        rows.push({ normal: unit, violation: position[axis] - shape.max[axis] });
+        rows.push({ normal: scale(unit, -1), violation: shape.min[axis] - position[axis] });
+      }
+      break;
+  }
+  return rows.filter((r): r is ConstraintRow => r !== null);
+}
+
+export interface ConstraintSolveResult {
+  velocity: Vector3;
+  /** owner ごとの直した速度（張力）と、forced で上書きされたか */
+  results: Map<MotionOwner, { impulse: Vector3; overridden: boolean }>;
+}
+
+/**
+ * 次の速度の候補 velocity を、制約で直します。
+ * forcedBasis：forced の目標が制御している軸（正規直交）。その成分は直さない（直そうとしたら overridden）。
+ */
+export function applyConstraints(
+  velocity: Vector3,
+  position: Vector3,
+  constraints: { owner: MotionOwner; request: ConstraintRequest }[],
+  forcedBasis: Vector3[],
+  iterations = 3,
+): ConstraintSolveResult {
+  const results = new Map<MotionOwner, { impulse: Vector3; overridden: boolean }>();
+  for (const c of constraints) {
+    if (!results.has(c.owner)) results.set(c.owner, { impulse: { ...ZERO }, overridden: false });
+  }
+  if (constraints.length === 0) return { velocity, results };
+
+  const prepared = constraints.map((c) => ({
+    owner: c.owner,
+    request: c.request,
+    // effectiveLimit：最初の回に直した後の上限（velocityGain で残した分は、くり返しで消さない）
+    rows: constraintRows(c.request.shape, position).map((row) => ({ ...row, effectiveLimit: null as number | null })),
+    u: c.request.shape.velocity ?? ZERO,
+  }));
+  let v = { ...velocity };
+  const loops = constraints.length > 1 ? Math.max(1, iterations) : 1;
+  for (let it = 0; it < loops; it++) {
+    for (const c of prepared) {
+      const r = c.request;
+      const strength = r.strength ?? 1;
+      const gain = r.velocityGain ?? 1;
+      const result = results.get(c.owner)!;
+      for (const row of c.rows) {
+        const n = row.normal;
+        const C = row.violation;
+        let limit = C <= 0 ? -C : -strength * C;
+        if (r.brakeAccel !== undefined && r.brakeAccel > 0 && C < 0) {
+          limit = Math.min(limit, Math.sqrt(2 * r.brakeAccel * -C));
+        }
+        const rel = dot(v, n) - dot(c.u, n);
+        if (it > 0) {
+          // くり返しでは、ほかの制約が崩した分だけを直す
+          const excess = rel - (row.effectiveLimit ?? limit);
+          if (excess <= EPS) continue;
+          let delta = scale(n, -excess);
+          if (forcedBasis.length > 0) delta = reject(delta, forcedBasis);
+          v = add(v, delta);
+          result.impulse = add(result.impulse, delta);
+          continue;
+        }
+        const excess = rel - limit;
+        if (excess <= EPS) {
+          row.effectiveLimit = limit;
+          continue;
+        }
+        let correction = excess * gain;
+        if (r.maxCorrection !== undefined) correction = Math.min(correction, r.maxCorrection);
+        row.effectiveLimit = rel - correction;
+        let delta = scale(n, -correction);
+        if (forcedBasis.length > 0) {
+          const free = reject(delta, forcedBasis);
+          if (length(sub(delta, free)) > EPS) result.overridden = true;
+          delta = free;
+        }
+        if (length(delta) <= EPS) continue;
+        v = add(v, delta);
+        result.impulse = add(result.impulse, delta);
+        // 円弧の分を接線の速さに戻す（球の制約だけ）
+        const restore = r.restoreTangent ?? 0;
+        if (restore > 0 && row.radius !== undefined && row.radius > EPS) {
+          const tangent = reject(v, [n]);
+          const t = length(tangent);
+          if (t > EPS) {
+            const arc = Math.min(length(delta), (t * t) / row.radius);
+            let back = scale(tangent, (arc * restore) / t);
+            if (forcedBasis.length > 0) back = reject(back, forcedBasis);
+            v = add(v, back);
+            result.impulse = add(result.impulse, back);
+          }
+        }
+      }
+    }
+  }
+  return { velocity: v, results };
+}
