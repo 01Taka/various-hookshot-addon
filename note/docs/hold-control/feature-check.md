@@ -1,6 +1,7 @@
 # 実際の機能で確かめる（MotionSystem への移し替え）
 
 motiontest（[motion-test-workflow.md](motion-test-workflow.md)）で MotionSystem の補正を確かめ終えた後の段階。
+motiontest は v1.0.485 で区切った（残した小さい片寄りは results の「知っていて害のないもの」。ロープ系で見ることも書いてある）。
 フックショットの機能を 1 つずつ MotionSystem に移し、**今のコードと切り替えて**実機で比べる。
 移す順と中身は [motion-system.md](motion-system.md) の「移し方」2〜5。
 

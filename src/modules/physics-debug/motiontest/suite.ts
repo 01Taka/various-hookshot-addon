@@ -110,6 +110,11 @@ function runNext(player: Player, suite: Suite): void {
 export function startSuite(player: Player, tests: MotionTest[], detail: boolean): void {
   const auto = tests.filter((t) => !t.input && !t.settled);
   const skipped = tests.filter((t) => !t.input && t.settled);
+  if (auto.length === 0) {
+    // v1.0.485 で全部確かめ終わった。単独（motiontest t2_4 など）では今も走らせられる
+    player.sendMessage(`${CHAT_HEAD}[MT 全部]${CHAT_BODY} 走らせるテストはありません（全部確かめ終わった：${skipped.map((t) => t.tag).join("・")}）。単独では motiontest t2_4 などで走らせられます`);
+    return;
+  }
   const suite: Suite = {
     tests: auto,
     index: 0,

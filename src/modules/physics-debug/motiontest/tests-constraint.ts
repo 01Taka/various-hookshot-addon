@@ -171,6 +171,8 @@ export const test2_1: MotionTest = {
   id: "t2_1",
   tag: "2-1",
   title: "sphereSurface の振り子",
+  settled:
+    "v1.0.485 で減り方 実機 ×0.892・シミュレーター ×0.894。長さの誤差 show 14.4・mix 5.0・skip 25.8 で mix がいちばん良いが、2-4 は show。どちらも小さい（0.005〜0.014 ブロック）ので既定は show のまま",
   cases: () => {
     const common = { ticks: 200, start: AIR_START, kick: { x: 0.5, y: 0, z: 0 }, onStart: anchorAt({ x: 0, y: 4, z: 0 }) };
     return [
@@ -461,6 +463,8 @@ export const test2_4: MotionTest = {
   id: "t2_4",
   tag: "2-4",
   title: "中心が動く sphereInside",
+  settled:
+    "v1.0.485 で 9 ケース中 8 つと古い読み取りの見方（show）が予想どおり。水平 0.3 の遅れ −0.57 はシミュレーター（−1.02）より小さい",
   cases: () => {
     const cases: MotionTestCase[] = [];
     for (const [name, dir] of [

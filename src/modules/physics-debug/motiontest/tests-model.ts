@@ -164,6 +164,8 @@ export const test1_1: MotionTest = {
   id: "t1_1",
   tag: "1-1",
   title: "続けて加えたときの損失",
+  settled:
+    "v1.0.485 で空中の縦の続（前の tick の向きに逆らう約 3.2）・空中の横の続・水中が予想どおり。v1.0.481〜483 も縦の向きの形は同じ。初・他の損失は古い読み取りが多い回の揺れ",
   cases: () => {
     const cases: MotionTestCase[] = [];
     const axes: [string, Vector3][] = [
@@ -321,6 +323,8 @@ export const test1_2: MotionTest = {
   id: "t1_2",
   tag: "1-2",
   title: "システム外の applyImpulse が混ざる",
+  settled:
+    "v1.0.485 でシステム −0.7・外だけ −3.3・何もない +1.9、2 回に分けても同じ。損失はプレイヤー全体で決まる（外のインパルスの後でも起きる）。残る片寄りは回ごとに符号が変わる小さいもの",
   cases: () => {
     const up = (k: number): Vector3 => ({ x: 0, y: k, z: 0 });
     const base = (label: string, partial: Partial<MotionTestCase>): MotionTestCase => ({
@@ -740,6 +744,8 @@ export const test1_4: MotionTest = {
   id: "t1_4",
   tag: "1-4",
   title: "速い速度の目標",
+  settled:
+    "v1.0.485 で効きの比 0.984、一定のずれ 横 −1.0・縦 +7.5。縦の一定のずれ（落ち着いた回は +4〜+10）は害のない小さい片寄りとして残す",
   cases: () => {
     const dirs: [string, Vector3][] = [
       ["x+", X],

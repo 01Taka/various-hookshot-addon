@@ -106,5 +106,6 @@ npx tsx src/dev/verify-motion-system.ts
 | 1-2・1-4 | 小さい片寄り（回ごとに符号が変わる ±10 程度）は「知っていて害のないもの」として results に書き、settled |
 | 2-1・2-4 | 「古い読み取りの見方」でいちばん良い重みを見る。show（0）がいちばん良いか「どちらとも言えない」なら show のまま settled。mix・skip がはっきり良いときだけ `STALE_SKIP_WEIGHT` を変えて settled |
 
+**v1.0.485 で区切った（`all` は空。走らせると「走らせるテストはありません」と出る）。**
 全部 settled にしたら `all` は空になり、motiontest の繰り返しは終わり。以後は `feature-check.md`（実際の機能で確かめる）に移る。
 MotionSystem を直したときの確かめは `npx tsx src/dev/verify-motion-system.ts` と、関係するテストの単独実行（`motiontest t2_4` など）だけにする。
