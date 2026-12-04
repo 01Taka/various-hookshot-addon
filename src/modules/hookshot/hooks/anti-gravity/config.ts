@@ -73,6 +73,8 @@ export const antiGravityHookshotConfig: Omit<
   warp: {
     // 止まった状態から抵抗のない空間を落ちると、約 51 tick・約 76 ブロックでワープする
     speed: 2.5,
+    // エアロベスト装備時はしきい値を上げ、より速い・長い移動を許容する（自然落下終端 3.92 未満）
+    aeroVestSpeed: 3.2,
     // 約 30 tick・約 30 ブロックから予告する
     warnRatio: 0.7,
     // 反発の瞬間の速さがしきい値の 70% 以上なら、そこから 40 tick ワープしない

@@ -98,6 +98,8 @@ export interface AntiGravityMovementConfig {
 export interface AntiGravityWarpConfig {
   /** 重力の向きの速さ v_N がこれ以上でワープする (blocks/tick) */
   speed: number;
+  /** エアロベスト（ファントム含む）装備時のワープしきい値 (blocks/tick) */
+  aeroVestSpeed: number;
   /** v_N がしきい値のこの割合を超えたら、予告の音を鳴らす */
   warnRatio: number;
   /** 速い反発の後、この tick 数の間はワープを判定しない */

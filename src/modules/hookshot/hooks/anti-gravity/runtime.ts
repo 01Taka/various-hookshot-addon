@@ -22,6 +22,7 @@ import {
 } from "../../../../lib/addon-utils";
 import { motionSystem } from "../../../../lib/addon-utils";
 import { MOTION_OWNERS } from "../../../motion-owners";
+import { AeroVestSystem } from "../../../sub-items";
 import {
   ANTI_GRAVITY_CHARGE_OUTLINE_STYLE,
   ANTI_GRAVITY_FIELD_OUTLINE_STYLE,
@@ -307,7 +308,7 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
   const { warp } = config;
   if (
     Vector3Utils.magnitude(player.getVelocity()) >=
-    warp.speed * warp.graceRatio
+    getWarpSpeedThreshold(player) * warp.graceRatio
   ) {
     data.warpHoldTicks = Math.max(data.warpHoldTicks ?? 0, warp.graceTicks);
   }
@@ -1198,10 +1199,16 @@ function refreshMiningHaste(player: Player): void {
 /** ワープ先で、体を面から離す距離 (blocks) */
 const WARP_FACE_GAP = 0.05;
 
+/** ワープのしきい値 (blocks/tick)。エアロベスト（ファントム含む）装備時は引き上げる */
+function getWarpSpeedThreshold(player: Player): number {
+  const { warp } = antiGravityHookshotConfig;
+  return AeroVestSystem.isEquipped(player) ? warp.aeroVestSpeed : warp.speed;
+}
+
 /** 重力の向きの速さ v_N の、ワープのしきい値に対する割合（負なら 0） */
 function getWarpRatio(player: Player, body: AntiGravityBody): number {
   const vN = Vector3Utils.dot(player.getVelocity(), body.gravityDir);
-  return Math.max(0, vN / antiGravityHookshotConfig.warp.speed);
+  return Math.max(0, vN / getWarpSpeedThreshold(player));
 }
 
 /**
