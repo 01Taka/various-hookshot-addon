@@ -551,7 +551,9 @@ export const test1_4: MotionTest = {
   report: (out, runs) => {
     out.head("効きの比 = （実測 − 損失込みのバニラ）÷（モデルの効き × インパルス）。1 で合っている");
     const bins = [0.02, 0.2, 1, 3, Infinity];
-    const ratio: Record<"h" | "v", number[][]> = { h: bins.slice(1).map(() => []), v: bins.slice(1).map(() => []) };
+    // 小さいインパルスの比は、インパルスと関係ない一定のずれ（読み取りの片寄りなど）を小さい値で割るので大きく外れる。
+    // 残差 r = a + b·（効き × インパルス）を横・縦ごとに当てはめ、一定のずれ a を引いてから大きさ別の比を出す
+    const samples: Record<"h" | "v", { r: number; e: number; b: number }[]> = { h: [], v: [] };
     let clamped = 0;
     let stale = 0;
     let total = 0;
@@ -567,10 +569,10 @@ export const test1_4: MotionTest = {
         for (const a of AXES) {
           const I = prev.impulse[a];
           if (Math.abs(I) < 0.02) continue;
-          const k = 1 + r[a] / (models[a].efficiency * I);
+          const e = models[a].efficiency * I;
           const b = bins.findIndex((edge, idx) => Math.abs(I) >= edge && Math.abs(I) < bins[idx + 1]);
-          if (b >= 0) ratio[a === "y" ? "v" : "h"][b].push(k);
-          caseRatios.push(k);
+          if (b >= 0) samples[a === "y" ? "v" : "h"].push({ r: r[a], e, b });
+          caseRatios.push(1 + r[a] / e);
         }
       }
       clamped += recs.filter((r) => r.clamped).length;
@@ -581,7 +583,15 @@ export const test1_4: MotionTest = {
         `${run.testCase.label}: 差 最大 ${m(Math.max(res.x.maxAbs, res.y.maxAbs, res.z.maxAbs)).replace("+", "")} 効きの比 ${f(meanOf(caseRatios))} 古 ${staleCount(recs)}${run.note ? ` ${run.note}` : ""}`,
       );
     }
-    out.head("インパルスの大きさ別の効きの比（横 / 縦）");
+    const offset = { h: 0, v: 0 };
+    const ratio: Record<"h" | "v", number[][]> = { h: bins.slice(1).map(() => []), v: bins.slice(1).map(() => []) };
+    for (const g of ["h", "v"] as const) {
+      const fit = linearFit(samples[g].map((x) => x.e), samples[g].map((x) => x.r));
+      offset[g] = Number.isFinite(fit.intercept) ? fit.intercept : 0;
+      for (const x of samples[g]) ratio[g][x.b].push(1 + (x.r - offset[g]) / x.e);
+    }
+    out.head("インパルスの大きさ別の効きの比（横 / 縦。一定のずれを引いた後）");
+    out.line(`一定のずれ ×1000：横 ${m(offset.h)}・縦 ${m(offset.v)}`);
     for (let b = 0; b < bins.length - 1; b++) {
       const label = `${bins[b]}〜${bins[b + 1] === Infinity ? "" : bins[b + 1]}`;
       out.line(`${label}: 横 ${f(meanOf(ratio.h[b]))}(${ratio.h[b].length}) 縦 ${f(meanOf(ratio.v[b]))}(${ratio.v[b].length})`);
@@ -594,7 +604,9 @@ export const test1_4: MotionTest = {
       .slice(0, -1)
       .map((edge, b) => `${edge}〜：横 ${f(meanOf(ratio.h[b]))}・縦 ${f(meanOf(ratio.v[b]))}`)
       .join("、");
-    if (byBin.length && Math.max(...byBin) - Math.min(...byBin) > 0.05) out.line(`効きが大きさで変わる（${binText}）→ モデルに大きさの項を足す`);
+    const offsetText = `一定のずれ 横 ${m(offset.h)}・縦 ${m(offset.v)}`;
+    if (byBin.length && Math.max(...byBin) - Math.min(...byBin) > 0.05) out.line(`効きが大きさで変わる（${binText}、${offsetText}）→ モデルに大きさの項を足す`);
+    else if (Math.abs(offset.h) > 0.003 || Math.abs(offset.v) > 0.003) out.line(`効きは一定（${f(meanOf(all))}）。インパルスと関係ない一定のずれがある（${offsetText}）→ 抗力・重力・読み取りの片寄りを見る`);
     else if (Math.abs(meanOf(all) - 1) > 0.03) out.line(`効きが一定でずれている（${f(meanOf(all))}）→ 効きの定数を直す`);
     else out.line(`予想どおり（効きの比 ${f(meanOf(all))}）`);
   },

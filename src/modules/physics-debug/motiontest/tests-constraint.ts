@@ -289,7 +289,7 @@ export const test2_2: MotionTest = {
         .map((x) => x?.note)
         .filter(Boolean);
       out.line(
-        `${v}: ${bad.length ? `予想と違う（${bad.join("、")}）→ 張った瞬間の削り方を直す` : "予想どおり"}` +
+        `${v}: ${notes.length ? "やり直す" : bad.length ? `予想と違う（${bad.join("、")}）→ 張った瞬間の削り方を直す` : "予想どおり"}` +
           `（超え ${m(s.overshoot)}/今 ${m(o.overshoot)}、跳ね ${m(s.bounce)}、接線 ${f(s.retention, 2)}）${notes.length ? ` ${notes.join("・")}` : ""}`,
       );
     }
