@@ -1,4 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
+import { VERTICAL_CONSECUTIVE_LOSS } from "./correction.constants";
 import { getPlayerStep, PlayerMedium } from "./player-physics";
 
 /**
@@ -31,7 +32,7 @@ export interface PlayerAxisModelConfig {
 
 export const DEFAULT_PLAYER_AXIS_MODEL_CONFIG: PlayerAxisModelConfig = {
   impulseDragPasses: 0,
-  holdGravityBias: -0.0032,
+  holdGravityBias: -VERTICAL_CONSECUTIVE_LOSS,
   horizontalDrag: 0.91,
   groundHorizontalDrag: 0.546,
   horizontalImpulseEfficiency: 1,
@@ -56,12 +57,16 @@ function isPlain(medium: PlayerMedium): boolean {
   return !medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !medium.floor;
 }
 
+/** 縦に続けて加えたときの損失（VERTICAL_CONSECUTIVE_LOSS）が起きる媒質か（空中で、低速落下なし。はしごも空中と同じ） */
+export function hasVerticalConsecutiveLoss(medium: PlayerMedium): boolean {
+  return !medium.inWater && !medium.slowFalling && !(medium.levitation ?? 0) && (!medium.surrounding || medium.surrounding === "ladder");
+}
+
 /** 縦の 1 tick のモデル（抗力・重力・インパルスの効き・速度の下限） */
 function verticalModel(medium: PlayerMedium, vy: number, c: PlayerAxisModelConfig): PlayerAxisModel {
   const v = getPlayerStep(medium, vy, false).vertical;
-  // 毎 tick 続けて加えると約 0.003 失われる分（空中で、低速落下なし。はしごも空中と同じ）
-  const biased = !medium.inWater && !medium.slowFalling && !(medium.levitation ?? 0) &&
-    (!medium.surrounding || medium.surrounding === "ladder");
+  // 毎 tick 続けて加えると約 0.003 失われる分
+  const biased = hasVerticalConsecutiveLoss(medium);
   return {
     drag: v.drag,
     offset: v.offset + (biased ? c.holdGravityBias : 0),

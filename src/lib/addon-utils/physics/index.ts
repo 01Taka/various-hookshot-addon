@@ -1,4 +1,6 @@
 export * from "./physics.constants";
+export * from "./correction.constants";
+export * from "./tuning.constants";
 export * from "./physics.types";
 export * from "./physics.utils";
 export * from "./player-physics";

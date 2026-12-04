@@ -13,6 +13,7 @@ import {
   readPlayerMedium,
   tickMotionPlayer,
 } from "../../../lib/addon-utils";
+import { STALE_READING_MIN_SPEED as STALE_MIN_SPEED } from "../../../lib/addon-utils/physics/correction.constants";
 import { CHAT_BODY, CHAT_HEAD, sendSeriesDetail } from "../chat-format";
 
 /**
@@ -101,6 +102,11 @@ export interface MotionTestCase {
   kick?: Vector3;
   /** true で、同じ contribute を理想のエンジンでも回して run.sim に残す（空中だけ） */
   simulate?: boolean;
+  /**
+   * シミュレーターに、実機と同じ tick で古い読み取り（クライアントが進めない）を起こすか（2-4）。
+   * 古い読み取りの種類は混ざっている（v1.0.482・483）ので、既定は起こさない（理想のエンジン）
+   */
+  simStale?: boolean;
   /** 準備で止める tick 数（省略時 3） */
   settleTicks?: number;
   /** 始める前に出すメッセージ */
@@ -169,7 +175,6 @@ const DEFAULT_SETTLE = 3;
 const DEFAULT_WAIT_TIMEOUT = 400;
 /** 基準の位置からこれより下に落ちたら止める */
 const FALL_LIMIT = 80;
-const STALE_MIN_SPEED = 0.001;
 const OWNER = motionOwner("motiontest");
 
 type Phase = "prepare" | "kick" | "wait" | "run";
@@ -181,6 +186,8 @@ interface Session {
   detail: boolean;
   origin: Vector3;
   dimension: Dimension;
+  /** 今のケースの計測中に飛んでいた tick 数 */
+  flyingTicks: number;
   base: Vector3;
   phase: Phase;
   phaseTicks: number;
@@ -192,6 +199,8 @@ interface Session {
   intervalId: number;
   log: ReportLine[];
   onDone?: TestDoneCallback;
+  /** チャットに本文を出さない（all） */
+  quiet: boolean;
 }
 
 const sessions = new Map<string, Session>();
@@ -218,16 +227,17 @@ export function stopTest(player: Player): void {
   finish(player, s, "停止", true);
 }
 
-function out(player: Player, tag: string, log?: ReportLine[]): ReportOutput {
+/** quiet のときはチャットに出さず、コンテンツログ（console.log）と log だけに残す（all で、チャットが流れないように） */
+function out(player: Player, tag: string, log?: ReportLine[], quiet = false): ReportOutput {
   return {
     head: (text) => {
       log?.push({ head: true, text });
-      player.sendMessage(`${CHAT_HEAD}[MT ${tag}] ${text}`);
+      if (!quiet) player.sendMessage(`${CHAT_HEAD}[MT ${tag}] ${text}`);
       console.log(`[MT ${tag}] ${text}`);
     },
     line: (text) => {
       log?.push({ head: false, text });
-      player.sendMessage(`${CHAT_BODY}${text}`);
+      if (!quiet) player.sendMessage(`${CHAT_BODY}${text}`);
       console.log(`[MT ${tag}]   ${text}`);
     },
   };
@@ -271,12 +281,28 @@ function finish(player: Player, s: Session, message: string, stopped = false): v
   try {
     player.teleport(s.origin, { dimension: s.dimension, keepVelocity: false });
   } catch {}
-  const o = out(player, s.test.tag, s.log);
+  const o = out(player, s.test.tag, s.log, s.quiet);
   if (s.runs.length > 0) {
     try {
       s.test.report(o, s.runs, s.detail);
     } catch (e) {
-      o.line(`集計で失敗: ${String(e)}`);
+      // 失敗は quiet でもチャットに出し、まとめにも出るよう「判定」の見出しで出す
+      o.head(`判定：集計で失敗: ${String(e)}`);
+      if (s.quiet) player.sendMessage(`${CHAT_HEAD}[MT ${s.test.tag}]${CHAT_BODY} 集計で失敗: ${String(e)}`);
+    }
+    // 飛行中・読み取りが止まっていたケースは、どのテストでも結果を使わない（まとめに出るよう「判定」の見出しで出す）
+    const unusable = s.runs.filter((r) => /飛んでいた|読み取りが止まっていた/.test(r.note));
+    if (unusable.length > 0) {
+      o.head(`判定：${unusable.length}/${s.runs.length} ケースは結果を使わない → 飛行中・スリープの後などでクライアントが止まっていた。ワールドに入り直して走らせ直す`);
+      const shown = unusable.slice(0, 5).map((r) => `${r.testCase.label}（${r.note}）`);
+      o.line(shown.join("、") + (unusable.length > 5 ? ` ほか ${unusable.length - 5} ケース` : ""));
+    }
+    // 古い読み取りが多い回は、損失・効き・制約のどれも揺れが大きい（v1.0.483 の 2 回：2-1 で 55・58/200、1-2 が −18〜−37）。
+    // 結果を参考にとどめるよう、まとめに出す
+    const total = s.runs.reduce((a, r) => a + r.records.length, 0);
+    const stale = s.runs.reduce((a, r) => a + r.records.filter((x) => x.stale).length, 0);
+    if (total > 0 && stale / total > HEAVY_STALE_RATIO) {
+      o.head(`判定：古い読み取りが多い回（${Math.round((stale / total) * 100)}%、${stale}/${total}）→ この回の値は参考。ゲームが重くない状態で走らせ直す`);
     }
     if (s.detail) sendDetail(player, s);
   }
@@ -312,7 +338,7 @@ function startCase(player: Player, s: Session): void {
   s.ctx = { player, base: s.base, start: add(s.base, c.start), t: 0, records: [], data: {} };
   s.core = null;
   s.shadowCore = null;
-  if (c.prompt) out(player, s.test.tag).head(`${CHAT_BODY}${c.label}：${c.prompt}`);
+  if (c.prompt) out(player, s.test.tag, undefined, s.quiet).head(`${CHAT_BODY}${c.label}：${c.prompt}`);
 }
 
 function makeCore(s: Session, c: MotionTestCase): MotionCore<Player> {
@@ -362,15 +388,34 @@ function runTick(player: Player, s: Session): void {
   }
 
   if (s.phase === "kick") {
-    // 移さない tick に、次の速度がちょうど kick になるインパルスを加える
+    // 移さない tick に、次の速度がちょうど kick になるインパルスを加え、読み取りに初速が見えるまで待ってから計測を始める
+    // （移した直後や古い読み取りで、初速が 1〜2 tick 遅れて見える・入らないことがあった。v1.0.474 の 2-2）。
+    // 4 tick 見えなければもう一度加え、8 tick で諦めて始める（kickMissed が note に書く）
+    const k = c.kick!;
+    const size = Math.hypot(k.x, k.y, k.z);
+    let v: Vector3 = copy(ZERO);
     try {
-      const v = player.getVelocity();
-      const models = getPlayerAxisModels(readPlayerMedium(player), v.y, player.isOnGround, { holdGravityBias: 0 });
-      player.applyImpulse(calculateAxisModelImpulse(models, v, c.kick!));
+      v = player.getVelocity();
     } catch {}
-    s.phase = c.waitFor ? "wait" : "run";
-    s.phaseTicks = 0;
-    return;
+    const along = (v.x * k.x + v.y * k.y + v.z * k.z) / size;
+    if (s.phaseTicks > 0 && along >= size * 0.5) {
+      // 見えた tick から、そのまま計測を始める（1 tick でも待つと、制約なしで飛んでしまう。2-2 の 1.5）
+      s.phase = c.waitFor ? "wait" : "run";
+      s.phaseTicks = 0;
+    } else {
+      if (s.phaseTicks === 0 || s.phaseTicks === 4) {
+        try {
+          const models = getPlayerAxisModels(readPlayerMedium(player), v.y, player.isOnGround, { holdGravityBias: 0 });
+          player.applyImpulse(calculateAxisModelImpulse(models, v, k));
+        } catch {}
+      }
+      s.phaseTicks++;
+      if (s.phaseTicks > 8) {
+        s.phase = c.waitFor ? "wait" : "run";
+        s.phaseTicks = 0;
+      }
+      return;
+    }
   }
 
   if (s.phase === "wait") {
@@ -398,9 +443,13 @@ function runTick(player: Player, s: Session): void {
     c.onStart?.(ctx);
   }
   for (const m of c.messages ?? []) {
-    if (m.at === ctx.t) out(player, s.test.tag).head(`${CHAT_BODY}${m.text}`);
+    if (m.at === ctx.t) out(player, s.test.tag, undefined, s.quiet).head(`${CHAT_BODY}${m.text}`);
   }
 
+  if (ctx.t === 0) s.flyingTicks = 0;
+  try {
+    if (player.isFlying) s.flyingTicks++;
+  } catch {}
   const medium = readPlayerMedium(player);
   const location = copy(player.location);
   const velocity = copy(player.getVelocity());
@@ -497,7 +546,17 @@ function runTick(player: Player, s: Session): void {
 
   const fell = location.y < s.base.y - FALL_LIMIT;
   if (ctx.t >= c.ticks || c.stop?.(ctx, record) || fell) {
-    const notes = [fell ? "落ちすぎで中断" : "", kickMissed(c, ctx.records) ? "初速が入らなかった" : ""].filter(Boolean);
+    // 動いているはずなのに位置が変わらない tick（止まっている・接地中は数えない。天井に押しつけて止まっているのは本当に止まっている）
+    const stale = ctx.records.filter(
+      (r) => r.stale && !r.onGround && Math.hypot(r.velocity.x, r.velocity.y, r.velocity.z) > 0.02,
+    ).length;
+    const notes = [
+      fell ? "落ちすぎで中断" : "",
+      s.flyingTicks > 0 ? `飛んでいた（${s.flyingTicks} tick）` : "",
+      // 半分を超える tick が古い読み取りなら、位置がほとんど届いていない（スリープの後にクライアントが止まった・重い）。結果は使わない
+      stale > ctx.records.length / 2 ? `読み取りが止まっていた（動いているのに古い ${stale}/${ctx.records.length}）` : "",
+      kickMissed(c, ctx.records) ? "初速が入らなかった" : "",
+    ].filter(Boolean);
     s.runs.push({
       testCase: c,
       records: ctx.records,
@@ -520,8 +579,14 @@ function kickMissed(c: MotionTestCase, records: MotionTestRecord[]): boolean {
 }
 
 /** 同じ contribute を、理想のエンジンで、計測の最初の tick の位置・速度から回す */
+/** これより多くの tick が古い読み取りなら「古い読み取りが多い回」とする（落ち着いた回は 0〜12%） */
+const HEAVY_STALE_RATIO = 0.15;
+
 function simulateCase(c: MotionTestCase, ctx: CaseContext): CaseRun["sim"] {
-  const first = ctx.records[0];
+  // 最初の新しい読み取りから回す（古い読み取りから始めると、初速の入る前の速度 0 から回してしまう。v1.0.474 の 2-1）。
+  // それより前の tick は実機の値で埋める
+  const start = ctx.records.slice(0, 4).findIndex((r) => !r.stale);
+  const first = start >= 0 ? ctx.records[start] : undefined;
   if (!c.simulate || !c.contribute || !first) return undefined;
   const simCtx: CaseContext = { ...ctx, t: 0, records: [], data: { ...ctx.data } };
   const core = new MotionCore<Player>(c.solveOptions ?? {});
@@ -529,10 +594,20 @@ function simulateCase(c: MotionTestCase, ctx: CaseContext): CaseRun["sim"] {
     order: 0,
     contribute: (_player, snapshot, output) => c.contribute!(simCtx, snapshot, output),
   });
-  const sim = new EngineSimulator({ position: first.location, velocity: first.velocity, medium: first.medium });
-  const result: NonNullable<CaseRun["sim"]> = [];
+  // 実機と同じ tick に古い読み取り（クライアントが進めない、skip）を起こす。シミュレーターだけ毎 tick 進むと、
+  // 速く動く中心（2-4）などで、実機だけクライアントが失った tick の分ずれて見える
+  const sim = new EngineSimulator({
+    position: first.location,
+    velocity: first.velocity,
+    medium: first.medium,
+    stale: c.simStale ? (tick) => ctx.records[start + tick]?.stale ?? false : undefined,
+    staleModel: "skip",
+  });
+  const result: NonNullable<CaseRun["sim"]> = ctx.records
+    .slice(0, start)
+    .map((r) => ({ location: copy(r.location), velocity: copy(r.velocity) }));
   try {
-    for (let t = 0; t < ctx.records.length; t++) {
+    for (let t = start; t < ctx.records.length; t++) {
       simCtx.t = t;
       const reading = sim.read();
       result.push({ location: copy(reading.location), velocity: copy(reading.velocity) });
@@ -546,7 +621,8 @@ function simulateCase(c: MotionTestCase, ctx: CaseContext): CaseRun["sim"] {
   return result;
 }
 
-export function startTest(player: Player, test: MotionTest, detail: boolean, onDone?: TestDoneCallback): void {
+/** quiet：本文をチャットに出さない（all から。判定は onDone に渡す log からまとめに出る） */
+export function startTest(player: Player, test: MotionTest, detail: boolean, onDone?: TestDoneCallback, quiet = false): void {
   const origin = copy(player.location);
   const dimension = player.dimension;
   const maxY = dimension.heightRange.max;
@@ -563,6 +639,7 @@ export function startTest(player: Player, test: MotionTest, detail: boolean, onD
     detail,
     origin,
     dimension,
+    flyingTicks: 0,
     base,
     phase: "prepare",
     phaseTicks: 0,
@@ -574,10 +651,11 @@ export function startTest(player: Player, test: MotionTest, detail: boolean, onD
     intervalId: 0,
     log: [],
     onDone,
+    quiet,
   };
   sessions.set(player.id, s);
   const ticks = cases.reduce((n, c) => n + c.ticks + (c.settleTicks ?? DEFAULT_SETTLE) + 1, 0);
-  out(player, test.tag).head(
+  out(player, test.tag, undefined, quiet).head(
     `${CHAT_BODY}${test.title}：開始、${cases.length} ケース、約 ${Math.ceil(ticks / 20)} 秒（もう一度実行で停止）`,
   );
   startCase(player, s);

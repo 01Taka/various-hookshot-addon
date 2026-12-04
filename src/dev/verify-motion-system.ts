@@ -7,6 +7,7 @@
  * 2. precise ホバー：床の向きの目標 + 体の重力・抗力・移動の加速度 = runtime.ts の precise と同じインパルス
  * 3. エンジンのシミュレーター：MotionCore で点保持・ホバーを動かし、止まるか・ずれるかを見る
  */
+import { WATER_CONSECUTIVE_GAIN } from "../lib/addon-utils/physics/correction.constants";
 import type { Vector3 } from "@minecraft/server";
 import { calculateHoldImpulse } from "../lib/addon-utils/physics/hold";
 import type { PlayerMedium } from "../lib/addon-utils/physics/player-physics";
@@ -58,6 +59,15 @@ function snapshot(position: Vector3, velocity: Vector3, medium: PlayerMedium, on
   return { position, velocity, predicted: false, medium, onGround, lastImpulse };
 }
 
+/**
+ * 今のコードにない、MotionSystem の補正：水中で前の tick にも縦へ加えていたら、強くなる分（WATER_CONSECUTIVE_GAIN）を引く。
+ * 下の比べでは前の tick に縦だけ加えていたとするので、縦にだけ入れる
+ */
+function withWaterGain(expected: Vector3, medium: PlayerMedium, onGround: boolean): Vector3 {
+  if (!medium.inWater || onGround || Math.abs(expected.y) <= 1e-9) return expected;
+  return { ...expected, y: Math.sign(expected.y) * Math.max(0, Math.abs(expected.y) - WATER_CONSECUTIVE_GAIN) };
+}
+
 // ---- 1. 点保持 ----
 {
   const owner = motionOwner("hold");
@@ -70,7 +80,7 @@ function snapshot(position: Vector3, velocity: Vector3, medium: PlayerMedium, on
         const position = rv(-5, 5);
         const target = rv(-5, 5);
         const velocity = rv(-1.5, 1.5);
-        const expected = calculateHoldImpulse({ position, velocity, target, medium, onGround });
+        const expected = withWaterGain(calculateHoldImpulse({ position, velocity, target, medium, onGround }), medium, onGround);
         const requests = emptyRequests();
         requests.targets.push({ owner, order: 0, request: { axes: "xyz", approach: proportional(target) }, ticks: 0, state: {} });
         // 前の tick にも加えていた（続けて加えたときの損失の補正が入る）
@@ -131,7 +141,7 @@ function snapshot(position: Vector3, velocity: Vector3, medium: PlayerMedium, on
         const base = step(velocity, add(gravity, moveAccel));
         const t = normalTarget(velocity);
         const preciseTarget = add(base, scale(n, t - dot(base, n)));
-        const expected = convertPreciseTargetToImpulse(preciseTarget, velocity, medium, onGround);
+        const expected = withWaterGain(convertPreciseTargetToImpulse(preciseTarget, velocity, medium, onGround), medium, onGround);
 
         // MotionSystem：体の重力（vector）・抗力（constant）・移動（加速度）・床の向きの目標
         const requests = emptyRequests();
@@ -159,16 +169,17 @@ function snapshot(position: Vector3, velocity: Vector3, medium: PlayerMedium, on
 }
 
 // ---- 3. エンジンのシミュレーター ----
-type Scenario = { name: string; stale?: (t: number) => boolean; medium?: PlayerMedium };
+type Scenario = { name: string; stale?: (t: number) => boolean; staleModel?: "skip" | "show"; medium?: PlayerMedium };
 const scenarios: Scenario[] = [
   { name: "air" },
-  { name: "air, stale every 4th" , stale: (t) => t % 4 === 2 },
+  { name: "air, stale every 4th (client skips)", stale: (t) => t % 4 === 2, staleModel: "skip" },
+  { name: "air, stale every 4th (client advances)", stale: (t) => t % 4 === 2, staleModel: "show" },
   { name: "water", medium: { inWater: true, slowFalling: false } },
 ];
 
 for (const sc of scenarios) {
   // 点保持：(0, 10, 0) に留める
-  const sim = new EngineSimulator({ position: { x: 1, y: 8, z: -1 }, velocity: { x: 0.3, y: 0.2, z: 0 }, medium: sc.medium, stale: sc.stale });
+  const sim = new EngineSimulator({ position: { x: 1, y: 8, z: -1 }, velocity: { x: 0.3, y: 0.2, z: 0 }, medium: sc.medium, stale: sc.stale, staleModel: sc.staleModel });
   const core = new MotionCore<null>();
   const target = { x: 0, y: 10, z: 0 };
   core.register(motionOwner("hold"), {

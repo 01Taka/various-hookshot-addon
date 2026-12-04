@@ -5,6 +5,7 @@ import {
   HoldConfig,
   predictHoldVelocity,
 } from "./hold";
+import { STALE_READING_MIN_SPEED as STALE_MIN_SPEED } from "./correction.constants";
 import { PlayerMedium } from "./player-physics";
 
 /**
@@ -86,9 +87,6 @@ export const DEFAULT_HOLD_CONTROLLER_CONFIG: HoldControllerConfig = {
   guardGainScale: 0.5,
   guardHoldTicks: 60,
 };
-
-/** 速度の読み取りがこれより大きいのに位置が変わらなければ、古い読み取りとみなす (blocks/tick) */
-const STALE_MIN_SPEED = 0.001;
 
 export interface HoldUpdateParams {
   /** 今 tick 読んだ位置 */

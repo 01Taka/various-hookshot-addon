@@ -1,5 +1,12 @@
 import type { Vector3 } from "@minecraft/server";
-import { calculateAxisModelImpulse, getPlayerAxisModels } from "../player-axis-model";
+import {
+  HORIZONTAL_CONSECUTIVE_LOSS,
+  MOTION_IMPULSE_EPS as IMPULSE_EPS,
+  VERTICAL_CONSECUTIVE_LOSS,
+  WATER_CONSECUTIVE_GAIN,
+} from "../correction.constants";
+import { CONSTRAINT_ITERATIONS, MOTION_MAX_IMPULSE } from "../tuning.constants";
+import { calculateAxisModelImpulse, getPlayerAxisModels, hasVerticalConsecutiveLoss } from "../player-axis-model";
 import { applyConstraints } from "./constraints";
 import { getMotionSituation, resolveDrag, resolveGravity } from "./resolve";
 import type {
@@ -10,7 +17,7 @@ import type {
   MotionSolveResult,
   TargetAxes,
 } from "./types";
-import { add, isFiniteVector, isZero, length, mul, normalize, project, reject, scale, vec, ZERO } from "./vec";
+import { add, isFiniteVector, isZero, length, mul, normalize, project, reject, scale, sub, vec, ZERO } from "./vec";
 
 /**
  * 1 tick の解決（純粋関数）。集めた要求と snapshot から、加えるインパルスを求めます。
@@ -28,8 +35,6 @@ import { add, isFiniteVector, isZero, length, mul, normalize, project, reject, s
  * 次の速度（nextVelocity）には、生のインパルスの分（効き × インパルス）も入れる（古い読み取りの予測に使う）。
  */
 
-const DEFAULT_MAX_IMPULSE = 10;
-const IMPULSE_EPS = 1e-9;
 
 /** 制御する軸を、正規直交な軸の組にする */
 export function targetBasis(axes: TargetAxes): Vector3[] {
@@ -90,8 +95,9 @@ export function solveMotion(
   const situation = getMotionSituation(medium, onGround);
   // エンジンの物理：バニラの重力・抗力は補正なし、インパルスへの逆算は前の tick に縦に加えたときだけ補正あり
   const engine = getPlayerAxisModels(medium, velocity.y, onGround, { holdGravityBias: 0 });
+  // 縦に続けて加えたときの損失は、前の tick に加えた向きに逆らって効く（VERTICAL_CONSECUTIVE_LOSS の説明）。インパルスを出した後に足す
   const consecutive = Math.abs(snapshot.lastImpulse.y) > IMPULSE_EPS;
-  const engineForImpulse = consecutive ? getPlayerAxisModels(medium, velocity.y, onGround) : engine;
+  const engineForImpulse = engine;
 
   const drag = resolveDrag(requests.drag, situation, engine);
   const gravity = resolveGravity(requests.gravity, situation, engine, drag.drag);
@@ -145,7 +151,7 @@ export function solveMotion(
     position,
     requests.constraints,
     forcedBasis,
-    options.constraintIterations ?? 3,
+    options.constraintIterations ?? CONSTRAINT_ITERATIONS,
     velocity,
   );
   next = constrained.velocity;
@@ -163,13 +169,35 @@ export function solveMotion(
   let impulse = { ...ZERO };
   let clamped = false;
   if (intervened) {
-    const control = controlled ? calculateAxisModelImpulse(engineForImpulse, velocity, next) : { ...ZERO };
-    impulse = add(control, rawApplied);
+    // 生のインパルスだけの tick は、それをそのまま加える（損失の補正・まだ効いていない分も見ない。移す前の直接の applyImpulse と同じ）
+    impulse = add(controlled ? calculateAxisModelImpulse(engineForImpulse, velocity, next) : { ...ZERO }, rawApplied);
+    if (controlled && consecutive && hasVerticalConsecutiveLoss(medium) && Math.abs(impulse.y) > IMPULSE_EPS) {
+      impulse = { ...impulse, y: impulse.y + (Math.sign(snapshot.lastImpulse.y) * VERTICAL_CONSECUTIVE_LOSS) / engine.y.efficiency };
+    }
+    // 空中の水平：前の tick にも同じ軸へ加えていたら、失われる分（向きと逆）を足しておく
+    if (controlled && !medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !onGround) {
+      for (const a of ["x", "z"] as const) {
+        if (Math.abs(snapshot.lastImpulse[a]) > IMPULSE_EPS && Math.abs(impulse[a]) > IMPULSE_EPS) {
+          impulse = { ...impulse, [a]: impulse[a] + Math.sign(impulse[a]) * HORIZONTAL_CONSECUTIVE_LOSS };
+        }
+      }
+    }
+    // 水中：前の tick にも同じ軸へ加えていたら、強くなる分（向きと同じ）を引いておく（大きさは 0 を越えない）
+    if (controlled && medium.inWater && !onGround) {
+      for (const a of ["x", "y", "z"] as const) {
+        if (Math.abs(snapshot.lastImpulse[a]) > IMPULSE_EPS && Math.abs(impulse[a]) > IMPULSE_EPS) {
+          const reduced = Math.max(0, Math.abs(impulse[a]) - WATER_CONSECUTIVE_GAIN);
+          impulse = { ...impulse, [a]: Math.sign(impulse[a]) * reduced };
+        }
+      }
+    }
+    // まだ効いていないインパルスは、この tick のインパルスとまとめて効くので引く（"skip" の見方の古い読み取り）
+    if (controlled && snapshot.pendingImpulse) impulse = sub(impulse, snapshot.pendingImpulse);
     if (!isFiniteVector(impulse)) {
       impulse = { ...ZERO };
       clamped = true;
     } else {
-      const max = options.maxImpulse ?? DEFAULT_MAX_IMPULSE;
+      const max = options.maxImpulse ?? MOTION_MAX_IMPULSE;
       const l = length(impulse);
       if (l > max) {
         impulse = scale(impulse, max / l);

@@ -1,4 +1,6 @@
 import type { Vector3 } from "@minecraft/server";
+import { STALE_READING_MIN_SPEED, STALE_SKIP_WEIGHT } from "../correction.constants";
+import { STALE_PREDICT_MAX_TICKS } from "../tuning.constants";
 import { add, length } from "./vec";
 
 /**
@@ -33,33 +35,46 @@ export interface PredictedReading {
   predicted: boolean;
 }
 
-/** 速度の読み取りがこれより大きいのに位置が変わらなければ、古い読み取りとみなす */
-export const MOTION_STALE_MIN_SPEED = 0.001;
-export const MOTION_PREDICT_MAX_TICKS = 5;
-
 function sameLocation(a: Vector3, b: Vector3): boolean {
   return a.x === b.x && a.y === b.y && a.z === b.z;
 }
 
+/**
+ * 古い読み取りなら、2 つの見方を skipWeight で混ぜる（STALE_SKIP_WEIGHT の説明）。
+ * - show（0）：前の tick に狙った速度で動いたとした位置・速度（介入しなかった tick の後は読んだまま）
+ * - skip（1）：読んだまま（クライアントが進めていない）。まだ効いていないインパルスは MotionCore が覚えていて、
+ *   solver が skipWeight 倍だけ引く（snapshot.pendingImpulse）
+ */
 export function predictReading(
   raw: RawReading,
   last: MotionPredictState | null,
-  maxTicks = MOTION_PREDICT_MAX_TICKS,
+  maxTicks = STALE_PREDICT_MAX_TICKS,
+  skipWeight: number = STALE_SKIP_WEIGHT,
 ): PredictedReading {
-  if (
-    last &&
-    last.nextVelocity &&
+  const stale =
+    last !== null &&
     sameLocation(last.rawLocation, raw.location) &&
-    length(raw.velocity) > MOTION_STALE_MIN_SPEED &&
-    last.predictTicks < maxTicks
-  ) {
-    const v = last.nextVelocity;
-    const velocity = raw.onGround ? { x: v.x, y: raw.velocity.y, z: v.z } : { ...v };
-    const moved = add(last.position, v);
-    const position = raw.onGround ? { x: moved.x, y: raw.location.y, z: moved.z } : moved;
-    return { position, velocity, predicted: true };
+    length(raw.velocity) > STALE_READING_MIN_SPEED &&
+    last.predictTicks < maxTicks;
+  const showAvailable = stale && last !== null && last.nextVelocity !== null;
+  if (!stale || (skipWeight <= 0 && !showAvailable)) {
+    return { position: { ...raw.location }, velocity: { ...raw.velocity }, predicted: false };
   }
-  return { position: { ...raw.location }, velocity: { ...raw.velocity }, predicted: false };
+  let showPosition = { ...raw.location };
+  let showVelocity = { ...raw.velocity };
+  if (showAvailable && last && last.nextVelocity) {
+    const v = last.nextVelocity;
+    showVelocity = raw.onGround ? { x: v.x, y: raw.velocity.y, z: v.z } : { ...v };
+    const moved = add(last.position, v);
+    showPosition = raw.onGround ? { x: moved.x, y: raw.location.y, z: moved.z } : moved;
+  }
+  const w = Math.max(0, Math.min(1, skipWeight));
+  const mix = (a: Vector3, b: Vector3): Vector3 => ({
+    x: a.x * (1 - w) + b.x * w,
+    y: a.y * (1 - w) + b.y * w,
+    z: a.z * (1 - w) + b.z * w,
+  });
+  return { position: mix(showPosition, raw.location), velocity: mix(showVelocity, raw.velocity), predicted: true };
 }
 
 /** この tick の結果から、次の tick の予測の状態を作る */

@@ -1,3 +1,4 @@
+import { HOLD_MAX_SPEED, HOLD_POSITION_GAIN, HOLD_VELOCITY_GAIN } from "./tuning.constants";
 import type { Vector3 } from "@minecraft/server";
 import {
   calculateAxisModelImpulse,
@@ -49,9 +50,9 @@ export interface HoldConfig extends PlayerAxisModelConfig {
 }
 
 export const DEFAULT_HOLD_CONFIG: HoldConfig = {
-  positionGain: 0.2,
-  velocityGain: 0.5,
-  maxSpeed: 0.5,
+  positionGain: HOLD_POSITION_GAIN,
+  velocityGain: HOLD_VELOCITY_GAIN,
+  maxSpeed: HOLD_MAX_SPEED,
   ...DEFAULT_PLAYER_AXIS_MODEL_CONFIG,
 };
 

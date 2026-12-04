@@ -1,4 +1,10 @@
 import type { Vector3 } from "@minecraft/server";
+import { isStaleVariant, STALE_VARIANTS, staleWeightOf, staleWeightVerdict } from "./tests-constraint";
+import {
+  HORIZONTAL_CONSECUTIVE_LOSS,
+  VERTICAL_CONSECUTIVE_LOSS,
+  WATER_CONSECUTIVE_GAIN,
+} from "../../../lib/addon-utils/physics/correction.constants";
 import {
   getPlayerAxisModels,
   predictAxisModelVelocity,
@@ -96,10 +102,13 @@ interface LossSamples {
   raw: Record<"f" | "c" | "o", number[]>;
   /** 加えていない軸の y（期待 − 実測）：前の tick に加えていた / いない */
   offY: Record<"c" | "f", number[]>;
+  /** 続のうち、前の tick に同じ向き / 逆の向きに加えていたもの（向きをそろえた損失） */
+  same: number[];
+  rev: number[];
 }
 
 function emptyLoss(): LossSamples {
-  return { weak: { f: [], c: [], o: [] }, raw: { f: [], c: [], o: [] }, offY: { c: [], f: [] } };
+  return { weak: { f: [], c: [], o: [] }, raw: { f: [], c: [], o: [] }, offY: { c: [], f: [] }, same: [], rev: [] };
 }
 
 /**
@@ -111,7 +120,8 @@ function lossOf(records: MotionTestRecord[], axes: Axis[] = AXES): LossSamples {
     const cur = records[i];
     const prev = records[i - 1];
     const pp = records[i - 2];
-    if (cur.stale || prev.stale || cur.onGround || prev.onGround) continue;
+    // i−2 が古い読み取りだと、そこで加えたインパルスがまだ効いていない（クライアントが進めていない）ことがあり、初・続の分け方がずれる
+    if (cur.stale || prev.stale || pp.stale || cur.onGround || prev.onGround) continue;
     const diff = sub(prev.next, cur.velocity);
     for (const a of axes) {
       const I = prev.impulse[a];
@@ -119,6 +129,7 @@ function lossOf(records: MotionTestRecord[], axes: Axis[] = AXES): LossSamples {
         const cls = pp.impulse[a] !== 0 ? "c" : !isZeroV(pp.impulse) ? "o" : "f";
         s.weak[cls].push(diff[a] * Math.sign(I));
         s.raw[cls].push(diff[a]);
+        if (cls === "c") (Math.sign(pp.impulse[a]) === Math.sign(I) ? s.same : s.rev).push(diff[a] * Math.sign(I));
       } else if (a === "y" && !isZeroV(prev.impulse)) {
         s.offY[!isZeroV(pp.impulse) ? "c" : "f"].push(diff.y);
       }
@@ -135,15 +146,26 @@ function mergeLoss(list: LossSamples[]): LossSamples {
       out.raw[k].push(...s.raw[k]);
     }
     out.offY.c.push(...s.offY.c);
+    out.same.push(...s.same);
+    out.rev.push(...s.rev);
     out.offY.f.push(...s.offY.f);
   }
   return out;
+}
+
+/** 平均の標準誤差（2 個未満は Infinity） */
+function stdErrOf(xs: number[]): number {
+  if (xs.length < 2) return Infinity;
+  const mu = meanOf(xs);
+  return Math.sqrt(xs.reduce((a, x) => a + (x - mu) ** 2, 0) / (xs.length - 1) / xs.length);
 }
 
 export const test1_1: MotionTest = {
   id: "t1_1",
   tag: "1-1",
   title: "続けて加えたときの損失",
+  settled:
+    "v1.0.485 で空中の縦の続（前の tick の向きに逆らう約 3.2）・空中の横の続・水中が予想どおり。v1.0.481〜483 も縦の向きの形は同じ。初・他の損失は古い読み取りが多い回の揺れ",
   cases: () => {
     const cases: MotionTestCase[] = [];
     const axes: [string, Vector3][] = [
@@ -207,33 +229,90 @@ export const test1_1: MotionTest = {
     const airH = summary("air:横");
     const vc = meanOf(airV.weak.c);
     const vRaw = meanOf(airV.raw.c);
+    // 補正の値との差が 1 と標準誤差の 2 倍の両方を超えたときだけ「違う」（v1.0.480 で下向き +6.3 など、回ごとに揺れる）
+    const nearValue = (xs: number[], value: number) => xs.length > 0 && Math.abs(meanOf(xs) - value) <= Math.max(0.001, 2 * stdErrOf(xs));
+    const se = (xs: number[]) => `±${m(stdErrOf(xs)).replace("+", "")}(${xs.length})`;
+    // 縦の続：前の tick に加えた向きに逆らって効く（同じ向きなら +3.2 弱く、逆の向きなら −3.2 強く。v1.0.477・v1.0.481）
+    const sameV = nearValue(airV.same, VERTICAL_CONSECUTIVE_LOSS);
+    const revV = nearValue(airV.rev, -VERTICAL_CONSECUTIVE_LOSS);
+    const splitV = `同じ向き ${m(meanOf(airV.same))}${se(airV.same)}・逆の向き ${m(meanOf(airV.rev))}${se(airV.rev)}`;
     out.line(
-      Math.abs(vc - 0.0032) < 0.001 || Math.abs(vRaw - 0.0032) < 0.001
-        ? `空中の縦の続：予想どおり（約 3.2）。弱める向き ${m(vc)}、下向き ${m(vRaw)}（反転したケースで、大きいほうが損失の向き）`
-        : `空中の縦の続：予想と違う（弱める向き ${m(vc)}、下向き ${m(vRaw)}）→ 補正の値を直す`,
+      sameV && (revV || airV.rev.length === 0)
+        ? `空中の縦の続：予想どおり（前の tick の向きに逆らう約 3.2。${splitV}）`
+        : sameV && nearValue(airV.rev, VERTICAL_CONSECUTIVE_LOSS)
+          ? `空中の縦の続：今の向きに逆らう（${splitV}）→ solver の縦の補正を今の向きに戻す`
+          : `空中の縦の続：予想と違う（${splitV}。弱める向き 全体 ${m(vc)}、下向き ${m(vRaw)}）→ 補正の値を直す`,
     );
     const hc = meanOf(airH.weak.c);
-    out.line(Math.abs(hc) < 0.0005 ? `空中の横：予想どおり（${m(hc)}）` : `空中の横にも損失（${m(hc)}）→ 軸ごとの補正にする`);
-    const wv = meanOf(summary("water:縦").weak.c);
-    const wh = meanOf(summary("water:横").weak.c);
+    // 空中の横の損失 0.0023 は v1.0.471 からシステムで補正している（HORIZONTAL_CONSECUTIVE_LOSS）
     out.line(
-      Math.abs(wv) < 0.0005 && Math.abs(wh) < 0.0005
-        ? `水中：予想どおり（縦 ${m(wv)}、横 ${m(wh)}）`
-        : `水中にも損失（縦 ${m(wv)}、横 ${m(wh)}）→ 媒質ごとの補正にする`,
+      nearValue(airH.weak.c, HORIZONTAL_CONSECUTIVE_LOSS)
+        ? `空中の横の続：予想どおり（約 2.3、${m(hc)}${se(airH.weak.c)}。同じ向き ${m(meanOf(airH.same))}・逆の向き ${m(meanOf(airH.rev))}。システムで補正している）`
+        : `空中の横の続：予想と違う（${m(hc)}${se(airH.weak.c)}。補正は 2.3）→ HORIZONTAL_CONSECUTIVE_LOSS を直す`,
     );
-    const vf = meanOf([...airV.weak.f, ...airH.weak.f]);
-    out.line(Math.abs(vf) < 0.0005 ? `初：予想どおり（${m(vf)}）` : `初めて加えた tick にも損失（${m(vf)}）→ 判定を直す`);
+    // 水中は回ごとに符号まで変わった（v1.0.470 縦 −1.1・横 −2.0、v1.0.475 縦 +7.8・横 −0.8）。
+    // 0.5 と標準誤差の 2 倍の両方を超えたときだけ「損失」とする
+    const wvs = summary("water:縦").weak.c;
+    const whs = summary("water:横").weak.c;
+    const wv = meanOf(wvs);
+    const wh = meanOf(whs);
+    const lossy = (xs: number[]) => xs.length > 0 && Math.abs(meanOf(xs)) > Math.max(0.0005, 2 * stdErrOf(xs));
+    const withSe = (xs: number[]) => `${m(meanOf(xs))}±${m(stdErrOf(xs)).replace("+", "")}(${xs.length})`;
+    // v1.0.476〜478 で 3 回続けて約 −3（強くなる）。v1.0.479 から solver が WATER_CONSECUTIVE_GAIN で補正している
+    const nearGain = (xs: number[]) => xs.length > 0 && Math.abs(meanOf(xs) + WATER_CONSECUTIVE_GAIN) <= Math.max(0.001, 2 * stdErrOf(xs));
+    out.line(
+      nearGain(wvs) && nearGain(whs)
+        ? `水中：予想どおり（約 −3 強くなる。縦 ${withSe(wvs)}、横 ${withSe(whs)}。システムで補正している）`
+        : !lossy(wvs) && !lossy(whs)
+          ? `水中：強くならない（縦 ${withSe(wvs)}、横 ${withSe(whs)}）→ WATER_CONSECUTIVE_GAIN を見直す`
+          : `水中：予想と違う（縦 ${withSe(wvs)}、横 ${withSe(whs)}。補正は −3）→ WATER_CONSECUTIVE_GAIN を直す`,
+    );
+    void wv;
+    void wh;
+    // 初：回ごとに符号が変わった（v1.0.476 −0.6、v1.0.477 +1.2、v1.0.478 +1.6）。0.5 と標準誤差の 2 倍の両方を超えたときだけ「損失」
+    const vfs = [...airV.weak.f, ...airH.weak.f];
+    const vf = meanOf(vfs);
+    out.line(
+      Math.abs(vf) <= Math.max(0.0005, 2 * stdErrOf(vfs))
+        ? `初：予想どおり（${m(vf)}±${m(stdErrOf(vfs)).replace("+", "")}(${vfs.length})）`
+        : `初めて加えた tick にも損失（${m(vf)}±${m(stdErrOf(vfs)).replace("+", "")}(${vfs.length})）→ 判定を直す`,
+    );
     const vo = meanOf(airV.weak.o);
     out.line(
       Number.isNaN(vo) || Math.abs(vo) < 0.001
-        ? `他（前はほかの軸だけ）：損失なし（${m(vo)}）`
+        ? `他（前はほかの軸だけ）：予想どおり（損失なし ${m(vo)}）`
         : `他でも損失（${m(vo)}）→ 「前の tick にどれかの軸へ加えたか」で判定する`,
     );
     const offY = meanOf(summary("air:横").offY.c);
     if (Math.abs(offY) >= 0.001) out.line(`横だけ加えたときに縦がずれる（${m(offY)}）→ 判定を全体にする`);
-    const byMag = mags.map((g) => meanOf(summary(`air:縦:${g}`).weak.c)).filter(Number.isFinite);
-    if (byMag.length > 1 && Math.max(...byMag) - Math.min(...byMag) > 0.0015) {
-      out.line("縦の損失が大きさで変わる → 割合の補正を考える");
+    // 大きさ別：一番大きい区間と一番小さい区間の差が 1.5 と、両方の標準誤差を合わせた 2 倍の両方を超えたときだけ「変わる」
+    // 0.2・1 のケースは向きを毎回反転する。損失が「下向きの片寄り」なら、反転するケースでは弱める向きの値が打ち消し合って 0 に近づき、
+    // 向きそのまま（下向き）の値は大きさによらず同じになる。弱める向き・下向きの両方で大きさによる差を見る
+    // （v1.0.470・v1.0.476 とも、弱める向きは 0.01・0.05 で +3〜+5、0.2 で −3〜−7）
+    const magStatsOf = (pick: (s: LossSamples) => number[]) =>
+      mags
+        .map((g) => ({ g, xs: pick(summary(`air:縦:${g}`)) }))
+        .filter((x) => x.xs.length >= 5)
+        .map((x) => ({ g: x.g, mean: meanOf(x.xs), se: stdErrOf(x.xs), n: x.xs.length }));
+    const varies = (st: { mean: number; se: number }[]) => {
+      if (st.length < 2) return false;
+      const hi = st.reduce((a, x) => (x.mean > a.mean ? x : a));
+      const lo = st.reduce((a, x) => (x.mean < a.mean ? x : a));
+      // 小さい区間（0.01）は 1 回のずれが大きく、標準誤差の 2 倍では外れやすかった（v1.0.478 で +24.1±11.8）。3 倍にする
+      return hi.mean - lo.mean > Math.max(0.0015, 3 * Math.hypot(hi.se, lo.se));
+    };
+    const weakMag = magStatsOf((s) => s.weak.c);
+    const rawMag = magStatsOf((s) => s.raw.c);
+    if (weakMag.length > 1) {
+      const text = weakMag
+        .map((x, i) => `${x.g} 弱 ${m(x.mean)}±${m(x.se).replace("+", "")} 下 ${m(rawMag[i]?.mean ?? NaN)}±${m(rawMag[i]?.se ?? NaN).replace("+", "")}(${x.n})`)
+        .join("・");
+      const vw = varies(weakMag);
+      const vr = varies(rawMag);
+      // 大きい 0.2・1 のケースは毎回向きを反転するので、大きさより「前の向き」で値が変わる（上の判定）。参考として本文にだけ出す
+      void vw;
+      void vr;
+      out.line(`参考 縦の損失の大きさ別（0.2・1 は毎回反転）：${text}`);
     }
   },
 };
@@ -244,6 +323,8 @@ export const test1_2: MotionTest = {
   id: "t1_2",
   tag: "1-2",
   title: "システム外の applyImpulse が混ざる",
+  settled:
+    "v1.0.485 でシステム −0.7・外だけ −3.3・何もない +1.9、2 回に分けても同じ。損失はプレイヤー全体で決まる（外のインパルスの後でも起きる）。残る片寄りは回ごとに符号が変わる小さいもの",
   cases: () => {
     const up = (k: number): Vector3 => ({ x: 0, y: k, z: 0 });
     const base = (label: string, partial: Partial<MotionTestCase>): MotionTestCase => ({
@@ -276,7 +357,7 @@ export const test1_2: MotionTest = {
         const cur = recs[i];
         const prev = recs[i - 1];
         const pp = recs[i - 2];
-        if (cur.stale || prev.stale) continue;
+        if (cur.stale || prev.stale || pp.stale) continue;
         const tag = (r: MotionTestRecord) =>
           `${isZeroV(r.systemImpulse) ? "-" : "S"}${r.externalCalls > 0 ? "E" : "-"}`;
         const key = `${tag(prev)}/${tag(pp)}`;
@@ -299,12 +380,10 @@ export const test1_2: MotionTest = {
       else if (before[1] === "E") unknown.push(...values);
       else none.push(...values);
     }
-    out.line(`前の前にシステムが加えた（補正あり）: ${withN(known)}`);
-    out.line(`前の前は外だけ（システムは知らない）: ${withN(unknown)}`);
-    out.line(`前の前は何も加えていない: ${withN(none)}`);
+    out.line(`前の前：システム（補正あり）${withN(known)}・外だけ ${withN(unknown)}・何もない ${withN(none)}`);
     const u = meanOf(unknown);
     out.line(
-      Math.abs(u + 0.0032) < 0.0012
+      Math.abs(u + VERTICAL_CONSECUTIVE_LOSS) < 0.0012
         ? "外だけの後でも損失が起きる → 損失はプレイヤー全体で決まる。外のインパルスをシステムに知らせる口を足すか、全部を一度に移す"
         : Math.abs(u) < 0.0012
           ? "外だけの後は損失なし → システムの判定（自分の分だけ）のままでよい"
@@ -402,6 +481,7 @@ export const test1_3: MotionTest = {
   id: "t1_3",
   tag: "1-3",
   title: "壁で上昇する問題",
+  settled: "v1.0.470 で壁（押す・押さない）の傾きの平均が −0.03。上がり続ける片寄りなし（上がったケースはばらばらで、下がったケースと同じくらい）",
   cases: () => wallCases(),
   report: (out, runs) => {
     out.head("×1000。傾き = 20 tick 以降の縦の位置の傾き（/tick）、Δy = 最後の縦の位置 − 目標（ブロック）、差y = 縦の予測と実測の差、壁向き = 壁に垂直な向きの読んだ速度/位置の変化");
@@ -437,9 +517,11 @@ export const test2_6: MotionTest = {
   id: "t2_6",
   tag: "2-6",
   title: "古い読み取りの予測",
+  settled:
+    "v1.0.478 で show・skip を並べ、3 つの見方とも skip（クライアントが進めていない）。v1.0.480 で既定を skip にして、4 ケースと比べの行がすべて予想どおり",
   cases: () => {
     const e = wall(WALL_DIRS[0], 0);
-    return [
+    const show: MotionTestCase[] = [
       {
         label: "速い水平の移動 1.0",
         ticks: 40,
@@ -460,15 +542,30 @@ export const test2_6: MotionTest = {
       wallCase("壁に押しつけた点保持", e.start, e.blocks, WALL_DIRS[0].dir, true),
       wallCase("空中の点保持", AIR_START, undefined, null, false),
     ];
+    // 同じケースを、古い読み取りを「クライアントが進めていない」と見るシステムでも回して比べる
+    return [
+      ...show,
+      ...STALE_VARIANTS.flatMap((v) => show.map((c) => ({ ...c, label: `${c.label} ${v.name}`, solveOptions: { ...c.solveOptions, staleSkipWeight: v.weight } }))),
+    ];
   },
   report: (out, runs) => {
     out.head("古 = 古い読み取り、予 = 予測を使った tick。位置の差 = 次の新しい読み取りと（予測した位置 + 狙った速度）の差 ×1000");
     const verdicts: string[] = [];
+    const showSkip: { show: number; skip: number; n: number }[] = [];
+    const stepAfter: Vector3[] = [];
+    const stepBefore: Vector3[] = [];
+    // 古い読み取り 1 tick の後のずれ（i 新・k 古・j 新）と、それを説明する見方の候補
+    const afterStale: { e: Vector3; dv: Vector3; gk: Vector3; gi: Vector3; g: Vector3; skip: Vector3; label: string }[] = [];
+    const abErr: { weight: number; err: number[] }[] = [];
     for (const run of runs) {
       const recs = run.records;
+      // 下の「表示だけ・飛ばした」「古い読み取りの後のずれ」は show の予測（前の tick に狙った速度で進めた位置）を前提にするので、show のケースだけで数える
+      const skipCase = staleWeightOf(run.testCase) > 0;
+      const altCase = isStaleVariant(run.testCase);
       const predErr: number[] = [];
       const predErrY: number[] = [];
       const baseErr: number[] = [];
+      const baseErrY: number[] = [];
       let falsePositive = 0;
       for (let k = 0; k + 1 < recs.length; k++) {
         const j = recs[k + 1];
@@ -481,23 +578,159 @@ export const test2_6: MotionTest = {
           if (len(sub(j.location, recs[k].location)) < 0.001 && len(recs[k].next) > 0.02) falsePositive++;
         } else if (!recs[k].stale) {
           baseErr.push(err);
+          baseErrY.push(errV.y);
         }
       }
+      // 位置の進み方：新しい読み取りが 2 つ続く組で、1 tick の移動を 2 つの見方と比べる
+      //   後：読んだ次の速度で進む（移動 = v_{t+1}。予測・制約はこの見方）
+      //   前：抗力・重力をかける前の速度で進む（移動 = v_t + 効き·I_t。Java 版の順）
+      for (let t = 0; t + 1 < recs.length; t++) {
+        const a = recs[t];
+        const b = recs[t + 1];
+        if (a.stale || b.stale || a.onGround || b.onGround || a.medium.inWater) continue;
+        if (t > 0 && recs[t - 1].stale) continue;
+        const d = sub(b.location, a.location);
+        const models = getPlayerAxisModels(a.medium, a.velocity.y, a.onGround, { holdGravityBias: 0 });
+        const before = {
+          x: a.velocity.x + models.x.efficiency * a.impulse.x,
+          y: a.velocity.y + models.y.efficiency * a.impulse.y,
+          z: a.velocity.z + models.z.efficiency * a.impulse.z,
+        };
+        stepAfter.push(sub(d, b.velocity));
+        stepBefore.push(sub(d, before));
+      }
+      // 古い読み取り 1 tick だけ（i 新・k 古・j 新）の組で、次の新しい速度の読み取りを 2 つの見方と比べる
+      //   表示だけ：クライアントは tick k も進めていて、サーバーに届かなかっただけ → v_j = 狙った速度 next_k
+      //   飛ばした：クライアントは tick k を進めず、I_i と I_k が次の 1 tick にまとめて効く → v_j = 抗力·v_i + 重力 + 効き·(I_i + I_k)
+      const errShow: number[] = [];
+      const errSkip: number[] = [];
+      for (let j = 2; j < recs.length; j++) {
+        const i = recs[j - 2];
+        const k = recs[j - 1];
+        const r = recs[j];
+        if (i.stale || !k.stale || r.stale || skipCase) continue;
+        errShow.push(len(sub(r.velocity, k.next)));
+        {
+          const mk = getPlayerAxisModels(i.medium, i.velocity.y, i.onGround, { holdGravityBias: 0 });
+          const eff = (I: Vector3) => ({ x: mk.x.efficiency * I.x, y: mk.y.efficiency * I.y, z: mk.z.efficiency * I.z });
+          // 古い tick に進まない：位置は i のまま、j で I_i + I_k がまとめて効いた 1 tick だけ進む
+          const vSkip = predictAxisModelVelocity(mk, i.velocity, addV(i.impulse, k.impulse));
+          afterStale.push({
+            label: run.testCase.label,
+            skip: sub(addV(i.location, vSkip), addV(k.position, k.next)),
+            e: sub(r.location, addV(k.position, k.next)),
+            dv: sub(r.velocity, k.next),
+            gk: eff(k.impulse),
+            gi: eff(i.impulse),
+            g: { x: 0, y: -mk.y.offset, z: 0 },
+          });
+        }
+        const models = getPlayerAxisModels(i.medium, i.velocity.y, i.onGround, { holdGravityBias: 0 });
+        errSkip.push(len(sub(r.velocity, predictAxisModelVelocity(models, i.velocity, addV(i.impulse, k.impulse)))));
+      }
+      showSkip.push({ show: meanOf(errShow), skip: meanOf(errSkip), n: errShow.length });
+      abErr.push({ weight: staleWeightOf(run.testCase), err: predErr });
       const p = stats(predErr);
       out.line(
         `${run.testCase.label}: 古 ${staleCount(recs)}/${recs.length} 予 ${recs.filter((r) => r.predicted).length}` +
-          ` 位置の差 平均 ${m(p.mean)} 最大 ${m(p.max)}・縦 ${m(meanOf(predErrY))}（予測なし ${m(meanOf(baseErr))}） 誤判定 ${falsePositive}${run.note ? ` ${run.note}` : ""}`,
+          ` 位置の差 平均 ${m(p.mean)} 最大 ${m(p.max)}・縦 ${m(meanOf(predErrY))}（予測なし ${m(meanOf(baseErr))}） 誤判定 ${falsePositive}` +
+          ` 次の速度の差 表示だけ ${m(meanOf(errShow)).replace("+", "")}・飛ばした ${m(meanOf(errSkip)).replace("+", "")}（${errShow.length} 組）${run.note ? ` ${run.note}` : ""}`,
       );
       const ok = !(p.mean > 0.05) && falsePositive === 0;
-      // 1 tick 分の重力（バニラで約 −78）だけ下にずれるなら、古い読み取りの tick に加えたインパルスが効いていない
+      // 上へ約 1 tick 分の重力（+80〜+115）ずれる：v1.0.10054・v1.0.470・v1.0.474 で毎回出た。古い読み取りの tick に
+      // クライアントが物理を進めず、重力 1 回分が抜けて、インパルスだけが次の tick にまとめて効いている見方と合う
       const y = meanOf(predErrY);
-      const gravityTick = y < -0.05 && y > -0.11 && Math.abs(y) > p.mean * 0.7;
-      verdicts.push(
-        `${run.testCase.label}: ${ok ? "予想どおり" : gravityTick ? "予想と違う → 下へ 1 tick 分の重力だけずれる（古い読み取りの tick のインパルスが効いていない）" : "予想と違う → 判定の決まり・予測を続ける tick 数を直す"}（予測 ${predErr.length} 回、位置の差 平均 ${m(p.mean)}・縦 ${m(y)}、誤判定 ${falsePositive}）`,
+      const gravityTick = y > 0.05 && y < 0.13 && Math.abs(y) > p.mean * 0.7;
+      // 予測なしの tick も同じだけ上へずれるなら、予測ではなく位置の進み方の問題（下の「位置の進み方」の行）
+      const baseY = meanOf(baseErrY);
+      const everyTick = gravityTick && baseY > y * 0.6;
+      // 半分を超える tick が古い読み取りなら、クライアントから位置がほとんど届いていない（重い・止まっていた）。結果は使わない
+      const frozen = staleCount(recs) > recs.length / 2;
+      // 既定と違う見方のケースは本文と「古い読み取りの予測の比べ」の行にだけ出す（まとめを短く）
+      if (!altCase) verdicts.push(
+        `${run.testCase.label}: ${frozen ? `やり直す → 読み取りが止まっていた（古 ${staleCount(recs)}/${recs.length}。ゲームが重かった可能性。単独で走らせる）` : run.note ? `やり直す（${run.note}）` : ok ? "予想どおり" : everyTick ? "予想と違う → 予測なしの tick も上へずれる（位置の進み方。下の行）" : gravityTick ? "予想と違う → 予測した tick だけ上へ約 1 tick 分の重力ずれる" : "予想と違う → 判定の決まり・予測を続ける tick 数を直す"}（予測 ${predErr.length} 回、位置の差 平均 ${m(p.mean)}・縦 ${m(y)}（予測なし ${m(baseY)}）、誤判定 ${falsePositive}）`,
       );
     }
     out.head("判定（位置の差が 50 以下・誤判定 0 なら予想どおり）");
     for (const v of verdicts) out.line(v);
+    // 古い読み取りの扱いを決める比べ：次の速度の差が小さいほうの見方が合っている
+    const show = meanOf(showSkip.filter((x) => x.n > 0).map((x) => x.show));
+    const skip = meanOf(showSkip.filter((x) => x.n > 0).map((x) => x.skip));
+    const pairs = showSkip.reduce((a, x) => a + x.n, 0);
+    out.line(
+      pairs < 3
+        ? `古い読み取りの見方：組が足りない（${pairs} 組）`
+        : skip < show * 0.7
+          ? `古い読み取りの見方：飛ばした（クライアントが物理を進めていない）が合う（次の速度の差 表示だけ ${m(show).replace("+", "")}・飛ばした ${m(skip).replace("+", "")}、${pairs} 組）`
+          : show < skip * 0.7
+            ? `古い読み取りの見方：表示だけ（サーバーに届かなかっただけ）が合う（表示だけ ${m(show).replace("+", "")}・飛ばした ${m(skip).replace("+", "")}、${pairs} 組）`
+            : `古い読み取りの見方：どちらとも言えない（表示だけ ${m(show).replace("+", "")}・飛ばした ${m(skip).replace("+", "")}、${pairs} 組）`,
+    );
+    // 古い読み取りの後のずれを、どの見方がいちばん小さくするか（v1.0.476：速度は合うのに、予測した tick の位置が上へ +84〜+100）
+    //   重力 1 回分：古い読み取りの tick に、位置は進んだが重力の分だけ上にいる → e ≈ (0, 重力, 0)
+    //   古い tick のインパルス 2 回分：I_k が位置に 2 回効いた → e ≈ 効き·I_k
+    //   前の tick のインパルス 2 回分：I_i が位置に 2 回効いた → e ≈ 効き·I_i
+    if (afterStale.length >= 3) {
+      const mv = (pick: (x: (typeof afterStale)[number]) => Vector3) => {
+        const xs = afterStale.map(pick);
+        return { x: meanOf(xs.map((v) => v.x)), y: meanOf(xs.map((v) => v.y)), z: meanOf(xs.map((v) => v.z)) };
+      };
+      const vt = (v: Vector3) => `(${m(v.x)},${m(v.y)},${m(v.z)})`;
+      const cands: [string, (x: (typeof afterStale)[number]) => Vector3][] = [
+        ["見方なし", () => ({ x: 0, y: 0, z: 0 })],
+        ["重力 1 回分", (x) => x.g],
+        ["古い tick のインパルス 2 回分", (x) => x.gk],
+        ["前の tick のインパルス 2 回分", (x) => x.gi],
+        ["古い tick に進まない", (x) => x.skip],
+      ];
+      const scored = cands.map(([name, h]) => ({ name, err: meanOf(afterStale.map((x) => len(sub(x.e, h(x))))) }));
+      const best = scored.slice(1).reduce((a, x) => (x.err < a.err ? x : a));
+      const text = `${scored.map((x) => `${x.name} ${m(x.err).replace("+", "")}`).join("・")}。ずれ ${vt(mv((x) => x.e))}、次の速度のずれ ${vt(mv((x) => x.dv))}、効き·I_k ${vt(mv((x) => x.gk))}、効き·I_i ${vt(mv((x) => x.gi))}、${afterStale.length} 組`;
+      // ケースごとに、どの見方が合うか（混ざっているかを見る）
+      const byCase = [...new Set(afterStale.map((x) => x.label))].map((label) => {
+        const xs = afterStale.filter((x) => x.label === label);
+        const errs = cands.map(([name, h]) => ({ name, err: meanOf(xs.map((x) => len(sub(x.e, h(x))))) }));
+        const b = errs.reduce((a, x) => (x.err < a.err ? x : a));
+        return `${label} ${b.name}(${m(b.err).replace("+", "")}/${m(errs[0].err).replace("+", "")}, ${xs.length})`;
+      });
+      // ケースごとの行は本文だけに出す（判定の見出しの前に出すとまとめに入らないので、ここでは console 向けに「参考」とする）
+      out.line(`参考 古い読み取りの後のずれ（ケースごと。合う見方(差/見方なし, 組)）：${byCase.join("・")}`);
+      out.line(
+        scored[0].err < 0.05
+          ? `古い読み取りの後のずれ：予想どおり（${text}）`
+          : best.err < scored[0].err * 0.5
+            ? best.name === "古い tick に進まない"
+              ? `古い読み取りの後のずれ：古い tick に進まないが合う（show の予測で数える。${text}）`
+              : `古い読み取りの後のずれ：${best.name}が合う（${text}）→ 予測の位置にこの分を足す`
+            : `古い読み取りの後のずれ：どの見方とも合わない（${text}）`,
+      );
+    }
+    // 古い読み取りの見方の比べ：予測した tick の後の位置の差（show = 今の予測、skip = クライアントが進めていない見方）
+    const abWeights = [...new Set(abErr.map((x) => x.weight))].sort((a, b) => a - b);
+    if (abWeights.length > 1) {
+      out.line(
+        staleWeightVerdict(
+          "古い読み取りの予測の比べ（予測した tick の後の位置の差）",
+          abWeights.map((w) => ({ weight: w, value: meanOf(abErr.filter((x) => x.weight === w).flatMap((x) => x.err)) })),
+        ),
+      );
+    }
+    // 位置の進み方：1 tick の移動との差が小さいほうの見方が合っている
+    const meanVec = (xs: Vector3[]) => ({ x: meanOf(xs.map((v) => v.x)), y: meanOf(xs.map((v) => v.y)), z: meanOf(xs.map((v) => v.z)) });
+    const after = meanOf(stepAfter.map(len));
+    const before = meanOf(stepBefore.map(len));
+    const ay = meanVec(stepAfter).y;
+    const by = meanVec(stepBefore).y;
+    const stepText = `移動との差 後 ${m(after).replace("+", "")}（縦 ${m(ay)}）・前 ${m(before).replace("+", "")}（縦 ${m(by)}）、${stepAfter.length} 組`;
+    out.line(
+      stepAfter.length < 10
+        ? `位置の進み方：組が足りない（${stepText}）`
+        : before < after * 0.7
+          ? `位置の進み方：抗力・重力の前の速度で進む（${stepText}）→ 予測・制約の次の位置を「位置 + 前の速度 + 効き·インパルス」に直す`
+          : after < before * 0.7
+            ? `位置の進み方：予想どおり、読んだ次の速度で進む（${stepText}）`
+            : `位置の進み方：どちらとも言えない（${stepText}）`,
+    );
   },
 };
 
@@ -511,6 +744,8 @@ export const test1_4: MotionTest = {
   id: "t1_4",
   tag: "1-4",
   title: "速い速度の目標",
+  settled:
+    "v1.0.485 で効きの比 0.984、一定のずれ 横 −1.0・縦 +7.5。縦の一定のずれ（落ち着いた回は +4〜+10）は害のない小さい片寄りとして残す",
   cases: () => {
     const dirs: [string, Vector3][] = [
       ["x+", X],
@@ -549,7 +784,9 @@ export const test1_4: MotionTest = {
   report: (out, runs) => {
     out.head("効きの比 = （実測 − 損失込みのバニラ）÷（モデルの効き × インパルス）。1 で合っている");
     const bins = [0.02, 0.2, 1, 3, Infinity];
-    const ratio: Record<"h" | "v", number[][]> = { h: bins.slice(1).map(() => []), v: bins.slice(1).map(() => []) };
+    // 小さいインパルスの比は、インパルスと関係ない一定のずれ（読み取りの片寄りなど）を小さい値で割るので大きく外れる。
+    // 残差 r = a + b·（効き × インパルス）を横・縦ごとに当てはめ、一定のずれ a を引いてから大きさ別の比を出す
+    const samples: Record<"h" | "v", { r: number; e: number; b: number }[]> = { h: [], v: [] };
     let clamped = 0;
     let stale = 0;
     let total = 0;
@@ -559,16 +796,17 @@ export const test1_4: MotionTest = {
       for (let i = 1; i < recs.length; i++) {
         const prev = recs[i - 1];
         const cur = recs[i];
-        if (cur.stale || prev.stale || prev.clamped || cur.onGround) continue;
+        // i−2 が古い読み取りだと、まだ効いていないインパルスが i−1 にまとめて効くことがある
+        if (cur.stale || prev.stale || (i >= 2 && recs[i - 2].stale) || prev.clamped || cur.onGround) continue;
         const models = getPlayerAxisModels(prev.medium, prev.velocity.y, prev.onGround);
         const r = sub(cur.velocity, prev.next);
         for (const a of AXES) {
           const I = prev.impulse[a];
           if (Math.abs(I) < 0.02) continue;
-          const k = 1 + r[a] / (models[a].efficiency * I);
+          const e = models[a].efficiency * I;
           const b = bins.findIndex((edge, idx) => Math.abs(I) >= edge && Math.abs(I) < bins[idx + 1]);
-          if (b >= 0) ratio[a === "y" ? "v" : "h"][b].push(k);
-          caseRatios.push(k);
+          if (b >= 0) samples[a === "y" ? "v" : "h"].push({ r: r[a], e, b });
+          caseRatios.push(1 + r[a] / e);
         }
       }
       clamped += recs.filter((r) => r.clamped).length;
@@ -579,7 +817,15 @@ export const test1_4: MotionTest = {
         `${run.testCase.label}: 差 最大 ${m(Math.max(res.x.maxAbs, res.y.maxAbs, res.z.maxAbs)).replace("+", "")} 効きの比 ${f(meanOf(caseRatios))} 古 ${staleCount(recs)}${run.note ? ` ${run.note}` : ""}`,
       );
     }
-    out.head("インパルスの大きさ別の効きの比（横 / 縦）");
+    const offset = { h: 0, v: 0 };
+    const ratio: Record<"h" | "v", number[][]> = { h: bins.slice(1).map(() => []), v: bins.slice(1).map(() => []) };
+    for (const g of ["h", "v"] as const) {
+      const fit = linearFit(samples[g].map((x) => x.e), samples[g].map((x) => x.r));
+      offset[g] = Number.isFinite(fit.intercept) ? fit.intercept : 0;
+      for (const x of samples[g]) ratio[g][x.b].push(1 + (x.r - offset[g]) / x.e);
+    }
+    out.head("インパルスの大きさ別の効きの比（横 / 縦。一定のずれを引いた後）");
+    out.line(`一定のずれ ×1000：横 ${m(offset.h)}・縦 ${m(offset.v)}`);
     for (let b = 0; b < bins.length - 1; b++) {
       const label = `${bins[b]}〜${bins[b + 1] === Infinity ? "" : bins[b + 1]}`;
       out.line(`${label}: 横 ${f(meanOf(ratio.h[b]))}(${ratio.h[b].length}) 縦 ${f(meanOf(ratio.v[b]))}(${ratio.v[b].length})`);
@@ -587,12 +833,24 @@ export const test1_4: MotionTest = {
     out.line(`上限で切った tick ${clamped}、古い読み取り ${stale}/${total}`);
     out.head("判定");
     const all = [...ratio.h.flat(), ...ratio.v.flat()];
-    const byBin = [...ratio.h, ...ratio.v].map(meanOf).filter(Number.isFinite);
+    // 標準誤差：小さいインパルスの区間は少しの読み取りのずれで大きく動く。1 から 0.05 と標準誤差の 2 倍の両方を超えた区間だけ数える
+    const se = (xs: number[]) => {
+      if (xs.length < 2) return Infinity;
+      const mu = meanOf(xs);
+      return Math.sqrt(xs.reduce((a, x) => a + (x - mu) ** 2, 0) / (xs.length - 1) / xs.length);
+    };
+    const off = (xs: number[]) => xs.length > 0 && Math.abs(meanOf(xs) - 1) > Math.max(0.05, 2 * se(xs));
+    const offBins = [...ratio.h, ...ratio.v].filter(off).length;
     const binText = bins
       .slice(0, -1)
-      .map((edge, b) => `${edge}〜：横 ${f(meanOf(ratio.h[b]))}・縦 ${f(meanOf(ratio.v[b]))}`)
+      .map((edge, b) => {
+        const one = (xs: number[]) => `${f(meanOf(xs))}±${f(se(xs), 2)}(${xs.length})${off(xs) ? "*" : ""}`;
+        return `${edge}〜：横 ${one(ratio.h[b])}・縦 ${one(ratio.v[b])}`;
+      })
       .join("、");
-    if (byBin.length && Math.max(...byBin) - Math.min(...byBin) > 0.05) out.line(`効きが大きさで変わる（${binText}）→ モデルに大きさの項を足す`);
+    const offsetText = `一定のずれ 横 ${m(offset.h)}・縦 ${m(offset.v)}`;
+    if (offBins > 0) out.line(`効きが大きさで変わる（* が外れた区間。${binText}、${offsetText}）→ モデルに大きさの項を足す`);
+    else if (Math.abs(offset.h) > 0.003 || Math.abs(offset.v) > 0.003) out.line(`効きは一定（${f(meanOf(all))}）。インパルスと関係ない一定のずれがある（${offsetText}）→ 抗力・重力・読み取りの片寄りを見る`);
     else if (Math.abs(meanOf(all) - 1) > 0.03) out.line(`効きが一定でずれている（${f(meanOf(all))}）→ 効きの定数を直す`);
     else out.line(`予想どおり（効きの比 ${f(meanOf(all))}）`);
   },
@@ -604,6 +862,7 @@ export const test1_5: MotionTest = {
   id: "t1_5",
   tag: "1-5",
   title: "接地・着地・離陸・水面の境目",
+  settled: "v1.0.10054・v1.0.470 で今・前・次の差が 7% 以内（87/83/89・68/70/69）。モデルを選ぶ時点は今のままでよい",
   cases: () => {
     const vel = (v: Vector3, axes: "xyz" | "xz" | "y" = "xyz"): MotionTestCase["contribute"] => (_ctx, _snap, out) =>
       out.target({ axes, approach: rampVelocity(v) });

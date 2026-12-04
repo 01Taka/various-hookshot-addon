@@ -27,6 +27,8 @@ function hookDrag(out: MotionOutput): void {
 const ANCHOR = { x: 0, y: 4, z: 0 };
 const ropeError = (_t: number, p: Vector3) => Math.hypot(p.x - ANCHOR.x, p.y - ANCHOR.y, p.z - ANCHOR.z) - 4;
 
+const movingCenter = (t: number) => ({ x: 0.6 * Math.min(t, 50), y: 4, z: 0 });
+
 const CASES: Case[] = [
   {
     label: "例：sphereInside にぶら下がる（velocityGain 0.7）。長さの誤差",
@@ -46,6 +48,23 @@ const CASES: Case[] = [
       out.constraint({ shape: { kind: "sphereSurface", center: ANCHOR, radius: 4 }, strength: 0.15 });
     },
     measure: ropeError,
+  },
+  {
+    // 2-4：中心が 0.6 で 50 tick 動いて止まる。円弧のずれを見込む前は最大 +261（velocityGain 1 でも +151）
+    label: "2-4：中心が 0.6 で動く sphereInside（velocityGain 0.7）。長さの誤差",
+    ticks: 80,
+    contribute: (t, _snap, out) => {
+      hookDrag(out);
+      out.constraint({
+        shape: { kind: "sphereInside", center: movingCenter(t), radius: 4, velocity: { x: t < 50 ? 0.6 : 0, y: 0, z: 0 } },
+        strength: 0.18,
+        velocityGain: 0.7,
+      });
+    },
+    measure: (t, p) => {
+      const c = movingCenter(t + 1); // measure は step の後に呼ばれる
+      return Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z) - 4;
+    },
   },
 ];
 

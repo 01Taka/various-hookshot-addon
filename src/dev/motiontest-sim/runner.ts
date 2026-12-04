@@ -4,6 +4,7 @@
 // ミニエンジン：player-physics.ts の物理、ブロックとの当たり（箱）、続けて加えたときの縦の損失 0.0032（弱める向き、全媒質）、
 // 10% の tick は古い読み取り。入力はなし（ダッシュジャンプは待ち時間切れになる）。引数 all で motiontest all と同じ流れ。
 import * as mc from "@minecraft/server";
+import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS, WATER_CONSECUTIVE_GAIN } from "../../lib/addon-utils/physics/correction.constants";
 import { getPlayerStep } from "../../lib/addon-utils/physics/player-physics";
 import { startTest } from "../../modules/physics-debug/motiontest/harness";
 import { startSuite } from "../../modules/physics-debug/motiontest/suite";
@@ -37,6 +38,8 @@ let tickNo = 0;
 let rng = 7;
 const rand = () => ((rng = (rng * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
 
+const STALE_MODE: string = (globalThis as any).process?.env?.MT_STALE ?? "skip";
+
 class FakePlayer {
   id = "p1";
   isValid = true;
@@ -69,12 +72,24 @@ class FakePlayer {
     return false;
   }
   step() {
+    // 古い読み取りの tick はクライアントが物理を進めない（既定。インパルスは次の tick にまとめて効く。v1.0.478 の実機）。
+    // MT_STALE=show なら表示だけ（物理は進み、サーバーに届かない）
+    // MT_STALE=mix なら半分ずつ（古い読み取りの 5% は進めない、5% は表示だけ）
+    if ((STALE_MODE === "skip" && this.shownPrev && rand() < 0.1) || (STALE_MODE === "mix" && this.shownPrev && rand() < 0.05)) {
+      this.shown = this.shownPrev;
+      return;
+    }
     const medium = { inWater: this.isInWater, slowFalling: false };
     const { horizontal: h, vertical: v } = getPlayerStep(medium, this.vel.y, this.ground);
+    // 続けて加えたときの損失：縦 0.0032、空中の水平 0.0023（実機の 1-1・2-1）
+    const airH = !medium.inWater && !this.ground;
     const eff = (a: "x" | "y" | "z") => {
       const i = this.pending[a];
-      if (a !== "y" || i === 0 || this.lastImpulse.y === 0) return i;
-      return i - Math.sign(i) * Math.min(Math.abs(i), 0.0032);
+      if (i === 0 || this.lastImpulse[a] === 0) return i;
+      const l = medium.inWater && !this.ground ? -WATER_CONSECUTIVE_GAIN : a === "y" ? VERTICAL_CONSECUTIVE_LOSS : airH ? HORIZONTAL_CONSECUTIVE_LOSS : 0;
+      // 縦（水中以外）：前の tick に加えた向きに逆らう（実機の 1-1）
+      if (a === "y" && !(medium.inWater && !this.ground)) return i - Math.sign(this.lastImpulse.y) * l;
+      return i - Math.sign(i) * Math.min(Math.abs(i), l);
     };
     const next = {
       x: h.drag * this.vel.x + h.offset + h.efficiency * eff("x"),
@@ -101,6 +116,16 @@ class FakePlayer {
     if (!this.ground && next.y <= 0 && this.overlaps({ ...this.pos, y: this.pos.y - 0.001 })) this.ground = true;
     this.vel = next;
     // 10% の tick は古い読み取り
+    if (STALE_MODE === "mix") {
+      this.shown = rand() < 0.05 ? this.shownPrev ?? { p: { ...this.pos }, v: { ...this.vel } } : null;
+      if (this.shown === null) this.shownPrev = { p: { ...this.pos }, v: { ...this.vel } };
+      return;
+    }
+    if (STALE_MODE === "skip") {
+      this.shown = null;
+      this.shownPrev = { p: { ...this.pos }, v: { ...this.vel } };
+      return;
+    }
     this.shown = rand() < 0.1 ? this.shown ?? { p: { ...this.pos }, v: { ...this.vel } } : null;
     if (this.shown === null) this.shownPrev = { p: { ...this.pos }, v: { ...this.vel } };
     else this.shown = this.shownPrev ?? this.shown;

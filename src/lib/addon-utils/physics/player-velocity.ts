@@ -1,4 +1,5 @@
 import type { Player, Vector3 } from "@minecraft/server";
+import { FLOOR_PROBE_DEPTH } from "./correction.constants";
 import { getPlayerStep, PlayerFloor, PlayerMedium, PlayerSurrounding } from "./player-physics";
 
 /**
@@ -80,7 +81,7 @@ function readFloor(player: Player): PlayerFloor | undefined {
   try {
     const p = player.location;
     const id =
-      player.dimension.getBlock({ x: Math.floor(p.x), y: Math.floor(p.y - 0.01), z: Math.floor(p.z) })?.typeId ?? "";
+      player.dimension.getBlock({ x: Math.floor(p.x), y: Math.floor(p.y - FLOOR_PROBE_DEPTH), z: Math.floor(p.z) })?.typeId ?? "";
     if (id === "minecraft:blue_ice") return "blue_ice";
     if (id === "minecraft:ice" || id === "minecraft:packed_ice" || id === "minecraft:frosted_ice") return "ice";
   } catch {}

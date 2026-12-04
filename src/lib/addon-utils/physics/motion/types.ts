@@ -169,8 +169,13 @@ export interface MotionSnapshot {
   predicted: boolean;
   medium: PlayerMedium;
   onGround: boolean;
-  /** 前の tick にシステムが加えたインパルス（全体） */
+  /** 前の tick にシステムが加えたインパルス（全体）。"skip" の見方では、読み取りを作った tick にクライアントが使ったインパルス */
   lastImpulse: Vector3;
+  /**
+   * 加えたが、まだクライアントで効いていないインパルス（"skip" の見方の古い読み取りの tick だけ）。
+   * 次にクライアントが進める 1 tick に、この tick のインパルスとまとめて効くので、solver が引く
+   */
+  pendingImpulse?: Vector3;
 }
 
 /** 解決に使う、集めた要求（owner と出した順番つき） */
@@ -193,6 +198,8 @@ export interface MotionSolveOptions {
   maxImpulse?: number;
   /** 制約を満たすくり返しの回数（省略時 3） */
   constraintIterations?: number;
+  /** 古い読み取りの見方の重み（0 = show、1 = skip。省略時 STALE_SKIP_WEIGHT） */
+  staleSkipWeight?: number;
 }
 
 export interface MotionSolveResult {

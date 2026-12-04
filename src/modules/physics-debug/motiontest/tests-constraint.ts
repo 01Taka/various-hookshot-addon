@@ -1,3 +1,4 @@
+import { STALE_SKIP_WEIGHT } from "../../../lib/addon-utils/physics/correction.constants";
 import type { Vector3 } from "@minecraft/server";
 import {
   HoldController,
@@ -22,6 +23,7 @@ import {
   rms,
   scaleV,
   signFlips,
+  staleCount,
   stats,
   sub,
 } from "./analysis";
@@ -169,16 +171,26 @@ export const test2_1: MotionTest = {
   id: "t2_1",
   tag: "2-1",
   title: "sphereSurface の振り子",
+  settled:
+    "v1.0.485 で減り方 実機 ×0.892・シミュレーター ×0.894。長さの誤差 show 14.4・mix 5.0・skip 25.8 で mix がいちばん良いが、2-4 は show。どちらも小さい（0.005〜0.014 ブロック）ので既定は show のまま",
   cases: () => {
     const common = { ticks: 200, start: AIR_START, kick: { x: 0.5, y: 0, z: 0 }, onStart: anchorAt({ x: 0, y: 4, z: 0 }) };
     return [
       { label: "システム", ...common, contribute: surface(4), simulate: true },
+      // 古い読み取りの見方の重みを変えたシステム（長さの誤差を比べる）
+      ...STALE_VARIANTS.map((v) => ({ label: `システム ${v.name}`, ...common, contribute: surface(4), solveOptions: { staleSkipWeight: v.weight } })),
       { label: "今のロッド", ...common, contribute: surface(4), direct: legacyRod(4), shadow: true },
     ];
   },
   report: (out, runs) => {
     out.head("×1000（振れ幅はブロック）。震え = 長さの誤差の符号の反転の回数");
-    const results = runs.map((run) => ({ label: run.testCase.label, r: rope(run, 4), note: run.note, sim: simRope(run, 4) }));
+    const results = runs.map((run) => ({
+      label: run.testCase.label,
+      r: rope(run, 4),
+      note: run.note,
+      sim: simRope(run, 4),
+      stale: `${staleCount(run.records)}/${run.records.length}`,
+    }));
     for (const { label, r, note, sim } of results) {
       out.line(ropeLine(label, r, note));
       if (sim) out.line(ropeLine(`${label}（シミュレーター）`, sim, ""));
@@ -197,7 +209,17 @@ export const test2_1: MotionTest = {
             ? `予想どおり（振れ幅 1 回ごと 実機 ×${f(decayOf(sys))}、シミュレーター ×${f(decayOf(sim))}。減るのは抗力の分）`
             : `実機のほうが${gap < 0 ? "速く減る" : "減らない"}（実機 ×${f(decayOf(sys))}、シミュレーター ×${f(decayOf(sim))}）→ 古い読み取り・インパルスの効き（2-6・1-1）を疑う`,
         );
-        out.line(`長さの誤差 実機 ${m(sys.meanAbs).replace("+", "")}、シミュレーター ${m(sim.meanAbs).replace("+", "")}、震え ${sys.flips}/${sim.flips}`);
+        // 古い読み取りの数も出す（長さの誤差は回ごとに 4.5〜54.8 と揺れ、古い読み取りの多さで変わるかを見る）
+        out.line(`長さの誤差 実機 ${m(sys.meanAbs).replace("+", "")}、シミュレーター ${m(sim.meanAbs).replace("+", "")}、震え ${sys.flips}/${sim.flips}、古 ${sysRun.stale}`);
+      }
+      const variants = results.filter((x) => x.label === "システム" || x.label.startsWith("システム "));
+      if (variants.length > 1) {
+        out.line(
+          staleWeightVerdict(
+            "古い読み取りの見方（長さの誤差）",
+            variants.map((x) => ({ weight: staleWeightOf(runs.find((r) => r.testCase.label === x.label)!.testCase), value: x.r.meanAbs })),
+          ),
+        );
       }
       if (old) {
         out.line(
@@ -243,15 +265,27 @@ function snap(run: CaseRun, length: number, system: boolean): SnapResult {
   return { overshoot: Math.max(...errors), bounce, maxCorrection, retention, tautTick: k };
 }
 
+/** シミュレーターの超え・跳ね（2-2 と同じ数え方。直し・接線は数えない） */
+function simSnap(run: CaseRun, length: number): { overshoot: number; bounce: number } | null {
+  if (!run.sim) return null;
+  const anchor = run.data.anchor as Vector3;
+  const errors = run.sim.map((r) => len(sub(r.location, anchor)) - length);
+  const k = errors.findIndex((e) => e >= -0.01);
+  const bounce =
+    k >= 0 ? Math.min(...run.sim.slice(k, k + 6).map((r) => dotV(r.velocity, norm(sub(r.location, anchor))))) : NaN;
+  return { overshoot: Math.max(...errors), bounce };
+}
+
 export const test2_2: MotionTest = {
   id: "t2_2",
   tag: "2-2",
   title: "sphereInside で外へ飛び出す",
+  settled: "v1.0.475 で 0.3・0.8・1.5 とも予想どおり（初速が見えるまで待つようにしてから）。v1.0.470 でも 0.8 は予想どおり",
   cases: () => {
     const cases: MotionTestCase[] = [];
     for (const v of [0.3, 0.8, 1.5]) {
       const common = { ticks: 40, start: AIR_START, kick: { x: v, y: 0, z: v * 0.5 }, onStart: anchorAt({ x: -2, y: 0, z: 0 }) };
-      cases.push({ label: `システム ${v}`, meta: { system: true }, ...common, contribute: inside(4) });
+      cases.push({ label: `システム ${v}`, meta: { system: true }, ...common, contribute: inside(4), simulate: true });
       cases.push({
         label: `今の剛体 ${v}`,
         meta: { system: false },
@@ -264,31 +298,39 @@ export const test2_2: MotionTest = {
     return cases;
   },
   report: (out, runs) => {
-    out.head("×1000。超え = 長さを超えた量の最大、跳ね = 張った後 5 tick の動径の速さの最小（負で内向き）、直し = 1 tick に直した量の最大、接線 = 接線の速さが残った割合");
-    const rows: { label: string; r: SnapResult; note: string }[] = [];
+    out.head("×1000。超え = 長さを超えた量の最大、跳ね = 張った後 5 tick の動径の速さの最小（負で内向き）、直し = 1 tick に直した量の最大、接線 = 接線の速さが残った割合。（）はシミュレーター");
+    const rows: { label: string; r: SnapResult; note: string; sim: { overshoot: number; bounce: number } | null }[] = [];
     for (const run of runs) {
       const r = snap(run, 4, (run.testCase.meta as { system: boolean }).system);
-      rows.push({ label: run.testCase.label, r, note: run.note });
+      const sim = simSnap(run, 4);
+      rows.push({ label: run.testCase.label, r, note: run.note, sim });
       out.line(
-        `${run.testCase.label}: 張った tick ${r.tautTick} 超え ${m(r.overshoot)} 跳ね ${m(r.bounce)} 直し ${m(r.maxCorrection).replace("+", "")} 接線 ${f(r.retention, 2)}${run.note ? ` ${run.note}` : ""}`,
+        `${run.testCase.label}: 張った tick ${r.tautTick} 超え ${m(r.overshoot)}${sim ? `（${m(sim.overshoot)}）` : ""} 跳ね ${m(r.bounce)}${sim ? `（${m(sim.bounce)}）` : ""} 直し ${m(r.maxCorrection).replace("+", "")} 接線 ${f(r.retention, 2)}${run.note ? ` ${run.note}` : ""}`,
       );
     }
     out.head("判定");
     for (const v of ["0.3", "0.8", "1.5"]) {
-      const s = rows.find((x) => x.label === `システム ${v}`)?.r;
+      const sysRow = rows.find((x) => x.label === `システム ${v}`);
+      const s = sysRow?.r;
+      // 跳ねは、理想のエンジンでも出る分（velocityGain で残した勢い・円弧の直し）を引いて見る
+      const simBounce = sysRow?.sim && Number.isFinite(sysRow.sim.bounce) ? Math.min(0, sysRow.sim.bounce) : 0;
       const o = rows.find((x) => x.label === `今の剛体 ${v}`)?.r;
       if (!s || !o) continue;
       const bad = [
         s.tautTick < 0 ? "張らなかった" : "",
         s.overshoot > o.overshoot + 0.01 ? `超え ${m(s.overshoot)}（今 ${m(o.overshoot)}）` : "",
-        s.bounce < -0.05 ? `跳ね ${m(s.bounce)}` : "",
+        s.bounce < simBounce - 0.05 ? `跳ね ${m(s.bounce)}（シミュレーター ${m(simBounce)}）` : "",
         !(s.retention > 0.8) ? `接線 ${f(s.retention, 2)}` : "",
       ].filter(Boolean);
-      const notes = [rows.find((x) => x.label === `システム ${v}`), rows.find((x) => x.label === `今の剛体 ${v}`)]
-        .map((x) => x?.note)
-        .filter(Boolean);
+      const notes = [
+        ...new Set(
+          [rows.find((x) => x.label === `システム ${v}`), rows.find((x) => x.label === `今の剛体 ${v}`)]
+            .map((x) => x?.note)
+            .filter((n): n is string => Boolean(n)),
+        ),
+      ];
       out.line(
-        `${v}: ${bad.length ? `予想と違う（${bad.join("、")}）→ 張った瞬間の削り方を直す` : "予想どおり"}` +
+        `${v}: ${notes.length ? "やり直す" : bad.length ? `予想と違う（${bad.join("、")}）→ 張った瞬間の削り方を直す` : "予想どおり"}` +
           `（超え ${m(s.overshoot)}/今 ${m(o.overshoot)}、跳ね ${m(s.bounce)}、接線 ${f(s.retention, 2)}）${notes.length ? ` ${notes.join("・")}` : ""}`,
       );
     }
@@ -308,6 +350,7 @@ export const test2_3: MotionTest = {
   id: "t2_3",
   tag: "2-3",
   title: "今の値で同じ戻り方になるか",
+  settled: "v1.0.474 でロッド形の今の値 0.15/1 がいちばん近い。システムはわざと今のロッドと違う動きにしたので、これ以上の読み替えは要らない",
   cases: () => {
     const rodCommon = { ticks: 100, start: AIR_START, kick: { x: 0.5, y: 0, z: 0 }, onStart: anchorAt({ x: 0, y: 4, z: 0 }) };
     const rigidCommon = { ticks: 40, start: AIR_START, kick: { x: 0.8, y: 0, z: 0 }, onStart: anchorAt({ x: -2, y: 0, z: 0 }) };
@@ -385,24 +428,60 @@ function railCenter(ctx: CaseContext, meta: RailMeta, t: number): Vector3 {
   return addV(anchorOf(ctx), scaleV(meta.dir, meta.speed * Math.min(t, RAIL_MOVE_TICKS)));
 }
 
+/** 既定（STALE_SKIP_WEIGHT）と並べて回す、古い読み取りの見方の重み（2-1・2-4・2-6） */
+export const STALE_VARIANTS: { name: string; weight: number }[] = [
+  { name: "show", weight: 0 },
+  { name: "mix", weight: 0.5 },
+  { name: "skip", weight: 1 },
+].filter((v) => v.weight !== STALE_SKIP_WEIGHT);
+
+/** ケースの古い読み取りの見方の重み */
+export function staleWeightOf(c: MotionTestCase): number {
+  return c.solveOptions?.staleSkipWeight ?? STALE_SKIP_WEIGHT;
+}
+
+/** 並べて回すために足したケースか（判定のまとめには出さない） */
+export function isStaleVariant(c: MotionTestCase): boolean {
+  return c.solveOptions?.staleSkipWeight !== undefined;
+}
+
+/** 重みごとの値（小さいほうが良い）から、古い読み取りの見方の判定の行を作る */
+export function staleWeightVerdict(title: string, scores: { weight: number; value: number }[]): string {
+  const valid = scores.filter((x) => Number.isFinite(x.value)).sort((a, b) => a.value - b.value);
+  const name = (w: number) => (w === 0 ? "show" : w === 1 ? "skip" : `mix ${w}`);
+  const detail = scores.map((x) => `${name(x.weight)} ${m(x.value).replace("+", "")}`).join("・");
+  if (valid.length < 2) return `${title}：比べられない（${detail}）`;
+  const [best, second] = valid;
+  // 差が 0.7 倍より小さくない、または 0.002 ブロック（×1000 で 2）より小さいときは、はっきりしない
+  const clear = best.value < second.value * 0.7 && second.value - best.value > 0.002;
+  if (!clear) return `${title}：はっきりしない（${detail}）`;
+  if (best.weight === STALE_SKIP_WEIGHT) return `${title}：予想どおり（いちばん良いのは ${name(best.weight)}。${detail}）`;
+  return `${title}：${name(best.weight)} がいちばん良い（${detail}）→ STALE_SKIP_WEIGHT を ${best.weight} に近づける`;
+}
+
 export const test2_4: MotionTest = {
   id: "t2_4",
   tag: "2-4",
   title: "中心が動く sphereInside",
+  settled:
+    "v1.0.485 で 9 ケース中 8 つと古い読み取りの見方（show）が予想どおり。水平 0.3 の遅れ −0.57 はシミュレーター（−1.02）より小さい",
   cases: () => {
     const cases: MotionTestCase[] = [];
     for (const [name, dir] of [
       ["水平", X],
       ["斜め上", norm({ x: 1, y: 0.3, z: 0 })],
     ] as [string, Vector3][]) {
-      for (const speed of [0.1, 0.3, 0.6]) {
+      for (const speed of [0.1, 0.3, 0.6]) for (const variant of [null, ...STALE_VARIANTS]) {
         const meta: RailMeta = { dir, speed };
         cases.push({
-          label: `${name} ${speed}`,
+          label: `${name} ${speed}${variant ? ` ${variant.name}` : ""}`,
+          // 古い読み取りの見方の重みを変えたシステムでも回して、実機で比べる
+          solveOptions: variant ? { staleSkipWeight: variant.weight } : undefined,
           meta: meta as unknown as Record<string, unknown>,
           ticks: 80,
           start: AIR_START,
           simulate: true,
+          simStale: true,
           onStart: anchorAt({ x: 0, y: 4, z: 0 }),
           contribute: (ctx, snap, out) => {
             hookDrag(snap, out);
@@ -427,26 +506,33 @@ export const test2_4: MotionTest = {
     return cases;
   },
   report: (out, runs) => {
-    out.head("遅れ = 動いている間（20〜49 tick）のレールの向きの遅れ（ブロック。負は先行）、超え = 長さを超えた量の最大 ×1000、前へ = 止めた後の前への振れ（ブロック）。（）はシミュレーター");
+    out.head("遅れ = 動いている間（20〜49 tick）のレールの向きの遅れ（ブロック。負は先行）、超え = 長さを超えた量の最大 ×1000、前へ = 止めた後の前への振れ（ブロック）、古 = 古い読み取りの tick。（）はシミュレーター");
     const verdicts: string[] = [];
+    const overs: { weight: number; over: number }[] = [];
     for (const run of runs) {
       const meta = run.testCase.meta as unknown as RailMeta;
       const dirH = norm({ x: meta.dir.x, y: 0, z: meta.dir.z });
       const anchor = run.data.anchor as Vector3;
       const centerAt = (t: number) => addV(anchor, scaleV(meta.dir, meta.speed * Math.min(t, RAIL_MOVE_TICKS)));
+      // 古い読み取りの tick は 1 tick 前の位置が見えるので、動いた中心と比べると超えが大きく出る（0.6 で約 +500）。
+      // 集計から外す（シミュレーターも同じ tick を外して、振れている値を同じ tick で比べる）
+      const staleTicks = new Set(run.records.filter((r) => r.stale).map((r) => r.t));
       const measure = (recs: { location: Vector3 }[]) => {
-        const errors = recs.map((r, t) => len(sub(r.location, centerAt(t))) - 4);
-        const moving = recs.map((r, t) => ({ r, t })).filter(({ t }) => t >= 20 && t < RAIL_MOVE_TICKS);
+        const fresh = recs.map((r, t) => ({ r, t })).filter(({ t }) => !staleTicks.has(t));
+        const errors = fresh.map(({ r, t }) => ({ t, e: len(sub(r.location, centerAt(t))) - 4 }));
+        const moving = fresh.filter(({ t }) => t >= 20 && t < RAIL_MOVE_TICKS);
         const lag = meanOf(moving.map(({ r, t }) => dotV(sub(centerAt(t), r.location), dirH)));
-        const forward = Math.max(...recs.map((r, t) => ({ r, t })).filter(({ t }) => t >= RAIL_MOVE_TICKS).map(({ r, t }) => dotV(sub(r.location, centerAt(t)), dirH)));
-        return { lag, over: Math.max(...errors), forward, flips: signFlips(errors.slice(RAIL_MOVE_TICKS), 0.005) };
+        const forward = Math.max(...fresh.filter(({ t }) => t >= RAIL_MOVE_TICKS).map(({ r, t }) => dotV(sub(r.location, centerAt(t)), dirH)));
+        const after = errors.filter(({ t }) => t >= RAIL_MOVE_TICKS).map(({ e }) => e);
+        return { lag, over: Math.max(...errors.map(({ e }) => e)), forward, flips: signFlips(after, 0.005) };
       };
       const g = measure(run.records);
       const s = run.sim ? measure(run.sim) : null;
+      overs.push({ weight: staleWeightOf(run.testCase), over: g.over });
       const res = residuals(run.records).map((r) => len(r.r));
       const sv = (v: number | undefined, digits = 2) => (v === undefined ? "" : `（${f(v, digits)}）`);
       out.line(
-        `${run.testCase.label}: 遅れ ${f(g.lag, 2)}${sv(s?.lag)} 超え ${m(g.over)}${s ? `（${m(s.over)}）` : ""} 前へ ${f(g.forward, 2)}${sv(s?.forward)} 止めた後の震え ${g.flips}${s ? `（${s.flips}）` : ""} 差 平均 ${m(meanOf(res)).replace("+", "")}${run.note ? ` ${run.note}` : ""}`,
+        `${run.testCase.label}: 遅れ ${f(g.lag, 2)}${sv(s?.lag)} 超え ${m(g.over)}${s ? `（${m(s.over)}）` : ""} 前へ ${f(g.forward, 2)}${sv(s?.forward)} 止めた後の震え ${g.flips}${s ? `（${s.flips}）` : ""} 差 平均 ${m(meanOf(res)).replace("+", "")} 古 ${staleCount(run.records)}/${run.records.length}${run.note ? ` ${run.note}` : ""}`,
       );
       const bad = s
         ? [
@@ -455,12 +541,24 @@ export const test2_4: MotionTest = {
             g.flips > s.flips + 2 ? `震え ${g.flips}（${s.flips}）` : "",
           ].filter(Boolean)
         : ["シミュレーターなし"];
-      verdicts.push(
-        `${run.testCase.label}: ${bad.length ? `予想と違う（${bad.join("、")}）` : `予想どおり（超え ${m(g.over)}、シミュレーター ${m(s!.over)}）`}`,
+      // 既定と違う見方のケースは本文と「古い読み取りの見方」の行にだけ出す（まとめを短く）
+      if (!isStaleVariant(run.testCase)) verdicts.push(
+        `${run.testCase.label}: ${bad.length ? `予想と違う（${bad.join("、")}、古 ${staleCount(run.records)}/${run.records.length}）` : `予想どおり（超え ${m(g.over)}、シミュレーター ${m(s!.over)}）`}`,
       );
     }
     out.head("判定（シミュレーターと比べて、遅れの差 0.2 以下・超えの差 50 以下・震えの差 2 以下なら予想どおり）");
     for (const v of verdicts) out.line(v);
+    // 古い読み取りの見方の比べ：重みごとの実機の超えの平均（同じ条件のケースどうし）。
+    // シミュレーターは同じ tick に古い読み取りを起こし、同じ重みで回すので、シミュレーターとの差では比べられない
+    const weights = [...new Set(overs.map((o) => o.weight))].sort((a, b) => a - b);
+    if (weights.length > 1) {
+      out.line(
+        staleWeightVerdict(
+          "古い読み取りの見方（超えの平均）",
+          weights.map((w) => ({ weight: w, value: meanOf(overs.filter((o) => o.weight === w).map((o) => Math.max(0, o.over))) })),
+        ),
+      );
+    }
     if (verdicts.some((v) => v.includes("予想と違う"))) out.line("→ 実機だけずれる：古い読み取り・インパルスの効き（2-6・1-1）を疑う。シミュレーターでも超えが大きいものは、中心の速さの扱いを直す");
   },
 };
@@ -475,6 +573,7 @@ export const test2_5: MotionTest = {
   id: "t2_5",
   tag: "2-5",
   title: "制約 + addAcceleration",
+  settled: "v1.0.470 で接線・外向き・両方とも予想どおり（比 0.91・0.82、長さの誤差 7〜16）",
   cases: () => {
     const make = (label: string, tangent: boolean, outward: boolean): MotionTestCase => ({
       label,
@@ -531,7 +630,7 @@ export const test2_5: MotionTest = {
       const gainSim = run.sim ? energySlope(run.sim, anchor) - baseSim : NaN;
       const label = run.testCase.label;
       out.line(
-        `${label}: 長さの誤差 平均 ${m(r.meanAbs).replace("+", "")}（${sr ? m(sr.meanAbs).replace("+", "") : "-"}） 最大 ${m(r.max)} 増え方 ${m(gain, 2)}（${m(gainSim, 2)}）${run.note ? ` ${run.note}` : ""}`,
+        `${label}: 長さの誤差 平均 ${m(r.meanAbs).replace("+", "")}（${sr ? m(sr.meanAbs).replace("+", "") : "-"}） 最大 ${m(r.max)} 増え方 ${m(gain, 2)}（${m(gainSim, 2)}） 古 ${staleCount(run.records)}/${run.records.length}${run.note ? ` ${run.note}` : ""}`,
       );
       if (label === "なし") continue;
       const lengthOk = !sr || r.meanAbs <= sr.meanAbs + 0.03;
