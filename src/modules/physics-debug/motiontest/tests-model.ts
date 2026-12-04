@@ -253,19 +253,36 @@ export const test1_1: MotionTest = {
     const offY = meanOf(summary("air:横").offY.c);
     if (Math.abs(offY) >= 0.001) out.line(`横だけ加えたときに縦がずれる（${m(offY)}）→ 判定を全体にする`);
     // 大きさ別：一番大きい区間と一番小さい区間の差が 1.5 と、両方の標準誤差を合わせた 2 倍の両方を超えたときだけ「変わる」
-    const magStats = mags
-      .map((g) => ({ g, xs: summary(`air:縦:${g}`).weak.c }))
-      .filter((x) => x.xs.length > 0)
-      .map((x) => ({ g: x.g, mean: meanOf(x.xs), se: stdErrOf(x.xs), n: x.xs.length }));
-    if (magStats.length > 1) {
-      const hi = magStats.reduce((a, x) => (x.mean > a.mean ? x : a));
-      const lo = magStats.reduce((a, x) => (x.mean < a.mean ? x : a));
-      const gap = hi.mean - lo.mean;
-      const text = magStats.map((x) => `${x.g} ${m(x.mean)}±${m(x.se).replace("+", "")}(${x.n})`).join("・");
+    // 0.2・1 のケースは向きを毎回反転する。損失が「下向きの片寄り」なら、反転するケースでは弱める向きの値が打ち消し合って 0 に近づき、
+    // 向きそのまま（下向き）の値は大きさによらず同じになる。弱める向き・下向きの両方で大きさによる差を見る
+    // （v1.0.470・v1.0.476 とも、弱める向きは 0.01・0.05 で +3〜+5、0.2 で −3〜−7）
+    const magStatsOf = (pick: (s: LossSamples) => number[]) =>
+      mags
+        .map((g) => ({ g, xs: pick(summary(`air:縦:${g}`)) }))
+        .filter((x) => x.xs.length > 0)
+        .map((x) => ({ g: x.g, mean: meanOf(x.xs), se: stdErrOf(x.xs), n: x.xs.length }));
+    const varies = (st: { mean: number; se: number }[]) => {
+      if (st.length < 2) return false;
+      const hi = st.reduce((a, x) => (x.mean > a.mean ? x : a));
+      const lo = st.reduce((a, x) => (x.mean < a.mean ? x : a));
+      return hi.mean - lo.mean > Math.max(0.0015, 2 * Math.hypot(hi.se, lo.se));
+    };
+    const weakMag = magStatsOf((s) => s.weak.c);
+    const rawMag = magStatsOf((s) => s.raw.c);
+    if (weakMag.length > 1) {
+      const text = weakMag
+        .map((x, i) => `${x.g} 弱 ${m(x.mean)}±${m(x.se).replace("+", "")} 下 ${m(rawMag[i]?.mean ?? NaN)}±${m(rawMag[i]?.se ?? NaN).replace("+", "")}`)
+        .join("・");
+      const vw = varies(weakMag);
+      const vr = varies(rawMag);
       out.line(
-        gap > Math.max(0.0015, 2 * Math.hypot(hi.se, lo.se))
-          ? `縦の損失が大きさで変わる（${text}）→ 割合の補正を考える`
-          : `縦の損失の大きさ別：予想どおり（ばらつきの範囲。${text}）`,
+        !vw && !vr
+          ? `縦の損失の大きさ別：予想どおり（ばらつきの範囲。${text}）`
+          : vw && !vr
+            ? `縦の損失の大きさ別：下向きの片寄り（反転するケースで弱める向きが打ち消し合う。下向きは大きさによらない。${text}）→ holdGravityBias の見方で合っている`
+            : !vw && vr
+              ? `縦の損失の大きさ別：予想どおり、インパルスを弱める向き（反転するケースで下向きの値が打ち消し合う。${text}）`
+              : `縦の損失が大きさで変わる（${text}）→ 割合の補正を考える`,
       );
     }
   },
@@ -499,6 +516,8 @@ export const test2_6: MotionTest = {
     const showSkip: { show: number; skip: number; n: number }[] = [];
     const stepAfter: Vector3[] = [];
     const stepBefore: Vector3[] = [];
+    // 古い読み取り 1 tick の後のずれ（i 新・k 古・j 新）と、それを説明する見方の候補
+    const afterStale: { e: Vector3; dv: Vector3; gk: Vector3; gi: Vector3; g: Vector3 }[] = [];
     for (const run of runs) {
       const recs = run.records;
       const predErr: number[] = [];
@@ -549,6 +568,17 @@ export const test2_6: MotionTest = {
         const r = recs[j];
         if (i.stale || !k.stale || r.stale) continue;
         errShow.push(len(sub(r.velocity, k.next)));
+        {
+          const mk = getPlayerAxisModels(i.medium, i.velocity.y, i.onGround, { holdGravityBias: 0 });
+          const eff = (I: Vector3) => ({ x: mk.x.efficiency * I.x, y: mk.y.efficiency * I.y, z: mk.z.efficiency * I.z });
+          afterStale.push({
+            e: sub(r.location, addV(k.position, k.next)),
+            dv: sub(r.velocity, k.next),
+            gk: eff(k.impulse),
+            gi: eff(i.impulse),
+            g: { x: 0, y: -mk.y.offset, z: 0 },
+          });
+        }
         const models = getPlayerAxisModels(i.medium, i.velocity.y, i.onGround, { holdGravityBias: 0 });
         errSkip.push(len(sub(r.velocity, predictAxisModelVelocity(models, i.velocity, addV(i.impulse, k.impulse)))));
       }
@@ -588,6 +618,33 @@ export const test2_6: MotionTest = {
             ? `古い読み取りの見方：予想どおり、表示だけ（サーバーに届かなかっただけ）が合う（表示だけ ${m(show).replace("+", "")}・飛ばした ${m(skip).replace("+", "")}、${pairs} 組）`
             : `古い読み取りの見方：どちらとも言えない（表示だけ ${m(show).replace("+", "")}・飛ばした ${m(skip).replace("+", "")}、${pairs} 組）`,
     );
+    // 古い読み取りの後のずれを、どの見方がいちばん小さくするか（v1.0.476：速度は合うのに、予測した tick の位置が上へ +84〜+100）
+    //   重力 1 回分：古い読み取りの tick に、位置は進んだが重力の分だけ上にいる → e ≈ (0, 重力, 0)
+    //   古い tick のインパルス 2 回分：I_k が位置に 2 回効いた → e ≈ 効き·I_k
+    //   前の tick のインパルス 2 回分：I_i が位置に 2 回効いた → e ≈ 効き·I_i
+    if (afterStale.length >= 3) {
+      const mv = (pick: (x: (typeof afterStale)[number]) => Vector3) => {
+        const xs = afterStale.map(pick);
+        return { x: meanOf(xs.map((v) => v.x)), y: meanOf(xs.map((v) => v.y)), z: meanOf(xs.map((v) => v.z)) };
+      };
+      const vt = (v: Vector3) => `(${m(v.x)},${m(v.y)},${m(v.z)})`;
+      const cands: [string, (x: (typeof afterStale)[number]) => Vector3][] = [
+        ["見方なし", () => ({ x: 0, y: 0, z: 0 })],
+        ["重力 1 回分", (x) => x.g],
+        ["古い tick のインパルス 2 回分", (x) => x.gk],
+        ["前の tick のインパルス 2 回分", (x) => x.gi],
+      ];
+      const scored = cands.map(([name, h]) => ({ name, err: meanOf(afterStale.map((x) => len(sub(x.e, h(x))))) }));
+      const best = scored.slice(1).reduce((a, x) => (x.err < a.err ? x : a));
+      const text = `${scored.map((x) => `${x.name} ${m(x.err).replace("+", "")}`).join("・")}。ずれ ${vt(mv((x) => x.e))}、次の速度のずれ ${vt(mv((x) => x.dv))}、効き·I_k ${vt(mv((x) => x.gk))}、効き·I_i ${vt(mv((x) => x.gi))}、${afterStale.length} 組`;
+      out.line(
+        scored[0].err < 0.05
+          ? `古い読み取りの後のずれ：予想どおり（${text}）`
+          : best.err < scored[0].err * 0.5
+            ? `古い読み取りの後のずれ：${best.name}が合う（${text}）→ 予測の位置にこの分を足す`
+            : `古い読み取りの後のずれ：どの見方とも合わない（${text}）`,
+      );
+    }
     // 位置の進み方：1 tick の移動との差が小さいほうの見方が合っている
     const meanVec = (xs: Vector3[]) => ({ x: meanOf(xs.map((v) => v.x)), y: meanOf(xs.map((v) => v.y)), z: meanOf(xs.map((v) => v.z)) });
     const after = meanOf(stepAfter.map(len));
