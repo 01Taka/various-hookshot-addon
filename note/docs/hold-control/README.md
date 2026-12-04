@@ -27,5 +27,6 @@
 | [motion-system.md](motion-system.md) | 重力・抗力・インパルスの付与を一元管理する仕組みの設計案（要求の登録、優先順位、追加の力・目標・移動制限範囲、移し方） |
 | [motion-test-plan.md](motion-test-plan.md) | MotionSystem の実機検証の計画（`motiontest` の各テストの手順・測るもの・予想・ずれたら直すところ） |
 | [log.md](log.md) | ゲーム内の検証の記録（版ごとの結果と、それを受けた修正） |
+| [motion-migration-plan.md](motion-migration-plan.md) | すべてのフックショットを MotionSystem に移す計画（段階・順番・前提の検証） |
 | [motion-test-workflow.md](motion-test-workflow.md) | 実機の `motiontest` の結果を受けた作業手順（ほかのセッションに任せるとき、最初に読む） |
 | [motion-test-results.md](motion-test-results.md) | MotionSystem の実機検証（`motiontest`）の結果・確かめ終わったテスト・原因が確定して直したもの |

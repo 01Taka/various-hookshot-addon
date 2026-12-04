@@ -10,10 +10,12 @@ import {
 import {
   getDirectionVector,
   isItemOnCooldown,
+  motionSystem,
   PlayerStateManager,
   startItemCooldownSafe,
 } from "../../lib/addon-utils";
 import { HookRenderManager } from "../render";
+import { MOTION_OWNERS } from "../motion-owners";
 import { InertiaFlightSystem } from "../inertia-flight";
 import {
   AfterEffectEndReason,
@@ -624,9 +626,7 @@ export class HookshotSystem {
       }
 
       const impulse = def.calculateImpulse(player, state);
-      if (impulse.x !== 0 || impulse.y !== 0 || impulse.z !== 0) {
-        player.applyImpulse(impulse);
-      }
+      motionSystem.addImpulse(player, MOTION_OWNERS.hookshot, impulse);
 
       def.onImpulseApplied?.(player, state, impulse, this.context);
 

@@ -56,6 +56,9 @@ npx tsx src/dev/motiontest-sim/hypothesis.ts
 
 # ホールド・ホバーの等価の確認（solver・制約を変えたら）
 npx tsx src/dev/verify-motion-system.ts
+
+# 直接の applyImpulse が残っていないか（移す計画の終わりの条件。0 か所のはず）
+node src/dev/check-direct-impulse.mjs
 ```
 
 * `<scratchpad>` はセッションの一時フォルダー（絶対パス。esbuild の出力先は相対パスだと解決できないことがある）。
@@ -65,6 +68,7 @@ npx tsx src/dev/verify-motion-system.ts
 
 | もの | 場所 |
 | --- | --- |
+| フックショットを MotionSystem に移す計画・進み具合 | `note/docs/hold-control/motion-migration-plan.md` |
 | 結果・確かめ終わったテスト・原因が確定したもの | `note/docs/hold-control/motion-test-results.md` |
 | 各テストの手順・予想・ずれたら直すところ | `note/docs/hold-control/motion-test-plan.md`（節ごとに読む） |
 | MotionSystem の設計 | `note/docs/hold-control/motion-system.md`（`grep` で該当だけ） |

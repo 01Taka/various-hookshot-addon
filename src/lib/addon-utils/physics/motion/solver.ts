@@ -23,7 +23,9 @@ import { add, isFiniteVector, isZero, length, mul, normalize, project, reject, s
  *
  * 損失の補正（空中の縦の holdGravityBias −0.0032）は、前の tick に縦のインパルスを加えていたときだけ入れる
  * （続けて加えたときだけ約 0.003 失われる）。重力・抗力がバニラで、追加の力・目標・制約が何も変えなければ、
- * 介入なし（インパルス 0）。
+ * 介入なし（インパルス 0）。生のインパルス（addImpulseRaw）だけのときは、それをそのまま加える（損失の補正も足さない。
+ * 移す前の直接の applyImpulse と同じにするため）。
+ * 次の速度（nextVelocity）には、生のインパルスの分（効き × インパルス）も入れる（古い読み取りの予測に使う）。
  */
 
 const DEFAULT_MAX_IMPULSE = 10;
@@ -153,17 +155,16 @@ export function solveMotion(
   }
 
   const dragVanilla = drag.vanilla.x && drag.vanilla.y && drag.vanilla.z;
-  const intervened =
-    !(gravity.vanilla && dragVanilla) ||
-    target !== null ||
-    !isZero(additions, IMPULSE_EPS) ||
-    !isZero(rawApplied, IMPULSE_EPS) ||
-    constraintChanged;
+  const controlled =
+    !(gravity.vanilla && dragVanilla) || target !== null || !isZero(additions, IMPULSE_EPS) || constraintChanged;
+  const hasRaw = !isZero(rawApplied, IMPULSE_EPS);
+  const intervened = controlled || hasRaw;
 
   let impulse = { ...ZERO };
   let clamped = false;
   if (intervened) {
-    impulse = add(calculateAxisModelImpulse(engineForImpulse, velocity, next), rawApplied);
+    const control = controlled ? calculateAxisModelImpulse(engineForImpulse, velocity, next) : { ...ZERO };
+    impulse = add(control, rawApplied);
     if (!isFiniteVector(impulse)) {
       impulse = { ...ZERO };
       clamped = true;
@@ -177,10 +178,15 @@ export function solveMotion(
     }
   }
 
+  // 生のインパルスの分も、次の速度に入れる（エンジンの効き）
+  const nextVelocity = hasRaw
+    ? add(next, vec(engine.x.efficiency * rawApplied.x, engine.y.efficiency * rawApplied.y, engine.z.efficiency * rawApplied.z))
+    : next;
+
   return {
     impulse,
     intervened,
-    nextVelocity: next,
+    nextVelocity,
     gravity: gravity.gravity,
     drag: drag.drag,
     gravityOwner: gravity.owner,

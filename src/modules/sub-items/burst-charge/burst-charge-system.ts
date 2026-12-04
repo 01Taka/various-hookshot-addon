@@ -11,6 +11,8 @@ import {
   isItemOnCooldown,
   startItemCooldownSafe,
 } from "../../../lib/addon-utils";
+import { motionSystem } from "../../../lib/addon-utils";
+import { MOTION_OWNERS } from "../../motion-owners";
 import { HookshotSystem } from "../../hookshot";
 
 /** バーストチャージ用消費アイテムID */
@@ -189,7 +191,7 @@ export class BurstChargeSystem {
     try {
       const currentVelocity = player.getVelocity();
       const impulseY = -currentVelocity.y + BURST_CHARGE_UPWARD_IMPULSE;
-      player.applyImpulse({ x: 0, y: impulseY, z: 0 });
+      motionSystem.addImpulse(player, MOTION_OWNERS.burstCharge, { x: 0, y: impulseY, z: 0 });
     } catch {}
 
     try {
