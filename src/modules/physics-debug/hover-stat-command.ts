@@ -75,7 +75,8 @@ interface Tick {
 
 export interface HoverCycleConfig {
   variants: AntiGravitySlowVariant[];
-  index: number;
+  pool: AntiGravitySlowVariant[];
+  lastVariant: AntiGravitySlowVariant | null;
   perVariant: number;
   count: number;
 }
@@ -85,6 +86,8 @@ interface HoverSession {
   detail: boolean;
   key: string | null;
   label: string;
+  shortLabel: string;
+  method: string;
   settle: number;
   lastLocation: Vector3 | null;
   ticks: Tick[];
@@ -153,11 +156,37 @@ function countFlips(vn: number[]): number {
   return flips;
 }
 
-function summarizePhase(label: string, subset: Tick[]): string {
-  if (subset.length === 0) return `${label}(0t)`;
+function shortMode(hoverMode: string, method: string): string {
+  const m = hoverMode.match(/^slow\((.+)\)$/);
+  if (m) return m[1];
+  if (hoverMode === "normal") return method === "system" ? "sys" : method;
+  return hoverMode;
+}
+
+function summarizePhaseCompact(label: string, subset: Tick[]): string {
+  if (subset.length === 0) return `${label}0`;
   const vn = subset.map((t) => t.normalSpeed);
   const imp = subset.map((t) => t.impulseN);
-  return `${label}(${subset.length}t): vn s${cm(std(vn))} fl${countFlips(vn)} iN s${milli(std(imp))}`;
+  return `${label}${subset.length}(${cm(std(vn))}/f${countFlips(vn)}/i${milli(std(imp))})`;
+}
+
+function drawNextVariant(cycle: HoverCycleConfig): AntiGravitySlowVariant {
+  if (cycle.pool.length === 0) {
+    cycle.pool = [...cycle.variants];
+  }
+  const candidates =
+    cycle.lastVariant !== null
+      ? cycle.pool.filter((v) => v !== cycle.lastVariant)
+      : cycle.pool;
+  const pickFrom = candidates.length > 0 ? candidates : cycle.pool;
+  const next = pickFrom[Math.floor(Math.random() * pickFrom.length)];
+  const idx = cycle.pool.indexOf(next);
+  if (idx >= 0) cycle.pool.splice(idx, 1);
+  if (cycle.pool.length === 0) {
+    cycle.pool = [...cycle.variants];
+  }
+  cycle.lastVariant = next;
+  return next;
 }
 
 function report(player: Player, session: HoverSession, partial: boolean): void {
@@ -168,32 +197,34 @@ function report(player: Player, session: HoverSession, partial: boolean): void {
   const vn = ticks.map((t) => t.normalSpeed);
   const flips = countFlips(vn);
   const count = (f: (t: Tick) => boolean) => ticks.filter(f).length;
-  const parts = [
-    `${ticks.length}t${partial ? "（途中）" : ""}`,
-    `e m${signedCm(mean(e))} s${cm(std(e))} pp${cm(Math.max(...e) - Math.min(...e))} mx${cm(Math.max(...e.map(Math.abs)))}`,
-    `vn s${cm(std(vn))} fl${flips}`,
-    `iN m${milli(mean(ticks.map((t) => t.impulseN)))}`,
-    `vt m${cm(mean(ticks.map((t) => t.tangentSpeed)))}`,
-    `st${count((t) => t.stale)}`,
-    `pr${count((t) => t.predicted)}`,
-    `lag${Math.round(mean(ticks.map((t) => t.staleRatio)) * 100)}%`,
-    `mode:${ticks[ticks.length - 1].hoverMode}`,
-    `so${count((t) => t.stepOut)}`,
-    `br${count((t) => t.braking)}`,
-  ];
-  // 縦：読んだ速度の平均と、位置の変化から求めた速さ（壁で上っていくときに、読みと実際が合っているか）
-  const dy = (ticks[ticks.length - 1].y - ticks[0].y) / (ticks.length - 1);
-  parts.push(`y v${cm(mean(ticks.map((t) => t.vy)))} p${cm(dy)}`);
+  const last = ticks[ticks.length - 1];
+  const modeStr = shortMode(last.hoverMode, session.method);
+  const dy = (last.y - ticks[0].y) / (ticks.length - 1);
+  const vtMean = mean(ticks.map((t) => t.tangentSpeed));
+  const stCount = count((t) => t.stale);
+  const brCount = count((t) => t.braking);
   const additive = count((t) => t.additive);
-  if (additive > 0) parts.push(`add${additive}`);
-  player.sendMessage(`${CHAT_HEAD}[${TAG}] ${session.label}${CHAT_BODY}, ${parts.join(", ")}`);
+  const extras: string[] = [];
+  if (vtMean >= 0.005) extras.push(`vt${cm(vtMean)}`);
+  if (stCount > 0) extras.push(`st${stCount}`);
+  if (brCount > 0) extras.push(`br${brCount}`);
+  if (additive > 0) extras.push(`add${additive}`);
+
+  const line1Parts = [
+    `${modeStr} ${session.shortLabel}`,
+    `${ticks.length}t${partial ? "*" : ""}`,
+    `e${signedCm(mean(e))}/s${cm(std(e))}/p${cm(Math.max(...e) - Math.min(...e))}/x${cm(Math.max(...e.map(Math.abs)))}`,
+    `vn${cm(std(vn))}/f${flips}`,
+    `iN${milli(mean(ticks.map((t) => t.impulseN)))}`,
+    `pr${count((t) => t.predicted)}/l${Math.round(mean(ticks.map((t) => t.staleRatio)) * 100)}`,
+    `so${count((t) => t.stepOut)}`,
+    `y${cm(mean(ticks.map((t) => t.vy)))}/${cm(dy)}`,
+    ...extras,
+  ];
+  player.sendMessage(`${CHAT_HEAD}[HS]${CHAT_BODY} ${line1Parts.join(" ")}`);
+
   const upTicks = ticks.filter((t) => t.bobPhase === "up");
   const dnTicks = ticks.filter((t) => t.bobPhase === "down");
-  if (upTicks.length > 0 || dnTicks.length > 0) {
-    player.sendMessage(
-      `${CHAT_HEAD}[${TAG}]${CHAT_BODY} ${summarizePhase("up", upTicks)} | ${summarizePhase("dn", dnTicks)}`,
-    );
-  }
   const afterPrImp: number[] = [];
   const afterPrDvn: number[] = [];
   const normImp: number[] = [];
@@ -208,10 +239,18 @@ function report(player: Player, session: HoverSession, partial: boolean): void {
       normDvn.push(dvn);
     }
   }
+  const line2Parts: string[] = [];
+  if (upTicks.length > 0 || dnTicks.length > 0) {
+    line2Parts.push(summarizePhaseCompact("u", upTicks), summarizePhaseCompact("d", dnTicks));
+  }
   if (afterPrImp.length > 0) {
-    player.sendMessage(
-      `${CHAT_HEAD}[${TAG}]${CHAT_BODY} afterPr(${afterPrImp.length}t): iN s${milli(std(afterPrImp))} dvn s${cm(std(afterPrDvn))} | norm(${normImp.length}t): iN s${milli(std(normImp))} dvn s${cm(std(normDvn))}`,
+    line2Parts.push(
+      `ap${afterPrImp.length}(i${milli(std(afterPrImp))}/dv${cm(std(afterPrDvn))})`,
+      `nm${normImp.length}(i${milli(std(normImp))}/dv${cm(std(normDvn))})`,
     );
+  }
+  if (line2Parts.length > 0) {
+    player.sendMessage(`${CHAT_HEAD}[HS]${CHAT_BODY}  ${line2Parts.join(" ")}`);
   }
   if (session.detail) {
     sendSeriesDetail(player, TAG, "e = d − h・vn・iN", [
@@ -248,11 +287,15 @@ function onSample(sample: AntiGravityHoverSample): void {
   }
 
   const medium = readPlayerMedium(player);
-  const label = `${sample.method}, ${dirLabel(n)}, ${mediumLabel(medium)}, h${sample.hoverHeight.toFixed(1)}`;
+  const med = mediumLabel(medium);
+  const label = `${sample.method}, ${dirLabel(n)}, ${med}, h${sample.hoverHeight.toFixed(1)}`;
+  const shortLabel = `${dirLabel(n)}${med === "air" ? "" : `/${med}`} h${sample.hoverHeight.toFixed(1)}`;
   if (label !== session.key) {
     report(player, session, true);
     session.key = label;
     session.label = label;
+    session.shortLabel = shortLabel;
+    session.method = sample.method;
     session.settle = 0;
   }
   session.settle++;
@@ -286,8 +329,7 @@ function onSample(sample: AntiGravityHoverSample): void {
       session.cycle.count += 1;
       if (session.cycle.count >= session.cycle.perVariant) {
         session.cycle.count = 0;
-        session.cycle.index = (session.cycle.index + 1) % session.cycle.variants.length;
-        const nextVariant = session.cycle.variants[session.cycle.index];
+        const nextVariant = drawNextVariant(session.cycle);
         antiGravityHoverSettings.slowVariant = nextVariant;
         session.settle = 0;
         if (player.isValid) {
@@ -322,23 +364,31 @@ export function startHoverCycle(
     report(player, existing, true);
     sessions.delete(player.id);
   }
-  antiGravityHoverSettings.slowVariant = variants[0];
+  const cycle: HoverCycleConfig = {
+    variants: [...variants],
+    pool: [...variants],
+    lastVariant: null,
+    perVariant,
+    count: 0,
+  };
+  const firstVariant = drawNextVariant(cycle);
+  antiGravityHoverSettings.slowVariant = firstVariant;
   sessions.set(player.id, {
     window,
     detail: false,
     key: null,
     label: "",
+    shortLabel: "",
+    method: "",
     settle: 0,
     lastLocation: null,
     ticks: [],
-    cycle: {
-      variants,
-      index: 0,
-      perVariant,
-      count: 0,
-    },
+    cycle,
   });
   updateSubscription();
+  if (player.isValid) {
+    player.sendMessage(`${CHAT_HEAD}[HoverCycle]${CHAT_BODY} -> ${firstVariant}`);
+  }
 }
 
 export function stopHoverStat(player: Player): boolean {
@@ -391,6 +441,8 @@ export function initHoverStatCommand(): void {
             detail: detail ?? false,
             key: null,
             label: "",
+            shortLabel: "",
+            method: "",
             settle: 0,
             lastLocation: null,
             ticks: [],

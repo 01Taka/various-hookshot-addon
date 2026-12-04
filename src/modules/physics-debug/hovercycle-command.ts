@@ -32,10 +32,8 @@ const MAX_WINDOW = 1200;
 const DEFAULT_PER_VARIANT = 1;
 const CYCLE_VARIANTS: AntiGravitySlowVariant[] = [
   "base",
-  "skip",
   "skip05",
   "posvel",
-  "both",
   "both05",
 ];
 let initialized = false;
@@ -75,7 +73,7 @@ export function initHoverCycleCommand(): void {
           antiGravityHoverSettings.lagMode = "slow";
           startHoverCycle(player, size, count, CYCLE_VARIANTS);
           player.sendMessage(
-            `${CHAT_HEAD}[${TAG}]${CHAT_BODY} 開始（${size}t × ${count}本ごとに切替: ${CYCLE_VARIANTS.join(" → ")}）`,
+            `${CHAT_HEAD}[${TAG}]${CHAT_BODY} 開始（${size}t × ${count}本ごとにランダム切替: ${CYCLE_VARIANTS.join(", ")}）`,
           );
         });
         return { status: CustomCommandStatus.Success };
