@@ -12,8 +12,8 @@ import {
   MotionSolveOptions,
   MotionSolveResult,
 } from "./types";
-import { STALE_READING_MODEL } from "../correction.constants";
-import { add, length, sub, ZERO } from "./vec";
+import { STALE_SKIP_WEIGHT } from "../correction.constants";
+import { add, length, scale, sub, ZERO } from "./vec";
 
 /**
  * MotionSystem の中身（純粋。@minecraft/server を読み込まない）。プレイヤーの読み取りとインパルスの付与は
@@ -122,10 +122,10 @@ export class MotionCore<P> {
       };
       this.players.set(playerId, state);
     }
-    const model = this.options.staleReadingModel ?? STALE_READING_MODEL;
-    const reading = predictReading(raw, state.predict, undefined, model);
-    // "skip"：古い読み取りなら、クライアントはまだ queued を使っていない。新しい読み取りなら、queued を使って進んだ
-    const pending = model === "skip" && reading.predicted;
+    const skipWeight = this.options.staleSkipWeight ?? STALE_SKIP_WEIGHT;
+    const reading = predictReading(raw, state.predict, undefined, skipWeight);
+    // skip の見方：古い読み取りなら、クライアントはまだ queued を使っていない。新しい読み取りなら、queued を使って進んだ
+    const pending = skipWeight > 0 && reading.predicted;
     if (!pending) {
       state.lastImpulse = { ...state.queued };
       state.queued = { ...ZERO };
@@ -141,7 +141,7 @@ export class MotionCore<P> {
       },
       onGround: raw.onGround,
       lastImpulse: { ...state.lastImpulse },
-      pendingImpulse: pending ? { ...state.queued } : undefined,
+      pendingImpulse: pending ? scale(state.queued, skipWeight) : undefined,
     };
 
     const requests = emptyRequests();

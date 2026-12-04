@@ -1,4 +1,4 @@
-import { STALE_READING_MODEL } from "../../../lib/addon-utils/physics/correction.constants";
+import { STALE_SKIP_WEIGHT } from "../../../lib/addon-utils/physics/correction.constants";
 import type { Vector3 } from "@minecraft/server";
 import {
   HoldController,
@@ -175,6 +175,8 @@ export const test2_1: MotionTest = {
     const common = { ticks: 200, start: AIR_START, kick: { x: 0.5, y: 0, z: 0 }, onStart: anchorAt({ x: 0, y: 4, z: 0 }) };
     return [
       { label: "システム", ...common, contribute: surface(4), simulate: true },
+      // 古い読み取りの見方の重みを変えたシステム（長さの誤差を比べる）
+      ...STALE_VARIANTS.map((v) => ({ label: `システム ${v.name}`, ...common, contribute: surface(4), solveOptions: { staleSkipWeight: v.weight } })),
       { label: "今のロッド", ...common, contribute: surface(4), direct: legacyRod(4), shadow: true },
     ];
   },
@@ -207,6 +209,15 @@ export const test2_1: MotionTest = {
         );
         // 古い読み取りの数も出す（長さの誤差は回ごとに 4.5〜54.8 と揺れ、古い読み取りの多さで変わるかを見る）
         out.line(`長さの誤差 実機 ${m(sys.meanAbs).replace("+", "")}、シミュレーター ${m(sim.meanAbs).replace("+", "")}、震え ${sys.flips}/${sim.flips}、古 ${sysRun.stale}`);
+      }
+      const variants = results.filter((x) => x.label === "システム" || x.label.startsWith("システム "));
+      if (variants.length > 1) {
+        out.line(
+          staleWeightVerdict(
+            "古い読み取りの見方（長さの誤差）",
+            variants.map((x) => ({ weight: staleWeightOf(runs.find((r) => r.testCase.label === x.label)!.testCase), value: x.r.meanAbs })),
+          ),
+        );
       }
       if (old) {
         out.line(
@@ -415,15 +426,35 @@ function railCenter(ctx: CaseContext, meta: RailMeta, t: number): Vector3 {
   return addV(anchorOf(ctx), scaleV(meta.dir, meta.speed * Math.min(t, RAIL_MOVE_TICKS)));
 }
 
-/** 既定と違う古い読み取りの見方（2-4・2-6 で並べて回す） */
-export const ALT_STALE_MODEL: "skip" | "show" = STALE_READING_MODEL === "skip" ? "show" : "skip";
+/** 既定（STALE_SKIP_WEIGHT）と並べて回す、古い読み取りの見方の重み（2-1・2-4・2-6） */
+export const STALE_VARIANTS: { name: string; weight: number }[] = [
+  { name: "show", weight: 0 },
+  { name: "mix", weight: 0.5 },
+  { name: "skip", weight: 1 },
+].filter((v) => v.weight !== STALE_SKIP_WEIGHT);
 
-/** show・skip の差（小さいほうが良い）から、古い読み取りの見方の判定の行を作る */
-export function staleModelVerdict(title: string, show: number, skip: number, detail: string): string {
-  const better = skip < show * 0.7 ? "skip" : show < skip * 0.7 ? "show" : null;
-  if (!better) return `${title}：どちらとも言えない（${detail}）`;
-  if (better === STALE_READING_MODEL) return `${title}：予想どおり、${better} のほうが良い（${detail}）`;
-  return `${title}：${better} のほうが良い（${detail}）→ STALE_READING_MODEL を "${better}" に戻す`;
+/** ケースの古い読み取りの見方の重み */
+export function staleWeightOf(c: MotionTestCase): number {
+  return c.solveOptions?.staleSkipWeight ?? STALE_SKIP_WEIGHT;
+}
+
+/** 並べて回すために足したケースか（判定のまとめには出さない） */
+export function isStaleVariant(c: MotionTestCase): boolean {
+  return c.solveOptions?.staleSkipWeight !== undefined;
+}
+
+/** 重みごとの値（小さいほうが良い）から、古い読み取りの見方の判定の行を作る */
+export function staleWeightVerdict(title: string, scores: { weight: number; value: number }[]): string {
+  const valid = scores.filter((x) => Number.isFinite(x.value)).sort((a, b) => a.value - b.value);
+  const name = (w: number) => (w === 0 ? "show" : w === 1 ? "skip" : `mix ${w}`);
+  const detail = scores.map((x) => `${name(x.weight)} ${m(x.value).replace("+", "")}`).join("・");
+  if (valid.length < 2) return `${title}：比べられない（${detail}）`;
+  const [best, second] = valid;
+  // 差が 0.7 倍より小さくない、または 0.002 ブロック（×1000 で 2）より小さいときは、はっきりしない
+  const clear = best.value < second.value * 0.7 && second.value - best.value > 0.002;
+  if (!clear) return `${title}：はっきりしない（${detail}）`;
+  if (best.weight === STALE_SKIP_WEIGHT) return `${title}：予想どおり（いちばん良いのは ${name(best.weight)}。${detail}）`;
+  return `${title}：${name(best.weight)} がいちばん良い（${detail}）→ STALE_SKIP_WEIGHT を ${best.weight} に近づける`;
 }
 
 export const test2_4: MotionTest = {
@@ -436,12 +467,12 @@ export const test2_4: MotionTest = {
       ["水平", X],
       ["斜め上", norm({ x: 1, y: 0.3, z: 0 })],
     ] as [string, Vector3][]) {
-      for (const speed of [0.1, 0.3, 0.6]) for (const alt of [false, true]) {
+      for (const speed of [0.1, 0.3, 0.6]) for (const variant of [null, ...STALE_VARIANTS]) {
         const meta: RailMeta = { dir, speed };
         cases.push({
-          label: `${name} ${speed}${alt ? ` ${ALT_STALE_MODEL}` : ""}`,
-          // 既定と違う古い読み取りの見方のシステムでも回して、実機で比べる
-          solveOptions: alt ? { staleReadingModel: ALT_STALE_MODEL } : undefined,
+          label: `${name} ${speed}${variant ? ` ${variant.name}` : ""}`,
+          // 古い読み取りの見方の重みを変えたシステムでも回して、実機で比べる
+          solveOptions: variant ? { staleSkipWeight: variant.weight } : undefined,
           meta: meta as unknown as Record<string, unknown>,
           ticks: 80,
           start: AIR_START,
@@ -472,7 +503,7 @@ export const test2_4: MotionTest = {
   report: (out, runs) => {
     out.head("遅れ = 動いている間（20〜49 tick）のレールの向きの遅れ（ブロック。負は先行）、超え = 長さを超えた量の最大 ×1000、前へ = 止めた後の前への振れ（ブロック）、古 = 古い読み取りの tick。（）はシミュレーター");
     const verdicts: string[] = [];
-    const overs: { skip: boolean; over: number; sim: number }[] = [];
+    const overs: { weight: number; over: number }[] = [];
     for (const run of runs) {
       const meta = run.testCase.meta as unknown as RailMeta;
       const dirH = norm({ x: meta.dir.x, y: 0, z: meta.dir.z });
@@ -492,7 +523,7 @@ export const test2_4: MotionTest = {
       };
       const g = measure(run.records);
       const s = run.sim ? measure(run.sim) : null;
-      overs.push({ skip: (run.testCase.solveOptions?.staleReadingModel ?? STALE_READING_MODEL) === "skip", over: g.over, sim: s ? s.over : NaN });
+      overs.push({ weight: staleWeightOf(run.testCase), over: g.over });
       const res = residuals(run.records).map((r) => len(r.r));
       const sv = (v: number | undefined, digits = 2) => (v === undefined ? "" : `（${f(v, digits)}）`);
       out.line(
@@ -506,19 +537,22 @@ export const test2_4: MotionTest = {
           ].filter(Boolean)
         : ["シミュレーターなし"];
       // 既定と違う見方のケースは本文と「古い読み取りの見方」の行にだけ出す（まとめを短く）
-      if (run.testCase.solveOptions?.staleReadingModel === undefined) verdicts.push(
+      if (!isStaleVariant(run.testCase)) verdicts.push(
         `${run.testCase.label}: ${bad.length ? `予想と違う（${bad.join("、")}、古 ${staleCount(run.records)}/${run.records.length}）` : `予想どおり（超え ${m(g.over)}、シミュレーター ${m(s!.over)}）`}`,
       );
     }
     out.head("判定（シミュレーターと比べて、遅れの差 0.2 以下・超えの差 50 以下・震えの差 2 以下なら予想どおり）");
     for (const v of verdicts) out.line(v);
-    // 古い読み取りの見方の比べ（show = 前の tick に狙った速度で進めたと予測、skip = クライアントが進めていない見方）：実機の超えの平均。
-    // シミュレーターは同じ tick に古い読み取りを起こし、同じ見方で回すので、シミュレーターとの差では比べられない。同じ条件のケースどうしの実機の超えで比べる
-    const excess = (skip: boolean) => meanOf(overs.filter((o) => o.skip === skip).map((o) => Math.max(0, o.over)));
-    const es = excess(false);
-    const ek = excess(true);
-    if (overs.some((o) => o.skip) && overs.some((o) => !o.skip)) {
-      out.line(staleModelVerdict("古い読み取りの見方", es, ek, `超えの平均 show ${m(es).replace("+", "")}・skip ${m(ek).replace("+", "")}`));
+    // 古い読み取りの見方の比べ：重みごとの実機の超えの平均（同じ条件のケースどうし）。
+    // シミュレーターは同じ tick に古い読み取りを起こし、同じ重みで回すので、シミュレーターとの差では比べられない
+    const weights = [...new Set(overs.map((o) => o.weight))].sort((a, b) => a - b);
+    if (weights.length > 1) {
+      out.line(
+        staleWeightVerdict(
+          "古い読み取りの見方（超えの平均）",
+          weights.map((w) => ({ weight: w, value: meanOf(overs.filter((o) => o.weight === w).map((o) => Math.max(0, o.over))) })),
+        ),
+      );
     }
     if (verdicts.some((v) => v.includes("予想と違う"))) out.line("→ 実機だけずれる：古い読み取り・インパルスの効き（2-6・1-1）を疑う。シミュレーターでも超えが大きいものは、中心の速さの扱いを直す");
   },

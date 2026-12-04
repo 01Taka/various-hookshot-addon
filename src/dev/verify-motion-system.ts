@@ -173,7 +173,7 @@ type Scenario = { name: string; stale?: (t: number) => boolean; staleModel?: "sk
 const scenarios: Scenario[] = [
   { name: "air" },
   { name: "air, stale every 4th (client skips)", stale: (t) => t % 4 === 2, staleModel: "skip" },
-  { name: "air, stale every 4th (client advances; 予測の見方と違う世界・参考)", stale: (t) => t % 4 === 2, staleModel: "show" },
+  { name: "air, stale every 4th (client advances)", stale: (t) => t % 4 === 2, staleModel: "show" },
   { name: "water", medium: { inWater: true, slowFalling: false } },
 ];
 

@@ -198,8 +198,8 @@ export interface MotionSolveOptions {
   maxImpulse?: number;
   /** 制約を満たすくり返しの回数（省略時 3） */
   constraintIterations?: number;
-  /** 古い読み取りの見方（省略時 STALE_READING_MODEL） */
-  staleReadingModel?: "skip" | "show";
+  /** 古い読み取りの見方の重み（0 = show、1 = skip。省略時 STALE_SKIP_WEIGHT） */
+  staleSkipWeight?: number;
 }
 
 export interface MotionSolveResult {

@@ -93,4 +93,4 @@ npx tsx src/dev/verify-motion-system.ts
   `[MT …]` の行にだけ出る。数値が要るときは、ログのファイルを貼ってもらうか、そのテストを単独で（`motiontest t2_4` など）走らせてもらう（単独ではチャットにも全部出る）。
 * コミットメッセージの最後：`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
 
-* ミニエンジンは既定で古い読み取りを「クライアントがその tick を進めない」（skip、v1.0.478 の実機と同じ）にする。`MT_STALE=show` で「表示だけ」（物理は進む）の世界にできる（`MT_STALE=show node …/mt.cjs t2_6`）。
+* ミニエンジンは既定で古い読み取りを「クライアントがその tick を進めない」（skip、v1.0.478 の実機と同じ）にする。`MT_STALE=show` で「表示だけ」（物理は進む）、`MT_STALE=mix` で半分ずつの世界にできる（`MT_STALE=show node …/mt.cjs t2_4`）。

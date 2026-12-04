@@ -74,7 +74,8 @@ class FakePlayer {
   step() {
     // 古い読み取りの tick はクライアントが物理を進めない（既定。インパルスは次の tick にまとめて効く。v1.0.478 の実機）。
     // MT_STALE=show なら表示だけ（物理は進み、サーバーに届かない）
-    if (STALE_MODE === "skip" && this.shownPrev && rand() < 0.1) {
+    // MT_STALE=mix なら半分ずつ（古い読み取りの 5% は進めない、5% は表示だけ）
+    if ((STALE_MODE === "skip" && this.shownPrev && rand() < 0.1) || (STALE_MODE === "mix" && this.shownPrev && rand() < 0.05)) {
       this.shown = this.shownPrev;
       return;
     }
@@ -115,6 +116,11 @@ class FakePlayer {
     if (!this.ground && next.y <= 0 && this.overlaps({ ...this.pos, y: this.pos.y - 0.001 })) this.ground = true;
     this.vel = next;
     // 10% の tick は古い読み取り
+    if (STALE_MODE === "mix") {
+      this.shown = rand() < 0.05 ? this.shownPrev ?? { p: { ...this.pos }, v: { ...this.vel } } : null;
+      if (this.shown === null) this.shownPrev = { p: { ...this.pos }, v: { ...this.vel } };
+      return;
+    }
     if (STALE_MODE === "skip") {
       this.shown = null;
       this.shownPrev = { p: { ...this.pos }, v: { ...this.vel } };
