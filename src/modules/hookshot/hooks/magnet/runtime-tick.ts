@@ -9,8 +9,12 @@ import {
   isBlockGone,
   isInputButtonPressed,
   isSneakButtonPressed,
+  MotionOutput,
+  MotionSnapshot,
+  motionSystem,
   resetFallDistance,
 } from "../../../../lib/addon-utils";
+import { MOTION_OWNERS } from "../../../motion-owners";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import {
   isInputLockedBy,
@@ -25,7 +29,7 @@ import {
   MAGNET_STICK_SOUND_ID,
   magnetHookshotConfig,
 } from "./config";
-import { endMagnetStick, startMagnetStick } from "./hold-stick";
+import { contributeMagnetStick, endMagnetStick, startMagnetStick } from "./hold-stick";
 import { copyVector, magnetStickProbe } from "./stick-probe";
 import {
   beginMagnetStickStrategy,
@@ -36,12 +40,14 @@ import {
 import {
   calculateMagnetEffectRatio,
   calculateMagnetFixedStickLocation,
+  contributeMagnetHookshotMotion,
   resolveMagnetContactAxis,
 } from "./math";
 import {
   MagnetForceMode,
   MagnetHookshotDefinition,
   MagnetHookshotState,
+  MagnetPhysicsConfig,
   MagnetSoundPlayer,
 } from "./type";
 
@@ -118,6 +124,7 @@ function clearMagnetStickState(
   state: MagnetHookshotState,
   reason: string,
 ): void {
+  pendingStickSamples.delete(player.id);
   if (state.isStuck) {
     endMagnetStick(player);
     finishMagnetStickStrategy(player);
@@ -169,8 +176,10 @@ function updateMagnetStickState(
       strategy.start(player, state.anchor, contactDir);
       return;
     }
-    // 点保持：この tick から HoldController に任せる（最初の tick に 1 回だけ速度を 0 にする）
-    state.stuckLocation = startMagnetStick(player, state.anchor, contactDir);
+    // 点保持（MotionSystem + 浮遊 I）：この tick から contributeMagnetStick に任せる
+    state.stuckLocation = startMagnetStick(player, state.anchor, contactDir, {
+      levitation: true,
+    });
     return;
   }
 
@@ -295,10 +304,95 @@ export function stepMagnetState(
  * フック解除時の後片付け（吸着の計測を締めくくる）。
  */
 export function onMagnetDetach(player: Player): void {
+  pendingMagnetInputs.delete(player.id);
+  pendingStickSamples.delete(player.id);
   unlockInput(player, MAGNET_JUMP_LOCK_OWNER, InputPermissionCategory.Jump);
   endMagnetStick(player);
   finishMagnetStickStrategy(player);
   if (magnetStickProbe.active) magnetStickProbe.emit({ kind: "end", player, reason: "detach" });
+}
+
+interface PendingMagnetInput {
+  tick: number;
+  state: MagnetHookshotState;
+  config: MagnetPhysicsConfig;
+}
+
+const pendingMagnetInputs = new Map<string, PendingMagnetInput>();
+const pendingStickSamples = new Map<
+  string,
+  { location: Vector3; velocity: Vector3; onGround: boolean; predicted: boolean }
+>();
+
+export function queueMagnetMotion(
+  player: Player,
+  state: MagnetHookshotState,
+  config: MagnetPhysicsConfig,
+): void {
+  pendingMagnetInputs.set(player.id, {
+    tick: system.currentTick,
+    state,
+    config,
+  });
+}
+
+function contributeMagnetMotion(
+  player: Player,
+  snapshot: MotionSnapshot,
+  out: MotionOutput,
+): void {
+  const input = pendingMagnetInputs.get(player.id);
+  if (!input || input.tick !== system.currentTick) return;
+  pendingMagnetInputs.delete(player.id);
+
+  const { state, config } = input;
+  if (state.activeMode === "attract" && state.isStuck) {
+    const sample = contributeMagnetStick(player, snapshot, out);
+    if (sample) pendingStickSamples.set(player.id, sample);
+    return;
+  }
+  contributeMagnetHookshotMotion(
+    player,
+    snapshot,
+    out,
+    state.activeMode,
+    state.anchor,
+    !!state.isModeEntryTick,
+    state.attractHoldTicks ?? 0,
+    state.repelHoldTicks ?? 0,
+    config,
+  );
+}
+
+let motionRegistered = false;
+
+/** マグネットの MotionSystem への登録を行います */
+export function registerMagnetMotion(): void {
+  if (motionRegistered) return;
+  motionRegistered = true;
+  motionSystem.register(MOTION_OWNERS.magnet, {
+    order: 20,
+    contribute: contributeMagnetMotion,
+  });
+  motionSystem.probe.subscribe((sample) => {
+    const pending = pendingStickSamples.get(sample.player.id);
+    if (!pending) return;
+    pendingStickSamples.delete(sample.player.id);
+    if (!magnetStickProbe.active) return;
+    magnetStickProbe.emit({
+      kind: "sample",
+      player: sample.player,
+      location: pending.location,
+      velocity: pending.velocity,
+      onGround: pending.onGround,
+      hold: {
+        impulse: copyVector(sample.result.impulse),
+        predicted: pending.predicted,
+        guarded: false,
+        contact: false,
+      },
+    });
+  });
 }
 
 export function onMagnetImpulseApplied(

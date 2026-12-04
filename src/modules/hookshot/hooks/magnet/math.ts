@@ -2,10 +2,11 @@ import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
 import {
   getPlayerStep,
+  MotionOutput,
+  MotionSnapshot,
   predictPlayerFreeVelocity,
-  readPlayerMedium,
+  resetFallDistance,
 } from "../../../../lib/addon-utils";
-import { calculatePlayerVelocityImpulse } from "../../../../lib/addon-utils/physics-legacy";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import { getDirectionAndDistance } from "../../math/physics-utils";
 import {
@@ -102,44 +103,38 @@ export function calculateMagnetFixedStickLocation(
 }
 
 /**
- * 距離ゾーン effectRatio(r) に基づき、マグネットフックの毎Tickインパルスを計算します。
- * - attract: 初速→加速の無重力ランプ補間（吸着中のインパルスは hold-stick.ts・stick-strategy.ts で計算する）
+ * 距離ゾーン effectRatio(r) に基づき、マグネットフックの吸引・反発を MotionSystem に出力します。
+ * - attract: 初速→加速の無重力ランプ補間（吸着中の保持は hold-stick.ts で処理）
  * - repel: 初回バースト (1/r) ＋ 5tick後から持続反発 (1/r²)
  */
-export function calculateMagnetHookshot(
+export function contributeMagnetHookshotMotion(
   player: Player,
-  anchor: Vector3,
+  snapshot: MotionSnapshot,
+  out: MotionOutput,
   mode: MagnetForceMode,
+  anchor: Vector3,
   isEntryTick: boolean,
   attractHoldTicks: number,
   repelHoldTicks: number,
   config: MagnetPhysicsConfig,
-): Vector3 {
-  if (mode === "none") {
-    return { x: 0, y: 0, z: 0 };
-  }
+): void {
+  if (mode === "none") return;
 
   const chestPos: Vector3 = {
-    x: player.location.x,
-    y: player.location.y + PLAYER_CHEST_HEIGHT_OFFSET,
-    z: player.location.z,
+    x: snapshot.position.x,
+    y: snapshot.position.y + PLAYER_CHEST_HEIGHT_OFFSET,
+    z: snapshot.position.z,
   };
 
   const { dir, distance } = getDirectionAndDistance(chestPos, anchor);
   const effectRatio = calculateMagnetEffectRatio(distance, config);
-  if (effectRatio <= EPSILON) {
-    return { x: 0, y: 0, z: 0 };
-  }
+  if (effectRatio <= EPSILON) return;
 
-  // 計測したプレイヤーの物理（水中・低速落下・接地）で、次の tick の速度を目標にする
-  const currentVel = player.getVelocity();
-  const medium = readPlayerMedium(player);
-  const onGround = player.isOnGround;
+  const currentVel = snapshot.velocity;
+  const medium = snapshot.medium;
+  const onGround = snapshot.onGround;
   const predictedVel = predictPlayerFreeVelocity(currentVel, medium, onGround);
-  // 何もしないときに 1 tick で重力が速度を下げる量（空中 0.0784、低速落下中 0.0098、水中 0.005）
   const gravityDrop = -getPlayerStep(medium, currentVel.y, onGround).vertical.offset;
-
-  let targetVel: Vector3;
 
   if (mode === "attract") {
     const rawNextSpeed = isEntryTick
@@ -149,16 +144,14 @@ export function calculateMagnetHookshot(
           Math.max(Vector3Utils.dot(currentVel, dir), config.attractInitialSpeed) +
             config.attractAccel,
         );
-    // 次の1Tickでアンカーを通り過ぎる場合のみ、ブロック表面手前までに速度をクランプ
     const maxArrivalSpeed = Math.max(
       MAGNET_ARRIVAL_MIN_SPEED,
       distance - MAGNET_ARRIVAL_STOP_OFFSET,
     );
     const nextSpeed = Math.min(rawNextSpeed, maxArrivalSpeed);
     const desiredVel = Vector3Utils.scale(dir, nextSpeed);
-    targetVel = Vector3Utils.lerp(predictedVel, desiredVel, effectRatio);
+    let targetVel = Vector3Utils.lerp(predictedVel, desiredVel, effectRatio);
 
-    // 無重力化率を時間経過で 35% → 100%（20 ticks）へランプアップ
     const timeProgress = Math.min(
       1,
       attractHoldTicks / Math.max(config.attractGravityCancelRampTicks, 1),
@@ -172,33 +165,28 @@ export function calculateMagnetHookshot(
       ...targetVel,
       y: targetVel.y - remainingGravityY,
     };
-  } else {
-    const outDir =
-      distance >= EPSILON ? Vector3Utils.scale(dir, -1) : { x: 0, y: 1, z: 0 };
-    const clampedR = Math.max(distance, Math.max(config.repelRefDistance, EPSILON));
-    const inverseDistScale = config.repelRefDistance / clampedR;
-
-    if (isEntryTick) {
-      const burstFactor = inverseDistScale * effectRatio;
-      targetVel = Vector3Utils.add(
-        predictedVel,
-        Vector3Utils.scale(outDir, config.repelBurstSpeed * burstFactor),
-      );
-    } else if (repelHoldTicks >= config.repelSustainDelayTicks) {
-      const sustainFactor = inverseDistScale * inverseDistScale * effectRatio;
-      targetVel = Vector3Utils.add(
-        predictedVel,
-        Vector3Utils.scale(outDir, config.repelSustainAccel * sustainFactor),
-      );
-    } else {
-      return { x: 0, y: 0, z: 0 };
-    }
+    out.target({
+      axes: "xyz",
+      approach: () => targetVel,
+    });
+    return;
   }
 
-  return calculatePlayerVelocityImpulse({
-    targetVelocity: targetVel,
-    velocity: currentVel,
-    medium,
-    onGround,
-  });
+  const outDir =
+    distance >= EPSILON ? Vector3Utils.scale(dir, -1) : { x: 0, y: 1, z: 0 };
+  const clampedR = Math.max(distance, Math.max(config.repelRefDistance, EPSILON));
+  const inverseDistScale = config.repelRefDistance / clampedR;
+
+  if (isEntryTick) {
+    const burstFactor = inverseDistScale * effectRatio;
+    const delta = Vector3Utils.scale(outDir, config.repelBurstSpeed * burstFactor);
+    out.addVelocity(delta);
+    if (delta.y >= config.repelSlowFallMinImpulseY) {
+      resetFallDistance(player);
+    }
+  } else if (repelHoldTicks >= config.repelSustainDelayTicks) {
+    const sustainFactor = inverseDistScale * inverseDistScale * effectRatio;
+    const delta = Vector3Utils.scale(outDir, config.repelSustainAccel * sustainFactor);
+    out.addVelocity(delta);
+  }
 }

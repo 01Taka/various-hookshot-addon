@@ -9,7 +9,7 @@ import {
   initCycloneHookshotTracking,
 } from "./hooks/cyclone";
 import { elasticHookshotDefinition } from "./hooks/elastic";
-import { magnetHookshotDefinition } from "./hooks/magnet";
+import { initMagnetHookshot, magnetHookshotDefinition } from "./hooks/magnet";
 import { redstoneHookshotDefinition } from "./hooks/redstone";
 import { rigidHookshotDefinition } from "./hooks/rigid";
 import { rodHookshotDefinition } from "./hooks/rod";
@@ -49,6 +49,7 @@ export function initHookshotSystem(): void {
   HookshotSystem.init();
   initCycloneHookshotTracking();
   initAntiGravityHookshot();
+  initMagnetHookshot();
   HookshotSystem.register(antiGravityHookshotDefinition);
   HookshotSystem.register(bambooHookshotDefinition);
   HookshotSystem.register(boneHookshotDefinition);

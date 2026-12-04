@@ -1,14 +1,15 @@
 import { Vector3 } from "@minecraft/server";
+import { setMotionMode } from "../../../../lib/addon-utils";
 import { magnetHookshotConfig } from "./config";
-import { updateMagnetHold } from "./hold-stick";
 import { magnetStickStrategyOf } from "./stick-strategy";
-import { calculateMagnetHookshot } from "./math";
 import { renderMagnetHookshot } from "./runtime-render";
 import { onMagnetShot, onMagnetToggleWhileActive } from "./runtime-shot";
 import {
   formatMagnetHudText,
   onMagnetDetach,
   onMagnetImpulseApplied,
+  queueMagnetMotion,
+  registerMagnetMotion,
   stepMagnetState,
 } from "./runtime-tick";
 import { MagnetHookshotDefinition } from "./type";
@@ -27,23 +28,21 @@ export type { MagnetStickStrategy, MagnetStickTickContext } from "./stick-strate
 export { magnetStickProbe } from "./stick-probe";
 export type { MagnetStickEvent } from "./stick-probe";
 
+export function initMagnetHookshot(): void {
+  setMotionMode("magnet", "system");
+  registerMagnetMotion();
+}
+
 export const magnetHookshotDefinition: MagnetHookshotDefinition = {
   ...magnetHookshotConfig,
   calculateImpulse: (player, state): Vector3 => {
     if (state.activeMode === "attract" && state.isStuck) {
-      // 吸着中：center（点保持）。計測で差し替えた方式があれば、そちら
+      // 計測で差し替えたレガシー方式があれば、そちらを優先する
       const strategy = magnetStickStrategyOf(player);
-      return strategy ? strategy.impulse(player) : updateMagnetHold(player);
+      if (strategy) return strategy.impulse(player);
     }
-    return calculateMagnetHookshot(
-      player,
-      state.anchor,
-      state.activeMode,
-      !!state.isModeEntryTick,
-      state.attractHoldTicks ?? 0,
-      state.repelHoldTicks ?? 0,
-      magnetHookshotConfig.physics,
-    );
+    queueMagnetMotion(player, state, magnetHookshotConfig.physics);
+    return { x: 0, y: 0, z: 0 };
   },
   customShot: (player, ctx) => onMagnetShot(player, ctx),
   onToggleWhileActive: (player, _state, ctx) =>
