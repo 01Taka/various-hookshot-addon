@@ -19,16 +19,20 @@ import { AntiGravityBody } from "./type";
 
 /** 共通の入力ロックでの持ち主の名前 */
 const MOVEMENT_LOCK_OWNER = "antiGravity.movement";
+const LOCKED_CATEGORIES = [
+  InputPermissionCategory.LateralMovement,
+  InputPermissionCategory.Jump,
+] as const;
 
 /**
- * バニラの移動（WASD）の許可を切る・戻します（共通の入力ロック。毎 tick 呼んでよい）。
+ * バニラの移動（WASD）とジャンプの許可を切る・戻します（共通の入力ロック。毎 tick 呼んでよい）。
  * 死亡・リスポーン・ログアウト・読み込み直しでの戻しは共通の入力ロックが受け持つ。
  */
 export function setVanillaMovementLocked(player: Player, locked: boolean): void {
   HookshotSystem.setInputLocked(
     player,
     MOVEMENT_LOCK_OWNER,
-    InputPermissionCategory.LateralMovement,
+    LOCKED_CATEGORIES,
     locked,
   );
 }
