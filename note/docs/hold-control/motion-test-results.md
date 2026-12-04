@@ -3,7 +3,7 @@
 > 関連：[motion-test-plan.md](motion-test-plan.md)（各テストの手順・予想）・[motion-system.md](motion-system.md)（設計）・[commands.md](commands.md)（コマンド）
 
 実機で `motiontest all` を走らせるたびに、ここへ 1 節ずつ足す。値は ×1000（ブロック・ブロック/tick）。
-結果を受けてやることは、毎回この順：
+結果を受けてやることは、毎回この順（細かい手順・コマンドは [motion-test-workflow.md](motion-test-workflow.md)）：
 
 1. 結果をこの md にまとめる
 2. 確かめ終わったテストを `all` から外す（`MotionTest.settled` に理由を書く。単独では走らせられる）
