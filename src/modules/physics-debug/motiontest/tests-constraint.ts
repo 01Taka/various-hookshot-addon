@@ -180,7 +180,13 @@ export const test2_1: MotionTest = {
   },
   report: (out, runs) => {
     out.head("×1000（振れ幅はブロック）。震え = 長さの誤差の符号の反転の回数");
-    const results = runs.map((run) => ({ label: run.testCase.label, r: rope(run, 4), note: run.note, sim: simRope(run, 4) }));
+    const results = runs.map((run) => ({
+      label: run.testCase.label,
+      r: rope(run, 4),
+      note: run.note,
+      sim: simRope(run, 4),
+      stale: `${staleCount(run.records)}/${run.records.length}`,
+    }));
     for (const { label, r, note, sim } of results) {
       out.line(ropeLine(label, r, note));
       if (sim) out.line(ropeLine(`${label}（シミュレーター）`, sim, ""));
@@ -199,7 +205,8 @@ export const test2_1: MotionTest = {
             ? `予想どおり（振れ幅 1 回ごと 実機 ×${f(decayOf(sys))}、シミュレーター ×${f(decayOf(sim))}。減るのは抗力の分）`
             : `実機のほうが${gap < 0 ? "速く減る" : "減らない"}（実機 ×${f(decayOf(sys))}、シミュレーター ×${f(decayOf(sim))}）→ 古い読み取り・インパルスの効き（2-6・1-1）を疑う`,
         );
-        out.line(`長さの誤差 実機 ${m(sys.meanAbs).replace("+", "")}、シミュレーター ${m(sim.meanAbs).replace("+", "")}、震え ${sys.flips}/${sim.flips}`);
+        // 古い読み取りの数も出す（長さの誤差は回ごとに 4.5〜54.8 と揺れ、古い読み取りの多さで変わるかを見る）
+        out.line(`長さの誤差 実機 ${m(sys.meanAbs).replace("+", "")}、シミュレーター ${m(sim.meanAbs).replace("+", "")}、震え ${sys.flips}/${sim.flips}、古 ${sysRun.stale}`);
       }
       if (old) {
         out.line(
@@ -500,7 +507,7 @@ export const test2_4: MotionTest = {
         : ["シミュレーターなし"];
       // 既定と違う見方のケースは本文と「古い読み取りの見方」の行にだけ出す（まとめを短く）
       if (run.testCase.solveOptions?.staleReadingModel === undefined) verdicts.push(
-        `${run.testCase.label}: ${bad.length ? `予想と違う（${bad.join("、")}）` : `予想どおり（超え ${m(g.over)}、シミュレーター ${m(s!.over)}）`}`,
+        `${run.testCase.label}: ${bad.length ? `予想と違う（${bad.join("、")}、古 ${staleCount(run.records)}/${run.records.length}）` : `予想どおり（超え ${m(g.over)}、シミュレーター ${m(s!.over)}）`}`,
       );
     }
     out.head("判定（シミュレーターと比べて、遅れの差 0.2 以下・超えの差 50 以下・震えの差 2 以下なら予想どおり）");

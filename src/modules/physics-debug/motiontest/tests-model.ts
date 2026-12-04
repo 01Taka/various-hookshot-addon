@@ -221,17 +221,20 @@ export const test1_1: MotionTest = {
     const airH = summary("air:横");
     const vc = meanOf(airV.weak.c);
     const vRaw = meanOf(airV.raw.c);
+    // 補正の値との差が 1 と標準誤差の 2 倍の両方を超えたときだけ「違う」（v1.0.480 で下向き +6.3 など、回ごとに揺れる）
+    const nearValue = (xs: number[], value: number) => xs.length > 0 && Math.abs(meanOf(xs) - value) <= Math.max(0.001, 2 * stdErrOf(xs));
+    const se = (xs: number[]) => `±${m(stdErrOf(xs)).replace("+", "")}(${xs.length})`;
     out.line(
-      Math.abs(vc - VERTICAL_CONSECUTIVE_LOSS) < 0.001 || Math.abs(vRaw - VERTICAL_CONSECUTIVE_LOSS) < 0.001
-        ? `空中の縦の続：予想どおり（約 3.2）。弱める向き ${m(vc)}、下向き ${m(vRaw)}（反転したケースで、大きいほうが損失の向き）`
-        : `空中の縦の続：予想と違う（弱める向き ${m(vc)}、下向き ${m(vRaw)}）→ 補正の値を直す`,
+      nearValue(airV.weak.c, VERTICAL_CONSECUTIVE_LOSS) || nearValue(airV.raw.c, VERTICAL_CONSECUTIVE_LOSS)
+        ? `空中の縦の続：予想どおり（約 3.2）。弱める向き ${m(vc)}${se(airV.weak.c)}、下向き ${m(vRaw)}${se(airV.raw.c)}（反転したケースで、大きいほうが損失の向き）`
+        : `空中の縦の続：予想と違う（弱める向き ${m(vc)}${se(airV.weak.c)}、下向き ${m(vRaw)}${se(airV.raw.c)}）→ 補正の値を直す`,
     );
     const hc = meanOf(airH.weak.c);
     // 空中の横の損失 0.0023 は v1.0.471 からシステムで補正している（HORIZONTAL_CONSECUTIVE_LOSS）
     out.line(
-      Math.abs(hc - HORIZONTAL_CONSECUTIVE_LOSS) < 0.001
-        ? `空中の横の続：予想どおり（約 2.3、${m(hc)}。システムで補正している）`
-        : `空中の横の続：予想と違う（${m(hc)}。補正は 2.3）→ HORIZONTAL_CONSECUTIVE_LOSS を直す`,
+      nearValue(airH.weak.c, HORIZONTAL_CONSECUTIVE_LOSS)
+        ? `空中の横の続：予想どおり（約 2.3、${m(hc)}${se(airH.weak.c)}。システムで補正している）`
+        : `空中の横の続：予想と違う（${m(hc)}${se(airH.weak.c)}。補正は 2.3）→ HORIZONTAL_CONSECUTIVE_LOSS を直す`,
     );
     // 水中は回ごとに符号まで変わった（v1.0.470 縦 −1.1・横 −2.0、v1.0.475 縦 +7.8・横 −0.8）。
     // 0.5 と標準誤差の 2 倍の両方を超えたときだけ「損失」とする
@@ -503,6 +506,8 @@ export const test2_6: MotionTest = {
   id: "t2_6",
   tag: "2-6",
   title: "古い読み取りの予測",
+  settled:
+    "v1.0.478 で show・skip を並べ、3 つの見方とも skip（クライアントが進めていない）。v1.0.480 で既定を skip にして、4 ケースと比べの行がすべて予想どおり",
   cases: () => {
     const e = wall(WALL_DIRS[0], 0);
     const show: MotionTestCase[] = [
