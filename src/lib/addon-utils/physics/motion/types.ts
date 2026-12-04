@@ -122,7 +122,11 @@ export interface ConstraintRequest {
   shape: ConstraintShape;
   /** 0〜1。外に出てしまった分を 1 tick にどれだけ戻すか（省略時 1） */
   strength?: number;
-  /** 0〜1。超えた外向きの速度を 1 tick に何割削るか（省略時 1） */
+  /**
+   * 0〜1。境界へ当たったときの外向きの速さを 1 tick に何割削るか（省略時 1）。
+   * 残すのは、この tick の初めから持っていた外向きの速さ（ぶつかった勢い）の分だけ。この tick の重力・加速度で
+   * 外へ出る分は全部削る（ぶら下がっている間に、重力でロープが伸びたままにならないように。motion-test-results.md の 2-4）
+   */
   velocityGain?: number;
   /** 0〜1。球の制約で削った速さのうち円弧の分を、接線の速さに戻す割合（省略時 0） */
   restoreTangent?: number;

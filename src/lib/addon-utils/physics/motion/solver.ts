@@ -144,6 +144,7 @@ export function solveMotion(
     requests.constraints,
     forcedBasis,
     options.constraintIterations ?? 3,
+    velocity,
   );
   next = constrained.velocity;
   let constraintChanged = false;

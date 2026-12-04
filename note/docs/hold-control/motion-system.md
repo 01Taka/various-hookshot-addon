@@ -266,7 +266,7 @@ out.target({
 out.constraint({
   shape: ConstraintShape,
   strength?: number,        // 0〜1。範囲の外に出てしまった分を 1 tick にどれだけ戻すか（1 で 1 tick で境界へ。省略時 1）
-  velocityGain?: number,    // 0〜1。超えた外向きの速度を 1 tick に何割削るか（省略時 1。剛体ワイヤーは 0.7）
+  velocityGain?: number,    // 0〜1。ぶつかった勢い（外向きの速さ）を 1 tick に何割削るか（省略時 1。剛体ワイヤーは 0.7）
   restoreTangent?: number,  // 0〜1。球の制約で削った速さを、接線の速さへ戻す割合（円運動で速さが減るのを防ぐ。省略時 0）
   maxCorrection?: number,   // 1 tick に直してよい速度の上限（加速度の上限。省略時は制限なし）
   brakeAccel?: number,      // 境界へ向かう速さを、この減速でちょうど止まれる速さ √(2·brakeAccel·距離) までに抑える（省略時は抑えない）
@@ -295,6 +295,9 @@ out.constraint({
 * 直すのは v'_n だけ（接線の成分はそのまま。ワイヤーの先で振り子のように回る）。直す量は「上限を超えた分 × velocityGain」で、maxCorrection まで。
   velocityGain を 1 より小さくするのは、同期の遅れで揺れ続けるのを防ぐため（点保持でも、1 で全部打ち消すと一度入った乱れが同じ大きさで
   揺れ続けた。剛体ワイヤーの `radialCorrectionGain` 0.7 と同じ）。
+  velocityGain で残すのは、その tick の初めから持っていた外向きの速さ（ぶつかった勢い）の分だけ。その tick の重力・加速度で外へ出る分は
+  全部削る（v1.0.10055〜。全体にかけると、ぶら下がっているだけで重力の 3 割が残り、約 0.19 伸びたままになった。今の剛体ワイヤーも同じ。
+  [motion-test-results.md](motion-test-results.md) の 2-4）。
 * `restoreTangent`：離散的な tick で円を描くと、接線の速さの一部が外向きに逃げ、それを削ると速さが減る。削った分のうち円弧の分
   （接線の速さ² / 半径 まで）を、割合 restoreTangent で接線の速さに戻す（剛体ワイヤーのステアリング中の処理）。
 * `brakeAccel` があれば、境界へ向かう速さ（相対速度）も √(2·brakeAccel·残りの距離) までに抑える（境界でいきなり止めず、手前から減速する）。

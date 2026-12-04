@@ -77,6 +77,7 @@ export interface ConstraintSolveResult {
 
 /**
  * 次の速度の候補 velocity を、制約で直します。
+ * incoming：この tick の初めの速度（velocityGain で残す分を決める。省略時は超えた分全体に velocityGain をかける）。
  * forcedBasis：forced の目標が制御している軸（正規直交）。その成分は直さない（直そうとしたら overridden）。
  */
 export function applyConstraints(
@@ -85,6 +86,7 @@ export function applyConstraints(
   constraints: { owner: MotionOwner; request: ConstraintRequest }[],
   forcedBasis: Vector3[],
   iterations = 3,
+  incoming?: Vector3,
 ): ConstraintSolveResult {
   const results = new Map<MotionOwner, { impulse: Vector3; overridden: boolean }>();
   for (const c of constraints) {
@@ -130,7 +132,9 @@ export function applyConstraints(
           row.effectiveLimit = limit;
           continue;
         }
-        let correction = excess * gain;
+        // velocityGain で残すのは、この tick の初めから持っていた外向きの速さ（incoming）の分だけ
+        const incomingExcess = incoming ? dot(incoming, n) - dot(c.u, n) - limit : excess;
+        let correction = excess - (1 - gain) * Math.max(0, Math.min(excess, incomingExcess));
         if (r.maxCorrection !== undefined) correction = Math.min(correction, r.maxCorrection);
         row.effectiveLimit = rel - correction;
         let delta = scale(n, -correction);

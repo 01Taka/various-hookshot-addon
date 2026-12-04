@@ -8,6 +8,7 @@ import { MotionTest, ReportLine, startTest, stopTest, isRunning } from "./harnes
  * テストごとの結果はいつもどおりチャットに出し、全部終わったら（または止めたら）判定の部分だけをまとめて出し直す
  * （チャットは遡れる行数に限りがあるので、最後のまとめだけ見れば全体が分かるように）。
  * 実行中にもう一度実行すると、今のテストを止めて、そこまでのまとめを出す。
+ * 確かめ終わったテスト（settled）も走らせない（単独では走らせられる）。
  */
 
 /** テストの間にあける tick 数 */
@@ -82,7 +83,8 @@ function runNext(player: Player, suite: Suite): void {
 }
 
 export function startSuite(player: Player, tests: MotionTest[], detail: boolean): void {
-  const auto = tests.filter((t) => !t.input);
+  const auto = tests.filter((t) => !t.input && !t.settled);
+  const skipped = tests.filter((t) => !t.input && t.settled);
   const suite: Suite = {
     tests: auto,
     index: 0,
@@ -96,6 +98,9 @@ export function startSuite(player: Player, tests: MotionTest[], detail: boolean)
   player.sendMessage(
     `${CHAT_HEAD}[MT 全部]${CHAT_BODY} 入力の要らない ${auto.length} テストを順に走らせます。約 ${Math.ceil(ticks / 20 / 60)} 分（もう一度実行で停止）`,
   );
+  if (skipped.length > 0) {
+    player.sendMessage(`${CHAT_BODY}確かめ終わったので走らせない：${skipped.map((t) => `${t.tag}（${t.settled}）`).join("、")}`);
+  }
   runNext(player, suite);
 }
 

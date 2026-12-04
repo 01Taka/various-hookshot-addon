@@ -114,9 +114,11 @@ interface RopeResult {
   shadowDiff: number;
 }
 
-function rope(run: CaseRun, length: number): RopeResult {
-  const anchor = run.data.anchor as Vector3;
-  const recs = run.records;
+function ropeOf(
+  recs: { location: Vector3; velocity: Vector3; shadowImpulse?: Vector3 | null; impulse?: Vector3 }[],
+  anchor: Vector3,
+  length: number,
+): RopeResult {
   const errors = recs.map((r) => len(sub(r.location, anchor)) - length);
   const amps: number[] = [];
   for (let i = 1; i < recs.length; i++) {
@@ -125,7 +127,7 @@ function rope(run: CaseRun, length: number): RopeResult {
     if (a !== 0 && Math.sign(a) !== Math.sign(b)) amps.push(Math.abs(recs[i].location.x - anchor.x));
   }
   const s = stats(errors);
-  const shadow = recs.filter((r) => r.shadowImpulse).map((r) => len(sub(r.shadowImpulse!, r.impulse)));
+  const shadow = recs.filter((r) => r.shadowImpulse && r.impulse).map((r) => len(sub(r.shadowImpulse!, r.impulse!)));
   return {
     errors,
     meanAbs: meanOf(errors.map(Math.abs)),
@@ -135,6 +137,19 @@ function rope(run: CaseRun, length: number): RopeResult {
     amps,
     shadowDiff: meanOf(shadow),
   };
+}
+
+function rope(run: CaseRun, length: number): RopeResult {
+  return ropeOf(run.records, run.data.anchor as Vector3, length);
+}
+
+/** 同じケースを理想のエンジンで回したもの（simulate のとき） */
+function simRope(run: CaseRun, length: number): RopeResult | null {
+  return run.sim ? ropeOf(run.sim, run.data.anchor as Vector3, length) : null;
+}
+
+function decayOf(r: RopeResult): number {
+  return r.amps.length > 1 ? Math.pow(r.amps[r.amps.length - 1] / r.amps[0], 1 / (r.amps.length - 1)) : NaN;
 }
 
 function ropeLine(label: string, r: RopeResult, note: string): string {
@@ -157,29 +172,38 @@ export const test2_1: MotionTest = {
   cases: () => {
     const common = { ticks: 200, start: AIR_START, kick: { x: 0.5, y: 0, z: 0 }, onStart: anchorAt({ x: 0, y: 4, z: 0 }) };
     return [
-      { label: "システム", ...common, contribute: surface(4) },
+      { label: "システム", ...common, contribute: surface(4), simulate: true },
       { label: "今のロッド", ...common, contribute: surface(4), direct: legacyRod(4), shadow: true },
     ];
   },
   report: (out, runs) => {
     out.head("×1000（振れ幅はブロック）。震え = 長さの誤差の符号の反転の回数");
-    const results = runs.map((run) => ({ label: run.testCase.label, r: rope(run, 4), note: run.note }));
-    for (const { label, r, note } of results) out.line(ropeLine(label, r, note));
-    const sys = results.find((x) => x.label === "システム")?.r;
+    const results = runs.map((run) => ({ label: run.testCase.label, r: rope(run, 4), note: run.note, sim: simRope(run, 4) }));
+    for (const { label, r, note, sim } of results) {
+      out.line(ropeLine(label, r, note));
+      if (sim) out.line(ropeLine(`${label}（シミュレーター）`, sim, ""));
+    }
+    const sysRun = results.find((x) => x.label === "システム");
     const old = results.find((x) => x.label === "今のロッド")?.r;
-    if (sys && old) {
-      out.head("判定");
-      out.line(
-        sys.meanAbs <= old.meanAbs * 1.1 && sys.flips <= old.flips + 2
-          ? "予想どおり（誤差・震えは今のロッド以下）"
-          : "今のロッドより誤差か震えが大きい → 補正のかけ方を直す",
-      );
-      const decay = (r: RopeResult) =>
-        r.amps.length > 1 ? Math.pow(r.amps[r.amps.length - 1] / r.amps[0], 1 / (r.amps.length - 1)) : NaN;
-      out.line(
-        `システム/今のロッド：誤差 ${m(sys.meanAbs).replace("+", "")}/${m(old.meanAbs).replace("+", "")}、震え ${sys.flips}/${old.flips}、振れ幅 1 回ごと ×${f(decay(sys))}/×${f(decay(old))}`,
-      );
-      if (decay(sys) < decay(old) - 0.03) out.line("振れ幅がシステムのほうが速く減る → 補正で接線の速さを失っている（restoreTangent・補正のかけ方）");
+    if (sysRun) {
+      const sys = sysRun.r;
+      const sim = sysRun.sim;
+      out.head("判定（システムの振れ幅の減り方が、理想のエンジンで回したシミュレーターと 0.05 以内なら予想どおり）");
+      if (sysRun.note) out.line(`システム：${sysRun.note}（やり直す）`);
+      else if (sim) {
+        const gap = decayOf(sys) - decayOf(sim);
+        out.line(
+          Math.abs(gap) <= 0.05
+            ? `予想どおり（振れ幅 1 回ごと 実機 ×${f(decayOf(sys))}、シミュレーター ×${f(decayOf(sim))}。減るのは抗力の分）`
+            : `実機のほうが${gap < 0 ? "速く減る" : "減らない"}（実機 ×${f(decayOf(sys))}、シミュレーター ×${f(decayOf(sim))}）→ 古い読み取り・インパルスの効き（2-6・1-1）を疑う`,
+        );
+        out.line(`長さの誤差 実機 ${m(sys.meanAbs).replace("+", "")}、シミュレーター ${m(sim.meanAbs).replace("+", "")}、震え ${sys.flips}/${sim.flips}`);
+      }
+      if (old) {
+        out.line(
+          `参考：今のロッド 誤差 ${m(old.meanAbs).replace("+", "")}、震え ${old.flips}、振れ幅 1 回ごと ×${f(decayOf(old))}（システムは 誤差 ${m(sys.meanAbs).replace("+", "")}、震え ${sys.flips}）`,
+        );
+      }
     }
   },
 };
@@ -241,10 +265,10 @@ export const test2_2: MotionTest = {
   },
   report: (out, runs) => {
     out.head("×1000。超え = 長さを超えた量の最大、跳ね = 張った後 5 tick の動径の速さの最小（負で内向き）、直し = 1 tick に直した量の最大、接線 = 接線の速さが残った割合");
-    const rows: { label: string; r: SnapResult }[] = [];
+    const rows: { label: string; r: SnapResult; note: string }[] = [];
     for (const run of runs) {
       const r = snap(run, 4, (run.testCase.meta as { system: boolean }).system);
-      rows.push({ label: run.testCase.label, r });
+      rows.push({ label: run.testCase.label, r, note: run.note });
       out.line(
         `${run.testCase.label}: 張った tick ${r.tautTick} 超え ${m(r.overshoot)} 跳ね ${m(r.bounce)} 直し ${m(r.maxCorrection).replace("+", "")} 接線 ${f(r.retention, 2)}${run.note ? ` ${run.note}` : ""}`,
       );
@@ -254,8 +278,19 @@ export const test2_2: MotionTest = {
       const s = rows.find((x) => x.label === `システム ${v}`)?.r;
       const o = rows.find((x) => x.label === `今の剛体 ${v}`)?.r;
       if (!s || !o) continue;
-      const ok = s.overshoot <= o.overshoot + 0.01 && !(s.bounce < -0.05) && s.retention > 0.8;
-      out.line(`${v}: ${ok ? "予想どおり" : "超え・跳ね返り・接線のどれかが予想と違う → 張った瞬間の削り方を直す"}`);
+      const bad = [
+        s.tautTick < 0 ? "張らなかった" : "",
+        s.overshoot > o.overshoot + 0.01 ? `超え ${m(s.overshoot)}（今 ${m(o.overshoot)}）` : "",
+        s.bounce < -0.05 ? `跳ね ${m(s.bounce)}` : "",
+        !(s.retention > 0.8) ? `接線 ${f(s.retention, 2)}` : "",
+      ].filter(Boolean);
+      const notes = [rows.find((x) => x.label === `システム ${v}`), rows.find((x) => x.label === `今の剛体 ${v}`)]
+        .map((x) => x?.note)
+        .filter(Boolean);
+      out.line(
+        `${v}: ${bad.length ? `予想と違う（${bad.join("、")}）→ 張った瞬間の削り方を直す` : "予想どおり"}` +
+          `（超え ${m(s.overshoot)}/今 ${m(o.overshoot)}、跳ね ${m(s.bounce)}、接線 ${f(s.retention, 2)}）${notes.length ? ` ${notes.join("・")}` : ""}`,
+      );
     }
   },
 };
@@ -367,6 +402,7 @@ export const test2_4: MotionTest = {
           meta: meta as unknown as Record<string, unknown>,
           ticks: 80,
           start: AIR_START,
+          simulate: true,
           onStart: anchorAt({ x: 0, y: 4, z: 0 }),
           contribute: (ctx, snap, out) => {
             hookDrag(snap, out);
@@ -391,33 +427,41 @@ export const test2_4: MotionTest = {
     return cases;
   },
   report: (out, runs) => {
-    out.head("遅れ = 動いている間（20〜49 tick）のレールの向きの遅れ（ブロック。負は先行）、超え = 長さを超えた量の最大 ×1000、前へ = 止めた後の前への振れ（ブロック）");
+    out.head("遅れ = 動いている間（20〜49 tick）のレールの向きの遅れ（ブロック。負は先行）、超え = 長さを超えた量の最大 ×1000、前へ = 止めた後の前への振れ（ブロック）。（）はシミュレーター");
     const verdicts: string[] = [];
     for (const run of runs) {
       const meta = run.testCase.meta as unknown as RailMeta;
       const dirH = norm({ x: meta.dir.x, y: 0, z: meta.dir.z });
-      const recs = run.records;
-      const center = (r: MotionTestRecord) => ({ x: r.values.cx, y: r.values.cy, z: r.values.cz });
-      const errors = recs.map((r) => len(sub(r.location, center(r))) - 4);
-      const lag = meanOf(recs.filter((r) => r.t >= 20 && r.t < RAIL_MOVE_TICKS).map((r) => dotV(sub(center(r), r.location), dirH)));
-      const after = recs.filter((r) => r.t >= RAIL_MOVE_TICKS);
-      const forward = Math.max(...after.map((r) => dotV(sub(r.location, center(r)), dirH)));
-      const res = residuals(recs).map((r) => len(r.r));
-      const flips = signFlips(errors.slice(RAIL_MOVE_TICKS), 0.005);
+      const anchor = run.data.anchor as Vector3;
+      const centerAt = (t: number) => addV(anchor, scaleV(meta.dir, meta.speed * Math.min(t, RAIL_MOVE_TICKS)));
+      const measure = (recs: { location: Vector3 }[]) => {
+        const errors = recs.map((r, t) => len(sub(r.location, centerAt(t))) - 4);
+        const moving = recs.map((r, t) => ({ r, t })).filter(({ t }) => t >= 20 && t < RAIL_MOVE_TICKS);
+        const lag = meanOf(moving.map(({ r, t }) => dotV(sub(centerAt(t), r.location), dirH)));
+        const forward = Math.max(...recs.map((r, t) => ({ r, t })).filter(({ t }) => t >= RAIL_MOVE_TICKS).map(({ r, t }) => dotV(sub(r.location, centerAt(t)), dirH)));
+        return { lag, over: Math.max(...errors), forward, flips: signFlips(errors.slice(RAIL_MOVE_TICKS), 0.005) };
+      };
+      const g = measure(run.records);
+      const s = run.sim ? measure(run.sim) : null;
+      const res = residuals(run.records).map((r) => len(r.r));
+      const sv = (v: number | undefined, digits = 2) => (v === undefined ? "" : `（${f(v, digits)}）`);
       out.line(
-        `${run.testCase.label}: 遅れ ${f(lag, 2)} 超え ${m(Math.max(...errors))} 前へ ${f(forward, 2)} 止めた後の震え ${flips} 差 平均 ${m(meanOf(res)).replace("+", "")} 最大 ${m(Math.max(...res)).replace("+", "")}${run.note ? ` ${run.note}` : ""}`,
+        `${run.testCase.label}: 遅れ ${f(g.lag, 2)}${sv(s?.lag)} 超え ${m(g.over)}${s ? `（${m(s.over)}）` : ""} 前へ ${f(g.forward, 2)}${sv(s?.forward)} 止めた後の震え ${g.flips}${s ? `（${s.flips}）` : ""} 差 平均 ${m(meanOf(res)).replace("+", "")}${run.note ? ` ${run.note}` : ""}`,
       );
-      const over = Math.max(...errors);
-      const bad = [
-        Math.abs(lag) > 0.5 ? `遅れ ${f(lag, 2)}` : "",
-        over > 0.05 ? `超え ${m(over)}` : "",
-        flips > 2 ? `震え ${flips}` : "",
-      ].filter(Boolean);
-      verdicts.push(`${run.testCase.label}: ${bad.length ? `予想と違う（${bad.join("、")}）` : "予想どおり"}`);
+      const bad = s
+        ? [
+            Math.abs(g.lag - s.lag) > 0.2 ? `遅れ ${f(g.lag, 2)}（${f(s.lag, 2)}）` : "",
+            g.over > s.over + 0.05 ? `超え ${m(g.over)}（${m(s.over)}）` : "",
+            g.flips > s.flips + 2 ? `震え ${g.flips}（${s.flips}）` : "",
+          ].filter(Boolean)
+        : ["シミュレーターなし"];
+      verdicts.push(
+        `${run.testCase.label}: ${bad.length ? `予想と違う（${bad.join("、")}）` : `予想どおり（超え ${m(g.over)}、シミュレーター ${m(s!.over)}）`}`,
+      );
     }
-    out.head("判定（遅れの大きさが 0.5 以下・超えが 50 以下・止めた後の震えが 2 以下なら予想どおり）");
+    out.head("判定（シミュレーターと比べて、遅れの差 0.2 以下・超えの差 50 以下・震えの差 2 以下なら予想どおり）");
     for (const v of verdicts) out.line(v);
-    if (verdicts.some((v) => v.includes("予想と違う"))) out.line("→ 中心の速さの扱い（今の tick の位置か、次の tick の位置か）と、相対速度の判定を直す");
+    if (verdicts.some((v) => v.includes("予想と違う"))) out.line("→ 実機だけずれる：古い読み取り・インパルスの効き（2-6・1-1）を疑う。シミュレーターでも超えが大きいものは、中心の速さの扱いを直す");
   },
 };
 
@@ -436,6 +480,7 @@ export const test2_5: MotionTest = {
       label,
       ticks: 100,
       start: AIR_START,
+      simulate: true,
       kick: { x: 0.3, y: 0, z: 0 },
       onStart: anchorAt({ x: 0, y: 4, z: 0 }),
       contribute: (ctx, snap, out) => {
@@ -459,36 +504,48 @@ export const test2_5: MotionTest = {
     return [make("なし", false, false), make("接線", true, false), make("外向き", false, true), make("両方", true, true)];
   },
   report: (out, runs) => {
-    out.head("×1000。エネルギーの増え方 = 力学的エネルギーの傾き（/tick）、割合 =（「なし」との差）÷（0.02 × 接線の速さの平均）");
-    const slope = (run: CaseRun) =>
+    out.head(
+      "×1000。増え方 = 力学的エネルギーの傾き（/tick）の「なし」との差（加速のぶん）。（）はシミュレーター。抗力で増えた分も減るので、増え方は 0.02 × 接線の速さより小さくなる（シミュレーターで約 0.56 倍）",
+    );
+    type Rec = { location: Vector3; velocity: Vector3 };
+    const energySlope = (recs: Rec[], anchor: Vector3) =>
       linearFit(
-        run.records.map((r) => r.t),
-        run.records.map((r) => r.values.energy),
+        recs.map((_, i) => i),
+        recs.map((r) => 0.5 * dotV(r.velocity, r.velocity) + GRAVITY * (r.location.y - anchor.y)),
       ).slope;
     const none = runs.find((r) => r.testCase.label === "なし");
-    const base = none ? slope(none) : NaN;
-    const baseErr = none ? rope(none, 4).meanAbs : NaN;
+    const baseOf = (sim: boolean) => {
+      if (!none) return NaN;
+      const recs = sim ? none.sim : none.records;
+      return recs ? energySlope(recs, none.data.anchor as Vector3) : NaN;
+    };
+    const base = baseOf(false);
+    const baseSim = baseOf(true);
+    const noneVt = none ? meanOf(none.records.map((x) => x.values.vt)) : NaN;
     const verdicts: string[] = [];
     for (const run of runs) {
+      const anchor = run.data.anchor as Vector3;
       const r = rope(run, 4);
-      const s = slope(run);
-      const vt = meanOf(run.records.map((x) => x.values.vt));
-      const ratio = (s - base) / (PUMP_ACCEL * vt);
+      const sr = simRope(run, 4);
+      const gain = energySlope(run.records, anchor) - base;
+      const gainSim = run.sim ? energySlope(run.sim, anchor) - baseSim : NaN;
       const label = run.testCase.label;
-      if (label !== "なし") {
-        const lengthOk = r.meanAbs <= baseErr * 1.5 + 0.01;
-        const ratioOk = label === "外向き" ? Math.abs(ratio) < 0.2 : ratio > 0.7 && ratio < 1.1;
-        verdicts.push(
-          `${label}: ${lengthOk && ratioOk ? "予想どおり" : "予想と違う"}（長さの誤差 ${m(r.meanAbs).replace("+", "")}、なし ${m(baseErr).replace("+", "")}、割合 ${f(ratio, 2)}）`,
-        );
-      }
       out.line(
-        `${run.testCase.label}: 長さの誤差 平均 ${m(r.meanAbs).replace("+", "")} 最大 ${m(r.max)} エネルギーの増え方 ${m(s, 2)} 割合 ${f(ratio, 2)}${run.note ? ` ${run.note}` : ""}`,
+        `${label}: 長さの誤差 平均 ${m(r.meanAbs).replace("+", "")}（${sr ? m(sr.meanAbs).replace("+", "") : "-"}） 最大 ${m(r.max)} 増え方 ${m(gain, 2)}（${m(gainSim, 2)}）${run.note ? ` ${run.note}` : ""}`,
+      );
+      if (label === "なし") continue;
+      const lengthOk = !sr || r.meanAbs <= sr.meanAbs + 0.03;
+      // 接線の加速：シミュレーターの増え方との比。外向き：増え方が、接線の加速 0.02 の分の 2 割より小さい
+      const ratio = gain / gainSim;
+      const gainOk = label === "外向き" ? Math.abs(gain) < 0.2 * PUMP_ACCEL * noneVt : ratio > 0.8 && ratio < 1.2;
+      const detail = label === "外向き" ? `増え方 ${m(gain, 2)}（基準 ±${m(0.2 * PUMP_ACCEL * noneVt, 2)}）` : `シミュレーターとの比 ${f(ratio, 2)}`;
+      verdicts.push(
+        `${label}: ${run.note ? `やり直す（${run.note}）` : lengthOk && gainOk ? "予想どおり" : "予想と違う"}（長さの誤差 ${m(r.meanAbs).replace("+", "")}・シミュレーター ${sr ? m(sr.meanAbs).replace("+", "") : "-"}、${detail}）`,
       );
     }
-    out.head("判定（長さの誤差が「なし」の 1.5 倍以内、割合が接線・両方で 0.7〜1.1、外向きで ±0.2 なら予想どおり）");
+    out.head("判定（長さの誤差がシミュレーター + 30 以内、増え方が接線・両方でシミュレーターの 0.8〜1.2 倍、外向きで「なし」とほぼ同じなら予想どおり）");
     for (const v of verdicts) out.line(v);
-    if (verdicts.some((v) => v.includes("予想と違う"))) out.line("→ 加速と制約の順番を変える");
+    if (verdicts.some((v) => v.includes("予想と違う"))) out.line("→ シミュレーターでは合うのに実機で違う：インパルスの効き（1-1）を疑う。長さが崩れる：加速と制約の順番を変える");
   },
 };
 
@@ -513,6 +570,7 @@ export const test2_7: MotionTest = {
   id: "t2_7",
   tag: "2-7",
   title: "keepToward（マグネットの吸着）",
+  settled: "v1.0.10054 で 4 つとも今の HoldController に近い",
   cases: () => {
     const geometries: { name: string; dir: Vector3; block: Vector3; start: Vector3; extra?: MotionTestCase["blocks"] }[] = [
       { name: "壁 東", dir: X, block: { x: 2, y: 1, z: 0 }, start: { x: 0.5, y: 0.5, z: 0.5 } },
@@ -619,6 +677,7 @@ export const test2_8: MotionTest = {
   id: "t2_8",
   tag: "2-8",
   title: "制約 + 床",
+  settled: "v1.0.10054 で a〜d すべて予想どおり",
   cases: () => {
     const make = (label: string, start: Vector3, iterations: number, kick?: Vector3): MotionTestCase => ({
       label,

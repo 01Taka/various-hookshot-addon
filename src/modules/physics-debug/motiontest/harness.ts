@@ -1,6 +1,8 @@
 import { BlockPermutation, Dimension, Player, system, Vector3 } from "@minecraft/server";
 import {
+  calculateAxisModelImpulse,
   ContributeSnapshot,
+  EngineSimulator,
   getPlayerAxisModels,
   MotionCore,
   motionOwner,
@@ -19,7 +21,9 @@ import { CHAT_BODY, CHAT_HEAD, sendSeriesDetail } from "../chat-format";
  *
  * 1 ケースの流れ：
  *   1. 準備：基準の位置（実行した位置の真上の高い空）+ start へ移し、ブロックを置き、settle tick 止める。
- *      最後の tick に kick の初速を与える。
+ *      kick があれば、その次の tick（移さない tick）に、次の速度がちょうど kick になるインパルスを加える
+ *      （移した tick に加えると、移すのに打ち消されて初速が入らないことがあった）。
+ *      計測の初めの 3 tick に初速が半分も入っていなければ、ケースの note に書く。
  *   2. waitFor があれば、それが true になるまで待つ（止めない。P-3 のダッシュジャンプ・落下）
  *   3. 計測：毎 tick、記録 → 加える。
  *      - contribute だけ：システム（テスト用の MotionCore を tickMotionPlayer で）で加える
@@ -27,6 +31,10 @@ import { CHAT_BODY, CHAT_HEAD, sendSeriesDetail } from "../chat-format";
  *      - 両方：システムで加えたあと、direct を「システムの外のインパルス」として加える（1-2）
  *      - 両方 + shadow：direct で加え、システムは裏で回すだけ（加えない。インパルスの差を記録）
  *   4. 片付け：置いたブロックを戻す
+ *   5. simulate があれば、同じ contribute を理想のエンジン（EngineSimulator）で、計測の最初の tick の位置・速度から
+ *      同じ tick 数だけ回し、run.sim に残す（実機とシミュレーターの違い＝エンジンの見込み違い、を見るため）
+ *
+ * チャットに出す行は、コンテンツログにも console.log で出す（チャットは遡れる行数に限りがあるので）。
  */
 
 export interface BlockSpec {
@@ -89,8 +97,10 @@ export interface MotionTestCase {
   /** 始める位置（基準の位置からのずれ） */
   start: Vector3;
   blocks?: BlockSpec[];
-  /** 準備の最後の tick に与える初速（インパルス） */
+  /** 準備の後、移さない tick に与える初速（次の tick の速度がこれになるインパルスを加える） */
   kick?: Vector3;
+  /** true で、同じ contribute を理想のエンジンでも回して run.sim に残す（空中だけ） */
+  simulate?: boolean;
   /** 準備で止める tick 数（省略時 3） */
   settleTicks?: number;
   /** 始める前に出すメッセージ */
@@ -120,8 +130,10 @@ export interface CaseRun {
   records: MotionTestRecord[];
   base: Vector3;
   data: Record<string, unknown>;
-  /** 終わった理由（ticks・stop 以外なら書く） */
+  /** 終わった理由（ticks・stop 以外なら書く）や、初速が入らなかったこと */
   note: string;
+  /** simulate のとき、理想のエンジンで回した tick ごとの位置・速度（records と同じ長さ） */
+  sim?: { location: Vector3; velocity: Vector3 }[];
 }
 
 export interface MotionTest {
@@ -131,6 +143,8 @@ export interface MotionTest {
   title: string;
   /** プレイヤーの入力が要る（all では走らせない） */
   input?: boolean;
+  /** 確かめ終わった理由（書いてあれば all では走らせない。単独では走らせられる） */
+  settled?: string;
   cases: () => MotionTestCase[];
   report: (out: ReportOutput, runs: CaseRun[], detail: boolean) => void;
 }
@@ -158,7 +172,7 @@ const FALL_LIMIT = 80;
 const STALE_MIN_SPEED = 0.001;
 const OWNER = motionOwner("motiontest");
 
-type Phase = "prepare" | "wait" | "run";
+type Phase = "prepare" | "kick" | "wait" | "run";
 
 interface Session {
   test: MotionTest;
@@ -209,10 +223,12 @@ function out(player: Player, tag: string, log?: ReportLine[]): ReportOutput {
     head: (text) => {
       log?.push({ head: true, text });
       player.sendMessage(`${CHAT_HEAD}[MT ${tag}] ${text}`);
+      console.log(`[MT ${tag}] ${text}`);
     },
     line: (text) => {
       log?.push({ head: false, text });
       player.sendMessage(`${CHAT_BODY}${text}`);
+      console.log(`[MT ${tag}]   ${text}`);
     },
   };
 }
@@ -339,14 +355,21 @@ function runTick(player: Player, s: Session): void {
     } catch {}
     s.phaseTicks++;
     if (s.phaseTicks > settle) {
-      if (c.kick && !isZero(c.kick)) {
-        try {
-          player.applyImpulse(c.kick);
-        } catch {}
-      }
-      s.phase = c.waitFor ? "wait" : "run";
+      s.phase = c.kick && !isZero(c.kick) ? "kick" : c.waitFor ? "wait" : "run";
       s.phaseTicks = 0;
     }
+    return;
+  }
+
+  if (s.phase === "kick") {
+    // 移さない tick に、次の速度がちょうど kick になるインパルスを加える
+    try {
+      const v = player.getVelocity();
+      const models = getPlayerAxisModels(readPlayerMedium(player), v.y, player.isOnGround, { holdGravityBias: 0 });
+      player.applyImpulse(calculateAxisModelImpulse(models, v, c.kick!));
+    } catch {}
+    s.phase = c.waitFor ? "wait" : "run";
+    s.phaseTicks = 0;
     return;
   }
 
@@ -474,10 +497,53 @@ function runTick(player: Player, s: Session): void {
 
   const fell = location.y < s.base.y - FALL_LIMIT;
   if (ctx.t >= c.ticks || c.stop?.(ctx, record) || fell) {
-    s.runs.push({ testCase: c, records: ctx.records, base: s.base, data: ctx.data, note: fell ? "落ちすぎで中断" : "" });
+    const notes = [fell ? "落ちすぎで中断" : "", kickMissed(c, ctx.records) ? "初速が入らなかった" : ""].filter(Boolean);
+    s.runs.push({
+      testCase: c,
+      records: ctx.records,
+      base: s.base,
+      data: ctx.data,
+      note: notes.join("・"),
+      sim: simulateCase(c, ctx),
+    });
     s.index++;
     startCase(player, s);
   }
+}
+
+/** 計測の初めの 3 tick に、kick の向きの速さが kick の半分にも届かなかった */
+function kickMissed(c: MotionTestCase, records: MotionTestRecord[]): boolean {
+  if (!c.kick || isZero(c.kick)) return false;
+  const size = Math.hypot(c.kick.x, c.kick.y, c.kick.z);
+  const along = (v: Vector3) => (v.x * c.kick!.x + v.y * c.kick!.y + v.z * c.kick!.z) / size;
+  return !records.slice(0, 3).some((r) => along(r.velocity) >= size * 0.5);
+}
+
+/** 同じ contribute を、理想のエンジンで、計測の最初の tick の位置・速度から回す */
+function simulateCase(c: MotionTestCase, ctx: CaseContext): CaseRun["sim"] {
+  const first = ctx.records[0];
+  if (!c.simulate || !c.contribute || !first) return undefined;
+  const simCtx: CaseContext = { ...ctx, t: 0, records: [], data: { ...ctx.data } };
+  const core = new MotionCore<Player>(c.solveOptions ?? {});
+  core.register(OWNER, {
+    order: 0,
+    contribute: (_player, snapshot, output) => c.contribute!(simCtx, snapshot, output),
+  });
+  const sim = new EngineSimulator({ position: first.location, velocity: first.velocity, medium: first.medium });
+  const result: NonNullable<CaseRun["sim"]> = [];
+  try {
+    for (let t = 0; t < ctx.records.length; t++) {
+      simCtx.t = t;
+      const reading = sim.read();
+      result.push({ location: copy(reading.location), velocity: copy(reading.velocity) });
+      core.beginTick();
+      const r = core.tickPlayer("sim", ctx.player, reading, () => sim.medium);
+      sim.step(r.intervened ? r.impulse : ZERO);
+    }
+  } catch {
+    return undefined;
+  }
+  return result;
 }
 
 export function startTest(player: Player, test: MotionTest, detail: boolean, onDone?: TestDoneCallback): void {

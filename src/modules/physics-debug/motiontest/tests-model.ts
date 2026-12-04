@@ -467,14 +467,17 @@ export const test2_6: MotionTest = {
     for (const run of runs) {
       const recs = run.records;
       const predErr: number[] = [];
+      const predErrY: number[] = [];
       const baseErr: number[] = [];
       let falsePositive = 0;
       for (let k = 0; k + 1 < recs.length; k++) {
         const j = recs[k + 1];
         if (j.stale) continue;
-        const err = len(sub(j.location, addV(recs[k].position, recs[k].next)));
+        const errV = sub(j.location, addV(recs[k].position, recs[k].next));
+        const err = len(errV);
         if (recs[k].predicted) {
           predErr.push(err);
+          predErrY.push(errV.y);
           if (len(sub(j.location, recs[k].location)) < 0.001 && len(recs[k].next) > 0.02) falsePositive++;
         } else if (!recs[k].stale) {
           baseErr.push(err);
@@ -483,11 +486,14 @@ export const test2_6: MotionTest = {
       const p = stats(predErr);
       out.line(
         `${run.testCase.label}: 古 ${staleCount(recs)}/${recs.length} 予 ${recs.filter((r) => r.predicted).length}` +
-          ` 位置の差 平均 ${m(p.mean)} 最大 ${m(p.max)}（予測なし ${m(meanOf(baseErr))}） 誤判定 ${falsePositive}${run.note ? ` ${run.note}` : ""}`,
+          ` 位置の差 平均 ${m(p.mean)} 最大 ${m(p.max)}・縦 ${m(meanOf(predErrY))}（予測なし ${m(meanOf(baseErr))}） 誤判定 ${falsePositive}${run.note ? ` ${run.note}` : ""}`,
       );
       const ok = !(p.mean > 0.05) && falsePositive === 0;
+      // 1 tick 分の重力（バニラで約 −78）だけ下にずれるなら、古い読み取りの tick に加えたインパルスが効いていない
+      const y = meanOf(predErrY);
+      const gravityTick = y < -0.05 && y > -0.11 && Math.abs(y) > p.mean * 0.7;
       verdicts.push(
-        `${run.testCase.label}: ${ok ? "予想どおり" : "予想と違う → 判定の決まり・予測を続ける tick 数を直す"}（予測 ${predErr.length} 回、位置の差 平均 ${m(p.mean)}、誤判定 ${falsePositive}）`,
+        `${run.testCase.label}: ${ok ? "予想どおり" : gravityTick ? "予想と違う → 下へ 1 tick 分の重力だけずれる（古い読み取りの tick のインパルスが効いていない）" : "予想と違う → 判定の決まり・予測を続ける tick 数を直す"}（予測 ${predErr.length} 回、位置の差 平均 ${m(p.mean)}・縦 ${m(y)}、誤判定 ${falsePositive}）`,
       );
     }
     out.head("判定（位置の差が 50 以下・誤判定 0 なら予想どおり）");
@@ -582,7 +588,11 @@ export const test1_4: MotionTest = {
     out.head("判定");
     const all = [...ratio.h.flat(), ...ratio.v.flat()];
     const byBin = [...ratio.h, ...ratio.v].map(meanOf).filter(Number.isFinite);
-    if (byBin.length && Math.max(...byBin) - Math.min(...byBin) > 0.05) out.line("効きが大きさで変わる → モデルに大きさの項を足す");
+    const binText = bins
+      .slice(0, -1)
+      .map((edge, b) => `${edge}〜：横 ${f(meanOf(ratio.h[b]))}・縦 ${f(meanOf(ratio.v[b]))}`)
+      .join("、");
+    if (byBin.length && Math.max(...byBin) - Math.min(...byBin) > 0.05) out.line(`効きが大きさで変わる（${binText}）→ モデルに大きさの項を足す`);
     else if (Math.abs(meanOf(all) - 1) > 0.03) out.line(`効きが一定でずれている（${f(meanOf(all))}）→ 効きの定数を直す`);
     else out.line(`予想どおり（効きの比 ${f(meanOf(all))}）`);
   },
