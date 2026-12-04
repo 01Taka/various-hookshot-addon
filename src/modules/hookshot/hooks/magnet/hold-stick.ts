@@ -1,5 +1,6 @@
 import { Player, Vector3 } from "@minecraft/server";
-import { HoldController, readPlayerMedium } from "../../../../lib/addon-utils";
+import { readPlayerMedium } from "../../../../lib/addon-utils";
+import { HoldController } from "../../../../lib/addon-utils/physics-legacy";
 import { PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import { MAGNET_CENTER_CONTACT_ERROR } from "./config";
 import { calculateMagnetFixedStickLocation } from "./math";

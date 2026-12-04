@@ -1,4 +1,4 @@
-import { MINECRAFT_GRAVITY } from "../../../../lib/addon-utils";
+import { MINECRAFT_GRAVITY } from "../../../../lib/addon-utils/physics-legacy";
 import { ANTI_GRAVITY_WIRE_STYLE } from "../../../render";
 import {
   ANTI_GRAVITY_HOOKSHOT_ID,

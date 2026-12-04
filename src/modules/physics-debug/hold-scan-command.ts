@@ -9,12 +9,12 @@ import {
   Vector3,
   world,
 } from "@minecraft/server";
+import { PlayerMedium } from "../../lib/addon-utils";
 import {
   HoldController,
-  PlayerMedium,
   RobustHoldController,
   RobustHoldEvent,
-} from "../../lib/addon-utils";
+} from "../../lib/addon-utils/physics-legacy";
 import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
 import { computeHoldReport, HoldSample } from "./hold-stats";
 

@@ -4,7 +4,7 @@ import {
   calculateVelocityImpulse,
   MINECRAFT_DRAG,
   MINECRAFT_GRAVITY,
-} from "../../../lib/addon-utils";
+} from "../../../lib/addon-utils/physics-legacy";
 import {
   AIR_DRAG_BASE,
   AIR_DRAG_COEFFICIENT,

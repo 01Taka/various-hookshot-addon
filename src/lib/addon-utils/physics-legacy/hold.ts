@@ -1,4 +1,4 @@
-import { HOLD_MAX_SPEED, HOLD_POSITION_GAIN, HOLD_VELOCITY_GAIN } from "./tuning.constants";
+import { HOLD_MAX_SPEED, HOLD_POSITION_GAIN, HOLD_VELOCITY_GAIN } from "../physics/tuning.constants";
 import type { Vector3 } from "@minecraft/server";
 import {
   calculateAxisModelImpulse,
@@ -6,8 +6,8 @@ import {
   getPlayerAxisModels,
   PlayerAxisModelConfig,
   predictAxisModelVelocity,
-} from "./player-axis-model";
-import { PlayerMedium } from "./player-physics";
+} from "../physics/player-axis-model";
+import { PlayerMedium } from "../physics/player-physics";
 
 /**
  * 点保持：指定した座標にプレイヤーを留めるインパルスを計算します（純粋関数）。

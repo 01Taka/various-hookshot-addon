@@ -1,11 +1,11 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
 import {
-  calculatePlayerVelocityImpulse,
   getPlayerStep,
   predictPlayerFreeVelocity,
   readPlayerMedium,
 } from "../../../../lib/addon-utils";
+import { calculatePlayerVelocityImpulse } from "../../../../lib/addon-utils/physics-legacy";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import { getDirectionAndDistance } from "../../math/physics-utils";
 import {

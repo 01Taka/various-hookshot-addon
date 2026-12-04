@@ -9,7 +9,7 @@
  */
 import { WATER_CONSECUTIVE_GAIN } from "../lib/addon-utils/physics/correction.constants";
 import type { Vector3 } from "@minecraft/server";
-import { calculateHoldImpulse } from "../lib/addon-utils/physics/hold";
+import { calculateHoldImpulse } from "../lib/addon-utils/physics-legacy/hold";
 import type { PlayerMedium } from "../lib/addon-utils/physics/player-physics";
 import { named, proportional } from "../lib/addon-utils/physics/motion/approach";
 import { MotionCore } from "../lib/addon-utils/physics/motion/core";

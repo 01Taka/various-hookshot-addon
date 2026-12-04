@@ -1,11 +1,11 @@
 import { STALE_SKIP_WEIGHT } from "../../../lib/addon-utils/physics/correction.constants";
 import type { Vector3 } from "@minecraft/server";
 import {
-  HoldController,
   keepToward,
   proportional,
   readPlayerMedium,
 } from "../../../lib/addon-utils";
+import { HoldController } from "../../../lib/addon-utils/physics-legacy";
 import { calculateRigidHookshot } from "../../hookshot/hooks/rigid/math";
 import { rigidHookshotConfig } from "../../hookshot/hooks/rigid/config";
 import { calculateRodHookshot } from "../../hookshot/hooks/rod/math";

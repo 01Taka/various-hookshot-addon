@@ -7,7 +7,7 @@ import {
   Vector3,
   world,
 } from "@minecraft/server";
-import { MINECRAFT_DRAG, MINECRAFT_GRAVITY } from "../../lib/addon-utils";
+import { MINECRAFT_DRAG, MINECRAFT_GRAVITY } from "../../lib/addon-utils/physics-legacy";
 import {
   CHAT_BODY,
   CHAT_HEAD,

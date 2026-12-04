@@ -4,7 +4,7 @@ import {
   calculateVelocityImpulse,
   MINECRAFT_DRAG,
   MINECRAFT_GRAVITY,
-} from "../../../../lib/addon-utils";
+} from "../../../../lib/addon-utils/physics-legacy";
 import { motionSystem } from "../../../../lib/addon-utils";
 import { MOTION_OWNERS } from "../../../motion-owners";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";

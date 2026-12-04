@@ -7,16 +7,16 @@ import {
   Vector3,
   world,
 } from "@minecraft/server";
+import { PlayerMedium } from "../../lib/addon-utils";
 import {
   calculateHoldImpulse,
   DEFAULT_HOLD_CONTROLLER_CONFIG,
   HoldController,
   HoldControllerConfig,
-  PlayerMedium,
   DEFAULT_ROBUST_HOLD_CONFIG,
   RobustHoldController,
   RobustHoldEvent,
-} from "../../lib/addon-utils";
+} from "../../lib/addon-utils/physics-legacy";
 import {
   CHAT_BODY,
   CHAT_HEAD,

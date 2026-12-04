@@ -1,12 +1,14 @@
 import { Player, system, Vector3, world } from "@minecraft/server";
 import {
-  calculateVelocityImpulse,
   isSneakButtonPressed,
-  MINECRAFT_DRAG,
-  MINECRAFT_GRAVITY,
   PlayerDirectionResolver,
   PlayerStateManager,
 } from "../../lib/addon-utils";
+import {
+  calculateVelocityImpulse,
+  MINECRAFT_DRAG,
+  MINECRAFT_GRAVITY,
+} from "../../lib/addon-utils/physics-legacy";
 import { motionSystem } from "../../lib/addon-utils";
 import { MOTION_OWNERS } from "../motion-owners";
 import {

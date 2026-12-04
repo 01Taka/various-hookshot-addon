@@ -89,8 +89,5 @@ export const DRAG_ALONG_AXIS_MIN_COMPONENT = 0.5;
 
 // ---------------------------------------------------------------- その他の読み取り・計算
 
-/** 逆算で 0 で割らないための抗力の下限（calculateVelocityImpulse） */
-export const MIN_DRAG_FACTOR = 0.0001;
-
 /** 立っているブロックを調べるときに、足元からどれだけ下を見るか (blocks) */
 export const FLOOR_PROBE_DEPTH = 0.01;

@@ -5,8 +5,8 @@ import {
   HoldConfig,
   predictHoldVelocity,
 } from "./hold";
-import { STALE_READING_MIN_SPEED as STALE_MIN_SPEED } from "./correction.constants";
-import { PlayerMedium } from "./player-physics";
+import { STALE_READING_MIN_SPEED as STALE_MIN_SPEED } from "../physics/correction.constants";
+import { PlayerMedium } from "../physics/player-physics";
 
 /**
  * 状態を持つ点保持。古い読み取りを予測で置き換えてから calculateHoldImpulse を呼びます。

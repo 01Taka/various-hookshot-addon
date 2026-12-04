@@ -1,5 +1,5 @@
 import { type Vector3 } from "@minecraft/server";
-import { MIN_DRAG_FACTOR } from "./correction.constants";
+import { MIN_DRAG_FACTOR } from "./physics.constants";
 import type {
   CalculateVelocityImpulseParams,
   LiftPhysicsEnvironment,

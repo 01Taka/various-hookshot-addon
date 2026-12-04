@@ -1,6 +1,7 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
-import { calculatePlayerVelocityImpulse, readPlayerMedium } from "../../lib/addon-utils";
+import { readPlayerMedium } from "../../lib/addon-utils";
+import { calculatePlayerVelocityImpulse } from "../../lib/addon-utils/physics-legacy";
 import {
   calculateMagnetFixedStickLocation,
   MagnetStickStrategy,
