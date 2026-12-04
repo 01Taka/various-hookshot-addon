@@ -1,5 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
-import { calculateAxisModelImpulse, getPlayerAxisModels } from "../player-axis-model";
+import { calculateAxisModelImpulse, getPlayerAxisModels, HORIZONTAL_CONSECUTIVE_LOSS } from "../player-axis-model";
 import { applyConstraints } from "./constraints";
 import { getMotionSituation, resolveDrag, resolveGravity } from "./resolve";
 import type {
@@ -164,6 +164,14 @@ export function solveMotion(
   let clamped = false;
   if (intervened) {
     impulse = add(calculateAxisModelImpulse(engineForImpulse, velocity, next), rawApplied);
+    // 空中の水平：前の tick にも同じ軸へ加えていたら、失われる分（向きと逆）を足しておく
+    if (!medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !onGround) {
+      for (const a of ["x", "z"] as const) {
+        if (Math.abs(snapshot.lastImpulse[a]) > IMPULSE_EPS && Math.abs(impulse[a]) > IMPULSE_EPS) {
+          impulse = { ...impulse, [a]: impulse[a] + Math.sign(impulse[a]) * HORIZONTAL_CONSECUTIVE_LOSS };
+        }
+      }
+    }
     if (!isFiniteVector(impulse)) {
       impulse = { ...ZERO };
       clamped = true;

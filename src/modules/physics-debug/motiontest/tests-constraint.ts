@@ -244,6 +244,17 @@ function snap(run: CaseRun, length: number, system: boolean): SnapResult {
   return { overshoot: Math.max(...errors), bounce, maxCorrection, retention, tautTick: k };
 }
 
+/** シミュレーターの超え・跳ね（2-2 と同じ数え方。直し・接線は数えない） */
+function simSnap(run: CaseRun, length: number): { overshoot: number; bounce: number } | null {
+  if (!run.sim) return null;
+  const anchor = run.data.anchor as Vector3;
+  const errors = run.sim.map((r) => len(sub(r.location, anchor)) - length);
+  const k = errors.findIndex((e) => e >= -0.01);
+  const bounce =
+    k >= 0 ? Math.min(...run.sim.slice(k, k + 6).map((r) => dotV(r.velocity, norm(sub(r.location, anchor))))) : NaN;
+  return { overshoot: Math.max(...errors), bounce };
+}
+
 export const test2_2: MotionTest = {
   id: "t2_2",
   tag: "2-2",
@@ -252,7 +263,7 @@ export const test2_2: MotionTest = {
     const cases: MotionTestCase[] = [];
     for (const v of [0.3, 0.8, 1.5]) {
       const common = { ticks: 40, start: AIR_START, kick: { x: v, y: 0, z: v * 0.5 }, onStart: anchorAt({ x: -2, y: 0, z: 0 }) };
-      cases.push({ label: `システム ${v}`, meta: { system: true }, ...common, contribute: inside(4) });
+      cases.push({ label: `システム ${v}`, meta: { system: true }, ...common, contribute: inside(4), simulate: true });
       cases.push({
         label: `今の剛体 ${v}`,
         meta: { system: false },
@@ -265,24 +276,28 @@ export const test2_2: MotionTest = {
     return cases;
   },
   report: (out, runs) => {
-    out.head("×1000。超え = 長さを超えた量の最大、跳ね = 張った後 5 tick の動径の速さの最小（負で内向き）、直し = 1 tick に直した量の最大、接線 = 接線の速さが残った割合");
-    const rows: { label: string; r: SnapResult; note: string }[] = [];
+    out.head("×1000。超え = 長さを超えた量の最大、跳ね = 張った後 5 tick の動径の速さの最小（負で内向き）、直し = 1 tick に直した量の最大、接線 = 接線の速さが残った割合。（）はシミュレーター");
+    const rows: { label: string; r: SnapResult; note: string; sim: { overshoot: number; bounce: number } | null }[] = [];
     for (const run of runs) {
       const r = snap(run, 4, (run.testCase.meta as { system: boolean }).system);
-      rows.push({ label: run.testCase.label, r, note: run.note });
+      const sim = simSnap(run, 4);
+      rows.push({ label: run.testCase.label, r, note: run.note, sim });
       out.line(
-        `${run.testCase.label}: 張った tick ${r.tautTick} 超え ${m(r.overshoot)} 跳ね ${m(r.bounce)} 直し ${m(r.maxCorrection).replace("+", "")} 接線 ${f(r.retention, 2)}${run.note ? ` ${run.note}` : ""}`,
+        `${run.testCase.label}: 張った tick ${r.tautTick} 超え ${m(r.overshoot)}${sim ? `（${m(sim.overshoot)}）` : ""} 跳ね ${m(r.bounce)}${sim ? `（${m(sim.bounce)}）` : ""} 直し ${m(r.maxCorrection).replace("+", "")} 接線 ${f(r.retention, 2)}${run.note ? ` ${run.note}` : ""}`,
       );
     }
     out.head("判定");
     for (const v of ["0.3", "0.8", "1.5"]) {
-      const s = rows.find((x) => x.label === `システム ${v}`)?.r;
+      const sysRow = rows.find((x) => x.label === `システム ${v}`);
+      const s = sysRow?.r;
+      // 跳ねは、理想のエンジンでも出る分（velocityGain で残した勢い・円弧の直し）を引いて見る
+      const simBounce = sysRow?.sim && Number.isFinite(sysRow.sim.bounce) ? Math.min(0, sysRow.sim.bounce) : 0;
       const o = rows.find((x) => x.label === `今の剛体 ${v}`)?.r;
       if (!s || !o) continue;
       const bad = [
         s.tautTick < 0 ? "張らなかった" : "",
         s.overshoot > o.overshoot + 0.01 ? `超え ${m(s.overshoot)}（今 ${m(o.overshoot)}）` : "",
-        s.bounce < -0.05 ? `跳ね ${m(s.bounce)}` : "",
+        s.bounce < simBounce - 0.05 ? `跳ね ${m(s.bounce)}（シミュレーター ${m(simBounce)}）` : "",
         !(s.retention > 0.8) ? `接線 ${f(s.retention, 2)}` : "",
       ].filter(Boolean);
       const notes = [rows.find((x) => x.label === `システム ${v}`), rows.find((x) => x.label === `今の剛体 ${v}`)]
@@ -481,6 +496,7 @@ export const test2_5: MotionTest = {
   id: "t2_5",
   tag: "2-5",
   title: "制約 + addAcceleration",
+  settled: "v1.0.470 で接線・外向き・両方とも予想どおり（比 0.91・0.82、長さの誤差 7〜16）",
   cases: () => {
     const make = (label: string, tangent: boolean, outward: boolean): MotionTestCase => ({
       label,

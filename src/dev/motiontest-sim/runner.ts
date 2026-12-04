@@ -71,10 +71,13 @@ class FakePlayer {
   step() {
     const medium = { inWater: this.isInWater, slowFalling: false };
     const { horizontal: h, vertical: v } = getPlayerStep(medium, this.vel.y, this.ground);
+    // 続けて加えたときの損失：縦 0.0032、空中の水平 0.0023（実機の 1-1・2-1）
+    const airH = !medium.inWater && !this.ground;
     const eff = (a: "x" | "y" | "z") => {
       const i = this.pending[a];
-      if (a !== "y" || i === 0 || this.lastImpulse.y === 0) return i;
-      return i - Math.sign(i) * Math.min(Math.abs(i), 0.0032);
+      if (i === 0 || this.lastImpulse[a] === 0) return i;
+      const l = a === "y" ? 0.0032 : airH ? 0.0023 : 0;
+      return i - Math.sign(i) * Math.min(Math.abs(i), l);
     };
     const next = {
       x: h.drag * this.vel.x + h.offset + h.efficiency * eff("x"),

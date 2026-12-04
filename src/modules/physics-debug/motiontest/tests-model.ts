@@ -213,7 +213,12 @@ export const test1_1: MotionTest = {
         : `空中の縦の続：予想と違う（弱める向き ${m(vc)}、下向き ${m(vRaw)}）→ 補正の値を直す`,
     );
     const hc = meanOf(airH.weak.c);
-    out.line(Math.abs(hc) < 0.0005 ? `空中の横：予想どおり（${m(hc)}）` : `空中の横にも損失（${m(hc)}）→ 軸ごとの補正にする`);
+    // 空中の横の損失 0.0023 は v1.0.471 からシステムで補正している（HORIZONTAL_CONSECUTIVE_LOSS）
+    out.line(
+      Math.abs(hc - 0.0023) < 0.001
+        ? `空中の横の続：予想どおり（約 2.3、${m(hc)}。システムで補正している）`
+        : `空中の横の続：予想と違う（${m(hc)}。補正は 2.3）→ HORIZONTAL_CONSECUTIVE_LOSS を直す`,
+    );
     const wv = meanOf(summary("water:縦").weak.c);
     const wh = meanOf(summary("water:横").weak.c);
     out.line(
@@ -402,6 +407,7 @@ export const test1_3: MotionTest = {
   id: "t1_3",
   tag: "1-3",
   title: "壁で上昇する問題",
+  settled: "v1.0.470 で壁（押す・押さない）の傾きの平均が −0.03。上がり続ける片寄りなし（上がったケースはばらばらで、下がったケースと同じくらい）",
   cases: () => wallCases(),
   report: (out, runs) => {
     out.head("×1000。傾き = 20 tick 以降の縦の位置の傾き（/tick）、Δy = 最後の縦の位置 − 目標（ブロック）、差y = 縦の予測と実測の差、壁向き = 壁に垂直な向きの読んだ速度/位置の変化");
@@ -599,13 +605,23 @@ export const test1_4: MotionTest = {
     out.line(`上限で切った tick ${clamped}、古い読み取り ${stale}/${total}`);
     out.head("判定");
     const all = [...ratio.h.flat(), ...ratio.v.flat()];
-    const byBin = [...ratio.h, ...ratio.v].map(meanOf).filter(Number.isFinite);
+    // 標準誤差：小さいインパルスの区間は少しの読み取りのずれで大きく動く。1 から 0.05 と標準誤差の 2 倍の両方を超えた区間だけ数える
+    const se = (xs: number[]) => {
+      if (xs.length < 2) return Infinity;
+      const mu = meanOf(xs);
+      return Math.sqrt(xs.reduce((a, x) => a + (x - mu) ** 2, 0) / (xs.length - 1) / xs.length);
+    };
+    const off = (xs: number[]) => xs.length > 0 && Math.abs(meanOf(xs) - 1) > Math.max(0.05, 2 * se(xs));
+    const offBins = [...ratio.h, ...ratio.v].filter(off).length;
     const binText = bins
       .slice(0, -1)
-      .map((edge, b) => `${edge}〜：横 ${f(meanOf(ratio.h[b]))}・縦 ${f(meanOf(ratio.v[b]))}`)
+      .map((edge, b) => {
+        const one = (xs: number[]) => `${f(meanOf(xs))}±${f(se(xs), 2)}(${xs.length})${off(xs) ? "*" : ""}`;
+        return `${edge}〜：横 ${one(ratio.h[b])}・縦 ${one(ratio.v[b])}`;
+      })
       .join("、");
     const offsetText = `一定のずれ 横 ${m(offset.h)}・縦 ${m(offset.v)}`;
-    if (byBin.length && Math.max(...byBin) - Math.min(...byBin) > 0.05) out.line(`効きが大きさで変わる（${binText}、${offsetText}）→ モデルに大きさの項を足す`);
+    if (offBins > 0) out.line(`効きが大きさで変わる（* が外れた区間。${binText}、${offsetText}）→ モデルに大きさの項を足す`);
     else if (Math.abs(offset.h) > 0.003 || Math.abs(offset.v) > 0.003) out.line(`効きは一定（${f(meanOf(all))}）。インパルスと関係ない一定のずれがある（${offsetText}）→ 抗力・重力・読み取りの片寄りを見る`);
     else if (Math.abs(meanOf(all) - 1) > 0.03) out.line(`効きが一定でずれている（${f(meanOf(all))}）→ 効きの定数を直す`);
     else out.line(`予想どおり（効きの比 ${f(meanOf(all))}）`);
@@ -618,6 +634,7 @@ export const test1_5: MotionTest = {
   id: "t1_5",
   tag: "1-5",
   title: "接地・着地・離陸・水面の境目",
+  settled: "v1.0.10054・v1.0.470 で今・前・次の差が 7% 以内（87/83/89・68/70/69）。モデルを選ぶ時点は今のままでよい",
   cases: () => {
     const vel = (v: Vector3, axes: "xyz" | "xz" | "y" = "xyz"): MotionTestCase["contribute"] => (_ctx, _snap, out) =>
       out.target({ axes, approach: rampVelocity(v) });
