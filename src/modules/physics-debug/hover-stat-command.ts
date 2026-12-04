@@ -332,9 +332,6 @@ function onSample(sample: AntiGravityHoverSample): void {
         const nextVariant = drawNextVariant(session.cycle);
         antiGravityHoverSettings.slowVariant = nextVariant;
         session.settle = 0;
-        if (player.isValid) {
-          player.sendMessage(`${CHAT_HEAD}[HoverCycle]${CHAT_BODY} -> ${nextVariant}`);
-        }
       }
     }
   }
@@ -386,9 +383,6 @@ export function startHoverCycle(
     cycle,
   });
   updateSubscription();
-  if (player.isValid) {
-    player.sendMessage(`${CHAT_HEAD}[HoverCycle]${CHAT_BODY} -> ${firstVariant}`);
-  }
 }
 
 export function stopHoverStat(player: Player): boolean {
