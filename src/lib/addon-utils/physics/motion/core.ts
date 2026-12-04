@@ -53,6 +53,8 @@ interface PlayerState {
   targets: Map<MotionOwner, { ticks: number; state: Record<string, unknown> }>;
   arrival: Map<MotionOwner, number>;
   results: Map<MotionOwner, MotionOwnerResult>;
+  staleHistory: boolean[];
+  staleCount: number;
 }
 
 export interface MotionTickResult {
@@ -64,6 +66,8 @@ export interface MotionTickResult {
   /** 要求を出した owner */
   owners: MotionOwner[];
 }
+
+const STALE_HISTORY_WINDOW = 40;
 
 const EMPTY_RESULT: MotionOwnerResult = Object.freeze({
   targetApplied: false,
@@ -136,11 +140,19 @@ export class MotionCore<P> {
         targets: new Map(),
         arrival: new Map(),
         results: new Map(),
+        staleHistory: [],
+        staleCount: 0,
       };
       this.players.set(playerId, state);
     }
     const skipWeight = this.options.staleSkipWeight ?? STALE_SKIP_WEIGHT;
     const reading = predictReading(raw, state.predict, undefined, skipWeight);
+    state.staleHistory.push(reading.predicted);
+    if (reading.predicted) state.staleCount++;
+    if (state.staleHistory.length > STALE_HISTORY_WINDOW) {
+      if (state.staleHistory.shift()) state.staleCount--;
+    }
+    const staleRatio = state.staleHistory.length > 0 ? state.staleCount / state.staleHistory.length : 0;
     // skip の見方：古い読み取りなら、クライアントはまだ queued を使っていない。新しい読み取りなら、queued を使って進んだ
     const pending = skipWeight > 0 && reading.predicted;
     if (!pending) {
@@ -152,6 +164,7 @@ export class MotionCore<P> {
       position: reading.position,
       velocity: reading.velocity,
       predicted: reading.predicted,
+      staleRatio,
       get medium() {
         if (!medium) medium = readMedium();
         return medium;

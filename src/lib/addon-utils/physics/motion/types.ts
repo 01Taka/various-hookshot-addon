@@ -167,6 +167,8 @@ export interface MotionSnapshot {
   velocity: Vector3;
   /** 古い読み取りで、予測で置き換えたか */
   predicted: boolean;
+  /** 直近の tick における古い読み取り（predicted）の割合（0〜1） */
+  staleRatio: number;
   medium: PlayerMedium;
   onGround: boolean;
   /** 前の tick にシステムが加えたインパルス（全体）。"skip" の見方では、読み取りを作った tick にクライアントが使ったインパルス */

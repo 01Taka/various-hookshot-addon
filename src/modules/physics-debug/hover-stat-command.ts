@@ -63,6 +63,8 @@ interface Tick {
   predicted: boolean;
   braking: boolean;
   additive: boolean;
+  staleRatio: number;
+  hoverMode: string;
 }
 
 interface HoverSession {
@@ -148,6 +150,8 @@ function report(player: Player, session: HoverSession, partial: boolean): void {
     `vt m${cm(mean(ticks.map((t) => t.tangentSpeed)))}`,
     `st${count((t) => t.stale)}`,
     `pr${count((t) => t.predicted)}`,
+    `lag${Math.round(mean(ticks.map((t) => t.staleRatio)) * 100)}%`,
+    `mode:${ticks[ticks.length - 1].hoverMode}`,
     `br${count((t) => t.braking)}`,
   ];
   // 縦：読んだ速度の平均と、位置の変化から求めた速さ（壁で上っていくときに、読みと実際が合っているか）
@@ -218,6 +222,8 @@ function onSample(sample: AntiGravityHoverSample): void {
     predicted: sample.predicted,
     braking: sample.braking,
     additive: sample.additive,
+    staleRatio: sample.staleRatio,
+    hoverMode: sample.hoverMode,
   });
   if (session.ticks.length >= session.window) report(player, session, false);
 }

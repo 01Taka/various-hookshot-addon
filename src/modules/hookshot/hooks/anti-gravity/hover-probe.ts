@@ -33,6 +33,10 @@ export interface AntiGravityHoverSample {
   braking: boolean;
   /** この tick に加えたインパルス */
   impulse: Vector3;
+  /** 直近の古い読み取りの割合（0〜1） */
+  staleRatio: number;
+  /** 今のホバー制御モード */
+  hoverMode: string;
 }
 
 export const antiGravityHoverProbe = createProbe<AntiGravityHoverSample>();

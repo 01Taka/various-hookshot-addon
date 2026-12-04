@@ -56,7 +56,7 @@ function check(name: string, cases: number, worst: number, detail: string) {
 }
 
 function snapshot(position: Vector3, velocity: Vector3, medium: PlayerMedium, onGround: boolean, lastImpulse: Vector3): MotionSnapshot {
-  return { position, velocity, predicted: false, medium, onGround, lastImpulse };
+  return { position, velocity, predicted: false, staleRatio: 0, medium, onGround, lastImpulse };
 }
 
 /**
