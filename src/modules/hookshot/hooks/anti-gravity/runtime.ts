@@ -125,7 +125,10 @@ function getEffectData(player: Player): AntiGravityFieldEffectData | null {
  * - 空振り: 弾かれたときと同じく、何も変えない（耐久値も消費しない）
  * どれでもクールダウン（固定）を始める。接続状態は作らない。
  */
-export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean {
+export function shootAntiGravity(
+  player: Player,
+  ctx: HookshotContext,
+): boolean {
   const config = antiGravityHookshotConfig;
   ctx.startCooldown(player, ANTI_GRAVITY_HOOKSHOT_ID, config.cooldownTicks);
   ctx.playSound(player, config.shotSoundId);
@@ -142,10 +145,7 @@ export function shootAntiGravity(player: Player, ctx: HookshotContext): boolean 
   const existing = getEffectData(player);
   const excluded = existing?.body?.gravityDir ?? null;
   const view = player.getViewDirection();
-  if (
-    excluded &&
-    isWithinAngle(view, excluded, config.field.bounceAngleDeg)
-  ) {
+  if (excluded && isWithinAngle(view, excluded, config.field.bounceAngleDeg)) {
     ctx.playSound(player, config.effects.bounceSoundId);
     return true;
   }
@@ -252,7 +252,8 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
   }
   if (!isPlayerInsideField(player, field)) {
     // 広がりきった後に円柱の外にいれば、もう入ることはまずないので解除する（§5.1）
-    if (field.elapsedTicks >= config.field.radiusGrowTicks) data.field = undefined;
+    if (field.elapsedTicks >= config.field.radiusGrowTicks)
+      data.field = undefined;
     return false;
   }
 
@@ -282,7 +283,10 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
   }
   // 速い反発の直後に、刺し直したアンカーへすぐワープしないようにする（§6.10）
   const { warp } = config;
-  if (Vector3Utils.magnitude(player.getVelocity()) >= warp.speed * warp.graceRatio) {
+  if (
+    Vector3Utils.magnitude(player.getVelocity()) >=
+    warp.speed * warp.graceRatio
+  ) {
     data.warpHoldTicks = Math.max(data.warpHoldTicks ?? 0, warp.graceTicks);
   }
   playSoundSafe(player, config.effects.redirectSoundId);
@@ -318,10 +322,16 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
 
   if (!sneak) body.shiftHoldTicks = 0;
   if (jump) {
-    body.hoverHeight = Math.min(hover.heightMax, body.hoverHeight + hover.heightStep);
+    body.hoverHeight = Math.min(
+      hover.heightMax,
+      body.hoverHeight + hover.heightStep,
+    );
   } else if (sneak) {
     if (body.hoverHeight > hover.heightMin) {
-      body.hoverHeight = Math.max(hover.heightMin, body.hoverHeight - hover.heightStep);
+      body.hoverHeight = Math.max(
+        hover.heightMin,
+        body.hoverHeight - hover.heightStep,
+      );
       if (body.hoverHeight <= hover.heightMin) {
         playSoundSafe(player, effects.hoverBottomSoundId);
       }
@@ -330,9 +340,15 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
       if (body.shiftHoldTicks >= hover.cancelHoldTicks) return true;
     }
   } else if (body.hoverHeight < hover.height) {
-    body.hoverHeight = Math.min(hover.height, body.hoverHeight + hover.heightStep);
+    body.hoverHeight = Math.min(
+      hover.height,
+      body.hoverHeight + hover.heightStep,
+    );
   } else if (body.hoverHeight > hover.height) {
-    body.hoverHeight = Math.max(hover.height, body.hoverHeight - hover.heightStep);
+    body.hoverHeight = Math.max(
+      hover.height,
+      body.hoverHeight - hover.heightStep,
+    );
   }
   return false;
 }
@@ -475,9 +491,7 @@ function applyBodyForces(
       physics.gravity,
       Vector3Utils.scale(n, hoverAccel),
     );
-    const moveAccel = customMove
-      ? calculateCustomMovement(player, body)
-      : ZERO;
+    const moveAccel = customMove ? calculateCustomMovement(player, body) : ZERO;
     if (additiveOnly) {
       additive = Vector3Utils.subtract(
         accel,
@@ -565,7 +579,8 @@ function applyBodyForces(
   } else {
     impulse = convertTargetVelocityToImpulse(player, target);
   }
-  if (reading && target) rememberHoverTarget(player, location, reading, target, n);
+  if (reading && target)
+    rememberHoverTarget(player, location, reading, target, n);
   else resetHoverPrediction(player);
   motionSystem.addImpulse(player, MOTION_OWNERS.antiGravity, impulse);
   if (antiGravityHoverProbe.active) {
@@ -602,7 +617,7 @@ const BOB_UP_SPEED = 0.035;
 const BOB_DOWN_SPEED = 0.025;
 const FAST_DOWN_SPEED = 0.12;
 const BOB_VELOCITY_GAIN = 0.15;
-const EFFECT_DURATION_TICKS = 2;
+const EFFECT_DURATION_TICKS = 6;
 const POS_VEL_MAX_HISTORY_TICKS = 12;
 const POS_VEL_STALE_FALLBACK_TICKS = 10;
 const POS_VEL_MIN_DT = 4;
@@ -714,7 +729,10 @@ function computePosNormalVelocity(
   if (!best) return null;
   const dt = latest.tick - best.tick;
   if (dt <= 0) return null;
-  return Vector3Utils.dot(Vector3Utils.subtract(latest.pos, best.pos), gravityDir) / dt;
+  return (
+    Vector3Utils.dot(Vector3Utils.subtract(latest.pos, best.pos), gravityDir) /
+    dt
+  );
 }
 
 function clearLagEffect(player: Player, lagState: HoverLagState): void {
@@ -1026,7 +1044,11 @@ function contributeAntiGravityMotion(
         }
         bobPhase = lagState.phase;
 
-        const posVelN = computePosNormalVelocity(lagState.posHistory, nowTick, n);
+        const posVelN = computePosNormalVelocity(
+          lagState.posHistory,
+          nowTick,
+          n,
+        );
         // 位置差分の速度は「どれだけ加速するか（deltaN）」の計算にだけ使い、
         // 目標速度は dragN * normalSpeed + deltaN にして solver の読み取り速度との差に乱れを入れない
         const accelRefSpeed = posVelN ?? normalSpeed;
@@ -1138,7 +1160,10 @@ export function getWarpDestination(
   anchorCenter: Vector3,
   gravityDir: Vector3,
 ): Vector3 {
-  const face = Vector3Utils.subtract(anchorCenter, Vector3Utils.scale(gravityDir, 0.5));
+  const face = Vector3Utils.subtract(
+    anchorCenter,
+    Vector3Utils.scale(gravityDir, 0.5),
+  );
   const extreme = getFloorFaceCenter(feet, gravityDir);
   const shift =
     Vector3Utils.dot(face, gravityDir) -
@@ -1194,7 +1219,9 @@ export function getWarpCandidates(
   const base = getWarpDestination(feet, anchorCenter, gravityDir);
   const candidates = [base];
   for (let k = 1; k <= searchBlocks; k++) {
-    candidates.push(Vector3Utils.subtract(base, Vector3Utils.scale(gravityDir, k)));
+    candidates.push(
+      Vector3Utils.subtract(base, Vector3Utils.scale(gravityDir, k)),
+    );
   }
   for (let k = 1; k <= searchBlocks; k++) {
     candidates.push(Vector3Utils.add(base, Vector3Utils.scale(gravityDir, k)));
@@ -1207,7 +1234,10 @@ export function getWarpCandidates(
  * 軸からのずれを 0 にし、体の床側の面をアンカーの面に合わせる（横向きなら足元をアンカーのブロックの下の面の高さに）。
  * 撃ったときの線が通った「面に接した手前の 1 マス」に、体の床側が入る。
  */
-export function getWarpFallback(anchorCenter: Vector3, gravityDir: Vector3): Vector3 {
+export function getWarpFallback(
+  anchorCenter: Vector3,
+  gravityDir: Vector3,
+): Vector3 {
   const feetOnAxis = {
     x: anchorCenter.x,
     y: Math.abs(gravityDir.y) > 0.5 ? anchorCenter.y : anchorCenter.y - 0.5,
@@ -1307,7 +1337,10 @@ function stepWarp(
     ratio >= warp.warnRatio &&
     system.currentTick % warp.warnSoundIntervalTicks === 0
   ) {
-    const progress = Math.min(1, (ratio - warp.warnRatio) / (1 - warp.warnRatio));
+    const progress = Math.min(
+      1,
+      (ratio - warp.warnRatio) / (1 - warp.warnRatio),
+    );
     playSoundSafe(
       player,
       warp.warnSoundId,
@@ -1571,7 +1604,7 @@ function renderRings(
   const half = effects.ringLength / 2;
   // 重力の向き（along が減る向き）へ流れる: 円の位置は along ≡ phase (mod spacing)
   const flow = elapsedTicks * effects.ringFlowSpeed;
-  const phase = (((-flow) % spacing) + spacing) % spacing;
+  const phase = ((-flow % spacing) + spacing) % spacing;
   const from = Math.ceil((center - half - phase) / spacing) * spacing + phase;
   for (let along = from; along < center + half; along += spacing) {
     // アンカーの円と重なる位置（アンカーのブロックの中）は描かない
@@ -1600,13 +1633,7 @@ function renderAnchorRings(
   for (let k = 1; k < count; k++) {
     const ringRadius = (field.cylinderRadiusMax * k) / count;
     if (ringRadius > radius) break;
-    drawRing(
-      player,
-      effects.anchorRingParticleId,
-      center,
-      basis,
-      ringRadius,
-    );
+    drawRing(player, effects.anchorRingParticleId, center, basis, ringRadius);
   }
 }
 
@@ -1644,7 +1671,11 @@ function renderGravityIndicator(player: Player, body: AntiGravityBody): void {
   const n = body.gravityDir;
   const sideways = Math.abs(n.y) < 0.5;
   const bodyCenter = Vector3Utils.add(
-    Vector3Utils.add(player.location, { x: 0, y: effects.indicatorHeight, z: 0 }),
+    Vector3Utils.add(player.location, {
+      x: 0,
+      y: effects.indicatorHeight,
+      z: 0,
+    }),
     sideways ? Vector3Utils.scale(n, effects.indicatorSideOffset) : ZERO,
   );
   drawIndicatorRing(player, bodyCenter, n);

@@ -55,9 +55,9 @@ export const antiGravityHookshotConfig: Omit<
     lookAheadDistance: 0.5,
   },
   mining: {
-    // ゲーム内で調整した値（レベル 4）
-    hasteAmplifier: 3,
-    hasteDurationTicks: 3,
+    // ゲーム内で調整した値（レベル 5）
+    hasteAmplifier: 4,
+    hasteDurationTicks: 5,
   },
   movement: {
     disableVanillaMovement: true,
