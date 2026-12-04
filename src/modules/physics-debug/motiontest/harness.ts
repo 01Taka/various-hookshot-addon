@@ -129,6 +129,8 @@ export interface MotionTest {
   /** チャットの見出し（例：1-1） */
   tag: string;
   title: string;
+  /** プレイヤーの入力が要る（all では走らせない） */
+  input?: boolean;
   cases: () => MotionTestCase[];
   report: (out: ReportOutput, runs: CaseRun[], detail: boolean) => void;
 }
@@ -137,6 +139,15 @@ export interface ReportOutput {
   head(text: string): void;
   line(text: string): void;
 }
+
+/** チャットに出した行（まとめて流すときに、判定だけを後で出し直すため） */
+export interface ReportLine {
+  head: boolean;
+  text: string;
+}
+
+/** テストが終わったときに呼ぶ。stopped は、もう一度実行して止めたとき */
+export type TestDoneCallback = (lines: ReportLine[], stopped: boolean) => void;
 
 const ZERO: Vector3 = { x: 0, y: 0, z: 0 };
 const BASE_Y = 260;
@@ -165,6 +176,8 @@ interface Session {
   placed: { location: Vector3; permutation: BlockPermutation }[];
   runs: CaseRun[];
   intervalId: number;
+  log: ReportLine[];
+  onDone?: TestDoneCallback;
 }
 
 const sessions = new Map<string, Session>();
@@ -188,13 +201,19 @@ export function isRunning(player: Player): boolean {
 export function stopTest(player: Player): void {
   const s = sessions.get(player.id);
   if (!s) return;
-  finish(player, s, "停止");
+  finish(player, s, "停止", true);
 }
 
-function out(player: Player, tag: string): ReportOutput {
+function out(player: Player, tag: string, log?: ReportLine[]): ReportOutput {
   return {
-    head: (text) => player.sendMessage(`${CHAT_HEAD}[MT ${tag}] ${text}`),
-    line: (text) => player.sendMessage(`${CHAT_BODY}${text}`),
+    head: (text) => {
+      log?.push({ head: true, text });
+      player.sendMessage(`${CHAT_HEAD}[MT ${tag}] ${text}`);
+    },
+    line: (text) => {
+      log?.push({ head: false, text });
+      player.sendMessage(`${CHAT_BODY}${text}`);
+    },
   };
 }
 
@@ -228,7 +247,7 @@ function placeBlocks(s: Session, blocks: BlockSpec[] | undefined): void {
   }
 }
 
-function finish(player: Player, s: Session, message: string): void {
+function finish(player: Player, s: Session, message: string, stopped = false): void {
   system.clearRun(s.intervalId);
   sessions.delete(player.id);
   restoreBlocks(s);
@@ -236,7 +255,7 @@ function finish(player: Player, s: Session, message: string): void {
   try {
     player.teleport(s.origin, { dimension: s.dimension, keepVelocity: false });
   } catch {}
-  const o = out(player, s.test.tag);
+  const o = out(player, s.test.tag, s.log);
   if (s.runs.length > 0) {
     try {
       s.test.report(o, s.runs, s.detail);
@@ -246,6 +265,7 @@ function finish(player: Player, s: Session, message: string): void {
     if (s.detail) sendDetail(player, s);
   }
   o.head(`${CHAT_BODY}${message}（${s.runs.length}/${s.cases.length} ケース）`);
+  s.onDone?.(s.log, stopped);
 }
 
 /** tick ごとの予測と実測の差（古い読み取りの tick は "-"） */
@@ -460,7 +480,7 @@ function runTick(player: Player, s: Session): void {
   }
 }
 
-export function startTest(player: Player, test: MotionTest, detail: boolean): void {
+export function startTest(player: Player, test: MotionTest, detail: boolean, onDone?: TestDoneCallback): void {
   const origin = copy(player.location);
   const dimension = player.dimension;
   const maxY = dimension.heightRange.max;
@@ -486,6 +506,8 @@ export function startTest(player: Player, test: MotionTest, detail: boolean): vo
     placed: [],
     runs: [],
     intervalId: 0,
+    log: [],
+    onDone,
   };
   sessions.set(player.id, s);
   const ticks = cases.reduce((n, c) => n + c.ticks + (c.settleTicks ?? DEFAULT_SETTLE) + 1, 0);

@@ -2,15 +2,18 @@
 //   npx esbuild src/dev/motiontest-sim/runner.ts --bundle --platform=node --format=cjs \
 //     --outfile=<出力>.cjs --alias:@minecraft/server=./src/dev/motiontest-sim/mock-server.cjs && node <出力>.cjs [テストの id]
 // ミニエンジン：player-physics.ts の物理、ブロックとの当たり（箱）、続けて加えたときの縦の損失 0.0032（弱める向き、全媒質）、
-// 10% の tick は古い読み取り。入力はなし（ダッシュジャンプは待ち時間切れになる）。
+// 10% の tick は古い読み取り。入力はなし（ダッシュジャンプは待ち時間切れになる）。引数 all で motiontest all と同じ流れ。
 import * as mc from "@minecraft/server";
 import { getPlayerStep } from "../../lib/addon-utils/physics/player-physics";
 import { startTest } from "../../modules/physics-debug/motiontest/harness";
+import { startSuite } from "../../modules/physics-debug/motiontest/suite";
 import { MODEL_TESTS } from "../../modules/physics-debug/motiontest/tests-model";
 import { CONSTRAINT_TESTS } from "../../modules/physics-debug/motiontest/tests-constraint";
 
 type V = { x: number; y: number; z: number };
 const intervals: Map<number, () => void> = (mc as any).__intervals;
+const pendingRuns: unknown[] = (mc as any).__pending;
+const advance: () => void = (mc as any).__advance;
 
 const blocks = new Map<string, string>();
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
@@ -105,19 +108,29 @@ class FakePlayer {
   shownPrev: { p: V; v: V } | null = null;
 }
 
-const only = (globalThis as any).process?.argv?.[2];
-for (const test of [...MODEL_TESTS, ...CONSTRAINT_TESTS]) {
-  if (only && test.id !== only) continue;
+/** テストか all を走らせて、チャットに出た行を出す */
+function run(label: string, start: (player: FakePlayer) => void): void {
   blocks.clear();
   const player = new FakePlayer();
-  startTest(player as any, test, false);
+  start(player);
   let n = 0;
-  while (intervals.size > 0 && n < 30000) {
-    for (const fn of [...intervals.values()]) fn();
+  while ((intervals.size > 0 || pendingRuns.length > 0) && n < 60000) {
+    advance();
     player.step();
     tickNo++;
     n++;
   }
-  console.log(`===== ${test.id} (${n} ticks, blocks left ${blocks.size})`);
+  console.log(`===== ${label} (${n} ticks, blocks left ${blocks.size})`);
   for (const m of player.messages) console.log(m);
+}
+
+const only = (globalThis as any).process?.argv?.[2];
+const tests = [...MODEL_TESTS, ...CONSTRAINT_TESTS];
+if (only === "all") {
+  run("all", (player) => startSuite(player as any, tests, false));
+} else {
+  for (const test of tests) {
+    if (only && test.id !== only) continue;
+    run(test.id, (player) => startTest(player as any, test, false));
+  }
 }

@@ -174,6 +174,12 @@ export const test2_1: MotionTest = {
           ? "予想どおり（誤差・震えは今のロッド以下）"
           : "今のロッドより誤差か震えが大きい → 補正のかけ方を直す",
       );
+      const decay = (r: RopeResult) =>
+        r.amps.length > 1 ? Math.pow(r.amps[r.amps.length - 1] / r.amps[0], 1 / (r.amps.length - 1)) : NaN;
+      out.line(
+        `システム/今のロッド：誤差 ${m(sys.meanAbs).replace("+", "")}/${m(old.meanAbs).replace("+", "")}、震え ${sys.flips}/${old.flips}、振れ幅 1 回ごと ×${f(decay(sys))}/×${f(decay(old))}`,
+      );
+      if (decay(sys) < decay(old) - 0.03) out.line("振れ幅がシステムのほうが速く減る → 補正で接線の速さを失っている（restoreTangent・補正のかけ方）");
     }
   },
 };
@@ -386,6 +392,7 @@ export const test2_4: MotionTest = {
   },
   report: (out, runs) => {
     out.head("遅れ = 動いている間（20〜49 tick）のレールの向きの遅れ（ブロック。負は先行）、超え = 長さを超えた量の最大 ×1000、前へ = 止めた後の前への振れ（ブロック）");
+    const verdicts: string[] = [];
     for (const run of runs) {
       const meta = run.testCase.meta as unknown as RailMeta;
       const dirH = norm({ x: meta.dir.x, y: 0, z: meta.dir.z });
@@ -400,8 +407,17 @@ export const test2_4: MotionTest = {
       out.line(
         `${run.testCase.label}: 遅れ ${f(lag, 2)} 超え ${m(Math.max(...errors))} 前へ ${f(forward, 2)} 止めた後の震え ${flips} 差 平均 ${m(meanOf(res)).replace("+", "")} 最大 ${m(Math.max(...res)).replace("+", "")}${run.note ? ` ${run.note}` : ""}`,
       );
+      const over = Math.max(...errors);
+      const bad = [
+        Math.abs(lag) > 0.5 ? `遅れ ${f(lag, 2)}` : "",
+        over > 0.05 ? `超え ${m(over)}` : "",
+        flips > 2 ? `震え ${flips}` : "",
+      ].filter(Boolean);
+      verdicts.push(`${run.testCase.label}: ${bad.length ? `予想と違う（${bad.join("、")}）` : "予想どおり"}`);
     }
-    out.head("判定：遅れの大きさが 0.5 以下・超えが 50 以下・止めた後の震えが少なければ予想どおり");
+    out.head("判定（遅れの大きさが 0.5 以下・超えが 50 以下・止めた後の震えが 2 以下なら予想どおり）");
+    for (const v of verdicts) out.line(v);
+    if (verdicts.some((v) => v.includes("予想と違う"))) out.line("→ 中心の速さの扱い（今の tick の位置か、次の tick の位置か）と、相対速度の判定を直す");
   },
 };
 
@@ -451,16 +467,28 @@ export const test2_5: MotionTest = {
       ).slope;
     const none = runs.find((r) => r.testCase.label === "なし");
     const base = none ? slope(none) : NaN;
+    const baseErr = none ? rope(none, 4).meanAbs : NaN;
+    const verdicts: string[] = [];
     for (const run of runs) {
       const r = rope(run, 4);
       const s = slope(run);
       const vt = meanOf(run.records.map((x) => x.values.vt));
       const ratio = (s - base) / (PUMP_ACCEL * vt);
+      const label = run.testCase.label;
+      if (label !== "なし") {
+        const lengthOk = r.meanAbs <= baseErr * 1.5 + 0.01;
+        const ratioOk = label === "外向き" ? Math.abs(ratio) < 0.2 : ratio > 0.7 && ratio < 1.1;
+        verdicts.push(
+          `${label}: ${lengthOk && ratioOk ? "予想どおり" : "予想と違う"}（長さの誤差 ${m(r.meanAbs).replace("+", "")}、なし ${m(baseErr).replace("+", "")}、割合 ${f(ratio, 2)}）`,
+        );
+      }
       out.line(
         `${run.testCase.label}: 長さの誤差 平均 ${m(r.meanAbs).replace("+", "")} 最大 ${m(r.max)} エネルギーの増え方 ${m(s, 2)} 割合 ${f(ratio, 2)}${run.note ? ` ${run.note}` : ""}`,
       );
     }
-    out.head("判定：長さの誤差が「なし」と同じくらい、接線・両方の割合が 1 に近く、外向きが 0 に近ければ予想どおり");
+    out.head("判定（長さの誤差が「なし」の 1.5 倍以内、割合が接線・両方で 0.7〜1.1、外向きで ±0.2 なら予想どおり）");
+    for (const v of verdicts) out.line(v);
+    if (verdicts.some((v) => v.includes("予想と違う"))) out.line("→ 加速と制約の順番を変える");
   },
 };
 
@@ -538,6 +566,7 @@ export const test2_7: MotionTest = {
   },
   report: (out, runs) => {
     out.head("×1000。沿う誤差 = 面に沿った軸の位置の誤差（後半 20 tick）、離れ = 面に当たった後に離れた量の最大、震え = 面に沿った軸の速度の符号の反転");
+    const rows = new Map<string, { system?: number[]; legacy?: number[]; shadow?: number }>();
     for (const run of runs) {
       const meta = run.testCase.meta as unknown as StickMeta;
       const recs = run.records;
@@ -556,8 +585,29 @@ export const test2_7: MotionTest = {
           (shadow.length ? ` 裏のシステムとの差 平均 ${m(meanOf(shadow)).replace("+", "")} 最大 ${m(Math.max(...shadow)).replace("+", "")}` : "") +
           (run.note ? ` ${run.note}` : ""),
       );
+      const place = run.testCase.label.split(" ").slice(0, -1).join(" ").replace(/ 今の$/, "");
+      const row = rows.get(place) ?? {};
+      if (meta.legacy) {
+        row.legacy = [tangentErr, retreat, flips];
+        row.shadow = meanOf(shadow);
+      } else {
+        row.system = [tangentErr, retreat, flips];
+      }
+      rows.set(place, row);
     }
-    out.head("判定：システムと今の HoldController の値が近く、裏のシステムとの差が小さければ、そのまま移せる");
+    out.head("判定（システムと今の HoldController の沿う誤差・離れの差が 20 以下、震えの差が 2 以下、裏のシステムとの差の平均が 10 以下なら、そのまま移せる）");
+    let any = false;
+    for (const [place, row] of rows) {
+      if (!row.system || !row.legacy) continue;
+      const [se, sr, sf] = row.system;
+      const [le, lr, lf] = row.legacy;
+      const ok = Math.abs(se - le) <= 0.02 && Math.abs(sr - lr) <= 0.02 && Math.abs(sf - lf) <= 2 && !((row.shadow ?? 0) > 0.01);
+      if (!ok) any = true;
+      out.line(
+        `${place}: ${ok ? "近い" : "違う"}（沿う誤差 ${m(se).replace("+", "")}/${m(le).replace("+", "")}、離れ ${m(sr).replace("+", "")}/${m(lr).replace("+", "")}、震え ${sf}/${lf}、裏の差 ${m(row.shadow ?? NaN).replace("+", "")}）`,
+      );
+    }
+    if (any) out.line("→ HoldController と同じになるように keepToward を作り直す（ignoreContact も一緒に）");
   },
 };
 
@@ -595,6 +645,7 @@ export const test2_8: MotionTest = {
   },
   report: (out, runs) => {
     out.head("×1000。超え = 長さを超えた量、入り込み = 床より下に入った量の最大");
+    const verdicts: string[] = [];
     for (const run of runs) {
       const r = rope(run, 4);
       const late = r.errors.slice(-20);
@@ -603,8 +654,15 @@ export const test2_8: MotionTest = {
       out.line(
         `${run.testCase.label}: 超え 最大 ${m(r.max)} 後半 ${m(meanOf(late))} 入り込み ${m(penetration).replace("+", "")} 震え ${r.flips} 差 平均 ${m(meanOf(res)).replace("+", "")}${run.note ? ` ${run.note}` : ""}`,
       );
+      const lateOver = Math.max(0, ...late);
+      const ok = lateOver <= 0.02 && penetration <= 0.02 && r.flips <= 2;
+      verdicts.push(
+        `${run.testCase.label.split(" ")[0]}: ${ok ? "予想どおり" : "予想と違う"}（後半の超え ${m(lateOver).replace("+", "")}、入り込み ${m(penetration).replace("+", "")}、震え ${r.flips}）`,
+      );
     }
-    out.head("判定：3 回で超え・入り込みが 0 近く、震えが少なければ予想どおり（1 回・5 回と比べる）");
+    out.head("判定（後半の超え・入り込みが 20 以下、震えが 2 以下なら予想どおり。a・c・d はくり返し 3・1・5 回）");
+    for (const v of verdicts) out.line(v);
+    if (verdicts.some((v) => v.includes("予想と違う"))) out.line("→ くり返しの回数と順番を直す");
   },
 };
 
@@ -614,6 +672,7 @@ export const testP2: MotionTest = {
   id: "p2",
   tag: "P-2",
   title: "ロープにぶら下がって WASD で振る",
+  input: true,
   cases: () => {
     const prompt = "WASD で自由に振ってください（30 秒）";
     const common = { ticks: 600, start: AIR_START, prompt, settleTicks: 40, onStart: anchorAt({ x: 0, y: 4, z: 0 }) };
@@ -645,6 +704,7 @@ export const testP3: MotionTest = {
   id: "p3",
   tag: "P-3",
   title: "動いている最中に始める",
+  input: true,
   cases: () => {
     const onStart = (ctx: CaseContext) => {
       const loc = { ...ctx.player.location };

@@ -463,6 +463,7 @@ export const test2_6: MotionTest = {
   },
   report: (out, runs) => {
     out.head("古 = 古い読み取り、予 = 予測を使った tick。位置の差 = 次の新しい読み取りと（予測した位置 + 狙った速度）の差 ×1000");
+    const verdicts: string[] = [];
     for (const run of runs) {
       const recs = run.records;
       const predErr: number[] = [];
@@ -484,8 +485,13 @@ export const test2_6: MotionTest = {
         `${run.testCase.label}: 古 ${staleCount(recs)}/${recs.length} 予 ${recs.filter((r) => r.predicted).length}` +
           ` 位置の差 平均 ${m(p.mean)} 最大 ${m(p.max)}（予測なし ${m(meanOf(baseErr))}） 誤判定 ${falsePositive}${run.note ? ` ${run.note}` : ""}`,
       );
+      const ok = !(p.mean > 0.05) && falsePositive === 0;
+      verdicts.push(
+        `${run.testCase.label}: ${ok ? "予想どおり" : "予想と違う → 判定の決まり・予測を続ける tick 数を直す"}（予測 ${predErr.length} 回、位置の差 平均 ${m(p.mean)}、誤判定 ${falsePositive}）`,
+      );
     }
-    out.head("判定：位置の差が 50 以下・誤判定 0 なら予想どおり");
+    out.head("判定（位置の差が 50 以下・誤判定 0 なら予想どおり）");
+    for (const v of verdicts) out.line(v);
   },
 };
 
@@ -675,6 +681,7 @@ export const testP1: MotionTest = {
   id: "p1",
   tag: "P-1",
   title: "入力中の点保持・速度の目標",
+  input: true,
   cases: () => {
     const messages = P1_PHASES.map((p, i) => ({ at: i * P1_PHASE_TICKS, text: `次：${p}（3 秒）` }));
     const ticks = P1_PHASES.length * P1_PHASE_TICKS;

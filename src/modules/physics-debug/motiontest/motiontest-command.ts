@@ -1,5 +1,6 @@
 import { CommandPermissionLevel, CustomCommandParamType, CustomCommandStatus, Player, system } from "@minecraft/server";
 import { isRunning, MotionTest, startTest, stopTest } from "./harness";
+import { isSuiteRunning, startSuite, stopSuite } from "./suite";
 import { CONSTRAINT_TESTS } from "./tests-constraint";
 import { MODEL_TESTS } from "./tests-model";
 
@@ -8,7 +9,8 @@ import { MODEL_TESTS } from "./tests-model";
  *
  *   /various_hookshot_addon:motiontest <test> [detail]
  *
- * test は t1_1〜t1_5・t2_1〜t2_8・p1〜p3。実行中にもう一度実行すると止める。
+ * test は t1_1〜t1_5・t2_1〜t2_8・p1〜p3、または all（入力の要らないテストを順に全部。最後に判定をまとめて出す）。
+ * 実行中にもう一度実行すると止める。
  * 実行した位置の真上の高い空（y 260 付近）で走らせ、終わったら元の位置へ戻す。オーバーワールドで実行すること。
  */
 
@@ -16,6 +18,7 @@ const COMMAND_NAME = "various_hookshot_addon:motiontest";
 const TEST_ENUM = "various_hookshot_addon:motiontest_id";
 
 const TESTS: MotionTest[] = [...MODEL_TESTS, ...CONSTRAINT_TESTS].sort((a, b) => a.id.localeCompare(b.id));
+const ALL = "all";
 
 let initialized = false;
 
@@ -26,7 +29,7 @@ export function initMotionTestCommand(): void {
   system.beforeEvents.startup.subscribe((event) => {
     event.customCommandRegistry.registerEnum(
       TEST_ENUM,
-      TESTS.map((t) => t.id),
+      [ALL, ...TESTS.map((t) => t.id)],
     );
     event.customCommandRegistry.registerCommand(
       {
@@ -44,8 +47,16 @@ export function initMotionTestCommand(): void {
         }
         system.run(() => {
           if (!player.isValid) return;
+          if (isSuiteRunning(player)) {
+            stopSuite(player);
+            return;
+          }
           if (isRunning(player)) {
             stopTest(player);
+            return;
+          }
+          if (id === ALL) {
+            startSuite(player, TESTS, detail ?? false);
             return;
           }
           const test = TESTS.find((t) => t.id === id);
