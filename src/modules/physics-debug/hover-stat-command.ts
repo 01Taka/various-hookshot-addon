@@ -12,6 +12,10 @@ import {
   AntiGravityHoverSample,
   antiGravityHoverProbe,
 } from "../hookshot/hooks/anti-gravity/hover-probe";
+import {
+  AntiGravitySlowVariant,
+  antiGravityHoverSettings,
+} from "../hookshot/hooks/anti-gravity/hover-precise";
 import { CHAT_BODY, CHAT_HEAD, sendSeriesDetail } from "./chat-format";
 
 /**
@@ -69,6 +73,13 @@ interface Tick {
   stepOut: boolean;
 }
 
+export interface HoverCycleConfig {
+  variants: AntiGravitySlowVariant[];
+  index: number;
+  perVariant: number;
+  count: number;
+}
+
 interface HoverSession {
   window: number;
   detail: boolean;
@@ -77,6 +88,7 @@ interface HoverSession {
   settle: number;
   lastLocation: Vector3 | null;
   ticks: Tick[];
+  cycle?: HoverCycleConfig;
 }
 
 const sessions = new Map<string, HoverSession>();
@@ -268,7 +280,22 @@ function onSample(sample: AntiGravityHoverSample): void {
     bobPhase: sample.bobPhase,
     stepOut: sample.stepOut,
   });
-  if (session.ticks.length >= session.window) report(player, session, false);
+  if (session.ticks.length >= session.window) {
+    report(player, session, false);
+    if (session.cycle) {
+      session.cycle.count += 1;
+      if (session.cycle.count >= session.cycle.perVariant) {
+        session.cycle.count = 0;
+        session.cycle.index = (session.cycle.index + 1) % session.cycle.variants.length;
+        const nextVariant = session.cycle.variants[session.cycle.index];
+        antiGravityHoverSettings.slowVariant = nextVariant;
+        session.settle = 0;
+        if (player.isValid) {
+          player.sendMessage(`${CHAT_HEAD}[HoverCycle]${CHAT_BODY} -> ${nextVariant}`);
+        }
+      }
+    }
+  }
 }
 
 function updateSubscription(): void {
@@ -278,6 +305,49 @@ function updateSubscription(): void {
     unsubscribe();
     unsubscribe = null;
   }
+}
+
+export function isHoverStatRunning(playerId: string): boolean {
+  return sessions.has(playerId);
+}
+
+export function startHoverCycle(
+  player: Player,
+  window: number,
+  perVariant: number,
+  variants: AntiGravitySlowVariant[],
+): void {
+  const existing = sessions.get(player.id);
+  if (existing) {
+    report(player, existing, true);
+    sessions.delete(player.id);
+  }
+  antiGravityHoverSettings.slowVariant = variants[0];
+  sessions.set(player.id, {
+    window,
+    detail: false,
+    key: null,
+    label: "",
+    settle: 0,
+    lastLocation: null,
+    ticks: [],
+    cycle: {
+      variants,
+      index: 0,
+      perVariant,
+      count: 0,
+    },
+  });
+  updateSubscription();
+}
+
+export function stopHoverStat(player: Player): boolean {
+  const running = sessions.get(player.id);
+  if (!running) return false;
+  report(player, running, true);
+  sessions.delete(player.id);
+  updateSubscription();
+  return true;
 }
 
 /**

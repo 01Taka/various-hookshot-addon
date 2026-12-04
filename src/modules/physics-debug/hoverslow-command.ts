@@ -26,7 +26,14 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
 const COMMAND_NAME = "various_hookshot_addon:hoverslow";
 const TAG = "HoverSlow";
 const VARIANT_ENUM = "various_hookshot_addon:hoverslow_variant";
-const VARIANT_VALUES: AntiGravitySlowVariant[] = ["base", "skip", "posvel", "both"];
+const VARIANT_VALUES: AntiGravitySlowVariant[] = [
+  "base",
+  "skip",
+  "skip05",
+  "posvel",
+  "both",
+  "both05",
+];
 let initialized = false;
 
 export function initHoverSlowCommand(): void {
@@ -38,7 +45,7 @@ export function initHoverSlowCommand(): void {
     event.customCommandRegistry.registerCommand(
       {
         name: COMMAND_NAME,
-        description: "反重力 slow モードの A/B 比較（base/skip/posvel/both）を切り替えます",
+        description: "反重力 slow モードの A/B 比較（base/skip/skip05/posvel/both/both05）を切り替えます",
         permissionLevel: CommandPermissionLevel.Any,
         cheatsRequired: false,
         optionalParameters: [{ name: VARIANT_ENUM, type: CustomCommandParamType.Enum }],

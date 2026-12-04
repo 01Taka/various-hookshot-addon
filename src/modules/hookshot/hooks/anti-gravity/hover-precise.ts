@@ -28,7 +28,13 @@ import { calculateAxisModelImpulse, getPlayerAxisModels } from "../../../../lib/
 export type AntiGravityHoverMethod = "precise" | "legacy" | "system";
 export type AntiGravityLagOverride = "auto" | "slow" | "effect" | "off";
 export type AntiGravityHoverMode = "normal" | "slow" | "effect";
-export type AntiGravitySlowVariant = "base" | "skip" | "posvel" | "both";
+export type AntiGravitySlowVariant =
+  | "base"
+  | "skip"
+  | "skip05"
+  | "posvel"
+  | "both"
+  | "both05";
 
 /** 浮く高さを保つ計算の方式（計測で比べるための切り替え。既定は precise） */
 export const antiGravityHoverSettings: {
