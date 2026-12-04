@@ -25,7 +25,7 @@ import { calculateAxisModelImpulse, getPlayerAxisModels } from "../../../../lib/
  *    同じ補正を 2 回かけて揺れるのを防ぐ。
  */
 
-export type AntiGravityHoverMethod = "precise" | "legacy";
+export type AntiGravityHoverMethod = "precise" | "legacy" | "system";
 
 /** 浮く高さを保つ計算の方式（計測で比べるための切り替え。既定は precise） */
 export const antiGravityHoverSettings: { method: AntiGravityHoverMethod } = {

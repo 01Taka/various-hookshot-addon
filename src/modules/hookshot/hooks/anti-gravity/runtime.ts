@@ -14,6 +14,8 @@ import {
   isBlockGone,
   isInputButtonPressed,
   isSneakButtonPressed,
+  MotionOutput,
+  MotionSnapshot,
   readPlayerMedium,
   resetFallDistance,
 } from "../../../../lib/addon-utils";
@@ -372,6 +374,7 @@ function measureFloorDistance(
   gravityDir: Vector3,
   velocity: Vector3,
   maxDistance: number,
+  originBase: Vector3 = player.location,
 ): number {
   const tangent = Vector3Utils.subtract(
     velocity,
@@ -387,7 +390,7 @@ function measureFloorDistance(
       : null;
 
   let nearest = Infinity;
-  for (const origin of getProbeOrigins(player.location, gravityDir, lookAhead)) {
+  for (const origin of getProbeOrigins(originBase, gravityDir, lookAhead)) {
     const start = Vector3Utils.subtract(
       origin,
       Vector3Utils.scale(gravityDir, PROBE_BACKOFF),
@@ -581,6 +584,157 @@ function applyBodyForces(
       redirect,
       braking,
       impulse,
+    });
+  }
+}
+
+interface PendingAntiGravityMotionInput {
+  tick: number;
+  body: AntiGravityBody;
+  strength: number;
+  redirect: boolean;
+  customMove: boolean;
+}
+
+const pendingSystemInputs = new Map<string, PendingAntiGravityMotionInput>();
+const pendingHoverProbeSamples = new Map<
+  string,
+  {
+    location: Vector3;
+    velocity: Vector3;
+    predicted: boolean;
+    gravityDir: Vector3;
+    hoverHeight: number;
+    distance: number;
+    normalSpeed: number;
+    strength: number;
+    onGround: boolean;
+    additive: boolean;
+    redirect: boolean;
+    braking: boolean;
+  }
+>();
+
+function contributeAntiGravityMotion(
+  player: Player,
+  snapshot: MotionSnapshot,
+  out: MotionOutput,
+): void {
+  const input = pendingSystemInputs.get(player.id);
+  if (!input || input.tick !== system.currentTick) return;
+  pendingSystemInputs.delete(player.id);
+
+  const { body, strength, redirect, customMove } = input;
+  const config = antiGravityHookshotConfig;
+  const g = config.body.gravityMagnitude;
+  const n = body.gravityDir;
+  if (strength <= 0) return;
+
+  const physics = getBodyPhysics(n, strength, config.body);
+  const connected = isConnectedToOtherHook(player);
+  const normalSpeed = Vector3Utils.dot(snapshot.velocity, n);
+  const distance = measureFloorDistance(
+    player,
+    n,
+    snapshot.velocity,
+    Math.max(
+      body.hoverHeight + config.hover.probeExtra,
+      config.brake.height + Math.max(0, normalSpeed),
+    ),
+    snapshot.position,
+  );
+  body.floorDistance = distance;
+  const moveAccel = customMove ? calculateCustomMovement(player, body) : ZERO;
+
+  let braking = false;
+  if (connected) {
+    const hoverAccel = calculateHoverAccel(
+      distance,
+      body.hoverHeight,
+      normalSpeed,
+      strength,
+      g,
+      config.hover,
+    );
+    out.gravity({ kind: "vector", value: physics.gravity }, "ambient");
+    out.addAcceleration(
+      Vector3Utils.add(moveAccel, Vector3Utils.scale(n, -hoverAccel)),
+    );
+  } else {
+    out.gravity({ kind: "vector", value: physics.gravity }, "active");
+    if (!snapshot.onGround || customMove) {
+      out.drag({ kind: "constant", drag: physics.drag }, "active");
+    }
+
+    if (redirect) {
+      const speed = Vector3Utils.magnitude(snapshot.velocity);
+      out.target({
+        axes: "xyz",
+        approach: () => Vector3Utils.scale(n, speed),
+      });
+    } else {
+      if (customMove) out.addAcceleration(moveAccel);
+      const dragN =
+        Math.abs(n.x) * physics.drag.x +
+        Math.abs(n.y) * physics.drag.y +
+        Math.abs(n.z) * physics.drag.z;
+      const gravityN = Vector3Utils.dot(physics.gravity, n);
+      const hovering =
+        body.hoverHeight > 0 &&
+        distance <= body.hoverHeight + config.hover.probeExtra;
+      const hoverTargetN = calculatePreciseNormalTarget({
+        normalSpeed,
+        distance,
+        hoverHeight: body.hoverHeight,
+        strength,
+        gravityN,
+        dragN,
+        maxAccel: config.hover.maxAccel,
+        probeExtra: config.hover.probeExtra,
+      });
+      const predictedNormal = hovering
+        ? hoverTargetN
+        : (normalSpeed + gravityN + Vector3Utils.dot(moveAccel, n)) * dragN;
+      const brakedNormal = applyApproachBrake(
+        predictedNormal,
+        distance,
+        strength,
+        config.brake,
+      );
+      braking = brakedNormal < predictedNormal;
+      if (braking && !body.wasBraking) {
+        playSoundSafe(
+          player,
+          config.effects.brakeSoundId,
+          config.effects.brakeSoundPitch,
+        );
+      }
+      body.wasBraking = braking;
+
+      if (hovering || braking) {
+        const targetN = braking ? brakedNormal : hoverTargetN;
+        out.target({
+          axes: { dir: n },
+          approach: () => Vector3Utils.scale(n, targetN),
+        });
+      }
+    }
+  }
+
+  if (antiGravityHoverProbe.active) {
+    pendingHoverProbeSamples.set(player.id, {
+      location: snapshot.position,
+      velocity: snapshot.velocity,
+      predicted: snapshot.predicted,
+      gravityDir: n,
+      hoverHeight: body.hoverHeight,
+      distance,
+      normalSpeed,
+      strength,
+      onGround: snapshot.onGround,
+      additive: connected,
+      redirect,
+      braking,
     });
   }
 }
@@ -860,15 +1014,34 @@ export function tickAntiGravityField(
     }
     const customMove = shouldUseCustomMovement(player);
     setVanillaMovementLocked(player, customMove);
-    if (!warped) applyBodyForces(player, body, redirect, customMove);
+    if (!warped) {
+      if (antiGravityHoverSettings.method === "system") {
+        resetHoverPrediction(player);
+        pendingSystemInputs.set(player.id, {
+          tick: system.currentTick,
+          body,
+          strength: getBodyStrength(body.elapsedTicks, config.body),
+          redirect,
+          customMove,
+        });
+      } else {
+        pendingSystemInputs.delete(player.id);
+        applyBodyForces(player, body, redirect, customMove);
+      }
+    } else {
+      pendingSystemInputs.delete(player.id);
+    }
     refreshMiningHaste(player);
     body.elapsedTicks += 1;
     if (getBodyStrength(body.elapsedTicks, config.body) <= 0) {
       data.body = undefined;
+      pendingSystemInputs.delete(player.id);
       // 体の重力があった間にためた落下距離を、消えた後の着地に持ち越さない
       resetFallDistance(player);
       releaseVanillaMovementLock(player);
     }
+  } else {
+    pendingSystemInputs.delete(player.id);
   }
   if (data.field) data.field.elapsedTicks += 1;
   if (data.warpHoldTicks) data.warpHoldTicks -= 1;
@@ -1224,11 +1397,29 @@ export function registerAntiGravityFieldEffect(): void {
     // Shift の長押しでの解除・ディメンション移動などで体の重力ごと消えたときも、落下距離を持ち越さない
     // バニラの移動の許可を切っていれば戻す
     onEnd: (player, data) => {
+      pendingSystemInputs.delete(player.id);
+      pendingHoverProbeSamples.delete(player.id);
       if (data.body) resetFallDistance(player);
       releaseVanillaMovementLock(player);
     },
     endOn: { dimension: true },
     suppressesInertia: (_player, data) => !!data.body,
+  });
+  motionSystem.register(MOTION_OWNERS.antiGravity, {
+    order: 10,
+    contribute: contributeAntiGravityMotion,
+  });
+  motionSystem.probe.subscribe((sample) => {
+    const pending = pendingHoverProbeSamples.get(sample.player.id);
+    if (!pending) return;
+    pendingHoverProbeSamples.delete(sample.player.id);
+    if (!antiGravityHoverProbe.active) return;
+    antiGravityHoverProbe.emit({
+      player: sample.player,
+      ...pending,
+      method: "system",
+      impulse: sample.result.impulse,
+    });
   });
   subscribeFallDamageCancel();
 }

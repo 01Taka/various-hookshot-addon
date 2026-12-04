@@ -5,6 +5,7 @@ import {
   Player,
   system,
 } from "@minecraft/server";
+import { setMotionMode } from "../../lib/addon-utils";
 import {
   AntiGravityHoverMethod,
   antiGravityHoverSettings,
@@ -16,14 +17,15 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
  *
  *   /various_hookshot_addon:aghover [method]
  *
- * - method: precise（計測した物理に合わせた計算。既定）、legacy（今までの計算）。省略で切り替え
+ * - method: precise（計測した物理に合わせた計算。既定）、system（MotionSystem 版）、legacy（今までの計算）。
+ *   省略時は precise → system → legacy の順で切り替え。
  * 設定はワールド全体で共通、再読み込みで precise に戻る。次の tick から効く。
  */
 
 const COMMAND_NAME = "various_hookshot_addon:aghover";
 const TAG = "AgHover";
 const METHOD_ENUM = "various_hookshot_addon:aghover_method";
-const METHOD_VALUES: AntiGravityHoverMethod[] = ["precise", "legacy"];
+const METHOD_VALUES: AntiGravityHoverMethod[] = ["precise", "system", "legacy"];
 let initialized = false;
 
 export function initAgHoverCommand(): void {
@@ -46,12 +48,13 @@ export function initAgHoverCommand(): void {
           return { status: CustomCommandStatus.Failure, message: "プレイヤーのみ実行できます。" };
         }
         system.run(() => {
-          antiGravityHoverSettings.method =
+          const current = antiGravityHoverSettings.method;
+          const next =
             method !== undefined && (METHOD_VALUES as string[]).includes(method)
               ? (method as AntiGravityHoverMethod)
-              : antiGravityHoverSettings.method === "precise"
-                ? "legacy"
-                : "precise";
+              : METHOD_VALUES[(METHOD_VALUES.indexOf(current) + 1) % METHOD_VALUES.length];
+          antiGravityHoverSettings.method = next;
+          setMotionMode("anti-gravity", next === "system" ? "system" : "legacy");
           if (!player.isValid) return;
           player.sendMessage(`${CHAT_HEAD}[${TAG}]${CHAT_BODY} method ${antiGravityHoverSettings.method}`);
         });
