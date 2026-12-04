@@ -346,15 +346,7 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
     active && (isInputButtonPressed(player, "Jump") || player.isJumping);
   const sneak = active && !jump && isSneakButtonPressed(player);
 
-  if (!sneak) {
-    body.shiftHoldTicks = 0;
-    body.edgeHoldSuppressed = false;
-  } else if (!body.wasSneakInput && body.edgeHold) {
-    // 縁止まり有効中に Shift を押し直したら、縁止まりを解除して降りられるようにする
-    body.edgeHold = false;
-    body.edgeHoldSuppressed = true;
-  }
-
+  if (!sneak) body.shiftHoldTicks = 0;
   if (jump) {
     body.hoverHeight = Math.min(
       hover.heightMax,
@@ -368,13 +360,11 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
       );
       if (body.hoverHeight <= hover.heightMin) {
         body.shiftHoldTicks = 1;
-        if (!body.edgeHoldSuppressed) body.edgeHold = true;
         playSoundSafe(player, effects.hoverBottomSoundId, 0.8);
       }
     } else {
       const ticks = (body.shiftHoldTicks ?? 0) + 1;
       body.shiftHoldTicks = ticks;
-      if (!body.edgeHoldSuppressed) body.edgeHold = true;
       const interval = Math.max(1, hover.cancelBeepIntervalTicks);
       if ((ticks - 1) % interval === 0) {
         const beepIndex = Math.floor((ticks - 1) / interval);
@@ -386,10 +376,7 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
           );
         }
       }
-      if (ticks >= hover.cancelHoldTicks) {
-        body.wasSneakInput = sneak;
-        return true;
-      }
+      if (ticks >= hover.cancelHoldTicks) return true;
     }
   } else if (body.hoverHeight < hover.height) {
     body.hoverHeight = Math.min(
@@ -402,11 +389,6 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
       body.hoverHeight - hover.heightStep,
     );
   }
-
-  if (body.hoverHeight >= hover.height) {
-    body.edgeHold = false;
-  }
-  body.wasSneakInput = sneak;
   return false;
 }
 
@@ -1128,8 +1110,8 @@ function contributeAntiGravityMotion(
       out.drag({ kind: "constant", drag: physics.drag }, "active");
     }
 
-    // 縁止まり有効中（カウントダウン開始〜デフォルト高度へ戻るか Shift を押し直すまで）は、通常のスニークと同様に段差から落ちないようにする
-    if (hovering && body.edgeHold) {
+    // 解除カウントダウン中（最低高度でカチカチ鳴っている間）は、通常のスニークと同様に現在の段差から落ちないようにする
+    if (hovering && (body.shiftHoldTicks ?? 0) >= 1) {
       const maxCheckDist = body.hoverHeight + config.hover.probeExtra;
       const currentCornerDist = measureCornerFloorDistance(
         player,
