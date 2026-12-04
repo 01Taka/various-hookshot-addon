@@ -46,8 +46,12 @@ export interface AntiGravityHoverConfig {
   heightMax: number;
   /** Shift を押している間に下がる最小の高さ (blocks) */
   heightMin: number;
-  /** 下げきってからこの tick 数 Shift を押し続けると、すべて解除する */
+  /** 下げきってからすべて解除するまでの合計ホールド時間 (ticks) */
   cancelHoldTicks: number;
+  /** 最低高度で解除前に鳴らす予告音の回数 */
+  cancelBeepCount: number;
+  /** 解除予告音を鳴らす間隔 (ticks) */
+  cancelBeepIntervalTicks: number;
   /** Jump・Shift を押している間・離した後に、1 tick に変わる高さ (blocks) */
   heightStep: number;
   /** 高さのずれを戻す強さ k */
@@ -60,6 +64,8 @@ export interface AntiGravityHoverConfig {
   probeExtra: number;
   /** 移動している向きの少し先から測る距離 (blocks) */
   lookAheadDistance: number;
+  /** 段差付近で床面を切り替えるために必要な水平移動マージン (blocks) */
+  stepMargin: number;
 }
 
 /** 空中での採掘速度の低下（1/5）を打ち消す採掘速度上昇の効果 */
@@ -170,6 +176,10 @@ export interface AntiGravityEffectsConfig {
   hoverBottomSoundId: string;
   /** 弾かれたとき（今受けている体の重力と同じ向きを狙った）の効果音ID */
   bounceSoundId: string;
+  /** 円柱（影響範囲）の外に出たときの効果音ID */
+  fieldExitSoundId: string;
+  /** 円柱外の効果音を連続で鳴らさないためのクールダウン (ticks) */
+  fieldExitSoundCooldownTicks: number;
   /** 体の円・床の面の円の点の数・半径 (blocks)・描画間隔 */
   indicatorDotCount: number;
   indicatorRadius: number;
@@ -204,6 +214,10 @@ export interface AntiGravityActiveField extends AntiGravityFieldPlacement {
   elapsedTicks: number;
   /** この重力場に初めて入ったか（浮く高さを戻す・反発は初回だけ） */
   entered: boolean;
+  /** 前の tick に円柱の中にいたか（外に出た瞬間の効果音判定用） */
+  wasInside?: boolean;
+  /** 円柱外効果音のクールダウン残り (ticks) */
+  exitSoundCooldownTicks?: number;
 }
 
 /** 体の重力（場所によらない。円柱の中では満タンに保たれる） */
@@ -224,6 +238,10 @@ export interface AntiGravityBody {
   floorDistance?: number;
   /** 体の重力を満タンにした重力場のアンカーの中心（ワープ先の面の位置。撃ち直しても変えない） */
   anchorCenter: Vector3;
+  /** 段差付近でのぶれ防止用に現在採用している床面の軸座標 */
+  stableFloorCoord?: number;
+  /** 段差を検出してから stepMargin 以上移動したかを測る基準位置 */
+  stepSwitchOrigin?: Vector3;
 }
 
 /** 余韻エフェクト antiGravity.field の data */

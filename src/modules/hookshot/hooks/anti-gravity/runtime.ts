@@ -247,16 +247,29 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
   if (!field) return false;
   const config = antiGravityHookshotConfig;
 
+  if (field.exitSoundCooldownTicks && field.exitSoundCooldownTicks > 0) {
+    field.exitSoundCooldownTicks -= 1;
+  }
+
   if (isBlockGone(player.dimension, field.blockLocation)) {
     data.field = undefined;
     return false;
   }
   if (!isPlayerInsideField(player, field)) {
+    if (
+      field.wasInside &&
+      !(field.exitSoundCooldownTicks && field.exitSoundCooldownTicks > 0)
+    ) {
+      playSoundSafe(player, config.effects.fieldExitSoundId);
+      field.exitSoundCooldownTicks = config.effects.fieldExitSoundCooldownTicks;
+    }
+    field.wasInside = false;
     // 広がりきった後に円柱の外にいれば、もう入ることはまずないので解除する（§5.1）
     if (field.elapsedTicks >= config.field.radiusGrowTicks)
       data.field = undefined;
     return false;
   }
+  field.wasInside = true;
 
   const firstEntry = !field.entered;
   field.entered = true;
@@ -269,9 +282,17 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
       anchorCenter: field.center,
     };
   } else {
+    const dirChanged =
+      data.body.gravityDir.x !== field.gravityDir.x ||
+      data.body.gravityDir.y !== field.gravityDir.y ||
+      data.body.gravityDir.z !== field.gravityDir.z;
     data.body.gravityDir = field.gravityDir;
     data.body.elapsedTicks = 0;
     data.body.anchorCenter = field.center;
+    if (dirChanged) {
+      data.body.stableFloorCoord = undefined;
+      data.body.stepSwitchOrigin = undefined;
+    }
   }
 
   if (
@@ -306,17 +327,20 @@ function isHovering(body: AntiGravityBody): boolean {
 }
 
 /**
- * Jump・Shift で浮く高さを変えます（§6.4）。反重力フックショットを持ち、ホバー中のときだけ効く。
+ * Jump・Shift で浮く高さを変えます（§6.4）。反重力フックショット、またはフックショット以外のアイテム（素手含む）を持ち、ホバー中のときに効く。
  * - Jump を押している間: heightMax まで上がる
- * - Shift を押している間: heightMin まで下がる。下げきった瞬間に合図の音を鳴らし、
- *   さらに cancelHoldTicks 押し続けたら true（すべて解除する）
- * - どちらも押していない（またはホバー中でない・持っていない）: 基準の高さへ戻る
+ * - Shift を押している間: heightMin まで下がる。下げきってから一定間隔で予告音を鳴らし、
+ *   cancelHoldTicks 押し続けたら true（すべて解除する）
+ * - どちらも押していない（またはホバー中でない・他のフックショットを持っている）: 基準の高さへ戻る
  */
 function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
   const { hover, effects } = antiGravityHookshotConfig;
-  const active =
-    getMainhandItem(player)?.typeId === ANTI_GRAVITY_ITEM_ID &&
-    isHovering(body);
+  const mainhandId = getMainhandItem(player)?.typeId;
+  const isOtherHookshot =
+    mainhandId !== undefined &&
+    mainhandId !== ANTI_GRAVITY_ITEM_ID &&
+    HookshotSystem.isHookshotItem(mainhandId);
+  const active = !isOtherHookshot && isHovering(body);
   const jump =
     active && (isInputButtonPressed(player, "Jump") || player.isJumping);
   const sneak = active && !jump && isSneakButtonPressed(player);
@@ -334,11 +358,24 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
         body.hoverHeight - hover.heightStep,
       );
       if (body.hoverHeight <= hover.heightMin) {
-        playSoundSafe(player, effects.hoverBottomSoundId);
+        body.shiftHoldTicks = 1;
+        playSoundSafe(player, effects.hoverBottomSoundId, 0.8);
       }
     } else {
-      body.shiftHoldTicks = (body.shiftHoldTicks ?? 0) + 1;
-      if (body.shiftHoldTicks >= hover.cancelHoldTicks) return true;
+      const ticks = (body.shiftHoldTicks ?? 0) + 1;
+      body.shiftHoldTicks = ticks;
+      const interval = Math.max(1, hover.cancelBeepIntervalTicks);
+      if ((ticks - 1) % interval === 0) {
+        const beepIndex = Math.floor((ticks - 1) / interval);
+        if (beepIndex < hover.cancelBeepCount) {
+          playSoundSafe(
+            player,
+            effects.hoverBottomSoundId,
+            0.8 + 0.2 * beepIndex,
+          );
+        }
+      }
+      if (ticks >= hover.cancelHoldTicks) return true;
     }
   } else if (body.hoverHeight < hover.height) {
     body.hoverHeight = Math.min(
@@ -383,6 +420,59 @@ function addGroundMovement(
   };
 }
 
+/** 段差とみなす床面の軸座標の差 (blocks) */
+const STEP_HEIGHT_THRESHOLD = 0.2;
+/** 同じ床面とみなす軸座標の誤差 (blocks) */
+const SAME_FLOOR_EPSILON = 0.05;
+
+/**
+ * 段差付近でのぶれ防止（ヒステリシス）を適用して採用する距離を返します。
+ * 前回採用した床面と今回の最短床面に段差があり、かつ両方の床面がプローブに見えている（境界を跨いでいる）場合、
+ * 境界を検出した位置から床面に沿って stepMargin 以上移動するまでは前回の床面の距離を維持します。
+ */
+function resolveFloorDistanceWithMargin(
+  body: AntiGravityBody,
+  originBase: Vector3,
+  gravityDir: Vector3,
+  nearestDist: number,
+  nearestFloorCoord: number,
+  prevDist: number,
+): number {
+  const prevFloorCoord = body.stableFloorCoord;
+  if (
+    prevFloorCoord !== undefined &&
+    Number.isFinite(nearestDist) &&
+    Number.isFinite(prevDist) &&
+    Math.abs(nearestFloorCoord - prevFloorCoord) >= STEP_HEIGHT_THRESHOLD
+  ) {
+    if (!body.stepSwitchOrigin) {
+      body.stepSwitchOrigin = {
+        x: originBase.x,
+        y: originBase.y,
+        z: originBase.z,
+      };
+      return prevDist;
+    }
+    const delta = Vector3Utils.subtract(originBase, body.stepSwitchOrigin);
+    const tangentDelta = Vector3Utils.subtract(
+      delta,
+      Vector3Utils.scale(gravityDir, Vector3Utils.dot(delta, gravityDir)),
+    );
+    if (
+      Vector3Utils.magnitude(tangentDelta) <
+      antiGravityHookshotConfig.hover.stepMargin
+    ) {
+      return prevDist;
+    }
+  }
+
+  body.stableFloorCoord = Number.isFinite(nearestFloorCoord)
+    ? nearestFloorCoord
+    : undefined;
+  body.stepSwitchOrigin = undefined;
+  return nearestDist;
+}
+
 /**
  * 重力の向き N にある床の面までの距離 d を測ります（床側の面の4つの角と、移動している向きの前側の角の少し先。一番近いもの）。
  * maxDistance までに面がなければ Infinity。
@@ -393,6 +483,7 @@ function measureFloorDistance(
   velocity: Vector3,
   maxDistance: number,
   originBase: Vector3 = player.location,
+  body?: AntiGravityBody,
 ): number {
   const tangent = Vector3Utils.subtract(
     velocity,
@@ -408,6 +499,10 @@ function measureFloorDistance(
       : null;
 
   let nearest = Infinity;
+  let nearestFloorCoord = Infinity;
+  let prevDist = Infinity;
+  const prevFloorCoord = body?.stableFloorCoord;
+
   for (const origin of getProbeOrigins(originBase, gravityDir, lookAhead)) {
     const start = Vector3Utils.subtract(
       origin,
@@ -428,13 +523,34 @@ function measureFloorDistance(
         y: block.y + Math.max(0, -gravityDir.y),
         z: block.z + Math.max(0, -gravityDir.z),
       };
-      const distance =
+      const distance = Math.max(
+        0,
         Vector3Utils.dot(Vector3Utils.subtract(point, start), gravityDir) -
-        PROBE_BACKOFF;
-      nearest = Math.min(nearest, Math.max(0, distance));
+          PROBE_BACKOFF,
+      );
+      const floorCoord = Vector3Utils.dot(point, gravityDir);
+      if (distance < nearest) {
+        nearest = distance;
+        nearestFloorCoord = floorCoord;
+      }
+      if (
+        prevFloorCoord !== undefined &&
+        Math.abs(floorCoord - prevFloorCoord) <= SAME_FLOOR_EPSILON
+      ) {
+        prevDist = Math.min(prevDist, distance);
+      }
     } catch {}
   }
-  return nearest;
+
+  if (!body) return nearest;
+  return resolveFloorDistanceWithMargin(
+    body,
+    originBase,
+    gravityDir,
+    nearest,
+    nearestFloorCoord,
+    prevDist,
+  );
 }
 
 /**
@@ -467,6 +583,8 @@ function applyBodyForces(
       body.hoverHeight + config.hover.probeExtra,
       config.brake.height + Math.max(0, normalSpeed),
     ),
+    player.location,
+    body,
   );
   // 床の面の円（§10.3）に使う
   body.floorDistance = distance;
@@ -839,6 +957,7 @@ function contributeAntiGravityMotion(
       config.brake.height + Math.max(0, normalSpeed),
     ),
     snapshot.position,
+    body,
   );
   body.floorDistance = distance;
   const moveAccel = customMove ? calculateCustomMovement(player, body) : ZERO;

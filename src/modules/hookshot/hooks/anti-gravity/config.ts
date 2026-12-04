@@ -41,18 +41,21 @@ export const antiGravityHookshotConfig: Omit<
     dragAcrossGravity: 0.91,
   },
   hover: {
-    height: 2,
-    // Jump を押している間は基準の +2 まで上がり、Shift を押している間は 0.5 まで下がる（離すと基準へ戻る）
+    height: 1.5,
+    // Jump を押している間は基準の +2.5 まで上がり、Shift を押している間は 0.5 まで下がる（離すと基準へ戻る）
     heightMax: 4,
     heightMin: 0.5,
-    // 下げきってからこの間 Shift を押し続けると、すべて解除する
-    cancelHoldTicks: 10,
-    heightStep: 0.1,
+    // 下げきってから一定間隔で解除予告音を3回鳴らし、その後すべて解除する（計30 ticks = 1.5秒）
+    cancelHoldTicks: 30,
+    cancelBeepCount: 3,
+    cancelBeepIntervalTicks: 10,
+    heightStep: 0.18,
     spring: 0.05,
     damping: 0.3,
     maxAccel: MINECRAFT_GRAVITY * 2,
     probeExtra: 3,
-    lookAheadDistance: 0.5,
+    lookAheadDistance: 0.6,
+    stepMargin: 0.1,
   },
   mining: {
     // ゲーム内で調整した値（レベル 5）
@@ -61,8 +64,8 @@ export const antiGravityHookshotConfig: Omit<
   },
   movement: {
     disableVanillaMovement: true,
-    // バニラの空中のダッシュと同じ加速度。空気抵抗 0.91 で、最高速度は約 0.26 blocks/tick
-    accel: 0.026,
+    // ホバー・反重力移動の加速度（空気抵抗 0.91 で、最高速度は約 0.40 blocks/tick）
+    accel: 0.04,
     vanillaGroundFriction: 0.546,
     // ゲーム内で確かめる（左右が逆なら false にする）
     inputXIsLeft: true,
@@ -126,6 +129,8 @@ export const antiGravityHookshotConfig: Omit<
     cancelSoundId: "mob.shulker.close",
     hoverBottomSoundId: "random.click",
     bounceSoundId: "item.shield.block",
+    fieldExitSoundId: "beacon.deactivate",
+    fieldExitSoundCooldownTicks: 15,
     indicatorDotCount: 6,
     indicatorRadius: 0.6,
     indicatorIntervalTicks: 1,
