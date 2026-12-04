@@ -1,5 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
-import { STALE_READING_MIN_SPEED } from "../correction.constants";
+import { STALE_READING_MIN_SPEED, STALE_READING_MODEL } from "../correction.constants";
 import { STALE_PREDICT_MAX_TICKS } from "../tuning.constants";
 import { add, length } from "./vec";
 
@@ -39,12 +39,27 @@ function sameLocation(a: Vector3, b: Vector3): boolean {
   return a.x === b.x && a.y === b.y && a.z === b.z;
 }
 
+/**
+ * model が "skip" のとき：古い読み取りなら、位置・速度は読んだまま（クライアントが進めていない）で predicted だけ立てる。
+ * まだ効いていないインパルスは MotionCore が覚えていて、solver が引く（snapshot.pendingImpulse）。
+ */
 export function predictReading(
   raw: RawReading,
   last: MotionPredictState | null,
   maxTicks = STALE_PREDICT_MAX_TICKS,
+  model: "skip" | "show" = STALE_READING_MODEL,
 ): PredictedReading {
   if (
+    model === "skip" &&
+    last &&
+    sameLocation(last.rawLocation, raw.location) &&
+    length(raw.velocity) > STALE_READING_MIN_SPEED &&
+    last.predictTicks < maxTicks
+  ) {
+    return { position: { ...raw.location }, velocity: { ...raw.velocity }, predicted: true };
+  }
+  if (
+    model === "show" &&
     last &&
     last.nextVelocity &&
     sameLocation(last.rawLocation, raw.location) &&

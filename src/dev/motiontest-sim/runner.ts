@@ -38,6 +38,8 @@ let tickNo = 0;
 let rng = 7;
 const rand = () => ((rng = (rng * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
 
+const STALE_MODE: string = (globalThis as any).process?.env?.MT_STALE ?? "show";
+
 class FakePlayer {
   id = "p1";
   isValid = true;
@@ -70,6 +72,12 @@ class FakePlayer {
     return false;
   }
   step() {
+    // MT_STALE=skip：古い読み取りの tick はクライアントが物理を進めない（インパルスは次の tick にまとめて効く）。
+    // 既定は表示だけ（物理は進み、サーバーに届かない）
+    if (STALE_MODE === "skip" && this.shownPrev && rand() < 0.1) {
+      this.shown = this.shownPrev;
+      return;
+    }
     const medium = { inWater: this.isInWater, slowFalling: false };
     const { horizontal: h, vertical: v } = getPlayerStep(medium, this.vel.y, this.ground);
     // 続けて加えたときの損失：縦 0.0032、空中の水平 0.0023（実機の 1-1・2-1）
@@ -105,6 +113,11 @@ class FakePlayer {
     if (!this.ground && next.y <= 0 && this.overlaps({ ...this.pos, y: this.pos.y - 0.001 })) this.ground = true;
     this.vel = next;
     // 10% の tick は古い読み取り
+    if (STALE_MODE === "skip") {
+      this.shown = null;
+      this.shownPrev = { p: { ...this.pos }, v: { ...this.vel } };
+      return;
+    }
     this.shown = rand() < 0.1 ? this.shown ?? { p: { ...this.pos }, v: { ...this.vel } } : null;
     if (this.shown === null) this.shownPrev = { p: { ...this.pos }, v: { ...this.vel } };
     else this.shown = this.shownPrev ?? this.shown;

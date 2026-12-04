@@ -417,10 +417,12 @@ export const test2_4: MotionTest = {
       ["水平", X],
       ["斜め上", norm({ x: 1, y: 0.3, z: 0 })],
     ] as [string, Vector3][]) {
-      for (const speed of [0.1, 0.3, 0.6]) {
+      for (const speed of [0.1, 0.3, 0.6]) for (const skip of [false, true]) {
         const meta: RailMeta = { dir, speed };
         cases.push({
-          label: `${name} ${speed}`,
+          label: `${name} ${speed}${skip ? " skip" : ""}`,
+          // skip：古い読み取りを「クライアントが進めていない」と見るシステム（実機で今の見方と比べる）
+          solveOptions: skip ? { staleReadingModel: "skip" } : undefined,
           meta: meta as unknown as Record<string, unknown>,
           ticks: 80,
           start: AIR_START,
@@ -451,6 +453,7 @@ export const test2_4: MotionTest = {
   report: (out, runs) => {
     out.head("遅れ = 動いている間（20〜49 tick）のレールの向きの遅れ（ブロック。負は先行）、超え = 長さを超えた量の最大 ×1000、前へ = 止めた後の前への振れ（ブロック）、古 = 古い読み取りの tick。（）はシミュレーター");
     const verdicts: string[] = [];
+    const overs: { skip: boolean; over: number; sim: number }[] = [];
     for (const run of runs) {
       const meta = run.testCase.meta as unknown as RailMeta;
       const dirH = norm({ x: meta.dir.x, y: 0, z: meta.dir.z });
@@ -470,6 +473,7 @@ export const test2_4: MotionTest = {
       };
       const g = measure(run.records);
       const s = run.sim ? measure(run.sim) : null;
+      overs.push({ skip: run.testCase.solveOptions?.staleReadingModel === "skip", over: g.over, sim: s ? s.over : NaN });
       const res = residuals(run.records).map((r) => len(r.r));
       const sv = (v: number | undefined, digits = 2) => (v === undefined ? "" : `（${f(v, digits)}）`);
       out.line(
@@ -482,12 +486,27 @@ export const test2_4: MotionTest = {
             g.flips > s.flips + 2 ? `震え ${g.flips}（${s.flips}）` : "",
           ].filter(Boolean)
         : ["シミュレーターなし"];
-      verdicts.push(
+      // skip のケースは本文と「古い読み取りの見方」の行にだけ出す（まとめを短く）
+      if (run.testCase.solveOptions?.staleReadingModel !== "skip") verdicts.push(
         `${run.testCase.label}: ${bad.length ? `予想と違う（${bad.join("、")}）` : `予想どおり（超え ${m(g.over)}、シミュレーター ${m(s!.over)}）`}`,
       );
     }
     out.head("判定（シミュレーターと比べて、遅れの差 0.2 以下・超えの差 50 以下・震えの差 2 以下なら予想どおり）");
     for (const v of verdicts) out.line(v);
+    // 古い読み取りの見方の比べ（show = 今の予測、skip = クライアントが進めていない見方）：シミュレーターを超えた分の平均
+    const excess = (skip: boolean) =>
+      meanOf(overs.filter((o) => o.skip === skip && Number.isFinite(o.sim)).map((o) => Math.max(0, o.over - o.sim)));
+    const es = excess(false);
+    const ek = excess(true);
+    if (overs.some((o) => o.skip)) {
+      out.line(
+        ek < es * 0.7
+          ? `古い読み取りの見方：skip のほうが良い（シミュレーターを超えた分 show ${m(es).replace("+", "")}・skip ${m(ek).replace("+", "")}）→ STALE_READING_MODEL を "skip" にする`
+          : es < ek * 0.7
+            ? `古い読み取りの見方：予想どおり、show のほうが良い（シミュレーターを超えた分 show ${m(es).replace("+", "")}・skip ${m(ek).replace("+", "")}）`
+            : `古い読み取りの見方：どちらとも言えない（シミュレーターを超えた分 show ${m(es).replace("+", "")}・skip ${m(ek).replace("+", "")}）`,
+      );
+    }
     if (verdicts.some((v) => v.includes("予想と違う"))) out.line("→ 実機だけずれる：古い読み取り・インパルスの効き（2-6・1-1）を疑う。シミュレーターでも超えが大きいものは、中心の速さの扱いを直す");
   },
 };

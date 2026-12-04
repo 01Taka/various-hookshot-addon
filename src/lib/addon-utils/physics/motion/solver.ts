@@ -12,7 +12,7 @@ import type {
   MotionSolveResult,
   TargetAxes,
 } from "./types";
-import { add, isFiniteVector, isZero, length, mul, normalize, project, reject, scale, vec, ZERO } from "./vec";
+import { add, isFiniteVector, isZero, length, mul, normalize, project, reject, scale, sub, vec, ZERO } from "./vec";
 
 /**
  * 1 tick の解決（純粋関数）。集めた要求と snapshot から、加えるインパルスを求めます。
@@ -172,6 +172,8 @@ export function solveMotion(
         }
       }
     }
+    // まだ効いていないインパルスは、この tick のインパルスとまとめて効くので引く（"skip" の見方の古い読み取り）
+    if (snapshot.pendingImpulse) impulse = sub(impulse, snapshot.pendingImpulse);
     if (!isFiniteVector(impulse)) {
       impulse = { ...ZERO };
       clamped = true;

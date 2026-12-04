@@ -12,7 +12,8 @@ import {
   MotionSolveOptions,
   MotionSolveResult,
 } from "./types";
-import { length, sub, ZERO } from "./vec";
+import { STALE_READING_MODEL } from "../correction.constants";
+import { add, length, sub, ZERO } from "./vec";
 
 /**
  * MotionSystem の中身（純粋。@minecraft/server を読み込まない）。プレイヤーの読み取りとインパルスの付与は
@@ -44,7 +45,10 @@ interface Registered<P> {
 
 interface PlayerState {
   predict: MotionPredictState | null;
+  /** 読み取りを作った tick にクライアントが使ったインパルス */
   lastImpulse: Vector3;
+  /** 前の新しい読み取りの後に加えた（まだクライアントで効いていないかもしれない）インパルス */
+  queued: Vector3;
   gravitySince: Map<MotionOwner, number>;
   targets: Map<MotionOwner, { ticks: number; state: Record<string, unknown> }>;
   arrival: Map<MotionOwner, number>;
@@ -110,6 +114,7 @@ export class MotionCore<P> {
       state = {
         predict: null,
         lastImpulse: { ...ZERO },
+        queued: { ...ZERO },
         gravitySince: new Map(),
         targets: new Map(),
         arrival: new Map(),
@@ -117,7 +122,14 @@ export class MotionCore<P> {
       };
       this.players.set(playerId, state);
     }
-    const reading = predictReading(raw, state.predict);
+    const model = this.options.staleReadingModel ?? STALE_READING_MODEL;
+    const reading = predictReading(raw, state.predict, undefined, model);
+    // "skip"：古い読み取りなら、クライアントはまだ queued を使っていない。新しい読み取りなら、queued を使って進んだ
+    const pending = model === "skip" && reading.predicted;
+    if (!pending) {
+      state.lastImpulse = { ...state.queued };
+      state.queued = { ...ZERO };
+    }
     let medium: PlayerMedium | null = null;
     const snapshot: MotionSnapshot = {
       position: reading.position,
@@ -129,6 +141,7 @@ export class MotionCore<P> {
       },
       onGround: raw.onGround,
       lastImpulse: { ...state.lastImpulse },
+      pendingImpulse: pending ? { ...state.queued } : undefined,
     };
 
     const requests = emptyRequests();
@@ -158,7 +171,6 @@ export class MotionCore<P> {
     if (owners.size === 0) {
       st.results.clear();
       st.arrival.clear();
-      st.lastImpulse = { ...ZERO };
       st.predict = nextPredictState(raw, reading, null, st.predict);
       return { impulse: { ...ZERO }, intervened: false, snapshot, solve: null, owners: [] };
     }
@@ -189,7 +201,7 @@ export class MotionCore<P> {
       if (r) r.arrived = count >= a.ticks;
     }
     st.results = results;
-    st.lastImpulse = solve.intervened ? { ...solve.impulse } : { ...ZERO };
+    if (solve.intervened) st.queued = add(st.queued, solve.impulse);
     st.predict = nextPredictState(raw, reading, solve.intervened ? solve.nextVelocity : null, st.predict);
     return { impulse: solve.impulse, intervened: solve.intervened, snapshot, solve, owners: [...owners] };
   }

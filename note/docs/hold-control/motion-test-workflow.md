@@ -92,3 +92,5 @@ npx tsx src/dev/verify-motion-system.ts
   「予想どおり」のケースは 1 行にまとめる）しか出さない（v1.0.474〜。8 テストで約 26 行）。本文（ケースごとの数値）はコンテンツログの
   `[MT …]` の行にだけ出る。数値が要るときは、ログのファイルを貼ってもらうか、そのテストを単独で（`motiontest t2_4` など）走らせてもらう（単独ではチャットにも全部出る）。
 * コミットメッセージの最後：`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
+
+* ミニエンジンは既定で古い読み取りを「表示だけ」（物理は進む）にする。`MT_STALE=skip` で「クライアントがその tick を進めない」世界にできる（`MT_STALE=skip node …/mt.cjs t2_6`）。
