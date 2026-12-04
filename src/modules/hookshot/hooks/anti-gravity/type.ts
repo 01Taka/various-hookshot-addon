@@ -244,6 +244,12 @@ export interface AntiGravityBody {
   stableFloorCoord?: number;
   /** 段差を検出してから stepMargin 以上移動したかを測る基準位置 */
   stepSwitchOrigin?: Vector3;
+  /** 解除カウントダウン由来の「段差を降りない（縁止まり）」が有効か */
+  edgeHold?: boolean;
+  /** 前の tick に Shift 入力があったか（再押下での縁止まり解除判定用） */
+  wasSneakInput?: boolean;
+  /** 縁止まりを Shift 再押下で解除したあと、その押下が終わるまで再有効化しないフラグ */
+  edgeHoldSuppressed?: boolean;
 }
 
 /** 余韻エフェクト antiGravity.field の data */

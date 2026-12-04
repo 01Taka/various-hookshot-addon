@@ -346,7 +346,15 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
     active && (isInputButtonPressed(player, "Jump") || player.isJumping);
   const sneak = active && !jump && isSneakButtonPressed(player);
 
-  if (!sneak) body.shiftHoldTicks = 0;
+  if (!sneak) {
+    body.shiftHoldTicks = 0;
+    body.edgeHoldSuppressed = false;
+  } else if (!body.wasSneakInput && body.edgeHold) {
+    // 縁止まり有効中に Shift を押し直したら、縁止まりを解除して降りられるようにする
+    body.edgeHold = false;
+    body.edgeHoldSuppressed = true;
+  }
+
   if (jump) {
     body.hoverHeight = Math.min(
       hover.heightMax,
@@ -360,11 +368,13 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
       );
       if (body.hoverHeight <= hover.heightMin) {
         body.shiftHoldTicks = 1;
+        if (!body.edgeHoldSuppressed) body.edgeHold = true;
         playSoundSafe(player, effects.hoverBottomSoundId, 0.8);
       }
     } else {
       const ticks = (body.shiftHoldTicks ?? 0) + 1;
       body.shiftHoldTicks = ticks;
+      if (!body.edgeHoldSuppressed) body.edgeHold = true;
       const interval = Math.max(1, hover.cancelBeepIntervalTicks);
       if ((ticks - 1) % interval === 0) {
         const beepIndex = Math.floor((ticks - 1) / interval);
@@ -376,7 +386,10 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
           );
         }
       }
-      if (ticks >= hover.cancelHoldTicks) return true;
+      if (ticks >= hover.cancelHoldTicks) {
+        body.wasSneakInput = sneak;
+        return true;
+      }
     }
   } else if (body.hoverHeight < hover.height) {
     body.hoverHeight = Math.min(
@@ -389,6 +402,11 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
       body.hoverHeight - hover.heightStep,
     );
   }
+
+  if (body.hoverHeight >= hover.height) {
+    body.edgeHold = false;
+  }
+  body.wasSneakInput = sneak;
   return false;
 }
 
@@ -425,6 +443,68 @@ function addGroundMovement(
 const STEP_HEIGHT_THRESHOLD = 0.2;
 /** 同じ床面とみなす軸座標の誤差 (blocks) */
 const SAME_FLOOR_EPSILON = 0.05;
+/** カウントダウン中の縁止まりで「段差を降りる」とみなす深さの差 (blocks) */
+const EDGE_DROP_THRESHOLD = 0.25;
+
+/** 重力の向き n に垂直なワールド座標軸の単位ベクトル2本を返します */
+function getTangentWorldAxes(gravityDir: Vector3): [Vector3, Vector3] {
+  if (Math.abs(gravityDir.y) > 0.5) {
+    return [
+      { x: 1, y: 0, z: 0 },
+      { x: 0, y: 0, z: 1 },
+    ];
+  }
+  if (Math.abs(gravityDir.x) > 0.5) {
+    return [
+      { x: 0, y: 1, z: 0 },
+      { x: 0, y: 0, z: 1 },
+    ];
+  }
+  return [
+    { x: 1, y: 0, z: 0 },
+    { x: 0, y: 1, z: 0 },
+  ];
+}
+
+/**
+ * 床側の面の4隅のみ（先読みなし）から床までの最小距離を測ります。
+ * 縁止まり判定用。
+ */
+function measureCornerFloorDistance(
+  player: Player,
+  originBase: Vector3,
+  gravityDir: Vector3,
+  maxDistance: number,
+): number {
+  let nearest = Infinity;
+  for (const origin of getProbeOrigins(originBase, gravityDir, null)) {
+    const start = Vector3Utils.subtract(
+      origin,
+      Vector3Utils.scale(gravityDir, PROBE_BACKOFF),
+    );
+    try {
+      const hit = player.dimension.getBlockFromRay(start, gravityDir, {
+        maxDistance: maxDistance + PROBE_BACKOFF,
+        includeLiquidBlocks: false,
+        includePassableBlocks: false,
+      });
+      if (!hit) continue;
+      const block = hit.block.location;
+      const point = {
+        x: block.x + Math.max(0, -gravityDir.x),
+        y: block.y + Math.max(0, -gravityDir.y),
+        z: block.z + Math.max(0, -gravityDir.z),
+      };
+      const distance = Math.max(
+        0,
+        Vector3Utils.dot(Vector3Utils.subtract(point, start), gravityDir) -
+          PROBE_BACKOFF,
+      );
+      if (distance < nearest) nearest = distance;
+    } catch {}
+  }
+  return nearest;
+}
 
 /**
  * 段差付近でのぶれ防止（ヒステリシス）を適用して採用する距離を返します。
@@ -611,7 +691,7 @@ function applyBodyForces(
       physics.gravity,
       Vector3Utils.scale(n, hoverAccel),
     );
-    const moveAccel = customMove ? calculateCustomMovement(player, body) : ZERO;
+    let moveAccel = customMove ? calculateCustomMovement(player, body) : ZERO;
     if (additiveOnly) {
       additive = Vector3Utils.subtract(
         accel,
@@ -961,7 +1041,7 @@ function contributeAntiGravityMotion(
     body,
   );
   body.floorDistance = distance;
-  const moveAccel = customMove ? calculateCustomMovement(player, body) : ZERO;
+  let moveAccel = customMove ? calculateCustomMovement(player, body) : ZERO;
 
   let braking = false;
   let hoverMode: string = "normal";
@@ -1047,6 +1127,97 @@ function contributeAntiGravityMotion(
     if (!snapshot.onGround || customMove) {
       out.drag({ kind: "constant", drag: physics.drag }, "active");
     }
+
+    // 縁止まり有効中（カウントダウン開始〜デフォルト高度へ戻るか Shift を押し直すまで）は、通常のスニークと同様に段差から落ちないようにする
+    if (hovering && body.edgeHold) {
+      const maxCheckDist = body.hoverHeight + config.hover.probeExtra;
+      const currentCornerDist = measureCornerFloorDistance(
+        player,
+        snapshot.position,
+        n,
+        maxCheckDist,
+      );
+      if (Number.isFinite(currentCornerDist)) {
+        const [axisA, axisB] = getTangentWorldAxes(n);
+        const dragA =
+          Math.abs(axisA.x) * physics.drag.x +
+          Math.abs(axisA.y) * physics.drag.y +
+          Math.abs(axisA.z) * physics.drag.z;
+        const dragB =
+          Math.abs(axisB.x) * physics.drag.x +
+          Math.abs(axisB.y) * physics.drag.y +
+          Math.abs(axisB.z) * physics.drag.z;
+        const stepA =
+          (Vector3Utils.dot(snapshot.velocity, axisA) +
+            Vector3Utils.dot(moveAccel, axisA)) *
+          dragA;
+        const stepB =
+          (Vector3Utils.dot(snapshot.velocity, axisB) +
+            Vector3Utils.dot(moveAccel, axisB)) *
+          dragB;
+        const dropLimit = currentCornerDist + EDGE_DROP_THRESHOLD;
+
+        let blockA = false;
+        if (Math.abs(stepA) > EPSILON) {
+          const posA = Vector3Utils.add(
+            snapshot.position,
+            Vector3Utils.scale(axisA, stepA),
+          );
+          if (
+            measureCornerFloorDistance(player, posA, n, maxCheckDist) >
+            dropLimit
+          ) {
+            blockA = true;
+          }
+        }
+
+        let blockB = false;
+        if (Math.abs(stepB) > EPSILON) {
+          const basePosB = blockA
+            ? snapshot.position
+            : Vector3Utils.add(
+                snapshot.position,
+                Vector3Utils.scale(axisA, stepA),
+              );
+          const posB = Vector3Utils.add(
+            basePosB,
+            Vector3Utils.scale(axisB, stepB),
+          );
+          if (
+            measureCornerFloorDistance(player, posB, n, maxCheckDist) >
+            dropLimit
+          ) {
+            blockB = true;
+          }
+        }
+
+        if (blockA) {
+          moveAccel = Vector3Utils.subtract(
+            moveAccel,
+            Vector3Utils.scale(axisA, Vector3Utils.dot(moveAccel, axisA)),
+          );
+          out.addVelocity(
+            Vector3Utils.scale(
+              axisA,
+              -Vector3Utils.dot(snapshot.velocity, axisA) * dragA,
+            ),
+          );
+        }
+        if (blockB) {
+          moveAccel = Vector3Utils.subtract(
+            moveAccel,
+            Vector3Utils.scale(axisB, Vector3Utils.dot(moveAccel, axisB)),
+          );
+          out.addVelocity(
+            Vector3Utils.scale(
+              axisB,
+              -Vector3Utils.dot(snapshot.velocity, axisB) * dragB,
+            ),
+          );
+        }
+      }
+    }
+
     if (customMove) out.addAcceleration(moveAccel);
 
     const hoverTargetN = calculatePreciseNormalTarget({
