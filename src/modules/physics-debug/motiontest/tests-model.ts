@@ -492,8 +492,10 @@ export const test2_6: MotionTest = {
       // 1 tick 分の重力（バニラで約 −78）だけ下にずれるなら、古い読み取りの tick に加えたインパルスが効いていない
       const y = meanOf(predErrY);
       const gravityTick = y < -0.05 && y > -0.11 && Math.abs(y) > p.mean * 0.7;
+      // 半分を超える tick が古い読み取りなら、クライアントから位置がほとんど届いていない（重い・止まっていた）。結果は使わない
+      const frozen = staleCount(recs) > recs.length / 2;
       verdicts.push(
-        `${run.testCase.label}: ${ok ? "予想どおり" : gravityTick ? "予想と違う → 下へ 1 tick 分の重力だけずれる（古い読み取りの tick のインパルスが効いていない）" : "予想と違う → 判定の決まり・予測を続ける tick 数を直す"}（予測 ${predErr.length} 回、位置の差 平均 ${m(p.mean)}・縦 ${m(y)}、誤判定 ${falsePositive}）`,
+        `${run.testCase.label}: ${frozen ? `やり直す → 読み取りが止まっていた（古 ${staleCount(recs)}/${recs.length}。ゲームが重かった可能性。単独で走らせる）` : run.note ? `やり直す（${run.note}）` : ok ? "予想どおり" : gravityTick ? "予想と違う → 下へ 1 tick 分の重力だけずれる（古い読み取りの tick のインパルスが効いていない）" : "予想と違う → 判定の決まり・予測を続ける tick 数を直す"}（予測 ${predErr.length} 回、位置の差 平均 ${m(p.mean)}・縦 ${m(y)}、誤判定 ${falsePositive}）`,
       );
     }
     out.head("判定（位置の差が 50 以下・誤判定 0 なら予想どおり）");

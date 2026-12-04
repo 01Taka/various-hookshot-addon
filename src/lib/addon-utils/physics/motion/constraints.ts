@@ -16,6 +16,8 @@ export interface ConstraintRow {
   violation: number;
   /** 球の制約の半径（restoreTangent に使う） */
   radius?: number;
+  /** 球の制約：接線の速さで次の位置が外へ出る分（円弧のずれ）を見込む。内側の行は +1、外側の行は −1 */
+  arc?: { radius: number; sign: 1 | -1 };
 }
 
 const EPS = 1e-9;
@@ -26,8 +28,8 @@ function sphereRow(center: Vector3, radius: number, position: Vector3, outside: 
   if (r < EPS) return null;
   const n = scale(offset, 1 / r);
   return outside
-    ? { normal: scale(n, -1), violation: radius - r }
-    : { normal: n, violation: r - radius, radius };
+    ? { normal: scale(n, -1), violation: radius - r, arc: { radius, sign: -1 } }
+    : { normal: n, violation: r - radius, radius, arc: { radius, sign: 1 } };
 }
 
 /** 形から、今の位置での拘束の行を作る */
@@ -116,6 +118,15 @@ export function applyConstraints(
         if (r.brakeAccel !== undefined && r.brakeAccel > 0 && C < 0) {
           limit = Math.min(limit, Math.sqrt(2 * r.brakeAccel * -C));
         }
+        // 円弧のずれ：中心に対する接線の速さ w で 1 tick 進むと、中心からの距離は R から √(R² + w²) へ増える。
+        // 次の位置がちょうど半径 R に乗るよう、法線の向きの上限を R − √(R² − w²) だけ動かす（内側は締め、外側は緩める）
+        let arcShift = 0;
+        if (row.arc) {
+          const w = length(reject(sub(v, c.u), [n]));
+          const R = row.arc.radius;
+          arcShift = row.arc.sign * (R - Math.sqrt(Math.max(0, R * R - w * w)));
+          limit -= arcShift;
+        }
         const rel = dot(v, n) - dot(c.u, n);
         if (it > 0) {
           // くり返しでは、ほかの制約が崩した分だけを直す
@@ -132,8 +143,9 @@ export function applyConstraints(
           row.effectiveLimit = limit;
           continue;
         }
-        // velocityGain で残すのは、この tick の初めから持っていた外向きの速さ（incoming）の分だけ
-        const incomingExcess = incoming ? dot(incoming, n) - dot(c.u, n) - limit : excess;
+        // velocityGain で残すのは、この tick の初めから持っていた外向きの速さ（incoming）の分だけ。
+        // 円弧のずれの分は勢いではないので、残さずに全部直す
+        const incomingExcess = incoming ? dot(incoming, n) - dot(c.u, n) - (limit + arcShift) : excess - arcShift;
         let correction = excess - (1 - gain) * Math.max(0, Math.min(excess, incomingExcess));
         if (r.maxCorrection !== undefined) correction = Math.min(correction, r.maxCorrection);
         row.effectiveLimit = rel - correction;

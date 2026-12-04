@@ -22,6 +22,7 @@ import {
   rms,
   scaleV,
   signFlips,
+  staleCount,
   stats,
   sub,
 } from "./analysis";
@@ -427,26 +428,31 @@ export const test2_4: MotionTest = {
     return cases;
   },
   report: (out, runs) => {
-    out.head("遅れ = 動いている間（20〜49 tick）のレールの向きの遅れ（ブロック。負は先行）、超え = 長さを超えた量の最大 ×1000、前へ = 止めた後の前への振れ（ブロック）。（）はシミュレーター");
+    out.head("遅れ = 動いている間（20〜49 tick）のレールの向きの遅れ（ブロック。負は先行）、超え = 長さを超えた量の最大 ×1000、前へ = 止めた後の前への振れ（ブロック）、古 = 古い読み取りの tick。（）はシミュレーター");
     const verdicts: string[] = [];
     for (const run of runs) {
       const meta = run.testCase.meta as unknown as RailMeta;
       const dirH = norm({ x: meta.dir.x, y: 0, z: meta.dir.z });
       const anchor = run.data.anchor as Vector3;
       const centerAt = (t: number) => addV(anchor, scaleV(meta.dir, meta.speed * Math.min(t, RAIL_MOVE_TICKS)));
+      // 古い読み取りの tick は 1 tick 前の位置が見えるので、動いた中心と比べると超えが大きく出る（0.6 で約 +500）。
+      // 集計から外す（シミュレーターも同じ tick を外して、振れている値を同じ tick で比べる）
+      const staleTicks = new Set(run.records.filter((r) => r.stale).map((r) => r.t));
       const measure = (recs: { location: Vector3 }[]) => {
-        const errors = recs.map((r, t) => len(sub(r.location, centerAt(t))) - 4);
-        const moving = recs.map((r, t) => ({ r, t })).filter(({ t }) => t >= 20 && t < RAIL_MOVE_TICKS);
+        const fresh = recs.map((r, t) => ({ r, t })).filter(({ t }) => !staleTicks.has(t));
+        const errors = fresh.map(({ r, t }) => ({ t, e: len(sub(r.location, centerAt(t))) - 4 }));
+        const moving = fresh.filter(({ t }) => t >= 20 && t < RAIL_MOVE_TICKS);
         const lag = meanOf(moving.map(({ r, t }) => dotV(sub(centerAt(t), r.location), dirH)));
-        const forward = Math.max(...recs.map((r, t) => ({ r, t })).filter(({ t }) => t >= RAIL_MOVE_TICKS).map(({ r, t }) => dotV(sub(r.location, centerAt(t)), dirH)));
-        return { lag, over: Math.max(...errors), forward, flips: signFlips(errors.slice(RAIL_MOVE_TICKS), 0.005) };
+        const forward = Math.max(...fresh.filter(({ t }) => t >= RAIL_MOVE_TICKS).map(({ r, t }) => dotV(sub(r.location, centerAt(t)), dirH)));
+        const after = errors.filter(({ t }) => t >= RAIL_MOVE_TICKS).map(({ e }) => e);
+        return { lag, over: Math.max(...errors.map(({ e }) => e)), forward, flips: signFlips(after, 0.005) };
       };
       const g = measure(run.records);
       const s = run.sim ? measure(run.sim) : null;
       const res = residuals(run.records).map((r) => len(r.r));
       const sv = (v: number | undefined, digits = 2) => (v === undefined ? "" : `（${f(v, digits)}）`);
       out.line(
-        `${run.testCase.label}: 遅れ ${f(g.lag, 2)}${sv(s?.lag)} 超え ${m(g.over)}${s ? `（${m(s.over)}）` : ""} 前へ ${f(g.forward, 2)}${sv(s?.forward)} 止めた後の震え ${g.flips}${s ? `（${s.flips}）` : ""} 差 平均 ${m(meanOf(res)).replace("+", "")}${run.note ? ` ${run.note}` : ""}`,
+        `${run.testCase.label}: 遅れ ${f(g.lag, 2)}${sv(s?.lag)} 超え ${m(g.over)}${s ? `（${m(s.over)}）` : ""} 前へ ${f(g.forward, 2)}${sv(s?.forward)} 止めた後の震え ${g.flips}${s ? `（${s.flips}）` : ""} 差 平均 ${m(meanOf(res)).replace("+", "")} 古 ${staleCount(run.records)}/${run.records.length}${run.note ? ` ${run.note}` : ""}`,
       );
       const bad = s
         ? [
@@ -531,7 +537,7 @@ export const test2_5: MotionTest = {
       const gainSim = run.sim ? energySlope(run.sim, anchor) - baseSim : NaN;
       const label = run.testCase.label;
       out.line(
-        `${label}: 長さの誤差 平均 ${m(r.meanAbs).replace("+", "")}（${sr ? m(sr.meanAbs).replace("+", "") : "-"}） 最大 ${m(r.max)} 増え方 ${m(gain, 2)}（${m(gainSim, 2)}）${run.note ? ` ${run.note}` : ""}`,
+        `${label}: 長さの誤差 平均 ${m(r.meanAbs).replace("+", "")}（${sr ? m(sr.meanAbs).replace("+", "") : "-"}） 最大 ${m(r.max)} 増え方 ${m(gain, 2)}（${m(gainSim, 2)}） 古 ${staleCount(run.records)}/${run.records.length}${run.note ? ` ${run.note}` : ""}`,
       );
       if (label === "なし") continue;
       const lengthOk = !sr || r.meanAbs <= sr.meanAbs + 0.03;
