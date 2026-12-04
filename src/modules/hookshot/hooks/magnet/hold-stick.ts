@@ -1,5 +1,9 @@
 import { Player, Vector3 } from "@minecraft/server";
-import { readPlayerMedium } from "../../../../lib/addon-utils";
+import {
+  DEFAULT_TEMPORARY_LEVITATION_TICKS,
+  readPlayerMedium,
+  TemporaryLevitationManager,
+} from "../../../../lib/addon-utils";
 import { HoldController } from "../../../../lib/addon-utils/physics-legacy";
 import { PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import { MAGNET_CENTER_CONTACT_ERROR } from "./config";
@@ -24,6 +28,13 @@ import { copyVector, magnetStickProbe } from "./stick-probe";
  * 横の壁では同じだったので削除した（note/docs/hold-control/log.md）。
  */
 
+export interface MagnetStickOptions {
+  /** 吸着中に浮遊 I（amplifier 0）を付与するか（既定 false。接地中は付与しない） */
+  levitation?: boolean;
+  /** 浮遊 I の持続時間（tick、既定 6） */
+  levitationTicks?: number;
+}
+
 interface MagnetStickSession {
   /** HoldController に渡す目標（ブロックの中） */
   controlTarget: Vector3;
@@ -32,9 +43,12 @@ interface MagnetStickSession {
   brakeNext: boolean;
   /** 減速しない向き（くっついた面の向き） */
   keepToward: Vector3;
+  levitation: boolean;
+  levitationTicks: number;
 }
 
 const sessions = new Map<string, MagnetStickSession>();
+const stickLevitation = new TemporaryLevitationManager();
 
 /**
  * center の目標：胸の高さをブロックの中心に合わせる点（ブロックの中にあり、届かない）。
@@ -55,6 +69,7 @@ export function startMagnetStick(
   player: Player,
   anchor: Vector3,
   contactDir: Vector3,
+  options: MagnetStickOptions = {},
 ): Vector3 {
   sessions.set(player.id, {
     controlTarget: calculateMagnetCenterTarget(anchor),
@@ -63,6 +78,8 @@ export function startMagnetStick(
     // 床も含めて、面へ向かう速度は打ち消さない（地面が止める）。床で打ち消すと、着地の tick に読めた
     // 下向きの速度（−0.42 など）の分だけ浮き上がり、空中の摩擦になって横の速度も残った
     keepToward: { ...contactDir },
+    levitation: options.levitation ?? false,
+    levitationTicks: options.levitationTicks ?? DEFAULT_TEMPORARY_LEVITATION_TICKS,
   });
   return calculateMagnetFixedStickLocation(anchor, contactDir);
 }
@@ -76,6 +93,11 @@ export function updateMagnetHold(player: Player): Vector3 {
   const location = player.location;
   const velocity = player.getVelocity();
   const onGround = player.isOnGround;
+  if (session.levitation && !onGround) {
+    stickLevitation.apply(player, { durationTicks: session.levitationTicks });
+  } else {
+    stickLevitation.clear(player);
+  }
   const result = session.controller.update({
     position: location,
     velocity,
@@ -107,5 +129,6 @@ export function updateMagnetHold(player: Player): Vector3 {
 
 /** 吸着を終えます（center の保持をやめる） */
 export function endMagnetStick(player: Player): void {
+  stickLevitation.clear(player);
   sessions.delete(player.id);
 }

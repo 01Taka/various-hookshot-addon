@@ -18,6 +18,7 @@ import {
   MotionSnapshot,
   readPlayerMedium,
   resetFallDistance,
+  TemporaryLevitationManager,
 } from "../../../../lib/addon-utils";
 import { motionSystem } from "../../../../lib/addon-utils";
 import { MOTION_OWNERS } from "../../../motion-owners";
@@ -617,7 +618,6 @@ const BOB_UP_SPEED = 0.035;
 const BOB_DOWN_SPEED = 0.025;
 const FAST_DOWN_SPEED = 0.12;
 const BOB_VELOCITY_GAIN = 0.15;
-const EFFECT_DURATION_TICKS = 6;
 const POS_VEL_MAX_HISTORY_TICKS = 12;
 const POS_VEL_STALE_FALLBACK_TICKS = 10;
 const POS_VEL_MIN_DT = 4;
@@ -641,13 +641,13 @@ interface HoverLagState {
   calmTicks: number;
   phase: "up" | "down";
   blend: number;
-  appliedEffect: "levitation" | null;
   posHistory: FreshPositionSample[];
   floorHistory: FloorCoordSample[];
   stepRecovery: boolean;
 }
 
 const hoverLagStates = new Map<string, HoverLagState>();
+const hoverLevitation = new TemporaryLevitationManager();
 
 function getOrCreateLagState(playerId: string): HoverLagState {
   let s = hoverLagStates.get(playerId);
@@ -657,7 +657,6 @@ function getOrCreateLagState(playerId: string): HoverLagState {
       calmTicks: 0,
       phase: "up",
       blend: 0,
-      appliedEffect: null,
       posHistory: [],
       floorHistory: [],
       stepRecovery: false,
@@ -735,37 +734,9 @@ function computePosNormalVelocity(
   );
 }
 
-function clearLagEffect(player: Player, lagState: HoverLagState): void {
-  if (!lagState.appliedEffect) return;
-  try {
-    player.removeEffect(lagState.appliedEffect);
-  } catch {}
-  lagState.appliedEffect = null;
-}
-
 function clearLagState(player: Player): void {
-  const s = hoverLagStates.get(player.id);
-  if (s) clearLagEffect(player, s);
+  hoverLevitation.clear(player);
   hoverLagStates.delete(player.id);
-}
-
-function applyHoverLevitation(player: Player, lagState: HoverLagState): void {
-  // 元から付いていた浮遊（シュルカー等）を上書き・削除しない
-  if (!lagState.appliedEffect) {
-    try {
-      if (player.getEffect("levitation") !== undefined) return;
-    } catch {
-      return;
-    }
-  }
-  try {
-    // 2 tick 持続を毎 tick 付与することで、アイコン点滅を防ぎつつ切れ際も 1〜2 tick で自然消滅する
-    player.addEffect("levitation", EFFECT_DURATION_TICKS, {
-      amplifier: 0,
-      showParticles: false,
-    });
-    lagState.appliedEffect = "levitation";
-  } catch {}
 }
 
 function updateLagMode(
@@ -885,10 +856,10 @@ function contributeAntiGravityMotion(
   const alwaysEffect = lagMode === "effect";
   if (alwaysEffect) {
     hoverMode = "effect";
-    applyHoverLevitation(player, lagState);
+    hoverLevitation.apply(player);
   }
   if (connected) {
-    if (!alwaysEffect) clearLagEffect(player, lagState);
+    if (!alwaysEffect) hoverLevitation.clear(player);
     const hoverAccel = calculateHoverAccel(
       distance,
       body.hoverHeight,
@@ -902,7 +873,7 @@ function contributeAntiGravityMotion(
       Vector3Utils.add(moveAccel, Vector3Utils.scale(n, -hoverAccel)),
     );
   } else if (redirect) {
-    if (!alwaysEffect) clearLagEffect(player, lagState);
+    if (!alwaysEffect) hoverLevitation.clear(player);
     out.gravity({ kind: "vector", value: physics.gravity }, "active");
     if (!snapshot.onGround || customMove) {
       out.drag({ kind: "constant", drag: physics.drag }, "active");
@@ -989,9 +960,9 @@ function contributeAntiGravityMotion(
 
     if (useEffect) {
       hoverMode = "effect";
-      if (!alwaysEffect) applyHoverLevitation(player, lagState);
+      if (!alwaysEffect) hoverLevitation.apply(player);
     } else {
-      clearLagEffect(player, lagState);
+      hoverLevitation.clear(player);
     }
 
     if (hovering || braking) {
