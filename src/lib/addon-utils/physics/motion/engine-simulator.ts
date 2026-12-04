@@ -1,5 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
-import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS } from "../correction.constants";
+import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS, WATER_CONSECUTIVE_GAIN } from "../correction.constants";
 import { getPlayerStep, PlayerMedium } from "../player-physics";
 import type { RawReading } from "./predict";
 import { add } from "./vec";
@@ -11,7 +11,8 @@ import { add } from "./vec";
  * はしごの落下の上限）で、1 tick ずつ動かす。ゲーム内で見えた性質も真似できる：
  * - 続けて加えたときの損失：前の tick にもその軸へインパルスを加えていたら、インパルスが consecutiveLoss だけ
  *   弱くなる（計測：空中の縦で約 0.003・水平で約 0.0023。間をあけて加えると失われない）
- * - 古い読み取り：stale(tick) が true の tick は、前の読み取り（位置・速度）をそのまま返す
+ * - 古い読み取り：stale(tick) が true の tick は、前の読み取り（位置・速度）をそのまま返す。staleModel が "skip" なら、
+ *   その tick は物理を進めず、加えたインパルスは次に進める tick にまとめて効く（"show" なら物理は進む）
  * - 乱れ：disturbance(tick) を速度に足す
  * - 床：floorY より下に行かない（着いたら縦の速度 0、接地）
  *
@@ -25,6 +26,8 @@ export interface EngineSimulatorOptions {
   /** 続けて加えたときに失われる量（軸ごと。省略時 縦 0.0032・水平 0.0023。水平は空中だけ） */
   consecutiveLoss?: Vector3;
   stale?: (tick: number) => boolean;
+  /** 古い読み取りの tick に物理を進めるか（"show"、既定）、進めないか（"skip"） */
+  staleModel?: "skip" | "show";
   disturbance?: (tick: number) => Vector3 | null;
   floorY?: number;
 }
@@ -36,6 +39,8 @@ export class EngineSimulator {
   onGround = false;
   tick = 0;
   private lastImpulse: Vector3 = { x: 0, y: 0, z: 0 };
+  /** "skip" の古い読み取りの tick に加えられ、まだ効いていないインパルス */
+  private pending: Vector3 = { x: 0, y: 0, z: 0 };
   private lastReading: RawReading | null = null;
   private readonly options: EngineSimulatorOptions;
 
@@ -57,11 +62,24 @@ export class EngineSimulator {
   }
 
   /** インパルスを加えて 1 tick 進める */
-  step(impulse: Vector3): void {
+  step(applied: Vector3): void {
+    if (this.options.staleModel === "skip" && this.lastReading && this.options.stale?.(this.tick)) {
+      this.pending = add(this.pending, applied);
+      this.tick++;
+      return;
+    }
+    const impulse = add(applied, this.pending);
+    this.pending = { x: 0, y: 0, z: 0 };
     const { horizontal: h, vertical: v } = getPlayerStep(this.medium, this.velocity.y, this.onGround);
     const airH = !this.medium.inWater && !this.medium.surrounding && !(this.medium.levitation ?? 0) && !this.onGround;
     const h0 = airH ? HORIZONTAL_CONSECUTIVE_LOSS : 0;
-    const loss = this.options.consecutiveLoss ?? { x: h0, y: VERTICAL_CONSECUTIVE_LOSS, z: h0 };
+    // 水中は損失ではなく強くなる（負の損失）
+    const water = this.medium.inWater && !this.onGround;
+    const loss =
+      this.options.consecutiveLoss ??
+      (water
+        ? { x: -WATER_CONSECUTIVE_GAIN, y: -WATER_CONSECUTIVE_GAIN, z: -WATER_CONSECUTIVE_GAIN }
+        : { x: h0, y: VERTICAL_CONSECUTIVE_LOSS, z: h0 });
     const effective = (axis: "x" | "y" | "z") => {
       const i = impulse[axis];
       if (i === 0 || this.lastImpulse[axis] === 0) return i;

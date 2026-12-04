@@ -1,3 +1,4 @@
+import { STALE_READING_MODEL } from "../../../lib/addon-utils/physics/correction.constants";
 import type { Vector3 } from "@minecraft/server";
 import {
   HoldController,
@@ -407,6 +408,17 @@ function railCenter(ctx: CaseContext, meta: RailMeta, t: number): Vector3 {
   return addV(anchorOf(ctx), scaleV(meta.dir, meta.speed * Math.min(t, RAIL_MOVE_TICKS)));
 }
 
+/** 既定と違う古い読み取りの見方（2-4・2-6 で並べて回す） */
+export const ALT_STALE_MODEL: "skip" | "show" = STALE_READING_MODEL === "skip" ? "show" : "skip";
+
+/** show・skip の差（小さいほうが良い）から、古い読み取りの見方の判定の行を作る */
+export function staleModelVerdict(title: string, show: number, skip: number, detail: string): string {
+  const better = skip < show * 0.7 ? "skip" : show < skip * 0.7 ? "show" : null;
+  if (!better) return `${title}：どちらとも言えない（${detail}）`;
+  if (better === STALE_READING_MODEL) return `${title}：予想どおり、${better} のほうが良い（${detail}）`;
+  return `${title}：${better} のほうが良い（${detail}）→ STALE_READING_MODEL を "${better}" に戻す`;
+}
+
 export const test2_4: MotionTest = {
   id: "t2_4",
   tag: "2-4",
@@ -417,12 +429,12 @@ export const test2_4: MotionTest = {
       ["水平", X],
       ["斜め上", norm({ x: 1, y: 0.3, z: 0 })],
     ] as [string, Vector3][]) {
-      for (const speed of [0.1, 0.3, 0.6]) for (const skip of [false, true]) {
+      for (const speed of [0.1, 0.3, 0.6]) for (const alt of [false, true]) {
         const meta: RailMeta = { dir, speed };
         cases.push({
-          label: `${name} ${speed}${skip ? " skip" : ""}`,
-          // skip：古い読み取りを「クライアントが進めていない」と見るシステム（実機で今の見方と比べる）
-          solveOptions: skip ? { staleReadingModel: "skip" } : undefined,
+          label: `${name} ${speed}${alt ? ` ${ALT_STALE_MODEL}` : ""}`,
+          // 既定と違う古い読み取りの見方のシステムでも回して、実機で比べる
+          solveOptions: alt ? { staleReadingModel: ALT_STALE_MODEL } : undefined,
           meta: meta as unknown as Record<string, unknown>,
           ticks: 80,
           start: AIR_START,
@@ -473,7 +485,7 @@ export const test2_4: MotionTest = {
       };
       const g = measure(run.records);
       const s = run.sim ? measure(run.sim) : null;
-      overs.push({ skip: run.testCase.solveOptions?.staleReadingModel === "skip", over: g.over, sim: s ? s.over : NaN });
+      overs.push({ skip: (run.testCase.solveOptions?.staleReadingModel ?? STALE_READING_MODEL) === "skip", over: g.over, sim: s ? s.over : NaN });
       const res = residuals(run.records).map((r) => len(r.r));
       const sv = (v: number | undefined, digits = 2) => (v === undefined ? "" : `（${f(v, digits)}）`);
       out.line(
@@ -486,26 +498,20 @@ export const test2_4: MotionTest = {
             g.flips > s.flips + 2 ? `震え ${g.flips}（${s.flips}）` : "",
           ].filter(Boolean)
         : ["シミュレーターなし"];
-      // skip のケースは本文と「古い読み取りの見方」の行にだけ出す（まとめを短く）
-      if (run.testCase.solveOptions?.staleReadingModel !== "skip") verdicts.push(
+      // 既定と違う見方のケースは本文と「古い読み取りの見方」の行にだけ出す（まとめを短く）
+      if (run.testCase.solveOptions?.staleReadingModel === undefined) verdicts.push(
         `${run.testCase.label}: ${bad.length ? `予想と違う（${bad.join("、")}）` : `予想どおり（超え ${m(g.over)}、シミュレーター ${m(s!.over)}）`}`,
       );
     }
     out.head("判定（シミュレーターと比べて、遅れの差 0.2 以下・超えの差 50 以下・震えの差 2 以下なら予想どおり）");
     for (const v of verdicts) out.line(v);
-    // 古い読み取りの見方の比べ（show = 今の予測、skip = クライアントが進めていない見方）：シミュレーターを超えた分の平均
-    const excess = (skip: boolean) =>
-      meanOf(overs.filter((o) => o.skip === skip && Number.isFinite(o.sim)).map((o) => Math.max(0, o.over - o.sim)));
+    // 古い読み取りの見方の比べ（show = 前の tick に狙った速度で進めたと予測、skip = クライアントが進めていない見方）：実機の超えの平均。
+    // シミュレーターは同じ tick に古い読み取りを起こし、同じ見方で回すので、シミュレーターとの差では比べられない。同じ条件のケースどうしの実機の超えで比べる
+    const excess = (skip: boolean) => meanOf(overs.filter((o) => o.skip === skip).map((o) => Math.max(0, o.over)));
     const es = excess(false);
     const ek = excess(true);
-    if (overs.some((o) => o.skip)) {
-      out.line(
-        ek < es * 0.7
-          ? `古い読み取りの見方：skip のほうが良い（シミュレーターを超えた分 show ${m(es).replace("+", "")}・skip ${m(ek).replace("+", "")}）→ STALE_READING_MODEL を "skip" にする`
-          : es < ek * 0.7
-            ? `古い読み取りの見方：予想どおり、show のほうが良い（シミュレーターを超えた分 show ${m(es).replace("+", "")}・skip ${m(ek).replace("+", "")}）`
-            : `古い読み取りの見方：どちらとも言えない（シミュレーターを超えた分 show ${m(es).replace("+", "")}・skip ${m(ek).replace("+", "")}）`,
-      );
+    if (overs.some((o) => o.skip) && overs.some((o) => !o.skip)) {
+      out.line(staleModelVerdict("古い読み取りの見方", es, ek, `超えの平均 show ${m(es).replace("+", "")}・skip ${m(ek).replace("+", "")}`));
     }
     if (verdicts.some((v) => v.includes("予想と違う"))) out.line("→ 実機だけずれる：古い読み取り・インパルスの効き（2-6・1-1）を疑う。シミュレーターでも超えが大きいものは、中心の速さの扱いを直す");
   },

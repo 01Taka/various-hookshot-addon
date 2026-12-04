@@ -1,5 +1,11 @@
 import type { Vector3 } from "@minecraft/server";
-import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS } from "../../../lib/addon-utils/physics/correction.constants";
+import { ALT_STALE_MODEL, staleModelVerdict } from "./tests-constraint";
+import {
+  HORIZONTAL_CONSECUTIVE_LOSS,
+  STALE_READING_MODEL,
+  VERTICAL_CONSECUTIVE_LOSS,
+  WATER_CONSECUTIVE_GAIN,
+} from "../../../lib/addon-utils/physics/correction.constants";
 import {
   getPlayerAxisModels,
   predictAxisModelVelocity,
@@ -235,15 +241,25 @@ export const test1_1: MotionTest = {
     const wh = meanOf(whs);
     const lossy = (xs: number[]) => xs.length > 0 && Math.abs(meanOf(xs)) > Math.max(0.0005, 2 * stdErrOf(xs));
     const withSe = (xs: number[]) => `${m(meanOf(xs))}±${m(stdErrOf(xs)).replace("+", "")}(${xs.length})`;
+    // v1.0.476〜478 で 3 回続けて約 −3（強くなる）。v1.0.479 から solver が WATER_CONSECUTIVE_GAIN で補正している
+    const nearGain = (xs: number[]) => xs.length > 0 && Math.abs(meanOf(xs) + WATER_CONSECUTIVE_GAIN) <= Math.max(0.001, 2 * stdErrOf(xs));
     out.line(
-      !lossy(wvs) && !lossy(whs)
-        ? `水中：予想どおり（縦 ${withSe(wvs)}、横 ${withSe(whs)}。ばらつきの範囲）`
-        : `水中にも損失（縦 ${withSe(wvs)}、横 ${withSe(whs)}）→ 媒質ごとの補正にする`,
+      nearGain(wvs) && nearGain(whs)
+        ? `水中：予想どおり（約 −3 強くなる。縦 ${withSe(wvs)}、横 ${withSe(whs)}。システムで補正している）`
+        : !lossy(wvs) && !lossy(whs)
+          ? `水中：強くならない（縦 ${withSe(wvs)}、横 ${withSe(whs)}）→ WATER_CONSECUTIVE_GAIN を見直す`
+          : `水中：予想と違う（縦 ${withSe(wvs)}、横 ${withSe(whs)}。補正は −3）→ WATER_CONSECUTIVE_GAIN を直す`,
     );
     void wv;
     void wh;
-    const vf = meanOf([...airV.weak.f, ...airH.weak.f]);
-    out.line(Math.abs(vf) < 0.0005 ? `初：予想どおり（${m(vf)}）` : `初めて加えた tick にも損失（${m(vf)}）→ 判定を直す`);
+    // 初：回ごとに符号が変わった（v1.0.476 −0.6、v1.0.477 +1.2、v1.0.478 +1.6）。0.5 と標準誤差の 2 倍の両方を超えたときだけ「損失」
+    const vfs = [...airV.weak.f, ...airH.weak.f];
+    const vf = meanOf(vfs);
+    out.line(
+      Math.abs(vf) <= Math.max(0.0005, 2 * stdErrOf(vfs))
+        ? `初：予想どおり（${m(vf)}±${m(stdErrOf(vfs)).replace("+", "")}(${vfs.length})）`
+        : `初めて加えた tick にも損失（${m(vf)}±${m(stdErrOf(vfs)).replace("+", "")}(${vfs.length})）→ 判定を直す`,
+    );
     const vo = meanOf(airV.weak.o);
     out.line(
       Number.isNaN(vo) || Math.abs(vo) < 0.001
@@ -259,19 +275,20 @@ export const test1_1: MotionTest = {
     const magStatsOf = (pick: (s: LossSamples) => number[]) =>
       mags
         .map((g) => ({ g, xs: pick(summary(`air:縦:${g}`)) }))
-        .filter((x) => x.xs.length > 0)
+        .filter((x) => x.xs.length >= 5)
         .map((x) => ({ g: x.g, mean: meanOf(x.xs), se: stdErrOf(x.xs), n: x.xs.length }));
     const varies = (st: { mean: number; se: number }[]) => {
       if (st.length < 2) return false;
       const hi = st.reduce((a, x) => (x.mean > a.mean ? x : a));
       const lo = st.reduce((a, x) => (x.mean < a.mean ? x : a));
-      return hi.mean - lo.mean > Math.max(0.0015, 2 * Math.hypot(hi.se, lo.se));
+      // 小さい区間（0.01）は 1 回のずれが大きく、標準誤差の 2 倍では外れやすかった（v1.0.478 で +24.1±11.8）。3 倍にする
+      return hi.mean - lo.mean > Math.max(0.0015, 3 * Math.hypot(hi.se, lo.se));
     };
     const weakMag = magStatsOf((s) => s.weak.c);
     const rawMag = magStatsOf((s) => s.raw.c);
     if (weakMag.length > 1) {
       const text = weakMag
-        .map((x, i) => `${x.g} 弱 ${m(x.mean)}±${m(x.se).replace("+", "")} 下 ${m(rawMag[i]?.mean ?? NaN)}±${m(rawMag[i]?.se ?? NaN).replace("+", "")}`)
+        .map((x, i) => `${x.g} 弱 ${m(x.mean)}±${m(x.se).replace("+", "")} 下 ${m(rawMag[i]?.mean ?? NaN)}±${m(rawMag[i]?.se ?? NaN).replace("+", "")}(${x.n})`)
         .join("・");
       const vw = varies(weakMag);
       const vr = varies(rawMag);
@@ -510,7 +527,7 @@ export const test2_6: MotionTest = {
       wallCase("空中の点保持", AIR_START, undefined, null, false),
     ];
     // 同じケースを、古い読み取りを「クライアントが進めていない」と見るシステムでも回して比べる
-    return [...show, ...show.map((c) => ({ ...c, label: `${c.label} skip`, solveOptions: { ...c.solveOptions, staleReadingModel: "skip" as const } }))];
+    return [...show, ...show.map((c) => ({ ...c, label: `${c.label} ${ALT_STALE_MODEL}`, solveOptions: { ...c.solveOptions, staleReadingModel: ALT_STALE_MODEL } }))];
   },
   report: (out, runs) => {
     out.head("古 = 古い読み取り、予 = 予測を使った tick。位置の差 = 次の新しい読み取りと（予測した位置 + 狙った速度）の差 ×1000");
@@ -523,7 +540,9 @@ export const test2_6: MotionTest = {
     const abErr: { skip: boolean; err: number[] }[] = [];
     for (const run of runs) {
       const recs = run.records;
-      const skipCase = run.testCase.solveOptions?.staleReadingModel === "skip";
+      // 下の「表示だけ・飛ばした」「古い読み取りの後のずれ」は show の予測（前の tick に狙った速度で進めた位置）を前提にするので、show のケースだけで数える
+      const skipCase = (run.testCase.solveOptions?.staleReadingModel ?? STALE_READING_MODEL) === "skip";
+      const altCase = run.testCase.solveOptions?.staleReadingModel !== undefined;
       const predErr: number[] = [];
       const predErrY: number[] = [];
       const baseErr: number[] = [];
@@ -608,8 +627,8 @@ export const test2_6: MotionTest = {
       const everyTick = gravityTick && baseY > y * 0.6;
       // 半分を超える tick が古い読み取りなら、クライアントから位置がほとんど届いていない（重い・止まっていた）。結果は使わない
       const frozen = staleCount(recs) > recs.length / 2;
-      // skip のケースは本文と「古い読み取りの予測の比べ」の行にだけ出す（まとめを短く）
-      if (!skipCase) verdicts.push(
+      // 既定と違う見方のケースは本文と「古い読み取りの予測の比べ」の行にだけ出す（まとめを短く）
+      if (!altCase) verdicts.push(
         `${run.testCase.label}: ${frozen ? `やり直す → 読み取りが止まっていた（古 ${staleCount(recs)}/${recs.length}。ゲームが重かった可能性。単独で走らせる）` : run.note ? `やり直す（${run.note}）` : ok ? "予想どおり" : everyTick ? "予想と違う → 予測なしの tick も上へずれる（位置の進み方。下の行）" : gravityTick ? "予想と違う → 予測した tick だけ上へ約 1 tick 分の重力ずれる" : "予想と違う → 判定の決まり・予測を続ける tick 数を直す"}（予測 ${predErr.length} 回、位置の差 平均 ${m(p.mean)}・縦 ${m(y)}（予測なし ${m(baseY)}）、誤判定 ${falsePositive}）`,
       );
     }
@@ -623,9 +642,9 @@ export const test2_6: MotionTest = {
       pairs < 3
         ? `古い読み取りの見方：組が足りない（${pairs} 組）`
         : skip < show * 0.7
-          ? `古い読み取りの見方：飛ばした（クライアントが物理を進めていない）が合う（次の速度の差 表示だけ ${m(show).replace("+", "")}・飛ばした ${m(skip).replace("+", "")}、${pairs} 組）→ 予測を「位置は進めず、前の tick のインパルスがまとめて効く」に直す`
+          ? `古い読み取りの見方：${STALE_READING_MODEL === "skip" ? "予想どおり、" : ""}飛ばした（クライアントが物理を進めていない）が合う（次の速度の差 表示だけ ${m(show).replace("+", "")}・飛ばした ${m(skip).replace("+", "")}、${pairs} 組）${STALE_READING_MODEL === "skip" ? "" : "→ STALE_READING_MODEL を \"skip\" にする"}`
           : show < skip * 0.7
-            ? `古い読み取りの見方：予想どおり、表示だけ（サーバーに届かなかっただけ）が合う（表示だけ ${m(show).replace("+", "")}・飛ばした ${m(skip).replace("+", "")}、${pairs} 組）`
+            ? `古い読み取りの見方：${STALE_READING_MODEL === "show" ? "予想どおり、" : ""}表示だけ（サーバーに届かなかっただけ）が合う（表示だけ ${m(show).replace("+", "")}・飛ばした ${m(skip).replace("+", "")}、${pairs} 組）${STALE_READING_MODEL === "show" ? "" : "→ STALE_READING_MODEL を \"show\" に戻すか、混ざっているかを見る"}`
             : `古い読み取りの見方：どちらとも言えない（表示だけ ${m(show).replace("+", "")}・飛ばした ${m(skip).replace("+", "")}、${pairs} 組）`,
     );
     // 古い読み取りの後のずれを、どの見方がいちばん小さくするか（v1.0.476：速度は合うのに、予測した tick の位置が上へ +84〜+100）
@@ -655,28 +674,25 @@ export const test2_6: MotionTest = {
         const b = errs.reduce((a, x) => (x.err < a.err ? x : a));
         return `${label} ${b.name}(${m(b.err).replace("+", "")}/${m(errs[0].err).replace("+", "")}, ${xs.length})`;
       });
-      out.line(`古い読み取りの後のずれ（ケースごと。合う見方(差/見方なし, 組)）：${byCase.join("・")}`);
+      // ケースごとの行は本文だけに出す（判定の見出しの前に出すとまとめに入らないので、ここでは console 向けに「参考」とする）
+      out.line(`参考 古い読み取りの後のずれ（ケースごと。合う見方(差/見方なし, 組)）：${byCase.join("・")}`);
       out.line(
         scored[0].err < 0.05
           ? `古い読み取りの後のずれ：予想どおり（${text}）`
           : best.err < scored[0].err * 0.5
-            ? `古い読み取りの後のずれ：${best.name}が合う（${text}）→ 予測の位置にこの分を足す`
+            ? best.name === "古い tick に進まない" && STALE_READING_MODEL === "skip"
+              ? `古い読み取りの後のずれ：予想どおり、古い tick に進まない（show の予測で数える。${text}）`
+              : `古い読み取りの後のずれ：${best.name}が合う（${text}）→ 予測の位置にこの分を足す`
             : `古い読み取りの後のずれ：どの見方とも合わない（${text}）`,
       );
     }
     // 古い読み取りの見方の比べ：予測した tick の後の位置の差（show = 今の予測、skip = クライアントが進めていない見方）
-    if (abErr.some((x) => x.skip)) {
+    if (abErr.some((x) => x.skip) && abErr.some((x) => !x.skip)) {
       const es = meanOf(abErr.filter((x) => !x.skip).flatMap((x) => x.err));
       const ek = meanOf(abErr.filter((x) => x.skip).flatMap((x) => x.err));
       const n = (skip: boolean) => abErr.filter((x) => x.skip === skip).reduce((a, x) => a + x.err.length, 0);
       const t = `予測した tick の後の位置の差 show ${m(es).replace("+", "")}(${n(false)})・skip ${m(ek).replace("+", "")}(${n(true)})`;
-      out.line(
-        ek < es * 0.7
-          ? `古い読み取りの予測の比べ：skip のほうが合う（${t}）→ STALE_READING_MODEL を "skip" にする`
-          : es < ek * 0.7
-            ? `古い読み取りの予測の比べ：予想どおり、show のほうが合う（${t}）`
-            : `古い読み取りの予測の比べ：どちらとも言えない（${t}）`,
-      );
+      out.line(staleModelVerdict("古い読み取りの予測の比べ", es, ek, t));
     }
     // 位置の進み方：1 tick の移動との差が小さいほうの見方が合っている
     const meanVec = (xs: Vector3[]) => ({ x: meanOf(xs.map((v) => v.x)), y: meanOf(xs.map((v) => v.y)), z: meanOf(xs.map((v) => v.z)) });

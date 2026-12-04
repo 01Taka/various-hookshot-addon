@@ -579,7 +579,15 @@ function simulateCase(c: MotionTestCase, ctx: CaseContext): CaseRun["sim"] {
     order: 0,
     contribute: (_player, snapshot, output) => c.contribute!(simCtx, snapshot, output),
   });
-  const sim = new EngineSimulator({ position: first.location, velocity: first.velocity, medium: first.medium });
+  // 実機と同じ tick に古い読み取り（クライアントが進めない、skip）を起こす。シミュレーターだけ毎 tick 進むと、
+  // 速く動く中心（2-4）などで、実機だけクライアントが失った tick の分ずれて見える
+  const sim = new EngineSimulator({
+    position: first.location,
+    velocity: first.velocity,
+    medium: first.medium,
+    stale: (tick) => ctx.records[start + tick]?.stale ?? false,
+    staleModel: "skip",
+  });
   const result: NonNullable<CaseRun["sim"]> = ctx.records
     .slice(0, start)
     .map((r) => ({ location: copy(r.location), velocity: copy(r.velocity) }));

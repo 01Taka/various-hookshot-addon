@@ -41,7 +41,8 @@ export function judgementLines(lines: ReportLine[]): string[] {
       if (inline) out.push(inline[1].trim());
       continue;
     }
-    if (on) out.push(line.text);
+    // 「参考」で始まる行は本文（コンテンツログ）だけに残し、まとめには出さない
+    if (on && !line.text.startsWith("参考")) out.push(line.text);
     else if (line.text.startsWith("判定")) out.push(line.text.replace(/^判定[：:]\s*/, ""));
   }
   return out;

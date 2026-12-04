@@ -1,5 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
-import { HORIZONTAL_CONSECUTIVE_LOSS, MOTION_IMPULSE_EPS as IMPULSE_EPS } from "../correction.constants";
+import { HORIZONTAL_CONSECUTIVE_LOSS, MOTION_IMPULSE_EPS as IMPULSE_EPS, WATER_CONSECUTIVE_GAIN } from "../correction.constants";
 import { CONSTRAINT_ITERATIONS, MOTION_MAX_IMPULSE } from "../tuning.constants";
 import { calculateAxisModelImpulse, getPlayerAxisModels } from "../player-axis-model";
 import { applyConstraints } from "./constraints";
@@ -169,6 +169,15 @@ export function solveMotion(
       for (const a of ["x", "z"] as const) {
         if (Math.abs(snapshot.lastImpulse[a]) > IMPULSE_EPS && Math.abs(impulse[a]) > IMPULSE_EPS) {
           impulse = { ...impulse, [a]: impulse[a] + Math.sign(impulse[a]) * HORIZONTAL_CONSECUTIVE_LOSS };
+        }
+      }
+    }
+    // 水中：前の tick にも同じ軸へ加えていたら、強くなる分（向きと同じ）を引いておく（大きさは 0 を越えない）
+    if (medium.inWater && !onGround) {
+      for (const a of ["x", "y", "z"] as const) {
+        if (Math.abs(snapshot.lastImpulse[a]) > IMPULSE_EPS && Math.abs(impulse[a]) > IMPULSE_EPS) {
+          const reduced = Math.max(0, Math.abs(impulse[a]) - WATER_CONSECUTIVE_GAIN);
+          impulse = { ...impulse, [a]: Math.sign(impulse[a]) * reduced };
         }
       }
     }

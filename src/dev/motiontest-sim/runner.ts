@@ -4,7 +4,7 @@
 // ミニエンジン：player-physics.ts の物理、ブロックとの当たり（箱）、続けて加えたときの縦の損失 0.0032（弱める向き、全媒質）、
 // 10% の tick は古い読み取り。入力はなし（ダッシュジャンプは待ち時間切れになる）。引数 all で motiontest all と同じ流れ。
 import * as mc from "@minecraft/server";
-import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS } from "../../lib/addon-utils/physics/correction.constants";
+import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS, WATER_CONSECUTIVE_GAIN } from "../../lib/addon-utils/physics/correction.constants";
 import { getPlayerStep } from "../../lib/addon-utils/physics/player-physics";
 import { startTest } from "../../modules/physics-debug/motiontest/harness";
 import { startSuite } from "../../modules/physics-debug/motiontest/suite";
@@ -38,7 +38,7 @@ let tickNo = 0;
 let rng = 7;
 const rand = () => ((rng = (rng * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
 
-const STALE_MODE: string = (globalThis as any).process?.env?.MT_STALE ?? "show";
+const STALE_MODE: string = (globalThis as any).process?.env?.MT_STALE ?? "skip";
 
 class FakePlayer {
   id = "p1";
@@ -72,8 +72,8 @@ class FakePlayer {
     return false;
   }
   step() {
-    // MT_STALE=skip：古い読み取りの tick はクライアントが物理を進めない（インパルスは次の tick にまとめて効く）。
-    // 既定は表示だけ（物理は進み、サーバーに届かない）
+    // 古い読み取りの tick はクライアントが物理を進めない（既定。インパルスは次の tick にまとめて効く。v1.0.478 の実機）。
+    // MT_STALE=show なら表示だけ（物理は進み、サーバーに届かない）
     if (STALE_MODE === "skip" && this.shownPrev && rand() < 0.1) {
       this.shown = this.shownPrev;
       return;
@@ -85,7 +85,7 @@ class FakePlayer {
     const eff = (a: "x" | "y" | "z") => {
       const i = this.pending[a];
       if (i === 0 || this.lastImpulse[a] === 0) return i;
-      const l = a === "y" ? VERTICAL_CONSECUTIVE_LOSS : airH ? HORIZONTAL_CONSECUTIVE_LOSS : 0;
+      const l = medium.inWater && !this.ground ? -WATER_CONSECUTIVE_GAIN : a === "y" ? VERTICAL_CONSECUTIVE_LOSS : airH ? HORIZONTAL_CONSECUTIVE_LOSS : 0;
       return i - Math.sign(i) * Math.min(Math.abs(i), l);
     };
     const next = {
