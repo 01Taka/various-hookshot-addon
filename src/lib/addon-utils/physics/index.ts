@@ -3,6 +3,7 @@ export * from "./physics.types";
 export * from "./physics.utils";
 export * from "./player-physics";
 export * from "./player-velocity";
+export * from "./player-axis-model";
 export * from "./hold";
 export * from "./hold-controller";
 export * from "./robust-hold-controller";

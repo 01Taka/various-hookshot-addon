@@ -24,4 +24,5 @@
 | [design.md](design.md) | 制御の設計とシミュレーション（`calculateHoldImpulse`・`HoldController`・`RobustHoldController`・マグネットの吸着） |
 | [constants.md](constants.md) | 一連の計測で分かったプレイヤーの物理の定数のまとめ（抗力・重力・インパルスの効き・状態と効果ごとの値・Script API の読み取りの性質・Java 版との違い） |
 | [physics.md](physics.md) | 計測で確かめたプレイヤーの物理（縦・水平の抗力、重力、インパルスの効き、状態・効果ごとの値）と仮説 |
+| [motion-system.md](motion-system.md) | 重力・抗力・インパルスの付与を一元管理する仕組みの設計案（優先順位のレイヤー、追加速度、移し方） |
 | [log.md](log.md) | ゲーム内の検証の記録（版ごとの結果と、それを受けた修正） |

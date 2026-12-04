@@ -1,5 +1,12 @@
 import type { Vector3 } from "@minecraft/server";
-import { getPlayerStep, PlayerMedium } from "./player-physics";
+import {
+  calculateAxisModelImpulse,
+  DEFAULT_PLAYER_AXIS_MODEL_CONFIG,
+  getPlayerAxisModels,
+  PlayerAxisModelConfig,
+  predictAxisModelVelocity,
+} from "./player-axis-model";
+import { PlayerMedium } from "./player-physics";
 
 /**
  * 点保持：指定した座標にプレイヤーを留めるインパルスを計算します（純粋関数）。
@@ -27,36 +34,25 @@ import { getPlayerStep, PlayerMedium } from "./player-physics";
  *
  * 溶岩・クモの巣・粉雪・はしご・浮遊・氷（medium の surrounding・levitation・floor）は、getPlayerStep の
  * 計測値を使う（config の horizontalDrag・groundHorizontalDrag・horizontalImpulseEfficiency は、普通の空中と地面だけ）。
+ *
+ * インパルスは player-axis-model.ts の「無重力部分（重力を全量打ち消す）+ 制御部分（次の速度にする）」の
+ * 足し算で求める。反重力のホバーも同じ無重力部分を使う。
  */
 
-export interface HoldConfig {
+export interface HoldConfig extends PlayerAxisModelConfig {
   /** 位置の誤差 1 ブロックあたり、何ブロック/tick の速度で戻すか (0〜1) */
   positionGain: number;
   /** 目標速度との差を 1 tick で詰める割合 (0〜1] */
   velocityGain: number;
   /** 戻る速度の上限 (blocks/tick) */
   maxSpeed: number;
-  /** インパルスに抗力が何回かかるとみなすか（0 か 1 か 2。縦と水中の水平。計測では 0） */
-  impulseDragPasses: 0 | 1 | 2;
-  /** 空中（低速落下なし）の縦の offset に足す量。止まっているときの重力の打ち消しを 0.0816 にする */
-  holdGravityBias: number;
-  /** 空中の水平方向の抗力 */
-  horizontalDrag: number;
-  /** 地面の水平方向の抗力（摩擦 0.6 × 0.91） */
-  groundHorizontalDrag: number;
-  /** 水平方向（水中以外）のインパルスの効き */
-  horizontalImpulseEfficiency: number;
 }
 
 export const DEFAULT_HOLD_CONFIG: HoldConfig = {
   positionGain: 0.2,
   velocityGain: 0.5,
   maxSpeed: 0.5,
-  impulseDragPasses: 0,
-  holdGravityBias: -0.0032,
-  horizontalDrag: 0.91,
-  groundHorizontalDrag: 0.546,
-  horizontalImpulseEfficiency: 1,
+  ...DEFAULT_PLAYER_AXIS_MODEL_CONFIG,
 };
 
 export interface HoldAtPointParams {
@@ -67,70 +63,6 @@ export interface HoldAtPointParams {
   /** 水平の抗力を地面のもの（groundHorizontalDrag）にするか（省略時 false） */
   onGround?: boolean;
   config?: Partial<HoldConfig>;
-}
-
-/** 普通の空中・地面か（水・はしご以外のブロック・浮遊・氷でない） */
-function isPlain(medium: PlayerMedium): boolean {
-  return !medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !medium.floor;
-}
-
-/** 縦の 1 tick のモデル（抗力・重力・インパルスの効き・速度の下限） */
-function holdVerticalStep(
-  medium: PlayerMedium,
-  vy: number,
-  c: HoldConfig,
-): { drag: number; offset: number; efficiency: number; minVelocity?: number } {
-  const v = getPlayerStep(medium, vy, false).vertical;
-  // 毎 tick 続けて加えると約 0.003 失われる分（空中で、低速落下なし。はしごも空中と同じ）
-  const biased = !medium.inWater && !medium.slowFalling && !(medium.levitation ?? 0) &&
-    (!medium.surrounding || medium.surrounding === "ladder");
-  return {
-    drag: v.drag,
-    offset: v.offset + (biased ? c.holdGravityBias : 0),
-    efficiency: c.impulseDragPasses === 0 ? v.efficiency : v.drag ** c.impulseDragPasses,
-    minVelocity: v.minVelocity,
-  };
-}
-
-/** 水平の 1 tick のモデル（抗力とインパルスの効き） */
-function horizontalStep(
-  medium: PlayerMedium,
-  onGround: boolean,
-  verticalDrag: number,
-  c: HoldConfig,
-): { drag: number; efficiency: number } {
-  if (medium.inWater && !medium.surrounding && !(medium.levitation ?? 0)) {
-    return { drag: verticalDrag, efficiency: verticalDrag ** c.impulseDragPasses };
-  }
-  if (!isPlain(medium) && (medium.surrounding !== "ladder" || medium.floor)) {
-    const h = getPlayerStep(medium, 0, onGround).horizontal;
-    return { drag: h.drag, efficiency: h.efficiency };
-  }
-  return {
-    drag: onGround ? c.groundHorizontalDrag : c.horizontalDrag,
-    efficiency: c.horizontalImpulseEfficiency,
-  };
-}
-
-/**
- * 1 軸ぶんのインパルス。次 tick の速度を
- *   v_next = drag·v + velocityGain·(v_des − drag·v)
- * にします（重力は全量打ち消し、抗力による減速と目標速度との差だけを velocityGain で詰める）。
- */
-function axisImpulse(
-  velocity: number,
-  desired: number,
-  drag: number,
-  offset: number,
-  gain: number,
-  efficiency: number,
-): number {
-  const free = drag * velocity;
-  const next = free + gain * (desired - free);
-  if (efficiency >= 1 || drag !== 0) return (next - free - offset) / efficiency;
-  // 速度が 0 に戻り、効きが 1 より小さい状態（クモの巣）：重力の分だけ効きで割り、位置・速度の補正は割らない
-  // （判定を外したときに、何十倍ものインパルスで飛ばさないため。クモの巣の中では戻りがゆっくりになる）
-  return -offset / efficiency + (next - free);
 }
 
 /**
@@ -146,16 +78,7 @@ export function predictHoldVelocity(
   onGround = false,
 ): Vector3 {
   const c = { ...DEFAULT_HOLD_CONFIG, ...config };
-  const vertical = holdVerticalStep(medium, velocity.y, c);
-  const h = horizontalStep(medium, onGround, vertical.drag, c);
-  return {
-    x: h.drag * velocity.x + h.efficiency * impulse.x,
-    y: Math.max(
-      vertical.minVelocity ?? -Infinity,
-      vertical.drag * velocity.y + vertical.offset + vertical.efficiency * impulse.y,
-    ),
-    z: h.drag * velocity.z + h.efficiency * impulse.z,
-  };
+  return predictAxisModelVelocity(getPlayerAxisModels(medium, velocity.y, onGround, c), velocity, impulse);
 }
 
 /**
@@ -196,19 +119,12 @@ export function calculateHoldImpulse({
     c.positionGain,
     c.maxSpeed,
   );
-  const vertical = holdVerticalStep(medium, velocity.y, c);
-  const h = horizontalStep(medium, onGround, vertical.drag, c);
-
-  return {
-    x: axisImpulse(velocity.x, desired.x, h.drag, 0, c.velocityGain, h.efficiency),
-    y: axisImpulse(
-      velocity.y,
-      desired.y,
-      vertical.drag,
-      vertical.offset,
-      c.velocityGain,
-      vertical.efficiency,
-    ),
-    z: axisImpulse(velocity.z, desired.z, h.drag, 0, c.velocityGain, h.efficiency),
+  const models = getPlayerAxisModels(medium, velocity.y, onGround, c);
+  // 次の速度 = drag·v + velocityGain·(v_des − drag·v)（重力は無重力部分で全量打ち消し、
+  // 抗力による減速と目標速度との差だけを velocityGain で詰める）
+  const next = (axis: "x" | "y" | "z") => {
+    const free = models[axis].drag * velocity[axis];
+    return free + c.velocityGain * (desired[axis] - free);
   };
+  return calculateAxisModelImpulse(models, velocity, { x: next("x"), y: next("y"), z: next("z") });
 }

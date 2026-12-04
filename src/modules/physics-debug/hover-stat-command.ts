@@ -20,6 +20,7 @@ import { CHAT_BODY, CHAT_HEAD, sendSeriesDetail } from "./chat-format";
  *   /various_hookshot_addon:hoverstat [window] [detail]
  *
  * - window: 何 tick ごとに 1 行出すか（省略時 100、20〜1200）
+ * 1 行の y v・p は、縦の速さ（cm/tick）を、読んだ速度の平均（v）と位置の変化（p）で出したもの。
  * - detail: true で、1 行ごとに tick ごとの誤差 e・床へ向かう速度 vn・床の向きのインパルス iN も出す（省略時 false）
  * もう一度実行すると止める（たまっている分があれば出す）。
  *
@@ -54,7 +55,12 @@ interface Tick {
   tangentSpeed: number;
   /** 床の向き（N）のインパルス（正で床へ向かう） */
   impulseN: number;
+  /** 読んだ縦の速度 */
+  vy: number;
+  /** 位置（縦） */
+  y: number;
   stale: boolean;
+  predicted: boolean;
   braking: boolean;
   additive: boolean;
 }
@@ -141,8 +147,12 @@ function report(player: Player, session: HoverSession, partial: boolean): void {
     `iN m${milli(mean(ticks.map((t) => t.impulseN)))}`,
     `vt m${cm(mean(ticks.map((t) => t.tangentSpeed)))}`,
     `st${count((t) => t.stale)}`,
+    `pr${count((t) => t.predicted)}`,
     `br${count((t) => t.braking)}`,
   ];
+  // 縦：読んだ速度の平均と、位置の変化から求めた速さ（壁で上っていくときに、読みと実際が合っているか）
+  const dy = (ticks[ticks.length - 1].y - ticks[0].y) / (ticks.length - 1);
+  parts.push(`y v${cm(mean(ticks.map((t) => t.vy)))} p${cm(dy)}`);
   const additive = count((t) => t.additive);
   if (additive > 0) parts.push(`add${additive}`);
   player.sendMessage(`${CHAT_HEAD}[${TAG}] ${session.label}${CHAT_BODY}, ${parts.join(", ")}`);
@@ -181,7 +191,7 @@ function onSample(sample: AntiGravityHoverSample): void {
   }
 
   const medium = readPlayerMedium(player);
-  const label = `${dirLabel(n)}, ${mediumLabel(medium)}, h${sample.hoverHeight.toFixed(1)}`;
+  const label = `${sample.method}, ${dirLabel(n)}, ${mediumLabel(medium)}, h${sample.hoverHeight.toFixed(1)}`;
   if (label !== session.key) {
     report(player, session, true);
     session.key = label;
@@ -202,7 +212,10 @@ function onSample(sample: AntiGravityHoverSample): void {
     normalSpeed: sample.normalSpeed,
     tangentSpeed: Math.hypot(tangent.x, tangent.y, tangent.z),
     impulseN: dot(sample.impulse, n),
+    vy: sample.velocity.y,
+    y: location.y,
     stale,
+    predicted: sample.predicted,
     braking: sample.braking,
     additive: sample.additive,
   });

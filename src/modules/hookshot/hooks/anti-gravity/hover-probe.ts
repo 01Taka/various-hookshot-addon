@@ -10,6 +10,10 @@ export interface AntiGravityHoverSample {
   /** この tick に読んだ位置・速度（力の計算に使ったもの） */
   location: Vector3;
   velocity: Vector3;
+  /** 浮く高さを保つ計算の方式（precise・legacy） */
+  method: string;
+  /** precise で、古い読み取りとみなして予測を使ったか */
+  predicted: boolean;
   /** 体の重力の向き N（床の面へ向かう向き） */
   gravityDir: Vector3;
   /** 浮かせる高さ h（床の面からの距離の目標） */

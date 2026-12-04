@@ -14,6 +14,7 @@ import {
   isBlockGone,
   isInputButtonPressed,
   isSneakButtonPressed,
+  readPlayerMedium,
   resetFallDistance,
 } from "../../../../lib/addon-utils";
 import {
@@ -25,6 +26,15 @@ import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { antiGravityHoverProbe } from "./hover-probe";
+import {
+  antiGravityHoverSettings,
+  calculatePreciseNormalTarget,
+  convertPreciseTargetToImpulse,
+  HoverReading,
+  readHoverState,
+  rememberHoverTarget,
+  resetHoverPrediction,
+} from "./hover-precise";
 import { HookshotContext } from "../../types";
 import { ANTI_GRAVITY_ITEM_ID, antiGravityHookshotConfig } from "./config";
 import {
@@ -438,6 +448,10 @@ function applyBodyForces(
   // 床の面の円（§10.3）に使う
   body.floorDistance = distance;
 
+  const precise = antiGravityHoverSettings.method === "precise";
+  const location = player.location;
+  /** precise で浮かせる計算に使った読み取り（古い読み取りなら予測） */
+  let reading: HoverReading | null = null;
   let target: Vector3 | null = null;
   let additive: Vector3 = ZERO;
   if (redirect) {
@@ -471,6 +485,28 @@ function applyBodyForces(
             ? addGroundMovement(velocity, additive, moveAccel)
             : Vector3Utils.add(additive, moveAccel);
       }
+    } else if (precise) {
+      // 計測した物理に合わせた計算（hover-precise.ts）。床の向きは速度の制御、それ以外は体の重力のまま
+      reading = readHoverState(player, location, velocity, distance, n);
+      const base = stepVelocity(
+        reading.velocity,
+        Vector3Utils.add(physics.gravity, moveAccel),
+        physics.drag,
+      );
+      const targetN = calculatePreciseNormalTarget({
+        normalSpeed: Vector3Utils.dot(reading.velocity, n),
+        distance: reading.distance,
+        hoverHeight: body.hoverHeight,
+        strength,
+        gravityN: Vector3Utils.dot(physics.gravity, n),
+        dragN:
+          Math.abs(n.x) * physics.drag.x +
+          Math.abs(n.y) * physics.drag.y +
+          Math.abs(n.z) * physics.drag.z,
+        maxAccel: config.hover.maxAccel,
+        probeExtra: config.hover.probeExtra,
+      });
+      target = replaceNormalComponent(base, n, targetN);
     } else {
       target = stepVelocity(
         velocity,
@@ -510,9 +546,21 @@ function applyBodyForces(
   }
   body.wasBraking = braking;
 
-  const impulse = target
-    ? convertTargetVelocityToImpulse(player, target)
-    : additive;
+  let impulse: Vector3;
+  if (!target) {
+    impulse = additive;
+  } else if (precise) {
+    impulse = convertPreciseTargetToImpulse(
+      target,
+      reading ? reading.velocity : velocity,
+      readPlayerMedium(player),
+      player.isOnGround,
+    );
+  } else {
+    impulse = convertTargetVelocityToImpulse(player, target);
+  }
+  if (reading && target) rememberHoverTarget(player, location, reading, target, n);
+  else resetHoverPrediction(player);
   if (impulse.x !== 0 || impulse.y !== 0 || impulse.z !== 0) {
     try {
       player.applyImpulse(impulse);
@@ -521,8 +569,10 @@ function applyBodyForces(
   if (antiGravityHoverProbe.active) {
     antiGravityHoverProbe.emit({
       player,
-      location: player.location,
+      location,
       velocity,
+      method: antiGravityHoverSettings.method,
+      predicted: reading?.predicted ?? false,
       gravityDir: n,
       hoverHeight: body.hoverHeight,
       distance,
