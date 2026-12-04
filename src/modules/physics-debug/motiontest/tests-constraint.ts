@@ -464,7 +464,7 @@ export const test2_4: MotionTest = {
   tag: "2-4",
   title: "中心が動く sphereInside",
   settled:
-    "v1.0.485 で 9 ケース中 8 つと古い読み取りの見方（show）が予想どおり。水平 0.3 の遅れ −0.57 はシミュレーター（−1.02）より小さい",
+    "v1.0.485 で 6 ケース中 5 つと古い読み取りの見方（show）が予想どおり。水平 0.3 の遅れ −0.57 はシミュレーター（−1.02）より小さい",
   cases: () => {
     const cases: MotionTestCase[] = [];
     for (const [name, dir] of [
