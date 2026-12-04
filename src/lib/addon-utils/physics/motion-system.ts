@@ -43,6 +43,7 @@ export class MotionSystem {
   /** tick ごとの結果（計測は subscribe するだけ） */
   readonly probe = createProbe<MotionProbeSample>();
   private intervalId: number | null = null;
+  private startRunId: number | null = null;
   private eventsSubscribed = false;
   private tick = 0;
   /** 最後にシステムの tick を回したゲームの tick */
@@ -134,11 +135,21 @@ export class MotionSystem {
 
   private start(): void {
     this.subscribeEvents();
-    if (this.intervalId !== null) return;
-    this.intervalId = system.runInterval(() => this.runTick(), 1);
+    if (this.intervalId !== null || this.startRunId !== null) return;
+    // 初期化時に登録された他の runInterval（HookshotSystem など）より後に回すため、次 tick で登録する
+    this.startRunId = system.run(() => {
+      this.startRunId = null;
+      if (this.intervalId === null && this.core.hasContributors) {
+        this.intervalId = system.runInterval(() => this.runTick(), 1);
+      }
+    });
   }
 
   private stop(): void {
+    if (this.startRunId !== null) {
+      system.clearRun(this.startRunId);
+      this.startRunId = null;
+    }
     if (this.intervalId === null) return;
     system.clearRun(this.intervalId);
     this.intervalId = null;

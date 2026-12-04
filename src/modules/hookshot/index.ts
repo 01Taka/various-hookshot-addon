@@ -46,6 +46,7 @@ export * from "./math/physics-utils";
  * フックショットシステムを標準定義とともに初期化します。
  */
 export function initHookshotSystem(): void {
+  HookshotSystem.init();
   initCycloneHookshotTracking();
   initAntiGravityHookshot();
   HookshotSystem.register(antiGravityHookshotDefinition);
@@ -59,5 +60,4 @@ export function initHookshotSystem(): void {
   HookshotSystem.register(rodHookshotDefinition);
   HookshotSystem.register(springHookshotDefinition);
   HookshotSystem.register(ziplineHookshotDefinition);
-  HookshotSystem.init();
 }
