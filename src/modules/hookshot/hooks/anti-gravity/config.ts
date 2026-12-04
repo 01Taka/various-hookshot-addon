@@ -22,16 +22,16 @@ export const antiGravityHookshotConfig: Omit<
   shotSoundId: "crossbow.shoot",
   hitSoundId: "place.chain",
   field: {
-    lagTicks: 10,
+    lagTicks: 6,
     // 円柱が最大の半径まで広がる時間。広がりきっても解除はしない（効果時間はない）
     radiusGrowTicks: 120,
     cylinderRadiusMin: 3,
     cylinderRadiusMax: 50,
-    // EaseOut（2乗）。最初は約 0.78m/tick で広がり、終わりに向けて 0 に近づく
-    cylinderRadiusEasePower: 2,
+    // EaseOut（4乗）。最初は約 1.55m/tick で広がり、終わりに向けて 0 に近づく
+    cylinderRadiusEasePower: 4,
     redirectWindowTicks: 20,
     // 今受けている体の重力と同じ向きを狙ったとき、これ以内なら弾かれる（それより外なら別の向きにする）
-    bounceAngleDeg: 15,
+    bounceAngleDeg: 5,
   },
   body: {
     holdTicks: 10,
