@@ -469,6 +469,7 @@ export const test2_6: MotionTest = {
   report: (out, runs) => {
     out.head("古 = 古い読み取り、予 = 予測を使った tick。位置の差 = 次の新しい読み取りと（予測した位置 + 狙った速度）の差 ×1000");
     const verdicts: string[] = [];
+    const showSkip: { show: number; skip: number; n: number }[] = [];
     for (const run of runs) {
       const recs = run.records;
       const predErr: number[] = [];
@@ -488,23 +489,53 @@ export const test2_6: MotionTest = {
           baseErr.push(err);
         }
       }
+      // 古い読み取り 1 tick だけ（i 新・k 古・j 新）の組で、次の新しい速度の読み取りを 2 つの見方と比べる
+      //   表示だけ：クライアントは tick k も進めていて、サーバーに届かなかっただけ → v_j = 狙った速度 next_k
+      //   飛ばした：クライアントは tick k を進めず、I_i と I_k が次の 1 tick にまとめて効く → v_j = 抗力·v_i + 重力 + 効き·(I_i + I_k)
+      const errShow: number[] = [];
+      const errSkip: number[] = [];
+      for (let j = 2; j < recs.length; j++) {
+        const i = recs[j - 2];
+        const k = recs[j - 1];
+        const r = recs[j];
+        if (i.stale || !k.stale || r.stale) continue;
+        errShow.push(len(sub(r.velocity, k.next)));
+        const models = getPlayerAxisModels(i.medium, i.velocity.y, i.onGround, { holdGravityBias: 0 });
+        errSkip.push(len(sub(r.velocity, predictAxisModelVelocity(models, i.velocity, addV(i.impulse, k.impulse)))));
+      }
+      showSkip.push({ show: meanOf(errShow), skip: meanOf(errSkip), n: errShow.length });
       const p = stats(predErr);
       out.line(
         `${run.testCase.label}: 古 ${staleCount(recs)}/${recs.length} 予 ${recs.filter((r) => r.predicted).length}` +
-          ` 位置の差 平均 ${m(p.mean)} 最大 ${m(p.max)}・縦 ${m(meanOf(predErrY))}（予測なし ${m(meanOf(baseErr))}） 誤判定 ${falsePositive}${run.note ? ` ${run.note}` : ""}`,
+          ` 位置の差 平均 ${m(p.mean)} 最大 ${m(p.max)}・縦 ${m(meanOf(predErrY))}（予測なし ${m(meanOf(baseErr))}） 誤判定 ${falsePositive}` +
+          ` 次の速度の差 表示だけ ${m(meanOf(errShow)).replace("+", "")}・飛ばした ${m(meanOf(errSkip)).replace("+", "")}（${errShow.length} 組）${run.note ? ` ${run.note}` : ""}`,
       );
       const ok = !(p.mean > 0.05) && falsePositive === 0;
-      // 1 tick 分の重力（バニラで約 −78）だけ下にずれるなら、古い読み取りの tick に加えたインパルスが効いていない
+      // 上へ約 1 tick 分の重力（+80〜+115）ずれる：v1.0.10054・v1.0.470・v1.0.474 で毎回出た。古い読み取りの tick に
+      // クライアントが物理を進めず、重力 1 回分が抜けて、インパルスだけが次の tick にまとめて効いている見方と合う
       const y = meanOf(predErrY);
-      const gravityTick = y < -0.05 && y > -0.11 && Math.abs(y) > p.mean * 0.7;
+      const gravityTick = y > 0.05 && y < 0.13 && Math.abs(y) > p.mean * 0.7;
       // 半分を超える tick が古い読み取りなら、クライアントから位置がほとんど届いていない（重い・止まっていた）。結果は使わない
       const frozen = staleCount(recs) > recs.length / 2;
       verdicts.push(
-        `${run.testCase.label}: ${frozen ? `やり直す → 読み取りが止まっていた（古 ${staleCount(recs)}/${recs.length}。ゲームが重かった可能性。単独で走らせる）` : run.note ? `やり直す（${run.note}）` : ok ? "予想どおり" : gravityTick ? "予想と違う → 下へ 1 tick 分の重力だけずれる（古い読み取りの tick のインパルスが効いていない）" : "予想と違う → 判定の決まり・予測を続ける tick 数を直す"}（予測 ${predErr.length} 回、位置の差 平均 ${m(p.mean)}・縦 ${m(y)}、誤判定 ${falsePositive}）`,
+        `${run.testCase.label}: ${frozen ? `やり直す → 読み取りが止まっていた（古 ${staleCount(recs)}/${recs.length}。ゲームが重かった可能性。単独で走らせる）` : run.note ? `やり直す（${run.note}）` : ok ? "予想どおり" : gravityTick ? "予想と違う → 上へ約 1 tick 分の重力ずれる（古い読み取りの tick にクライアントが物理を進めていない）" : "予想と違う → 判定の決まり・予測を続ける tick 数を直す"}（予測 ${predErr.length} 回、位置の差 平均 ${m(p.mean)}・縦 ${m(y)}、誤判定 ${falsePositive}）`,
       );
     }
     out.head("判定（位置の差が 50 以下・誤判定 0 なら予想どおり）");
     for (const v of verdicts) out.line(v);
+    // 古い読み取りの扱いを決める比べ：次の速度の差が小さいほうの見方が合っている
+    const show = meanOf(showSkip.filter((x) => x.n > 0).map((x) => x.show));
+    const skip = meanOf(showSkip.filter((x) => x.n > 0).map((x) => x.skip));
+    const pairs = showSkip.reduce((a, x) => a + x.n, 0);
+    out.line(
+      pairs < 3
+        ? `古い読み取りの見方：組が足りない（${pairs} 組）`
+        : skip < show * 0.7
+          ? `古い読み取りの見方：飛ばした（クライアントが物理を進めていない）が合う（次の速度の差 表示だけ ${m(show).replace("+", "")}・飛ばした ${m(skip).replace("+", "")}、${pairs} 組）→ 予測を「位置は進めず、前の tick のインパルスがまとめて効く」に直す`
+          : show < skip * 0.7
+            ? `古い読み取りの見方：予想どおり、表示だけ（サーバーに届かなかっただけ）が合う（表示だけ ${m(show).replace("+", "")}・飛ばした ${m(skip).replace("+", "")}、${pairs} 組）`
+            : `古い読み取りの見方：どちらとも言えない（表示だけ ${m(show).replace("+", "")}・飛ばした ${m(skip).replace("+", "")}、${pairs} 組）`,
+    );
   },
 };
 

@@ -376,15 +376,34 @@ function runTick(player: Player, s: Session): void {
   }
 
   if (s.phase === "kick") {
-    // 移さない tick に、次の速度がちょうど kick になるインパルスを加える
+    // 移さない tick に、次の速度がちょうど kick になるインパルスを加え、読み取りに初速が見えるまで待ってから計測を始める
+    // （移した直後や古い読み取りで、初速が 1〜2 tick 遅れて見える・入らないことがあった。v1.0.474 の 2-2）。
+    // 4 tick 見えなければもう一度加え、8 tick で諦めて始める（kickMissed が note に書く）
+    const k = c.kick!;
+    const size = Math.hypot(k.x, k.y, k.z);
+    let v: Vector3 = copy(ZERO);
     try {
-      const v = player.getVelocity();
-      const models = getPlayerAxisModels(readPlayerMedium(player), v.y, player.isOnGround, { holdGravityBias: 0 });
-      player.applyImpulse(calculateAxisModelImpulse(models, v, c.kick!));
+      v = player.getVelocity();
     } catch {}
-    s.phase = c.waitFor ? "wait" : "run";
-    s.phaseTicks = 0;
-    return;
+    const along = (v.x * k.x + v.y * k.y + v.z * k.z) / size;
+    if (s.phaseTicks > 0 && along >= size * 0.5) {
+      // 見えた tick から、そのまま計測を始める（1 tick でも待つと、制約なしで飛んでしまう。2-2 の 1.5）
+      s.phase = c.waitFor ? "wait" : "run";
+      s.phaseTicks = 0;
+    } else {
+      if (s.phaseTicks === 0 || s.phaseTicks === 4) {
+        try {
+          const models = getPlayerAxisModels(readPlayerMedium(player), v.y, player.isOnGround, { holdGravityBias: 0 });
+          player.applyImpulse(calculateAxisModelImpulse(models, v, k));
+        } catch {}
+      }
+      s.phaseTicks++;
+      if (s.phaseTicks > 8) {
+        s.phase = c.waitFor ? "wait" : "run";
+        s.phaseTicks = 0;
+      }
+      return;
+    }
   }
 
   if (s.phase === "wait") {
@@ -549,7 +568,10 @@ function kickMissed(c: MotionTestCase, records: MotionTestRecord[]): boolean {
 
 /** 同じ contribute を、理想のエンジンで、計測の最初の tick の位置・速度から回す */
 function simulateCase(c: MotionTestCase, ctx: CaseContext): CaseRun["sim"] {
-  const first = ctx.records[0];
+  // 最初の新しい読み取りから回す（古い読み取りから始めると、初速の入る前の速度 0 から回してしまう。v1.0.474 の 2-1）。
+  // それより前の tick は実機の値で埋める
+  const start = ctx.records.slice(0, 4).findIndex((r) => !r.stale);
+  const first = start >= 0 ? ctx.records[start] : undefined;
   if (!c.simulate || !c.contribute || !first) return undefined;
   const simCtx: CaseContext = { ...ctx, t: 0, records: [], data: { ...ctx.data } };
   const core = new MotionCore<Player>(c.solveOptions ?? {});
@@ -558,9 +580,11 @@ function simulateCase(c: MotionTestCase, ctx: CaseContext): CaseRun["sim"] {
     contribute: (_player, snapshot, output) => c.contribute!(simCtx, snapshot, output),
   });
   const sim = new EngineSimulator({ position: first.location, velocity: first.velocity, medium: first.medium });
-  const result: NonNullable<CaseRun["sim"]> = [];
+  const result: NonNullable<CaseRun["sim"]> = ctx.records
+    .slice(0, start)
+    .map((r) => ({ location: copy(r.location), velocity: copy(r.velocity) }));
   try {
-    for (let t = 0; t < ctx.records.length; t++) {
+    for (let t = start; t < ctx.records.length; t++) {
       simCtx.t = t;
       const reading = sim.read();
       result.push({ location: copy(reading.location), velocity: copy(reading.velocity) });

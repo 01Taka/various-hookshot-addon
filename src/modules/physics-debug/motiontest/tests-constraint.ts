@@ -300,9 +300,13 @@ export const test2_2: MotionTest = {
         s.bounce < simBounce - 0.05 ? `跳ね ${m(s.bounce)}（シミュレーター ${m(simBounce)}）` : "",
         !(s.retention > 0.8) ? `接線 ${f(s.retention, 2)}` : "",
       ].filter(Boolean);
-      const notes = [rows.find((x) => x.label === `システム ${v}`), rows.find((x) => x.label === `今の剛体 ${v}`)]
-        .map((x) => x?.note)
-        .filter(Boolean);
+      const notes = [
+        ...new Set(
+          [rows.find((x) => x.label === `システム ${v}`), rows.find((x) => x.label === `今の剛体 ${v}`)]
+            .map((x) => x?.note)
+            .filter((n): n is string => Boolean(n)),
+        ),
+      ];
       out.line(
         `${v}: ${notes.length ? "やり直す" : bad.length ? `予想と違う（${bad.join("、")}）→ 張った瞬間の削り方を直す` : "予想どおり"}` +
           `（超え ${m(s.overshoot)}/今 ${m(o.overshoot)}、跳ね ${m(s.bounce)}、接線 ${f(s.retention, 2)}）${notes.length ? ` ${notes.join("・")}` : ""}`,
@@ -324,6 +328,7 @@ export const test2_3: MotionTest = {
   id: "t2_3",
   tag: "2-3",
   title: "今の値で同じ戻り方になるか",
+  settled: "v1.0.474 でロッド形の今の値 0.15/1 がいちばん近い。システムはわざと今のロッドと違う動きにしたので、これ以上の読み替えは要らない",
   cases: () => {
     const rodCommon = { ticks: 100, start: AIR_START, kick: { x: 0.5, y: 0, z: 0 }, onStart: anchorAt({ x: 0, y: 4, z: 0 }) };
     const rigidCommon = { ticks: 40, start: AIR_START, kick: { x: 0.8, y: 0, z: 0 }, onStart: anchorAt({ x: -2, y: 0, z: 0 }) };
