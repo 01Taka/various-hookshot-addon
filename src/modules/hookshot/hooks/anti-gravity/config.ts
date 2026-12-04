@@ -31,7 +31,7 @@ export const antiGravityHookshotConfig: Omit<
     cylinderRadiusEasePower: 4,
     redirectWindowTicks: 20,
     // 今受けている体の重力と同じ向きを狙ったとき、これ以内なら弾かれる（それより外なら別の向きにする）
-    bounceAngleDeg: 5,
+    bounceAngleDeg: 10,
   },
   body: {
     holdTicks: 10,
