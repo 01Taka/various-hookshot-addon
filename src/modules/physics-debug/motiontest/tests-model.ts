@@ -1014,4 +1014,70 @@ export const testP1: MotionTest = {
   },
 };
 
-export const MODEL_TESTS: MotionTest[] = [test1_1, test1_2, test1_3, test1_4, test1_5, testP1, test2_6];
+// ---------------------------------------------------------------- 3-1
+
+interface BridgeMeta {
+  pattern: string;
+  raw: boolean;
+}
+
+const BRIDGE_PATTERNS: { name: string; impulse: (t: number) => Vector3 }[] = [
+  { name: "縦 毎 tick 0.05", impulse: () => ({ x: 0, y: 0.05, z: 0 }) },
+  { name: "横と縦を交互 0.1", impulse: (t) => (t % 2 === 0 ? { x: 0.1, y: 0, z: 0 } : { x: 0, y: 0.1, z: 0 }) },
+  { name: "2 tick に 1 回 縦 0.1", impulse: (t) => (t % 2 === 0 ? { x: 0, y: 0.1, z: 0 } : { x: 0, y: 0, z: 0 }) },
+];
+
+/**
+ * 橋渡し（移す計画の段階 1）：今の計算のインパルスを、直接加えるのと、システムの生のインパルス（addImpulseRaw）で
+ * 加えるのとで、同じ動きになるか。システムが加えたインパルスがそのままか（損失の補正を足していないか）も見る。
+ */
+export const test3_1: MotionTest = {
+  id: "t3_1",
+  tag: "3-1",
+  title: "橋渡し（生のインパルスをそのまま通す）",
+  cases: () =>
+    BRIDGE_PATTERNS.flatMap((p) =>
+      [false, true].map(
+        (raw): MotionTestCase => ({
+          label: `${p.name} ${raw ? "システム経由" : "直接"}`,
+          meta: { pattern: p.name, raw } as unknown as Record<string, unknown>,
+          ticks: 40,
+          start: AIR_START,
+          ...(raw
+            ? { contribute: (ctx, _snap, out) => out.addImpulseRaw(p.impulse(ctx.t)) }
+            : { direct: (ctx) => p.impulse(ctx.t) }),
+        }),
+      ),
+    ),
+  report: (out, runs) => {
+    out.head("×1000。差 = 予測と実測の差の平均（縦・横）、ずれ = システムが加えたインパルスと、渡したインパルスの差の最大");
+    const verdicts: string[] = [];
+    for (const p of BRIDGE_PATTERNS) {
+      const pick = (raw: boolean) => runs.find((r) => {
+        const meta = r.testCase.meta as unknown as BridgeMeta;
+        return meta.pattern === p.name && meta.raw === raw;
+      });
+      const direct = pick(false);
+      const viaSystem = pick(true);
+      if (!direct || !viaSystem) continue;
+      const line = (run: CaseRun) => {
+        const s = residualStats(run.records);
+        return { y: s.y.mean, h: (s.x.mean + s.z.mean) / 2 };
+      };
+      const d = line(direct);
+      const v = line(viaSystem);
+      const gap = Math.max(
+        ...viaSystem.records.map((r) => len(sub(r.impulse, p.impulse(r.t)))),
+      );
+      out.line(`${p.name}: 直接 縦 ${m(d.y)} 横 ${m(d.h)}、システム経由 縦 ${m(v.y)} 横 ${m(v.h)}、ずれ ${m(gap).replace("+", "")}`);
+      const ok = gap < 1e-6 && Math.abs(d.y - v.y) <= 0.0005 && Math.abs(d.h - v.h) <= 0.0005;
+      verdicts.push(
+        `${p.name}: ${ok ? "予想どおり" : "予想と違う → solver の生のインパルスの扱い（段階 0-1）を見直す"}（縦の差 ${m(v.y - d.y)}、ずれ ${m(gap).replace("+", "")}）`,
+      );
+    }
+    out.head("判定（ずれ 0、直接とシステム経由の差の平均が 0.5 以内なら予想どおり）");
+    for (const v of verdicts) out.line(v);
+  },
+};
+
+export const MODEL_TESTS: MotionTest[] = [test1_1, test1_2, test1_3, test1_4, test1_5, testP1, test2_6, test3_1];

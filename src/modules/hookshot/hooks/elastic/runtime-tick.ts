@@ -1,6 +1,7 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, system } from "@minecraft/server";
-import { isGroundedForHookshot } from "../../../../lib/addon-utils";
+import { isGroundedForHookshot, motionSystem } from "../../../../lib/addon-utils";
+import { MOTION_OWNERS } from "../../../motion-owners";
 import { HookRenderManager } from "../../../render";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
@@ -53,9 +54,7 @@ export function onElasticBeforeDetach(
       state.isChargeReleasing = true;
       state.releaseShotPending = true;
       const impulse = calculateImpulse(player, state);
-      if (impulse.x !== 0 || impulse.y !== 0 || impulse.z !== 0) {
-        player.applyImpulse(impulse);
-      }
+      motionSystem.addImpulse(player, MOTION_OWNERS.elastic, impulse);
       markElasticAirLaunch(player);
       ctx.playSound(player, elasticHookshotConfig.release.soundId);
     }

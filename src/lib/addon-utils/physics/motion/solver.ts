@@ -30,7 +30,9 @@ import { add, isFiniteVector, isZero, length, mul, normalize, project, reject, s
  *
  * 損失の補正（空中の縦の holdGravityBias −0.0032）は、前の tick に縦のインパルスを加えていたときだけ入れる
  * （続けて加えたときだけ約 0.003 失われる）。重力・抗力がバニラで、追加の力・目標・制約が何も変えなければ、
- * 介入なし（インパルス 0）。
+ * 介入なし（インパルス 0）。生のインパルス（addImpulseRaw）だけのときは、それをそのまま加える（損失の補正も足さない。
+ * 移す前の直接の applyImpulse と同じにするため）。
+ * 次の速度（nextVelocity）には、生のインパルスの分（効き × インパルス）も入れる（古い読み取りの予測に使う）。
  */
 
 
@@ -159,22 +161,21 @@ export function solveMotion(
   }
 
   const dragVanilla = drag.vanilla.x && drag.vanilla.y && drag.vanilla.z;
-  const intervened =
-    !(gravity.vanilla && dragVanilla) ||
-    target !== null ||
-    !isZero(additions, IMPULSE_EPS) ||
-    !isZero(rawApplied, IMPULSE_EPS) ||
-    constraintChanged;
+  const controlled =
+    !(gravity.vanilla && dragVanilla) || target !== null || !isZero(additions, IMPULSE_EPS) || constraintChanged;
+  const hasRaw = !isZero(rawApplied, IMPULSE_EPS);
+  const intervened = controlled || hasRaw;
 
   let impulse = { ...ZERO };
   let clamped = false;
   if (intervened) {
-    impulse = add(calculateAxisModelImpulse(engineForImpulse, velocity, next), rawApplied);
-    if (consecutive && hasVerticalConsecutiveLoss(medium) && Math.abs(impulse.y) > IMPULSE_EPS) {
+    // 生のインパルスだけの tick は、それをそのまま加える（損失の補正・まだ効いていない分も見ない。移す前の直接の applyImpulse と同じ）
+    impulse = add(controlled ? calculateAxisModelImpulse(engineForImpulse, velocity, next) : { ...ZERO }, rawApplied);
+    if (controlled && consecutive && hasVerticalConsecutiveLoss(medium) && Math.abs(impulse.y) > IMPULSE_EPS) {
       impulse = { ...impulse, y: impulse.y + (Math.sign(snapshot.lastImpulse.y) * VERTICAL_CONSECUTIVE_LOSS) / engine.y.efficiency };
     }
     // 空中の水平：前の tick にも同じ軸へ加えていたら、失われる分（向きと逆）を足しておく
-    if (!medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !onGround) {
+    if (controlled && !medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !onGround) {
       for (const a of ["x", "z"] as const) {
         if (Math.abs(snapshot.lastImpulse[a]) > IMPULSE_EPS && Math.abs(impulse[a]) > IMPULSE_EPS) {
           impulse = { ...impulse, [a]: impulse[a] + Math.sign(impulse[a]) * HORIZONTAL_CONSECUTIVE_LOSS };
@@ -182,7 +183,7 @@ export function solveMotion(
       }
     }
     // 水中：前の tick にも同じ軸へ加えていたら、強くなる分（向きと同じ）を引いておく（大きさは 0 を越えない）
-    if (medium.inWater && !onGround) {
+    if (controlled && medium.inWater && !onGround) {
       for (const a of ["x", "y", "z"] as const) {
         if (Math.abs(snapshot.lastImpulse[a]) > IMPULSE_EPS && Math.abs(impulse[a]) > IMPULSE_EPS) {
           const reduced = Math.max(0, Math.abs(impulse[a]) - WATER_CONSECUTIVE_GAIN);
@@ -191,7 +192,7 @@ export function solveMotion(
       }
     }
     // まだ効いていないインパルスは、この tick のインパルスとまとめて効くので引く（"skip" の見方の古い読み取り）
-    if (snapshot.pendingImpulse) impulse = sub(impulse, snapshot.pendingImpulse);
+    if (controlled && snapshot.pendingImpulse) impulse = sub(impulse, snapshot.pendingImpulse);
     if (!isFiniteVector(impulse)) {
       impulse = { ...ZERO };
       clamped = true;
@@ -205,10 +206,15 @@ export function solveMotion(
     }
   }
 
+  // 生のインパルスの分も、次の速度に入れる（エンジンの効き）
+  const nextVelocity = hasRaw
+    ? add(next, vec(engine.x.efficiency * rawApplied.x, engine.y.efficiency * rawApplied.y, engine.z.efficiency * rawApplied.z))
+    : next;
+
   return {
     impulse,
     intervened,
-    nextVelocity: next,
+    nextVelocity,
     gravity: gravity.gravity,
     drag: drag.drag,
     gravityOwner: gravity.owner,

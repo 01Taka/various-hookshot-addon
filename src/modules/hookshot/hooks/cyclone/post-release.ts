@@ -5,6 +5,8 @@ import {
   MINECRAFT_DRAG,
   MINECRAFT_GRAVITY,
 } from "../../../../lib/addon-utils";
+import { motionSystem } from "../../../../lib/addon-utils";
+import { MOTION_OWNERS } from "../../../motion-owners";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
@@ -58,11 +60,7 @@ function processCycloneLaunch(
     cycloneHookshotConfig.physics,
   );
   if (result.ended) return false;
-  if (result.impulse) {
-    try {
-      player.applyImpulse(result.impulse);
-    } catch {}
-  }
+  if (result.impulse) motionSystem.addImpulse(player, MOTION_OWNERS.cyclone, result.impulse);
   return true;
 }
 
@@ -100,7 +98,7 @@ function processCycloneSling(
       gravity: MINECRAFT_GRAVITY,
     });
     if (impulse.x !== 0 || impulse.z !== 0) {
-      player.applyImpulse({ x: impulse.x, y: 0, z: impulse.z });
+      motionSystem.addImpulse(player, MOTION_OWNERS.cyclone, { x: impulse.x, y: 0, z: impulse.z });
     }
   }
 

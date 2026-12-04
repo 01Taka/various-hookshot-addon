@@ -100,6 +100,23 @@ export class MotionCore<P> {
     this.players.delete(playerId);
   }
 
+  /** 予測の状態を捨てる（テレポートした後。次の読み取りを古い読み取りとみなさない） */
+  resetPrediction(playerId: string): void {
+    const state = this.players.get(playerId);
+    if (state) state.predict = null;
+  }
+
+  /**
+   * システムの tick の後に、外で加えたインパルスを知らせる（前の tick に加えたかの判定に入れ、予測はやめる）。
+   */
+  noteLateImpulse(playerId: string, impulse: Vector3): void {
+    const state = this.players.get(playerId);
+    if (!state) return;
+    // この tick に加えた分（次の tick の始めに lastImpulse になる）
+    state.queued = add(state.queued, impulse);
+    if (state.predict) state.predict = { ...state.predict, nextVelocity: null };
+  }
+
   /** tick の始めに 1 回呼ぶ（重力の since に使う） */
   beginTick(): void {
     this.tickCount++;

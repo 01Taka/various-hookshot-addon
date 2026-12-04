@@ -7,6 +7,8 @@ import {
   PlayerDirectionResolver,
   PlayerStateManager,
 } from "../../lib/addon-utils";
+import { motionSystem } from "../../lib/addon-utils";
+import { MOTION_OWNERS } from "../motion-owners";
 import {
   InertiaFlightOptions,
   InertiaFlightProvider,
@@ -184,9 +186,7 @@ export class InertiaFlightSystem {
     providerResult.onTickActive?.(player, state.activeFlightTicks);
 
     PlayerStateManager.set(player.id, INERTIA_FLIGHT_STATE_KEY, state);
-    if (impulse.x !== 0 || impulse.y !== 0 || impulse.z !== 0) {
-      player.applyImpulse(impulse);
-    }
+    motionSystem.addImpulse(player, MOTION_OWNERS.inertiaFlight, impulse);
   }
 
   /**

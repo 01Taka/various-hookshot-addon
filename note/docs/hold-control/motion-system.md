@@ -409,7 +409,11 @@ out.constraint({
 2. 反重力を移す（重力・抗力 + `halfSpace` の制約 + 移動の加速度）。`aghover` に `system` を足して、今の precise と比べられるようにする。
 3. マグネットの吸着（`holdPoint`）・骨・剛体ワイヤー（`sphereInside`・`sphereSurface` の制約。「剛体ワイヤーの移し方」）を移す。
 4. サイクロン・慣性飛行・その他の `applyImpulse` を、`addVelocity`・`addAcceleration`・`addImpulseRaw` に置き換える。
+   （フックごとの順番・前提の検証・橋渡しの段階は [motion-migration-plan.md](motion-migration-plan.md)）
 5. 全部移したら、直接の `applyImpulse` を禁止する（lint か grep のチェック）。
+
+   **橋渡しは済み（v1.0.487）**：直接の `applyImpulse` は全部 `motionSystem.addImpulse`・`teleported` を通る（計算は今のまま）。
+   チェックは `node src/dev/check-direct-impulse.mjs`。2〜4 のネイティブに移す段階と順番は [motion-migration-plan.md](motion-migration-plan.md)。
 
 ## 決めたこと
 

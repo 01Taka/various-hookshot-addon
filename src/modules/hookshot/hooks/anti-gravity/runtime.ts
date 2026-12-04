@@ -17,6 +17,8 @@ import {
   readPlayerMedium,
   resetFallDistance,
 } from "../../../../lib/addon-utils";
+import { motionSystem } from "../../../../lib/addon-utils";
+import { MOTION_OWNERS } from "../../../motion-owners";
 import {
   ANTI_GRAVITY_CHARGE_OUTLINE_STYLE,
   ANTI_GRAVITY_FIELD_OUTLINE_STYLE,
@@ -561,11 +563,7 @@ function applyBodyForces(
   }
   if (reading && target) rememberHoverTarget(player, location, reading, target, n);
   else resetHoverPrediction(player);
-  if (impulse.x !== 0 || impulse.y !== 0 || impulse.z !== 0) {
-    try {
-      player.applyImpulse(impulse);
-    } catch {}
-  }
+  motionSystem.addImpulse(player, MOTION_OWNERS.antiGravity, impulse);
   if (antiGravityHoverProbe.active) {
     antiGravityHoverProbe.emit({
       player,
@@ -792,6 +790,7 @@ function warpToAnchor(
   playWarpEffect(player, origin);
   try {
     player.teleport(destination, { dimension: player.dimension });
+    motionSystem.teleported(player, MOTION_OWNERS.antiGravity);
     playWarpEffect(player, destination);
   } catch {}
   try {
