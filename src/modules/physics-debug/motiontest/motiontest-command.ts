@@ -55,6 +55,11 @@ export function initMotionTestCommand(): void {
             stopTest(player);
             return;
           }
+          // 飛行中は重力がかからず、インパルスもほとんど効かない（v1.0.466 で、位置が止まり初速も入らなかった）
+          if (player.isFlying) {
+            player.sendMessage("§e[MT]§f 飛行を解除してから実行してください");
+            return;
+          }
           if (id === ALL) {
             startSuite(player, TESTS, detail ?? false);
             return;

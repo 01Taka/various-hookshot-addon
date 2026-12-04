@@ -181,6 +181,8 @@ interface Session {
   detail: boolean;
   origin: Vector3;
   dimension: Dimension;
+  /** 今のケースの計測中に飛んでいた tick 数 */
+  flyingTicks: number;
   base: Vector3;
   phase: Phase;
   phaseTicks: number;
@@ -277,6 +279,13 @@ function finish(player: Player, s: Session, message: string, stopped = false): v
       s.test.report(o, s.runs, s.detail);
     } catch (e) {
       o.line(`集計で失敗: ${String(e)}`);
+    }
+    // 飛行中・読み取りが止まっていたケースは、どのテストでも結果を使わない（まとめに出るよう「判定」の見出しで出す）
+    const unusable = s.runs.filter((r) => /飛んでいた|読み取りが止まっていた/.test(r.note));
+    if (unusable.length > 0) {
+      o.head(`判定：${unusable.length}/${s.runs.length} ケースは結果を使わない → 飛行を解除し、ゲームが重くないときに走らせ直す`);
+      const shown = unusable.slice(0, 5).map((r) => `${r.testCase.label}（${r.note}）`);
+      o.line(shown.join("、") + (unusable.length > 5 ? ` ほか ${unusable.length - 5} ケース` : ""));
     }
     if (s.detail) sendDetail(player, s);
   }
@@ -401,6 +410,10 @@ function runTick(player: Player, s: Session): void {
     if (m.at === ctx.t) out(player, s.test.tag).head(`${CHAT_BODY}${m.text}`);
   }
 
+  if (ctx.t === 0) s.flyingTicks = 0;
+  try {
+    if (player.isFlying) s.flyingTicks++;
+  } catch {}
   const medium = readPlayerMedium(player);
   const location = copy(player.location);
   const velocity = copy(player.getVelocity());
@@ -497,7 +510,17 @@ function runTick(player: Player, s: Session): void {
 
   const fell = location.y < s.base.y - FALL_LIMIT;
   if (ctx.t >= c.ticks || c.stop?.(ctx, record) || fell) {
-    const notes = [fell ? "落ちすぎで中断" : "", kickMissed(c, ctx.records) ? "初速が入らなかった" : ""].filter(Boolean);
+    // 動いているはずなのに位置が変わらない tick（止まっている・接地中は数えない。天井に押しつけて止まっているのは本当に止まっている）
+    const stale = ctx.records.filter(
+      (r) => r.stale && !r.onGround && Math.hypot(r.velocity.x, r.velocity.y, r.velocity.z) > 0.02,
+    ).length;
+    const notes = [
+      fell ? "落ちすぎで中断" : "",
+      s.flyingTicks > 0 ? `飛んでいた（${s.flyingTicks} tick）` : "",
+      // 半分を超える tick が古い読み取りなら、位置がほとんど届いていない（飛行中・重い）。結果は使わない
+      stale > ctx.records.length / 2 ? `読み取りが止まっていた（動いているのに古い ${stale}/${ctx.records.length}）` : "",
+      kickMissed(c, ctx.records) ? "初速が入らなかった" : "",
+    ].filter(Boolean);
     s.runs.push({
       testCase: c,
       records: ctx.records,
@@ -563,6 +586,7 @@ export function startTest(player: Player, test: MotionTest, detail: boolean, onD
     detail,
     origin,
     dimension,
+    flyingTicks: 0,
     base,
     phase: "prepare",
     phaseTicks: 0,
