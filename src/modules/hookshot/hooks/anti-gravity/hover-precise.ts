@@ -26,16 +26,16 @@ import { calculateAxisModelImpulse, getPlayerAxisModels } from "../../../../lib/
  */
 
 export type AntiGravityHoverMethod = "precise" | "legacy" | "system";
-export type AntiGravityLagOverride = "auto" | "slow" | "effect" | "off";
-export type AntiGravityHoverMode = "normal" | "slow" | "effect";
+export type AntiGravityLagOverride = "auto" | "slow" | "fastdown" | "effect" | "off";
+export type AntiGravityHoverMode = "normal" | "slow" | "fastdown" | "effect";
 
-/** 浮く高さを保つ計算の方式（計測で比べるための切り替え。既定は precise） */
+/** 浮く高さを保つ計算の方式（計測で比べるための切り替え。既定は system + effect） */
 export const antiGravityHoverSettings: {
   method: AntiGravityHoverMethod;
   lagMode: AntiGravityLagOverride;
 } = {
-  method: "precise",
-  lagMode: "auto",
+  method: "system",
+  lagMode: "effect",
 };
 
 /** 位置の誤差 1 ブロックあたり、何ブロック/tick の速度で戻すか */

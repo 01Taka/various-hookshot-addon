@@ -17,9 +17,9 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
  *
  *   /various_hookshot_addon:aghover [method]
  *
- * - method: precise（計測した物理に合わせた計算。既定）、system（MotionSystem 版）、legacy（今までの計算）。
+ * - method: system（MotionSystem 版。既定）、precise（計測した物理に合わせた計算）、legacy（今までの計算）。
  *   省略時は precise → system → legacy の順で切り替え。
- * 設定はワールド全体で共通、再読み込みで precise に戻る。次の tick から効く。
+ * 設定はワールド全体で共通、再読み込みで system に戻る。次の tick から効く。
  */
 
 const COMMAND_NAME = "various_hookshot_addon:aghover";

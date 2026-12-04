@@ -12,21 +12,22 @@ import {
 import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
 
 /**
- * 反重力のラグ対策（ゆっくり上下するモード）を切り替えるデバッグコマンド。
+ * 反重力のラグ対策モードを切り替えるデバッグコマンド。
  *
  *   /various_hookshot_addon:hoverlag [mode]
  *
- * - auto: 古い読み取りの割合に応じて自動切り替え（下向きはエフェクト、他は A 方式。既定）
- * - slow: 強制で A 方式（エフェクトなしのゆっくり上下）
- * - effect: 強制で B 方式（下向きは浮遊/低速落下、他は A 方式）
+ * - auto: 古い読み取りの割合に応じて自動で浮遊 I（effect）を付与（既定）
+ * - effect: ホバー中は常に浮遊 I（amplifier 0）を付与（全重力方向）
+ * - slow: 強制でゆっくり上下モード（エフェクトなし）
+ * - fastdown: 強制で「急速下降＋ゆっくり上昇」モード
  * - off: ラグ対策を無効化（常に通常モード）
- * 省略時は auto → slow → effect → off の順で切り替えます。
+ * 省略時は auto → effect → slow → fastdown → off の順で切り替えます。
  */
 
 const COMMAND_NAME = "various_hookshot_addon:hoverlag";
 const TAG = "HoverLag";
 const MODE_ENUM = "various_hookshot_addon:hoverlag_mode";
-const MODE_VALUES: AntiGravityLagOverride[] = ["auto", "slow", "effect", "off"];
+const MODE_VALUES: AntiGravityLagOverride[] = ["auto", "effect", "slow", "fastdown", "off"];
 let initialized = false;
 
 export function initHoverLagCommand(): void {
@@ -38,7 +39,7 @@ export function initHoverLagCommand(): void {
     event.customCommandRegistry.registerCommand(
       {
         name: COMMAND_NAME,
-        description: "反重力のラグ時ゆっくり上下モード（auto/slow/effect/off）を切り替えます",
+        description: "反重力のラグ対策モード（auto/effect/slow/fastdown/off）を切り替えます",
         permissionLevel: CommandPermissionLevel.Any,
         cheatsRequired: false,
         optionalParameters: [{ name: MODE_ENUM, type: CustomCommandParamType.Enum }],
