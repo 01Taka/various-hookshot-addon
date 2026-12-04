@@ -346,8 +346,18 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
     active && (isInputButtonPressed(player, "Jump") || player.isJumping);
   const sneak = active && !jump && isSneakButtonPressed(player);
 
-  if (!sneak) body.shiftHoldTicks = 0;
+  const delay = Math.max(0, hover.cancelBeepDelayTicks);
+  const interval = Math.max(1, hover.cancelBeepIntervalTicks);
+  if (!sneak) {
+    if ((body.shiftHoldTicks ?? 0) >= delay && !jump) {
+      body.edgeHoldTicks = hover.edgeHoldGraceTicks;
+    } else if (!jump && body.edgeHoldTicks && body.edgeHoldTicks > 0) {
+      body.edgeHoldTicks -= 1;
+    }
+    body.shiftHoldTicks = 0;
+  }
   if (jump) {
+    body.edgeHoldTicks = 0;
     body.hoverHeight = Math.min(
       hover.heightMax,
       body.hoverHeight + hover.heightStep,
@@ -359,15 +369,15 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
         body.hoverHeight - hover.heightStep,
       );
       if (body.hoverHeight <= hover.heightMin) {
-        body.shiftHoldTicks = 1;
-        playSoundSafe(player, effects.hoverBottomSoundId, 0.8);
+        body.shiftHoldTicks = 0;
+        body.edgeHoldTicks = 0;
       }
     } else {
       const ticks = (body.shiftHoldTicks ?? 0) + 1;
       body.shiftHoldTicks = ticks;
-      const interval = Math.max(1, hover.cancelBeepIntervalTicks);
-      if ((ticks - 1) % interval === 0) {
-        const beepIndex = Math.floor((ticks - 1) / interval);
+      body.edgeHoldTicks = 0;
+      if (ticks >= delay && (ticks - delay) % interval === 0) {
+        const beepIndex = (ticks - delay) / interval;
         if (beepIndex < hover.cancelBeepCount) {
           playSoundSafe(
             player,
@@ -378,6 +388,8 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
       }
       if (ticks >= hover.cancelHoldTicks) return true;
     }
+  } else if ((body.edgeHoldTicks ?? 0) > 0) {
+    body.hoverHeight = hover.heightMin;
   } else if (body.hoverHeight < hover.height) {
     body.hoverHeight = Math.min(
       hover.height,
@@ -389,6 +401,7 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
       body.hoverHeight - hover.heightStep,
     );
   }
+  body.sneakingEdgeHold = sneak && body.hoverHeight <= hover.height;
   return false;
 }
 
@@ -1110,8 +1123,11 @@ function contributeAntiGravityMotion(
       out.drag({ kind: "constant", drag: physics.drag }, "active");
     }
 
-    // 解除カウントダウン中（最低高度でカチカチ鳴っている間）は、通常のスニークと同様に現在の段差から落ちないようにする
-    if (hovering && (body.shiftHoldTicks ?? 0) >= 1) {
+    // Shift を押していて通常高度以下の間、および最初のカウントダウン音後に Shift を離してから edgeHoldGraceTicks の間は段差から落ちないようにする
+    if (
+      hovering &&
+      (body.sneakingEdgeHold || (body.edgeHoldTicks ?? 0) > 0)
+    ) {
       const maxCheckDist = body.hoverHeight + config.hover.probeExtra;
       const currentCornerDist = measureCornerFloorDistance(
         player,

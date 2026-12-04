@@ -45,8 +45,9 @@ export const antiGravityHookshotConfig: Omit<
     // Jump を押している間は基準の +2.5 まで上がり、Shift を押している間は 0.5 まで下がる（離すと基準へ戻る）
     heightMax: 4,
     heightMin: 0.5,
-    // 下げきってから一定間隔で解除予告音を3回鳴らし、その後すべて解除する（計30 ticks = 1.5秒）
-    cancelHoldTicks: 30,
+    // 下げきってから 5, 15, 25 tick 目に予告音を鳴らし、35 tick 目（1.75秒）に解除する
+    cancelHoldTicks: 35,
+    cancelBeepDelayTicks: 5,
     cancelBeepCount: 3,
     cancelBeepIntervalTicks: 10,
     heightStep: 0.18,
@@ -56,6 +57,8 @@ export const antiGravityHookshotConfig: Omit<
     probeExtra: 3,
     lookAheadDistance: 0.6,
     stepMargin: 0.1,
+    // カウントダウン開始後に Shift を離してから段差を降りない時間
+    edgeHoldGraceTicks: 16,
   },
   mining: {
     // ゲーム内で調整した値（レベル 5）

@@ -48,6 +48,8 @@ export interface AntiGravityHoverConfig {
   heightMin: number;
   /** 下げきってからすべて解除するまでの合計ホールド時間 (ticks) */
   cancelHoldTicks: number;
+  /** 最低高度到達から最初の解除予告音を鳴らすまでの待ち時間 (ticks) */
+  cancelBeepDelayTicks: number;
   /** 最低高度で解除前に鳴らす予告音の回数 */
   cancelBeepCount: number;
   /** 解除予告音を鳴らす間隔 (ticks) */
@@ -66,6 +68,8 @@ export interface AntiGravityHoverConfig {
   lookAheadDistance: number;
   /** 段差付近で床面を切り替えるために必要な水平移動マージン (blocks) */
   stepMargin: number;
+  /** カウントダウン開始後に Shift を離してから段差を降りない猶予時間 (ticks) */
+  edgeHoldGraceTicks: number;
 }
 
 /** 空中での採掘速度の低下（1/5）を打ち消す採掘速度上昇の効果 */
@@ -234,6 +238,10 @@ export interface AntiGravityBody {
   wasBraking: boolean;
   /** 浮く高さを下げきってから Shift を押し続けている tick 数（解除の判定） */
   shiftHoldTicks?: number;
+  /** Shift を押していて、通常高度以下のため縁止まりが有効か */
+  sneakingEdgeHold?: boolean;
+  /** カウントダウン後に Shift を離してから段差を降りない残り tick 数 */
+  edgeHoldTicks?: number;
   /** 自前の移動で前の tick に使った「前」の向き（向きが決まらない tick に使う） */
   moveForward?: Vector3;
   /** この tick に測った床の面までの距離 (blocks。面がなければ Infinity)。床の面の円に使う */
