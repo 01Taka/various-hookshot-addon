@@ -102,6 +102,11 @@ export interface MotionTestCase {
   kick?: Vector3;
   /** true で、同じ contribute を理想のエンジンでも回して run.sim に残す（空中だけ） */
   simulate?: boolean;
+  /**
+   * シミュレーターに、実機と同じ tick で古い読み取り（クライアントが進めない）を起こすか（2-4）。
+   * 古い読み取りの種類は混ざっている（v1.0.482・483）ので、既定は起こさない（理想のエンジン）
+   */
+  simStale?: boolean;
   /** 準備で止める tick 数（省略時 3） */
   settleTicks?: number;
   /** 始める前に出すメッセージ */
@@ -291,6 +296,13 @@ function finish(player: Player, s: Session, message: string, stopped = false): v
       o.head(`判定：${unusable.length}/${s.runs.length} ケースは結果を使わない → 飛行中・スリープの後などでクライアントが止まっていた。ワールドに入り直して走らせ直す`);
       const shown = unusable.slice(0, 5).map((r) => `${r.testCase.label}（${r.note}）`);
       o.line(shown.join("、") + (unusable.length > 5 ? ` ほか ${unusable.length - 5} ケース` : ""));
+    }
+    // 古い読み取りが多い回は、損失・効き・制約のどれも揺れが大きい（v1.0.483 の 2 回：2-1 で 55・58/200、1-2 が −18〜−37）。
+    // 結果を参考にとどめるよう、まとめに出す
+    const total = s.runs.reduce((a, r) => a + r.records.length, 0);
+    const stale = s.runs.reduce((a, r) => a + r.records.filter((x) => x.stale).length, 0);
+    if (total > 0 && stale / total > HEAVY_STALE_RATIO) {
+      o.head(`判定：古い読み取りが多い回（${Math.round((stale / total) * 100)}%、${stale}/${total}）→ この回の値は参考。ゲームが重くない状態で走らせ直す`);
     }
     if (s.detail) sendDetail(player, s);
   }
@@ -567,6 +579,9 @@ function kickMissed(c: MotionTestCase, records: MotionTestRecord[]): boolean {
 }
 
 /** 同じ contribute を、理想のエンジンで、計測の最初の tick の位置・速度から回す */
+/** これより多くの tick が古い読み取りなら「古い読み取りが多い回」とする（落ち着いた回は 0〜12%） */
+const HEAVY_STALE_RATIO = 0.15;
+
 function simulateCase(c: MotionTestCase, ctx: CaseContext): CaseRun["sim"] {
   // 最初の新しい読み取りから回す（古い読み取りから始めると、初速の入る前の速度 0 から回してしまう。v1.0.474 の 2-1）。
   // それより前の tick は実機の値で埋める
@@ -585,7 +600,7 @@ function simulateCase(c: MotionTestCase, ctx: CaseContext): CaseRun["sim"] {
     position: first.location,
     velocity: first.velocity,
     medium: first.medium,
-    stale: (tick) => ctx.records[start + tick]?.stale ?? false,
+    stale: c.simStale ? (tick) => ctx.records[start + tick]?.stale ?? false : undefined,
     staleModel: "skip",
   });
   const result: NonNullable<CaseRun["sim"]> = ctx.records

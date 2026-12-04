@@ -477,6 +477,7 @@ export const test2_4: MotionTest = {
           ticks: 80,
           start: AIR_START,
           simulate: true,
+          simStale: true,
           onStart: anchorAt({ x: 0, y: 4, z: 0 }),
           contribute: (ctx, snap, out) => {
             hookDrag(snap, out);

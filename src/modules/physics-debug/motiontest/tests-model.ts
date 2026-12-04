@@ -120,7 +120,8 @@ function lossOf(records: MotionTestRecord[], axes: Axis[] = AXES): LossSamples {
     const cur = records[i];
     const prev = records[i - 1];
     const pp = records[i - 2];
-    if (cur.stale || prev.stale || cur.onGround || prev.onGround) continue;
+    // i−2 が古い読み取りだと、そこで加えたインパルスがまだ効いていない（クライアントが進めていない）ことがあり、初・続の分け方がずれる
+    if (cur.stale || prev.stale || pp.stale || cur.onGround || prev.onGround) continue;
     const diff = sub(prev.next, cur.velocity);
     for (const a of axes) {
       const I = prev.impulse[a];
@@ -352,7 +353,7 @@ export const test1_2: MotionTest = {
         const cur = recs[i];
         const prev = recs[i - 1];
         const pp = recs[i - 2];
-        if (cur.stale || prev.stale) continue;
+        if (cur.stale || prev.stale || pp.stale) continue;
         const tag = (r: MotionTestRecord) =>
           `${isZeroV(r.systemImpulse) ? "-" : "S"}${r.externalCalls > 0 ? "E" : "-"}`;
         const key = `${tag(prev)}/${tag(pp)}`;
@@ -789,7 +790,8 @@ export const test1_4: MotionTest = {
       for (let i = 1; i < recs.length; i++) {
         const prev = recs[i - 1];
         const cur = recs[i];
-        if (cur.stale || prev.stale || prev.clamped || cur.onGround) continue;
+        // i−2 が古い読み取りだと、まだ効いていないインパルスが i−1 にまとめて効くことがある
+        if (cur.stale || prev.stale || (i >= 2 && recs[i - 2].stale) || prev.clamped || cur.onGround) continue;
         const models = getPlayerAxisModels(prev.medium, prev.velocity.y, prev.onGround);
         const r = sub(cur.velocity, prev.next);
         for (const a of AXES) {
