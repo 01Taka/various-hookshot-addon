@@ -54,7 +54,7 @@ export function calculateCustomMovement(
   let cameraRight: Vector3 | null = null;
   try {
     const camera = getCameraBasis(player.getRotation());
-    forward = getMoveForward(camera.view, camera.up, n);
+    forward = getMoveForward(camera.view, camera.yawForward, n);
     cameraRight = camera.right;
   } catch {}
   if (!forward) forward = getFallbackMoveForward(body.moveForward, n);
