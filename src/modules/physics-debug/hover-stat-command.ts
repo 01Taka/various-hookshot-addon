@@ -12,10 +12,6 @@ import {
   AntiGravityHoverSample,
   antiGravityHoverProbe,
 } from "../hookshot/hooks/anti-gravity/hover-probe";
-import {
-  AntiGravitySlowVariant,
-  antiGravityHoverSettings,
-} from "../hookshot/hooks/anti-gravity/hover-precise";
 import { CHAT_BODY, CHAT_HEAD, sendSeriesDetail } from "./chat-format";
 
 /**
@@ -73,14 +69,6 @@ interface Tick {
   stepOut: boolean;
 }
 
-export interface HoverCycleConfig {
-  variants: AntiGravitySlowVariant[];
-  pool: AntiGravitySlowVariant[];
-  lastVariant: AntiGravitySlowVariant | null;
-  perVariant: number;
-  count: number;
-}
-
 interface HoverSession {
   window: number;
   detail: boolean;
@@ -91,7 +79,6 @@ interface HoverSession {
   settle: number;
   lastLocation: Vector3 | null;
   ticks: Tick[];
-  cycle?: HoverCycleConfig;
 }
 
 const sessions = new Map<string, HoverSession>();
@@ -157,8 +144,6 @@ function countFlips(vn: number[]): number {
 }
 
 function shortMode(hoverMode: string, method: string): string {
-  const m = hoverMode.match(/^slow\((.+)\)$/);
-  if (m) return m[1];
   if (hoverMode === "normal") return method === "system" ? "sys" : method;
   return hoverMode;
 }
@@ -168,25 +153,6 @@ function summarizePhaseCompact(label: string, subset: Tick[]): string {
   const vn = subset.map((t) => t.normalSpeed);
   const imp = subset.map((t) => t.impulseN);
   return `${label}${subset.length}(${cm(std(vn))}/f${countFlips(vn)}/i${milli(std(imp))})`;
-}
-
-function drawNextVariant(cycle: HoverCycleConfig): AntiGravitySlowVariant {
-  if (cycle.pool.length === 0) {
-    cycle.pool = [...cycle.variants];
-  }
-  const candidates =
-    cycle.lastVariant !== null
-      ? cycle.pool.filter((v) => v !== cycle.lastVariant)
-      : cycle.pool;
-  const pickFrom = candidates.length > 0 ? candidates : cycle.pool;
-  const next = pickFrom[Math.floor(Math.random() * pickFrom.length)];
-  const idx = cycle.pool.indexOf(next);
-  if (idx >= 0) cycle.pool.splice(idx, 1);
-  if (cycle.pool.length === 0) {
-    cycle.pool = [...cycle.variants];
-  }
-  cycle.lastVariant = next;
-  return next;
 }
 
 function report(player: Player, session: HoverSession, partial: boolean): void {
@@ -325,15 +291,6 @@ function onSample(sample: AntiGravityHoverSample): void {
   });
   if (session.ticks.length >= session.window) {
     report(player, session, false);
-    if (session.cycle) {
-      session.cycle.count += 1;
-      if (session.cycle.count >= session.cycle.perVariant) {
-        session.cycle.count = 0;
-        const nextVariant = drawNextVariant(session.cycle);
-        antiGravityHoverSettings.slowVariant = nextVariant;
-        session.settle = 0;
-      }
-    }
   }
 }
 
@@ -344,54 +301,6 @@ function updateSubscription(): void {
     unsubscribe();
     unsubscribe = null;
   }
-}
-
-export function isHoverStatRunning(playerId: string): boolean {
-  return sessions.has(playerId);
-}
-
-export function startHoverCycle(
-  player: Player,
-  window: number,
-  perVariant: number,
-  variants: AntiGravitySlowVariant[],
-): void {
-  const existing = sessions.get(player.id);
-  if (existing) {
-    report(player, existing, true);
-    sessions.delete(player.id);
-  }
-  const cycle: HoverCycleConfig = {
-    variants: [...variants],
-    pool: [...variants],
-    lastVariant: null,
-    perVariant,
-    count: 0,
-  };
-  const firstVariant = drawNextVariant(cycle);
-  antiGravityHoverSettings.slowVariant = firstVariant;
-  sessions.set(player.id, {
-    window,
-    detail: false,
-    key: null,
-    label: "",
-    shortLabel: "",
-    method: "",
-    settle: 0,
-    lastLocation: null,
-    ticks: [],
-    cycle,
-  });
-  updateSubscription();
-}
-
-export function stopHoverStat(player: Player): boolean {
-  const running = sessions.get(player.id);
-  if (!running) return false;
-  report(player, running, true);
-  sessions.delete(player.id);
-  updateSubscription();
-  return true;
 }
 
 /**

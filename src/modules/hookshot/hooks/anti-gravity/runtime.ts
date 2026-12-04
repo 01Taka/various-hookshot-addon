@@ -601,7 +601,7 @@ const BOB_HALF_BAND = 0.3;
 const BOB_UP_SPEED = 0.035;
 const BOB_DOWN_SPEED = 0.025;
 const BOB_VELOCITY_GAIN = 0.15;
-const EFFECT_HALF_BAND = 0.5;
+const EFFECT_HALF_BAND = 0.25;
 const EFFECT_DURATION_TICKS = 40;
 const EFFECT_REFRESH_TICKS = 15;
 const POS_VEL_MAX_HISTORY_TICKS = 12;
@@ -714,10 +714,10 @@ function computePosNormalVelocity(
       }
     }
   }
-  const older = best ?? hist[0];
-  const dt = latest.tick - older.tick;
+  if (!best) return null;
+  const dt = latest.tick - best.tick;
   if (dt <= 0) return null;
-  return Vector3Utils.dot(Vector3Utils.subtract(latest.pos, older.pos), gravityDir) / dt;
+  return Vector3Utils.dot(Vector3Utils.subtract(latest.pos, best.pos), gravityDir) / dt;
 }
 
 function clearLagEffect(player: Player, lagState: HoverLagState): void {
@@ -752,7 +752,7 @@ function applyLagEffect(
   ) {
     try {
       player.addEffect(nextEffect, EFFECT_DURATION_TICKS, {
-        amplifier: 0,
+        amplifier: nextEffect === "levitation" ? 1 : 0,
         showParticles: false,
       });
       lagState.appliedEffect = nextEffect;
@@ -920,18 +920,19 @@ function contributeAntiGravityMotion(
       (antiGravityHoverSettings.lagMode === "effect" ||
         antiGravityHoverSettings.lagMode === "auto");
     const activeBand = useEffectCandidate ? effectBand : bobBand;
-    // 床面の座標（dot(pos, n) + distance）が数 tick で 0.3 以上急に変わったときだけ段差と判定する
-    // ゆっくり上下してずれただけでは発動せず、幅の中に戻るまで通常制御で復帰する
+    // 床面の座標（dot(pos, n) + distance）が数 tick で 0.3 以上急に変わったとき、
+    // または 1m 以上大きく外れたときだけ段差復帰（stepRecovery）に入り、幅の中に戻るまで通常制御で復帰する
     if (hovering && Number.isFinite(distance)) {
       const floorCoord = Vector3Utils.dot(snapshot.position, n) + distance;
       const floorJumped = detectFloorJump(lagState, nowTick, floorCoord);
-      if (floorJumped && Math.abs(distance - body.hoverHeight) > activeBand) {
+      const absErr = Math.abs(distance - body.hoverHeight);
+      if (
+        (floorJumped && absErr > activeBand) ||
+        absErr > Math.max(1.0, activeBand * 3)
+      ) {
         lagState.stepRecovery = true;
         lagState.blend = 0;
-      } else if (
-        lagState.stepRecovery &&
-        Math.abs(distance - body.hoverHeight) <= activeBand
-      ) {
+      } else if (lagState.stepRecovery && absErr <= activeBand) {
         lagState.stepRecovery = false;
       }
     } else {
@@ -944,25 +945,6 @@ function contributeAntiGravityMotion(
         ? updateLagMode(lagState, snapshot.staleRatio, normalSpeed)
         : false;
     const useEffect = lagActive && useEffectCandidate;
-    const slowVariant = antiGravityHoverSettings.slowVariant;
-    const skipWeightOverride =
-      slowVariant === "skip" || slowVariant === "both"
-        ? 1
-        : slowVariant === "skip05" || slowVariant === "both05"
-          ? 0.5
-          : null;
-    const usePosVelVariant =
-      slowVariant === "posvel" ||
-      slowVariant === "both" ||
-      slowVariant === "both05";
-    if (
-      lagActive &&
-      !useEffect &&
-      Math.abs(n.y) > 0.5 &&
-      skipWeightOverride !== null
-    ) {
-      out.staleSkipWeight?.(skipWeightOverride);
-    }
 
     if (useEffect) {
       hoverMode = "effect";
@@ -1020,22 +1002,34 @@ function contributeAntiGravityMotion(
       if (hovering || braking) {
         let targetN = braking ? brakedNormal : hoverTargetN;
         if (hovering && !braking && !stepOut && lagState.blend > 0) {
-          hoverMode = lagState.active ? `slow(${slowVariant})` : "normal";
-          if (distance <= body.hoverHeight - bobBand) lagState.phase = "up";
-          else if (distance >= body.hoverHeight + bobBand)
-            lagState.phase = "down";
+          hoverMode = lagState.active ? "slow" : "normal";
+          const err = distance - body.hoverHeight;
+          let desiredBobN: number;
+          if (Math.abs(err) <= bobBand) {
+            // 幅の中：sin で端に近づくほど減速し、上下の切り替えをなめらかにする（最小 0.25 倍）
+            if (err <= -bobBand) lagState.phase = "up";
+            else if (err >= bobBand) lagState.phase = "down";
+            const u = Math.max(-1, Math.min(1, err / bobBand));
+            const progress =
+              lagState.phase === "up" ? (u + 1) * 0.5 : (1 - u) * 0.5;
+            const speedScale = Math.max(0.25, Math.sin(Math.PI * progress));
+            const maxBobSpeed =
+              lagState.phase === "up" ? -BOB_UP_SPEED : BOB_DOWN_SPEED;
+            desiredBobN = maxBobSpeed * speedScale;
+          } else {
+            // 幅の外：戻る向きへ切り替え、1.0 倍＋ずれ比例（上限 0.10）で速やかに幅の中へ戻す
+            lagState.phase = err > bobBand ? "down" : "up";
+            const baseSpeed =
+              lagState.phase === "up" ? BOB_UP_SPEED : BOB_DOWN_SPEED;
+            const mag = Math.min(
+              0.1,
+              baseSpeed + 0.06 * (Math.abs(err) - bobBand),
+            );
+            desiredBobN = lagState.phase === "up" ? -mag : mag;
+          }
           bobPhase = lagState.phase;
 
-          // 幅の端へ近づくほど速度を落として、上下の切り替えをなめらかにする（最小 0.25 倍で端を確実に越える）
-          const u = Math.max(-1, Math.min(1, (distance - body.hoverHeight) / bobBand));
-          const progress = lagState.phase === "up" ? (u + 1) * 0.5 : (1 - u) * 0.5;
-          const speedScale = Math.max(0.25, Math.sin(Math.PI * progress));
-          const maxBobSpeed =
-            lagState.phase === "up" ? -BOB_UP_SPEED : BOB_DOWN_SPEED;
-          const desiredBobN = maxBobSpeed * speedScale;
-          const posVelN = usePosVelVariant
-            ? computePosNormalVelocity(lagState.posHistory, nowTick, n)
-            : null;
+          const posVelN = computePosNormalVelocity(lagState.posHistory, nowTick, n);
           // 位置差分の速度は「どれだけ加速するか（deltaN）」の計算にだけ使い、
           // 目標速度は dragN * normalSpeed + deltaN にして solver の読み取り速度との差に乱れを入れない
           const accelRefSpeed = posVelN ?? normalSpeed;
