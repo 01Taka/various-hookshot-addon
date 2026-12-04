@@ -103,10 +103,13 @@ interface LossSamples {
   raw: Record<"f" | "c" | "o", number[]>;
   /** 加えていない軸の y（期待 − 実測）：前の tick に加えていた / いない */
   offY: Record<"c" | "f", number[]>;
+  /** 続のうち、前の tick に同じ向き / 逆の向きに加えていたもの（向きをそろえた損失） */
+  same: number[];
+  rev: number[];
 }
 
 function emptyLoss(): LossSamples {
-  return { weak: { f: [], c: [], o: [] }, raw: { f: [], c: [], o: [] }, offY: { c: [], f: [] } };
+  return { weak: { f: [], c: [], o: [] }, raw: { f: [], c: [], o: [] }, offY: { c: [], f: [] }, same: [], rev: [] };
 }
 
 /**
@@ -126,6 +129,7 @@ function lossOf(records: MotionTestRecord[], axes: Axis[] = AXES): LossSamples {
         const cls = pp.impulse[a] !== 0 ? "c" : !isZeroV(pp.impulse) ? "o" : "f";
         s.weak[cls].push(diff[a] * Math.sign(I));
         s.raw[cls].push(diff[a]);
+        if (cls === "c") (Math.sign(pp.impulse[a]) === Math.sign(I) ? s.same : s.rev).push(diff[a] * Math.sign(I));
       } else if (a === "y" && !isZeroV(prev.impulse)) {
         s.offY[!isZeroV(pp.impulse) ? "c" : "f"].push(diff.y);
       }
@@ -142,6 +146,8 @@ function mergeLoss(list: LossSamples[]): LossSamples {
       out.raw[k].push(...s.raw[k]);
     }
     out.offY.c.push(...s.offY.c);
+    out.same.push(...s.same);
+    out.rev.push(...s.rev);
     out.offY.f.push(...s.offY.f);
   }
   return out;
@@ -224,16 +230,22 @@ export const test1_1: MotionTest = {
     // 補正の値との差が 1 と標準誤差の 2 倍の両方を超えたときだけ「違う」（v1.0.480 で下向き +6.3 など、回ごとに揺れる）
     const nearValue = (xs: number[], value: number) => xs.length > 0 && Math.abs(meanOf(xs) - value) <= Math.max(0.001, 2 * stdErrOf(xs));
     const se = (xs: number[]) => `±${m(stdErrOf(xs)).replace("+", "")}(${xs.length})`;
+    // 縦の続：前の tick に加えた向きに逆らって効く（同じ向きなら +3.2 弱く、逆の向きなら −3.2 強く。v1.0.477・v1.0.481）
+    const sameV = nearValue(airV.same, VERTICAL_CONSECUTIVE_LOSS);
+    const revV = nearValue(airV.rev, -VERTICAL_CONSECUTIVE_LOSS);
+    const splitV = `同じ向き ${m(meanOf(airV.same))}${se(airV.same)}・逆の向き ${m(meanOf(airV.rev))}${se(airV.rev)}`;
     out.line(
-      nearValue(airV.weak.c, VERTICAL_CONSECUTIVE_LOSS) || nearValue(airV.raw.c, VERTICAL_CONSECUTIVE_LOSS)
-        ? `空中の縦の続：予想どおり（約 3.2）。弱める向き ${m(vc)}${se(airV.weak.c)}、下向き ${m(vRaw)}${se(airV.raw.c)}（反転したケースで、大きいほうが損失の向き）`
-        : `空中の縦の続：予想と違う（弱める向き ${m(vc)}${se(airV.weak.c)}、下向き ${m(vRaw)}${se(airV.raw.c)}）→ 補正の値を直す`,
+      sameV && (revV || airV.rev.length === 0)
+        ? `空中の縦の続：予想どおり（前の tick の向きに逆らう約 3.2。${splitV}）`
+        : sameV && nearValue(airV.rev, VERTICAL_CONSECUTIVE_LOSS)
+          ? `空中の縦の続：今の向きに逆らう（${splitV}）→ solver の縦の補正を今の向きに戻す`
+          : `空中の縦の続：予想と違う（${splitV}。弱める向き 全体 ${m(vc)}、下向き ${m(vRaw)}）→ 補正の値を直す`,
     );
     const hc = meanOf(airH.weak.c);
     // 空中の横の損失 0.0023 は v1.0.471 からシステムで補正している（HORIZONTAL_CONSECUTIVE_LOSS）
     out.line(
       nearValue(airH.weak.c, HORIZONTAL_CONSECUTIVE_LOSS)
-        ? `空中の横の続：予想どおり（約 2.3、${m(hc)}${se(airH.weak.c)}。システムで補正している）`
+        ? `空中の横の続：予想どおり（約 2.3、${m(hc)}${se(airH.weak.c)}。同じ向き ${m(meanOf(airH.same))}・逆の向き ${m(meanOf(airH.rev))}。システムで補正している）`
         : `空中の横の続：予想と違う（${m(hc)}${se(airH.weak.c)}。補正は 2.3）→ HORIZONTAL_CONSECUTIVE_LOSS を直す`,
     );
     // 水中は回ごとに符号まで変わった（v1.0.470 縦 −1.1・横 −2.0、v1.0.475 縦 +7.8・横 −0.8）。
@@ -295,15 +307,10 @@ export const test1_1: MotionTest = {
         .join("・");
       const vw = varies(weakMag);
       const vr = varies(rawMag);
-      out.line(
-        !vw && !vr
-          ? `縦の損失の大きさ別：予想どおり（ばらつきの範囲。${text}）`
-          : vw && !vr
-            ? `縦の損失の大きさ別：下向きの片寄り（反転するケースで弱める向きが打ち消し合う。下向きは大きさによらない。${text}）→ holdGravityBias の見方で合っている`
-            : !vw && vr
-              ? `縦の損失の大きさ別：予想どおり、インパルスを弱める向き（反転するケースで下向きの値が打ち消し合う。${text}）`
-              : `縦の損失が大きさで変わる（${text}）→ 割合の補正を考える`,
-      );
+      // 大きい 0.2・1 のケースは毎回向きを反転するので、大きさより「前の向き」で値が変わる（上の判定）。参考として本文にだけ出す
+      void vw;
+      void vr;
+      out.line(`参考 縦の損失の大きさ別（0.2・1 は毎回反転）：${text}`);
     }
   },
 };

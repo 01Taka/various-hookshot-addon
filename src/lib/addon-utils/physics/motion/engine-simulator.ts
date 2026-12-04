@@ -84,6 +84,8 @@ export class EngineSimulator {
       const i = impulse[axis];
       if (i === 0 || this.lastImpulse[axis] === 0) return i;
       const l = loss[axis];
+      // 縦（水中以外）：前の tick に加えた向きに逆らう
+      if (axis === "y" && !water) return i - Math.sign(this.lastImpulse.y) * l;
       return Math.abs(i) <= l ? 0 : i - Math.sign(i) * l;
     };
     let next: Vector3 = {

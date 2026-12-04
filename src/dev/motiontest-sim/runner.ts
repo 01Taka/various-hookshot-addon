@@ -86,6 +86,8 @@ class FakePlayer {
       const i = this.pending[a];
       if (i === 0 || this.lastImpulse[a] === 0) return i;
       const l = medium.inWater && !this.ground ? -WATER_CONSECUTIVE_GAIN : a === "y" ? VERTICAL_CONSECUTIVE_LOSS : airH ? HORIZONTAL_CONSECUTIVE_LOSS : 0;
+      // 縦（水中以外）：前の tick に加えた向きに逆らう（実機の 1-1）
+      if (a === "y" && !(medium.inWater && !this.ground)) return i - Math.sign(this.lastImpulse.y) * l;
       return i - Math.sign(i) * Math.min(Math.abs(i), l);
     };
     const next = {

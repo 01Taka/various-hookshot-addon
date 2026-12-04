@@ -57,12 +57,16 @@ function isPlain(medium: PlayerMedium): boolean {
   return !medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !medium.floor;
 }
 
+/** 縦に続けて加えたときの損失（VERTICAL_CONSECUTIVE_LOSS）が起きる媒質か（空中で、低速落下なし。はしごも空中と同じ） */
+export function hasVerticalConsecutiveLoss(medium: PlayerMedium): boolean {
+  return !medium.inWater && !medium.slowFalling && !(medium.levitation ?? 0) && (!medium.surrounding || medium.surrounding === "ladder");
+}
+
 /** 縦の 1 tick のモデル（抗力・重力・インパルスの効き・速度の下限） */
 function verticalModel(medium: PlayerMedium, vy: number, c: PlayerAxisModelConfig): PlayerAxisModel {
   const v = getPlayerStep(medium, vy, false).vertical;
-  // 毎 tick 続けて加えると約 0.003 失われる分（空中で、低速落下なし。はしごも空中と同じ）
-  const biased = !medium.inWater && !medium.slowFalling && !(medium.levitation ?? 0) &&
-    (!medium.surrounding || medium.surrounding === "ladder");
+  // 毎 tick 続けて加えると約 0.003 失われる分
+  const biased = hasVerticalConsecutiveLoss(medium);
   return {
     drag: v.drag,
     offset: v.offset + (biased ? c.holdGravityBias : 0),

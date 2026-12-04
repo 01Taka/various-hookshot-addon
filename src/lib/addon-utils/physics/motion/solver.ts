@@ -1,7 +1,12 @@
 import type { Vector3 } from "@minecraft/server";
-import { HORIZONTAL_CONSECUTIVE_LOSS, MOTION_IMPULSE_EPS as IMPULSE_EPS, WATER_CONSECUTIVE_GAIN } from "../correction.constants";
+import {
+  HORIZONTAL_CONSECUTIVE_LOSS,
+  MOTION_IMPULSE_EPS as IMPULSE_EPS,
+  VERTICAL_CONSECUTIVE_LOSS,
+  WATER_CONSECUTIVE_GAIN,
+} from "../correction.constants";
 import { CONSTRAINT_ITERATIONS, MOTION_MAX_IMPULSE } from "../tuning.constants";
-import { calculateAxisModelImpulse, getPlayerAxisModels } from "../player-axis-model";
+import { calculateAxisModelImpulse, getPlayerAxisModels, hasVerticalConsecutiveLoss } from "../player-axis-model";
 import { applyConstraints } from "./constraints";
 import { getMotionSituation, resolveDrag, resolveGravity } from "./resolve";
 import type {
@@ -88,8 +93,9 @@ export function solveMotion(
   const situation = getMotionSituation(medium, onGround);
   // エンジンの物理：バニラの重力・抗力は補正なし、インパルスへの逆算は前の tick に縦に加えたときだけ補正あり
   const engine = getPlayerAxisModels(medium, velocity.y, onGround, { holdGravityBias: 0 });
+  // 縦に続けて加えたときの損失は、前の tick に加えた向きに逆らって効く（VERTICAL_CONSECUTIVE_LOSS の説明）。インパルスを出した後に足す
   const consecutive = Math.abs(snapshot.lastImpulse.y) > IMPULSE_EPS;
-  const engineForImpulse = consecutive ? getPlayerAxisModels(medium, velocity.y, onGround) : engine;
+  const engineForImpulse = engine;
 
   const drag = resolveDrag(requests.drag, situation, engine);
   const gravity = resolveGravity(requests.gravity, situation, engine, drag.drag);
@@ -164,6 +170,9 @@ export function solveMotion(
   let clamped = false;
   if (intervened) {
     impulse = add(calculateAxisModelImpulse(engineForImpulse, velocity, next), rawApplied);
+    if (consecutive && hasVerticalConsecutiveLoss(medium) && Math.abs(impulse.y) > IMPULSE_EPS) {
+      impulse = { ...impulse, y: impulse.y + (Math.sign(snapshot.lastImpulse.y) * VERTICAL_CONSECUTIVE_LOSS) / engine.y.efficiency };
+    }
     // 空中の水平：前の tick にも同じ軸へ加えていたら、失われる分（向きと逆）を足しておく
     if (!medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !onGround) {
       for (const a of ["x", "z"] as const) {
