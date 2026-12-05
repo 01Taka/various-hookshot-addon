@@ -13,7 +13,7 @@ import { initMagnetHookshot, magnetHookshotDefinition } from "./hooks/magnet";
 import { redstoneHookshotDefinition } from "./hooks/redstone";
 import { initRigidHookshot, rigidHookshotDefinition } from "./hooks/rigid";
 import { initRodHookshot, rodHookshotDefinition } from "./hooks/rod";
-import { springHookshotDefinition } from "./hooks/spring";
+import { initSpringHookshot, springHookshotDefinition } from "./hooks/spring";
 import { initZiplineHookshot, ziplineHookshotDefinition } from "./hooks/zipline";
 import { HookshotSystem } from "./hookshot-system";
 
@@ -59,6 +59,7 @@ export function initHookshotSystem(): void {
   initRigidHookshot();
   initZiplineHookshot();
   initBambooHookshot();
+  initSpringHookshot();
   HookshotSystem.register(antiGravityHookshotDefinition);
   HookshotSystem.register(bambooHookshotDefinition);
   HookshotSystem.register(boneHookshotDefinition);
