@@ -42,6 +42,8 @@ export interface BoneHookshotState
   lockCount: BoneLockCount;
   /** 完全固定 (k=3) 中の関節回転段階 (0〜3) */
   rotateStage: number;
+  /** 完全固定 (k=3) 中に実際に回転した骨 (0:A-J1, 1:J1-J2, 2:J2-tip) */
+  rotatedBones: [boolean, boolean, boolean];
   /** 時間経過で進行中の関節回転（なければ null） */
   activeRotation: BoneActiveRotation | null;
   /** 第1関節 J1（1本目の先） */

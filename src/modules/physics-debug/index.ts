@@ -1,5 +1,4 @@
 import { initAgHoverCommand } from "./aghover-command";
-import { initBoneModeCommand } from "./bonemode-command";
 import { initGravityCommand } from "./gravity-command";
 import { initGravityScanCommand } from "./gravity-scan-command";
 import { initHoldCommand } from "./hold-command";
@@ -33,7 +32,6 @@ export function initPhysicsDebug(): void {
   initHoverStatCommand();
   initHoverLagCommand();
   initAgHoverCommand();
-  initBoneModeCommand();
   initMotionModeCommand();
   initZeroGCommand();
   initMotionTestCommand();
