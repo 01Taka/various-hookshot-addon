@@ -96,3 +96,11 @@ feature-check の「今の方式 ↔ system」を、機能ごとに同じ形で�
 * **変換の違い**：今の変換は空中の物理で逆算しているので、system 版は水中・接地中で今と違う動きになる（直しだが手応えが変わる。違いは feature-check の結果に書く）。
 * **tick の順番**：後から interval を作る機能は late（その場で加わる）。`motionSystem.lateImpulses` が増え続けるなら、その機能の tick をシステムより前にする。
 * **フックの同時使用**：両手に別のフックを持ったときの、目標の取り合い（後から来たものが効く）と、制約の重なり。
+
+## 移行完了後の構造整理（予定）
+
+すべての `migration/*` ブランチを `main` へマージして実機検証を終えたあと、散在している共通システムを `src/core/` へ集約し、依存方向を `src/modules/*` → `src/core/` → `src/lib/addon-utils/` へ揃える。
+
+* **`src/core/` へ移す候補**：`motionSystem`・`motion-owners.ts`・`PlayerStateManager`・`TemporaryLevitationManager`・`input-lock.ts`・`render/` など、アドオン全体で共有するランタイム基盤。
+* **`src/lib/addon-utils/` に残すもの**：純粋な汎用ユーティリティ（`math/`・`block/`・`item/`・`player/`）。
+* **実施タイミング**：未マージの移行ブランチとのインポートコンフリクトを避けるため、全フックの移行マージ完了後に実施する。
