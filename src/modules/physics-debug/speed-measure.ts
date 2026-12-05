@@ -7,7 +7,9 @@ import {
   world,
 } from "@minecraft/server";
 import { PlayerStateManager } from "../../lib/addon-utils";
-import { TICKS_PER_SECOND } from "../hookshot/constants";
+import { HookshotSystem, TICKS_PER_SECOND } from "../hookshot";
+import { HookshotHudSystem } from "../hud";
+import { AeroVestSystem } from "../sub-items";
 import { CHAT_BODY, CHAT_HEAD, fmt, fmtVec } from "./chat-format";
 
 /** 計測トリガーとなるアイテムID */
@@ -40,7 +42,7 @@ const LOW_SPEED_THRESHOLD_BPT = LOW_SPEED_THRESHOLD_MPS / TICKS_PER_SECOND;
 const SESSION_KEY = "speedMeasureSession";
 const LAST_USE_TICK_KEY = "speedMeasureLastUseTick";
 
-export type DurabilityConsumeSource = "hookshot" | "aero_vest";
+type DurabilityConsumeSource = "hookshot" | "aero_vest";
 
 type SpeedMeasureSession =
   | {
@@ -122,6 +124,16 @@ export function initSpeedMeasure(): void {
     },
     { entityTypes: ["minecraft:player"] },
   );
+
+  HookshotSystem.registerShotListener(recordMeasureHookShot);
+  HookshotSystem.registerAttachListener(recordMeasureHookHit);
+  HookshotSystem.registerDurabilityConsumeListener((player, amount) => {
+    recordMeasureDurabilityConsumed(player, "hookshot", amount);
+  });
+  AeroVestSystem.registerDurabilityConsumeListener((player, amount) => {
+    recordMeasureDurabilityConsumed(player, "aero_vest", amount);
+  });
+  HookshotHudSystem.registerStatusProvider(getSpeedMeasureHudStatus);
 }
 
 function handlePlayerDeath(player: Player): void {
@@ -152,30 +164,21 @@ function getMeasuringSession(
   return session;
 }
 
-/**
- * 計測中のプレイヤーのフック発射回数を記録します。
- */
-export function recordMeasureHookShot(player: Player): void {
+function recordMeasureHookShot(player: Player): void {
   const session = getMeasuringSession(player);
   if (session) {
     session.hookShots += 1;
   }
 }
 
-/**
- * 計測中のプレイヤーのフック着弾回数を記録します。
- */
-export function recordMeasureHookHit(player: Player): void {
+function recordMeasureHookHit(player: Player): void {
   const session = getMeasuringSession(player);
   if (session) {
     session.hookHits += 1;
   }
 }
 
-/**
- * 計測中のプレイヤーの消費耐久値を記録します。
- */
-export function recordMeasureDurabilityConsumed(
+function recordMeasureDurabilityConsumed(
   player: Player,
   source: DurabilityConsumeSource,
   amount = 1,
@@ -189,10 +192,7 @@ export function recordMeasureDurabilityConsumed(
   }
 }
 
-/**
- * HUD表示用のステータス文字列を返します（計測に関係ない状態なら null）。
- */
-export function getSpeedMeasureHudStatus(player: Player): string | null {
+function getSpeedMeasureHudStatus(player: Player): string | null {
   const session = PlayerStateManager.get<SpeedMeasureSession | null>(
     player.id,
     SESSION_KEY,

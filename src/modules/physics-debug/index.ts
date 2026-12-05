@@ -16,7 +16,6 @@ import { initZeroGCommand } from "./zerog-command";
 
 export { computeJitterReport } from "./jitter-stats";
 export type { JitterReport, JitterSample, AxisStats } from "./jitter-stats";
-export { getSpeedMeasureHudStatus } from "./speed-measure";
 
 /**
  * 物理制御のデバッグ・計測用コマンドを初期化します。

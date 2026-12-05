@@ -8,7 +8,18 @@ import {
   AIR_USE_MAX_ENTRIES,
 } from "../constants";
 import { AirUseEntry, AirUseRecord, HookshotId } from "../types";
-import { recordMeasureHookHit } from "../../physics-debug/speed-measure";
+
+type HookshotAttachListener = (player: Player) => void;
+const attachListeners: HookshotAttachListener[] = [];
+
+/**
+ * フックショットの着弾を監視するリスナーを登録します。
+ */
+export function registerHookshotAttachListener(
+  listener: HookshotAttachListener,
+): void {
+  attachListeners.push(listener);
+}
 
 const AIR_USE_KEY = "hookshotAirUseRecord";
 
@@ -43,7 +54,9 @@ function pushAirUseEntry(player: Player, entry: AirUseEntry): void {
 
 /** フックが刺さった記録を追加します（コアが着弾時に呼ぶ）。 */
 export function recordAirAttach(player: Player, hookshotId: HookshotId): void {
-  recordMeasureHookHit(player);
+  for (const listener of attachListeners) {
+    listener(player);
+  }
   pushAirUseEntry(player, {
     kind: "attach",
     hookshotId,
