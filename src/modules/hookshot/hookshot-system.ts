@@ -90,6 +90,7 @@ import {
   ShotTarget,
   TargetingDefinition,
 } from "./system/targeting";
+import { recordMeasureHookShot } from "../physics-debug/speed-measure";
 
 export type { PendingRaycastState, ShotTarget, TargetingDefinition };
 
@@ -448,6 +449,7 @@ export class HookshotSystem {
    */
   public static shot(player: Player, def: HookshotDefinition): boolean {
     if (this.isBlockedByCooldown(player, def)) return false;
+    recordMeasureHookShot(player);
     return shot(player, def, this.context);
   }
 

@@ -7,6 +7,7 @@ import {
   Player,
 } from "@minecraft/server";
 import { getMainhandItem } from "../../../lib/addon-utils";
+import { recordMeasureDurabilityConsumed } from "../../physics-debug/speed-measure";
 
 /**
  * アイテムを持ち替えたか（スロット変更、またはメインハンドのアイテムが別物に変化したか）を判定します。
@@ -68,6 +69,7 @@ export function consumeHookshotDurability(
   }
 
   const nextDamage = durability.damage + 1;
+  recordMeasureDurabilityConsumed(player, "hookshot", 1);
   if (nextDamage >= durability.maxDurability) {
     updateSlot(undefined);
     try {

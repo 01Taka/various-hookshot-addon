@@ -13,6 +13,7 @@ import {
   ItemDurability,
 } from "../../../lib/addon-utils";
 import { InertiaFlightOptions, InertiaFlightSystem } from "../../inertia-flight";
+import { recordMeasureDurabilityConsumed } from "../../physics-debug/speed-measure";
 import {
   AERO_VEST_DURABILITY_INTERVAL_TICKS,
   AERO_VEST_INERTIA_CONFIGS,
@@ -101,6 +102,7 @@ export class AeroVestSystem {
 
       durabilityComp.damage = Math.min(durabilityComp.damage + 1, maxStopDamage);
       getEquippableComponent(player)?.setEquipment(EquipmentSlot.Chest, item);
+      recordMeasureDurabilityConsumed(player, "aero_vest", 1);
 
       if (durabilityComp.damage >= maxStopDamage) {
         try {
