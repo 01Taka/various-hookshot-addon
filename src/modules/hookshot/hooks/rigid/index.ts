@@ -1,40 +1,45 @@
-import { AeroVestSystem } from "../../../sub-items/aero-vest";
+import { motionSystem } from "../../../../lib/addon-utils";
+import { MOTION_OWNERS } from "../../../motion-owners";
+import { getActiveState, isStateAnchored } from "../../system/active-state";
 import { rigidHookshotConfig } from "./config";
-import { calculateRigidHookshot } from "./math";
 import {
+  contributeRigidMotion,
   formatRigidHudText,
   isRigidReelBlocked,
   modifyRigidReelSpeed,
   onRigidLengthChanged,
   onRigidTick,
 } from "./runtime";
-import { RigidHookshotDefinition } from "./type";
+import { RIGID_HOOKSHOT_ID, RigidHookshotDefinition, RigidHookshotState } from "./type";
 
 export * from "./type";
 export * from "./config";
 export * from "./math";
+
+let motionRegistered = false;
+
+export function initRigidHookshot(): void {
+  if (motionRegistered) return;
+  motionRegistered = true;
+  motionSystem.register(MOTION_OWNERS.rigid, {
+    order: 0,
+    contribute: (player, snapshot, out) => {
+      const state = getActiveState(player);
+      if (!state || state.hookshotId !== RIGID_HOOKSHOT_ID || !isStateAnchored(state)) {
+        return;
+      }
+      if (player.dimension.id !== state.anchor.dimensionId) return;
+      contributeRigidMotion(player, state as RigidHookshotState, snapshot, out);
+    },
+  });
+}
 
 /**
  * 糸（minecraft:string）を使用した伸びがない（剛体ロープ）フックショットの定義
  */
 export const rigidHookshotDefinition: RigidHookshotDefinition = {
   ...rigidHookshotConfig,
-  calculateImpulse: (player, state) => {
-    const hasVest = AeroVestSystem.isEquipped(player);
-    const { physics, steering, baumgarteFactor } = rigidHookshotConfig;
-    return calculateRigidHookshot(player, state.anchor, state.currentLength, {
-      isReelingIn: state.isReelingIn,
-      enableSteering: rigidHookshotConfig.enableSteering,
-      hasAeroVest: hasVest,
-      aboveAnchorTicks: state.aboveAnchorTicks,
-      baumgarteFactor: baumgarteFactor ?? 0.15,
-      physics,
-      steering,
-      swingPumpAccel: hasVest
-        ? physics.swingPumpAccelVest
-        : physics.swingPumpAccelNormal,
-    });
-  },
+  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
   onAttach: (_player, state) => {
     state.autoTakeUpRemainingTicks =
       rigidHookshotConfig.autoTakeUp.ticks > 0

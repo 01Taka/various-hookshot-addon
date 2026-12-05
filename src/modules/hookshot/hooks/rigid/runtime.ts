@@ -1,8 +1,11 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player } from "@minecraft/server";
+import { Player, Vector3 } from "@minecraft/server";
+import { MotionOutput, MotionSnapshot } from "../../../../lib/addon-utils";
+import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { EPSILON } from "../../constants";
 import {
   calculateAboveAnchorDecayFactor,
+  calculatePendulumPumpAcceleration,
   calculateReelSpeedMultiplier,
   calculateRigidSteering,
 } from "../../math/steering-math";
@@ -194,4 +197,178 @@ export function formatRigidHudText(
   const effectPercent = Math.round(rawEffectRatio * decayFactor * 100);
 
   return `${distance.toFixed(1)}m / ${state.currentLength.toFixed(1)}m | 減衰:${decayPercent}% 効果:${effectPercent}%`;
+}
+
+/**
+ * 剛体ロープ（rigid）の毎 tick の要求を MotionSystem へ出力します。
+ */
+export function contributeRigidMotion(
+  player: Player,
+  state: RigidHookshotState,
+  snapshot: MotionSnapshot,
+  out: MotionOutput,
+): void {
+  const diff = Vector3Utils.subtract(snapshot.position, state.anchor);
+  const r = Vector3Utils.magnitude(diff);
+  if (r < EPSILON) return;
+  const normal = Vector3Utils.scale(diff, 1 / r);
+
+  const hasAeroVest = AeroVestSystem.isEquipped(player);
+  const { physics, steering, baumgarteFactor, enableSteering } = rigidHookshotConfig;
+  const ropeLength = state.currentLength;
+  const isReelingIn = !!state.isReelingIn;
+
+  // 1. 巻き取り中のエアロベスト重力軽減
+  const gravityScale =
+    hasAeroVest && isReelingIn
+      ? Math.max(0, Math.min(1, physics.reelGravityScaleVest ?? 1.0))
+      : 1.0;
+  if (gravityScale < 1.0 - EPSILON) {
+    out.gravity({ kind: "scale", factor: gravityScale }, "active");
+  }
+
+  // 2. ステアリング・3D遠心力
+  const isTaut = r >= ropeLength - physics.tautMargin;
+  const isSteeringActive = !!(enableSteering && isReelingIn && isTaut);
+  const steerResult = isSteeringActive
+    ? calculateRigidSteering(player, state.anchor, steering, hasAeroVest)
+    : null;
+  const isSteeringApplied = !!(
+    steerResult &&
+    (steerResult.steerRatio > 0 ||
+      (!steering.requireADInput && steerResult.centrifugal3DRatio > 0))
+  );
+  const c3D = steerResult ? steerResult.centrifugal3DRatio : 0;
+
+  if (isSteeringApplied && c3D > 0) {
+    const baseDragXZ = 0.91;
+    const effectiveDragXZ = baseDragXZ + (1.0 - baseDragXZ) * c3D;
+    out.drag(
+      {
+        kind: "situational",
+        drag: { air: { y: 0.98, xz: effectiveDragXZ } },
+        fallback: "vanilla",
+      },
+      "active",
+    );
+  }
+
+  let vWork: Vector3 = { ...snapshot.velocity };
+  let accelSum: Vector3 = { x: 0, y: 0, z: 0 };
+
+  if (isSteeringApplied && steerResult) {
+    const effectiveMaxSteeringSpeed = hasAeroVest
+      ? physics.maxSteeringSpeed
+      : (physics.maxSteeringSpeedNormal ?? physics.maxSteeringSpeed);
+
+    const currentLat = Vector3Utils.dot(vWork, steerResult.lateralDir);
+    let baseLat = currentLat;
+    if (currentLat > 0 && steerResult.steerRatio > 0) {
+      const vnBefore = Vector3Utils.dot(vWork, normal);
+      if (vnBefore > 0) {
+        const maxCurveOutward = (currentLat * currentLat) / Math.max(r, 1.5);
+        const curveOutward = Math.min(vnBefore, maxCurveOutward);
+        const arcSpeed = Math.hypot(currentLat, curveOutward);
+        baseLat = currentLat + (arcSpeed - currentLat) * steerResult.steerRatio;
+      }
+    }
+
+    const targetLat =
+      steerResult.tangentialAccel > 0
+        ? Math.max(
+            baseLat,
+            Math.min(effectiveMaxSteeringSpeed, baseLat + steerResult.tangentialAccel),
+          )
+        : baseLat;
+    const deltaLat = targetLat - currentLat;
+    if (deltaLat !== 0) {
+      const addLat = Vector3Utils.scale(steerResult.lateralDir, deltaLat);
+      vWork = Vector3Utils.add(vWork, addLat);
+      accelSum = Vector3Utils.add(accelSum, addLat);
+    }
+
+    const aboveAnchorDecayFactor = calculateAboveAnchorDecayFactor(
+      state.aboveAnchorTicks ?? 0,
+      steering,
+    );
+    const vLat = Vector3Utils.dot(vWork, steerResult.lateralDir);
+    const vUp = Vector3Utils.dot(vWork, steerResult.upNormal);
+    if (
+      steerResult.isBelowAnchor &&
+      aboveAnchorDecayFactor > 0 &&
+      vLat > EPSILON &&
+      c3D > 0
+    ) {
+      const planeSpeed = Math.min(effectiveMaxSteeringSpeed, Math.hypot(vLat, vUp));
+      const currentTiltRad = Math.atan2(vUp, vLat);
+      if (steerResult.targetTiltRad > currentTiltRad) {
+        const rate =
+          Math.max(0, Math.min(1, steering.tiltRatePerTick)) *
+          c3D *
+          aboveAnchorDecayFactor;
+        const nextTiltRad =
+          currentTiltRad + (steerResult.targetTiltRad - currentTiltRad) * rate;
+        const nextLat = planeSpeed * Math.cos(nextTiltRad);
+        const nextUp = planeSpeed * Math.sin(nextTiltRad);
+        const addTilt = Vector3Utils.add(
+          Vector3Utils.scale(steerResult.lateralDir, nextLat - vLat),
+          Vector3Utils.scale(steerResult.upNormal, nextUp - vUp),
+        );
+        vWork = Vector3Utils.add(vWork, addTilt);
+        accelSum = Vector3Utils.add(accelSum, addTilt);
+      }
+    }
+  }
+
+  // 3. 内側スイング継続ゾーン & 非巻き取り時の振り子ポンプ加速
+  const bottomWeight = Math.max(0, -normal.y);
+  const radialWeight = bottomWeight * bottomWeight;
+  const inInnerSwingZone =
+    !snapshot.onGround &&
+    !isReelingIn &&
+    r < ropeLength &&
+    r >= ropeLength - physics.innerSwingMargin &&
+    radialWeight > 0;
+
+  const swingPumpAccel = hasAeroVest
+    ? physics.swingPumpAccelVest
+    : physics.swingPumpAccelNormal;
+  if (
+    !snapshot.onGround &&
+    !isReelingIn &&
+    swingPumpAccel > 0 &&
+    (isTaut || inInnerSwingZone)
+  ) {
+    const pump = calculatePendulumPumpAcceleration(
+      player,
+      normal,
+      vWork,
+      swingPumpAccel,
+      steering.pumpLowSpeedStart,
+      steering.pumpLowSpeedEnd,
+    );
+    if (pump.x !== 0 || pump.y !== 0 || pump.z !== 0) {
+      accelSum = Vector3Utils.add(accelSum, pump);
+    }
+  }
+
+  if (accelSum.x !== 0 || accelSum.y !== 0 || accelSum.z !== 0) {
+    out.addAcceleration(accelSum);
+  }
+
+  // 4. 拘束
+  const vn = Vector3Utils.dot(vWork, normal);
+  if (inInnerSwingZone && vn > -physics.inwardEscapeThreshold) {
+    out.constraint({
+      shape: { kind: "sphereSurface", center: state.anchor, radius: ropeLength },
+      strength: physics.innerBaumgarteFactor * radialWeight,
+      velocityGain: physics.radialCorrectionGain * radialWeight,
+    });
+  } else {
+    out.constraint({
+      shape: { kind: "sphereInside", center: state.anchor, radius: ropeLength },
+      strength: baumgarteFactor ?? 0.18,
+      velocityGain: physics.radialCorrectionGain,
+    });
+  }
 }
