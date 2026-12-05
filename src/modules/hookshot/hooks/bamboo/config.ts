@@ -59,16 +59,24 @@ export const bambooHookshotConfig: Omit<
     stretchHorizontalRetention: 0.88,
   },
   airUse: {
-    speedFlexBonus: {
-      factorXZ: 16.0,
-      factorY: 1.0,
-      maxBonus: 12.0,
-      repeatMultiplier: 0.5,
+    first: {
+      speedFlexBonus: {
+        factorXZ: 16.0,
+        factorY: 1.0,
+        maxBonus: 12.0,
+      },
+      vault: {
+        horizontalPushScale: 0.3,
+        disableUpwardDecay: true,
+        stretchBaumgarteFactor: 0.15,
+      },
     },
-    firstVault: {
-      horizontalPushScale: 0.3,
-      disableUpwardDecay: true,
-      stretchBaumgarteFactor: 0.15,
+    repeat: {
+      speedFlexBonus: {
+        factorXZ: 8.0,
+        factorY: 0.5,
+        maxBonus: 6.0,
+      },
     },
   },
   snap: {
