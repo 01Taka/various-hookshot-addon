@@ -18,8 +18,8 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
  *   /various_hookshot_addon:bonemode [mode]
  *
  * - mode 省略：direct ↔ roundtrip を切り替え
- * - direct：Jump で J1→J2→A を循環回転、Shift で即 k=2 へ解除
- * - roundtrip：Jump で J1→J2→A、Shift で逆順 A→J2→J1 に追加回転してから k=2 へ解除
+ * - direct：Jump で J2→J1→A を循環回転、Shift で即 k=2 へ解除
+ * - roundtrip：Jump で J2→J1→A、Shift で逆順 A→J1→J2 に追加回転してから k=2 へ解除
  */
 
 const COMMAND_NAME = "various_hookshot_addon:bonemode";
@@ -30,7 +30,7 @@ let initialized = false;
 function describeMode(mode: BoneLockRotateMode): string {
   return mode === "direct"
     ? "direct (回転を挟まず即解除)"
-    : "roundtrip (A→J2→J1 追加回転後に解除)";
+    : "roundtrip (A→J1→J2 追加回転後に解除)";
 }
 
 export function initBoneModeCommand(): void {

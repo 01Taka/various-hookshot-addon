@@ -35,7 +35,7 @@ import {
   BoneLockCount,
 } from "./type";
 
-const ROTATE_JOINT_ORDER: readonly BoneJointId[] = ["j1", "j2", "anchor"];
+const ROTATE_JOINT_ORDER: readonly BoneJointId[] = ["j2", "j1", "anchor"];
 
 function getNextLockedJoint(state: BoneHookshotState): BoneJointId {
   if (boneHookshotSettings.lockRotateMode === "roundtrip") {
@@ -371,7 +371,7 @@ export function handleBoneTick(
 
 const BONE_LOCKED_COLOR: WireColor = { r: 0.94, g: 0.91, b: 0.8, a: 1.0 };
 const BONE_FREE_COLOR: WireColor = { r: 0.48, g: 0.48, b: 0.5, a: 1.0 };
-const BONE_SHAFT_INSET = 0.26;
+const BONE_SHAFT_INSET = 0.5;
 const BONE_KNOB_OFFSET = 0.16;
 
 function isBoneGray(state: BoneHookshotState, boneIndex: number): boolean {
@@ -381,9 +381,7 @@ function isBoneGray(state: BoneHookshotState, boneIndex: number): boolean {
   }
   const stage = state.rotateStage;
   if (stage <= 0) return false;
-  if (boneIndex === 1) return stage >= 1;
-  if (boneIndex === 2) return stage >= 2;
-  return stage >= 3;
+  return boneIndex >= BONE_COUNT - stage;
 }
 
 function createBoneColorMap(color: WireColor): MolangVariableMap {
