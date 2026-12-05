@@ -32,7 +32,9 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
       ...bambooHookshotConfig.physics,
     });
   },
-  shouldDetach: (_player, state, distance) => {
+  shouldDetach: (player, state, distance) => {
+    updateBambooTautSound(player, state);
+
     const { physics, snap, maxOverstretchDistance } = bambooHookshotConfig;
     // 突入時に破損が予約されており（willSnap）、底打ち（限界までしなった）に達した瞬間に折れる。
     // 途中で着地するなどしてしなり切らなかった場合は折れない。
@@ -43,12 +45,16 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
     ) {
       state.snapped = true;
     }
-    return (
-      getPoleSnapDetach(state, snap) ??
-      (distance - state.currentLength >= maxOverstretchDistance
-        ? { detach: true }
-        : { detach: false })
-    );
+    const snapDetach = getPoleSnapDetach(state, snap);
+    if (snapDetach) {
+      return snapDetach;
+    }
+    if (state.taut?.hasCompressed && distance >= state.currentLength) {
+      return { detach: true };
+    }
+    return distance - state.currentLength >= maxOverstretchDistance
+      ? { detach: true }
+      : { detach: false };
   },
   onAttach: (player, state) => {
     onBambooAttach(player, state);

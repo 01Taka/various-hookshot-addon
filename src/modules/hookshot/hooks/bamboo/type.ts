@@ -28,18 +28,12 @@ export interface BambooPhysicsConfig {
   stretchHorizontalRetention: number;
 }
 
-/** 棒高跳び挙動（水平押し出し抑制・剛体ロッド伸長）の設定 */
+/** 棒高跳び挙動（水平押し出し抑制・上向き減衰無効化）の設定 */
 export interface BambooVaultConfig {
   /** 圧縮・底打ち時の水平押し出し倍率 (0〜1) */
   horizontalPushScale: number;
   /** 上向き成分に対する減衰（upwardDecay）を無効化するか */
   disableUpwardDecay: boolean;
-  /** 伸長側（r >= naturalLength）で剛体ロッド拘束に使う Baumgarte 係数 */
-  stretchBaumgarteFactor?: number;
-  /** 伸長側で外向き動径速度の何%を動径方向に残すか (例: 0.5 = 50%) */
-  stretchRadialRetention?: number;
-  /** 伸長側で外向き動径速度の何%を接線方向へ移動するか (例: 0.3 = 30%) */
-  stretchRadialToTangentRatio?: number;
 }
 
 export interface BambooPhysicsParams extends BambooPhysicsConfig {
