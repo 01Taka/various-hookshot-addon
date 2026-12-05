@@ -109,12 +109,16 @@ export class HookshotSystem {
   /** プレイヤー死亡時に呼ばれる後片付け処理（解除後も動き続ける状態の破棄用） */
   private static deathCleanups: Array<(player: Player) => void> = [];
   /** フック発射を監視するリスナー */
-  private static shotListeners: Array<(player: Player) => void> = [];
+  private static shotListeners: Array<
+    (player: Player, hookshotId: HookshotId) => void
+  > = [];
 
   /**
    * フック発射（クールダウン通過後）を監視するリスナーを登録します。
    */
-  public static registerShotListener(listener: (player: Player) => void): void {
+  public static registerShotListener(
+    listener: (player: Player, hookshotId: HookshotId) => void,
+  ): void {
     this.shotListeners.push(listener);
   }
 
@@ -122,7 +126,7 @@ export class HookshotSystem {
    * フック着弾を監視するリスナーを登録します。
    */
   public static registerAttachListener(
-    listener: (player: Player) => void,
+    listener: (player: Player, hookshotId: HookshotId) => void,
   ): void {
     registerHookshotAttachListener(listener);
   }
@@ -478,7 +482,7 @@ export class HookshotSystem {
   public static shot(player: Player, def: HookshotDefinition): boolean {
     if (this.isBlockedByCooldown(player, def)) return false;
     for (const listener of this.shotListeners) {
-      listener(player);
+      listener(player, def.id);
     }
     return shot(player, def, this.context);
   }

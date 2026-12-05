@@ -9,7 +9,7 @@ import {
 } from "../constants";
 import { AirUseEntry, AirUseRecord, HookshotId } from "../types";
 
-type HookshotAttachListener = (player: Player) => void;
+type HookshotAttachListener = (player: Player, hookshotId: HookshotId) => void;
 const attachListeners: HookshotAttachListener[] = [];
 
 /**
@@ -55,7 +55,7 @@ function pushAirUseEntry(player: Player, entry: AirUseEntry): void {
 /** フックが刺さった記録を追加します（コアが着弾時に呼ぶ）。 */
 export function recordAirAttach(player: Player, hookshotId: HookshotId): void {
   for (const listener of attachListeners) {
-    listener(player);
+    listener(player, hookshotId);
   }
   pushAirUseEntry(player, {
     kind: "attach",
