@@ -22,6 +22,21 @@ const COUNTDOWN_TICKS = COUNTDOWN_SECONDS * TICKS_PER_SECOND;
 /** 右クリック連打・多重発火防止のデバウンス (ticks) */
 const USE_DEBOUNCE_TICKS = 4;
 
+/** 瞬間最高速度を算出するスライディングウィンドウ幅 (ticks = 1秒) */
+const PEAK_WINDOW_TICKS = TICKS_PER_SECOND;
+
+/** バニラのスプリント（ダッシュ）水平速度 (m/s) */
+const VANILLA_SPRINT_SPEED_MPS = 5.612;
+
+/** 低速移動判定のダッシュ速度に対する倍率マージン */
+const LOW_SPEED_MARGIN = 1.2;
+
+/** 低速移動とみなす水平速度しきい値 (m/s) */
+const LOW_SPEED_THRESHOLD_MPS = VANILLA_SPRINT_SPEED_MPS * LOW_SPEED_MARGIN;
+
+/** 低速移動とみなす水平速度しきい値 (blocks/tick) */
+const LOW_SPEED_THRESHOLD_BPT = LOW_SPEED_THRESHOLD_MPS / TICKS_PER_SECOND;
+
 const SESSION_KEY = "speedMeasureSession";
 const LAST_USE_TICK_KEY = "speedMeasureLastUseTick";
 
@@ -43,6 +58,13 @@ type SpeedMeasureSession =
       maxTickSpeed: number;
       totalTicks: number;
       airTicks: number;
+      lowSpeedTicks: number;
+      recentSteps3D: number[];
+      recentStepsXZ: number[];
+      windowSum3D: number;
+      windowSumXZ: number;
+      max20TickSpeed3D: number | null;
+      max20TickSpeedXZ: number | null;
       hookShots: number;
       hookHits: number;
       hookDurabilityConsumed: number;
@@ -271,15 +293,46 @@ function tickPlayerSession(player: Player): void {
   }
 
   const currentLocation = player.location;
-  const stepDist = Vector3Utils.distance(session.lastLocation, currentLocation);
-  session.pathDistance += stepDist;
-  if (stepDist > session.maxTickSpeed) {
-    session.maxTickSpeed = stepDist;
+  const stepDx = currentLocation.x - session.lastLocation.x;
+  const stepDy = currentLocation.y - session.lastLocation.y;
+  const stepDz = currentLocation.z - session.lastLocation.z;
+  const stepDist3D = Math.hypot(stepDx, stepDy, stepDz);
+  const stepDistXZ = Math.hypot(stepDx, stepDz);
+
+  session.pathDistance += stepDist3D;
+  if (stepDist3D > session.maxTickSpeed) {
+    session.maxTickSpeed = stepDist3D;
   }
   session.lastLocation = { ...currentLocation };
   session.totalTicks += 1;
   if (!player.isOnGround) {
     session.airTicks += 1;
+  }
+  if (stepDistXZ <= LOW_SPEED_THRESHOLD_BPT) {
+    session.lowSpeedTicks += 1;
+  }
+
+  session.recentSteps3D.push(stepDist3D);
+  session.recentStepsXZ.push(stepDistXZ);
+  session.windowSum3D += stepDist3D;
+  session.windowSumXZ += stepDistXZ;
+  if (session.recentSteps3D.length > PEAK_WINDOW_TICKS) {
+    session.windowSum3D -= session.recentSteps3D.shift() ?? 0;
+    session.windowSumXZ -= session.recentStepsXZ.shift() ?? 0;
+  }
+  if (session.recentSteps3D.length === PEAK_WINDOW_TICKS) {
+    if (
+      session.max20TickSpeed3D === null ||
+      session.windowSum3D > session.max20TickSpeed3D
+    ) {
+      session.max20TickSpeed3D = session.windowSum3D;
+    }
+    if (
+      session.max20TickSpeedXZ === null ||
+      session.windowSumXZ > session.max20TickSpeedXZ
+    ) {
+      session.max20TickSpeedXZ = session.windowSumXZ;
+    }
   }
 }
 
@@ -309,6 +362,13 @@ function beginMeasuring(player: Player, now: number): void {
     maxTickSpeed: 0,
     totalTicks: 0,
     airTicks: 0,
+    lowSpeedTicks: 0,
+    recentSteps3D: [],
+    recentStepsXZ: [],
+    windowSum3D: 0,
+    windowSumXZ: 0,
+    max20TickSpeed3D: null,
+    max20TickSpeedXZ: null,
     hookShots: 0,
     hookHits: 0,
     hookDurabilityConsumed: 0,
@@ -393,12 +453,21 @@ function finishMeasurement(
   const airRate =
     session.totalTicks > 0 ? (session.airTicks / session.totalTicks) * 100 : 0;
   const airSeconds = session.airTicks / TICKS_PER_SECOND;
+  const lowSpeedRate =
+    session.totalTicks > 0
+      ? (session.lowSpeedTicks / session.totalTicks) * 100
+      : 0;
+  const lowSpeedSeconds = session.lowSpeedTicks / TICKS_PER_SECOND;
   const totalDurability =
     session.hookDurabilityConsumed + session.vestDurabilityConsumed;
+  const peak20tText =
+    session.max20TickSpeed3D !== null && session.max20TickSpeedXZ !== null
+      ? `3D ${fmt(session.max20TickSpeed3D, 2)} m/s / 水平 ${fmt(session.max20TickSpeedXZ, 2)} m/s`
+      : `- (${PEAK_WINDOW_TICKS}t未満)`;
 
   player.sendMessage(`${CHAT_HEAD}[Speed] 計測結果`);
   player.sendMessage(
-    `${CHAT_BODY}時間: ${fmt(elapsedSeconds, 2)}s (${elapsedTicks}t) | 滞空率: ${fmt(airRate, 1)}% (${fmt(airSeconds, 2)}s)`,
+    `${CHAT_BODY}時間: ${fmt(elapsedSeconds, 2)}s (${elapsedTicks}t) | 滞空率: ${fmt(airRate, 1)}% (${fmt(airSeconds, 2)}s) | 低速率: ${fmt(lowSpeedRate, 1)}% (${fmt(lowSpeedSeconds, 2)}s, <=${fmt(LOW_SPEED_THRESHOLD_MPS, 2)} m/s)`,
   );
   player.sendMessage(
     `${CHAT_BODY}直線距離: ${fmt(straightDistance, 2)}m (速度: ${fmt(speed3DMps, 2)} m/s / ${fmt(speed3DBpt, 3)} b/t)`,
@@ -407,8 +476,9 @@ function finishMeasurement(
     `${CHAT_BODY}水平距離: ${fmt(horizontalDistance, 2)}m (速度: ${fmt(speedXZMps, 2)} m/s / ${fmt(speedXZBpt, 3)} b/t) | 高低差: ${dySign}${fmt(dy, 2)}m`,
   );
   player.sendMessage(
-    `${CHAT_BODY}経路距離: ${fmt(pathDistance, 2)}m (平均: ${fmt(pathSpeedMps, 2)} m/s) | 瞬間最高: ${fmt(maxSpeedMps, 2)} m/s (${fmt(maxTickSpeed, 3)} b/t)`,
+    `${CHAT_BODY}経路距離: ${fmt(pathDistance, 2)}m (平均: ${fmt(pathSpeedMps, 2)} m/s) | 1t最高: ${fmt(maxSpeedMps, 2)} m/s (${fmt(maxTickSpeed, 3)} b/t)`,
   );
+  player.sendMessage(`${CHAT_BODY}20t最高速度: ${peak20tText}`);
   player.sendMessage(
     `${CHAT_BODY}フック: 発射 ${session.hookShots}回 / 着弾 ${session.hookHits}回 | 消費耐久: ${totalDurability} (フック ${session.hookDurabilityConsumed} / ベスト ${session.vestDurabilityConsumed})`,
   );
