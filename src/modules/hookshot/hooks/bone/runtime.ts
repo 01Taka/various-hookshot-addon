@@ -266,12 +266,12 @@ function releaseToPendulum(
   ctx: HookshotContext,
 ): void {
   flushActiveRotation(state);
-  if (!trySetLockCount(state, 0)) {
+  if (!trySetLockCount(state, 1)) {
     state.chord = Math.max(
       BONE_CONFIG.minChord,
-      Vector3Utils.distance(state.anchor, state.tip),
+      Vector3Utils.distance(state.j1, state.tip),
     );
-    state.lockCount = 0;
+    state.lockCount = 1;
   }
   state.rotateStage = 0;
   state.rotatedBones = [false, false, false];
@@ -350,18 +350,9 @@ function handleLockInput(
       }
       ctx.playSound(player, BONE_CONFIG.lockSoundId, 1.0 + nextLock * 0.15);
     }
-  } else if (canShift) {
-    if (state.lockCount === 0) {
-      if (trySetLockCount(state, 3)) {
-        state.rotateStage = 0;
-        state.rotatedBones = [false, false, false];
-        applyShiftCooldown(state, now);
-        ctx.playSound(player, BONE_CONFIG.lockSoundId, 1.45);
-      }
-    } else {
-      releaseToPendulum(player, state, ctx);
-      applyShiftCooldown(state, now);
-    }
+  } else if (canShift && state.lockCount > 1) {
+    releaseToPendulum(player, state, ctx);
+    applyShiftCooldown(state, now);
   }
 }
 
@@ -539,8 +530,8 @@ export function formatBoneHudText(
     }
     return `[回転状態 ${state.rotateStage}/${ROTATE_STAGE_COUNT} 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
   }
-  if (state.lockCount === 0) {
+  if (state.lockCount <= 1) {
     return `[振り子] ${state.chord.toFixed(1)}m`;
   }
-  return `[振り子 固定${state.lockCount}] ${state.chord.toFixed(1)}m`;
+  return `[固定 2/3] ${state.chord.toFixed(1)}m`;
 }
