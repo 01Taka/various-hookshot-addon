@@ -1,74 +1,53 @@
 # 伸縮ロープフックショット（elastic）最新仕様書
 
-> 実装コード（`src/modules/hookshot/hooks/elastic/`）に基づく最新の仕様書です。設計メモやコメントよりも実際の実装を優先して記載しています。
+> 実装コード（`src/modules/hookshot/hooks/elastic/`）に基づく最新の仕様書です。
+> 調整可能なパラメータ（射程・速度・ばね定数・閾値・時間・SE など）の具体値は記載せず、`config.ts` を参照する形で記述しています。
 
 ## 1. 基本仕様・定義
 
-| 項目 | 実装値 | 参照 |
-| --- | --- | --- |
-| Hookshot ID | `"elastic"` | `type.ts` (`ELASTIC_HOOKSHOT_ID`) |
-| アイテム ID | `"various_hookshot_addon:elastic_hookshot"` | `config.ts` (`ELASTIC_ITEM_ID`) |
-| 最大射程 | `250` ブロック | `config.ts` (`maxDistance`) |
-| 最小長 (`minRopeLength`) | `1.5` ブロック | `config.ts` |
-| アンカーモード | `"surface"`（デフォルト） | コア規定 |
-| レイキャスト猶予 | `10` tick (`raycastGraceTicks`) | `config.ts` |
-| クールダウンカテゴリ | なし | `config.ts` |
-| アンカー破壊時自動解除 | `true` (`detachOnAnchorBroken`) | `config.ts` |
-| 耐久消費 | 解除時に `1` 消費（コア規定） | コア規定 |
-| ケーパビリティ | `ReelCapable`, `RaycastGraceCapable` | `index.ts` |
+* **位置づけ**: 長射程で引っ張り力を溜め、離した瞬間に**パチンコのように高速射出**するゴム紐フックショット。
+* **識別子**: Hookshot ID `"elastic"`（`ELASTIC_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:elastic_hookshot"`（`ELASTIC_ITEM_ID`）。
+* **射程**: 長射程（`config.ts` の `maxDistance` / `minRopeLength`）。
+* **アンカー・猶予・破壊検知**: ブロック表面（`"surface"`）に刺さり、発射時のレイキャスト猶予（`raycastGraceTicks`）と `detachOnAnchorBroken: true` を持つ。
+* **クールダウン**: なし。
+* **耐久消費**: 解除時に `1` 消費（コア規定）。
+* **ケーパビリティ**: `ReelCapable`, `RaycastGraceCapable`。
 
-## 2. 操作・入力
+## 2. 操作・入力とチャージ
 
-* **使用（右クリック）**: 視線方向へ発射。10 tick のレイキャスト猶予あり。
+* **使用（右クリック）**: 視線方向へ発射。外れても `raycastGraceTicks` の間は着弾判定が継続する。
 * **巻き取り・チャージ（`reelMode: "shorten"`, `mode: "continuous"`）**:
   * `adjustReelInput` により、リリース飛行中（`isChargeReleasing`）は `Jump` 入力が無効化され、`Sneak` のみで再チャージを許可する。
-  * 入力で自然長 `currentLength` を短縮し、`minRopeLength`（`1.5`m）に達した後の余剰短縮分は `state.extraCharge`（追加チャージ）として蓄積する（`applyElasticLengthDelta`）。逆に伸長時は `extraCharge` から先に消費する。
-  * **チャージ速度補正（`modifyElasticReelSpeed`）**:
-    * 基本速度: `1.8` blocks/tick（SE `"step.cloth"` / `4` tick 間隔）。
-    * たるみ吸収: 自然長より内側にいる間は `slackReelSpeed: 4.5` へ向けて高速巻き取り。
-    * 距離補正: 距離 `20`m〜`120`m に応じて最大 `4.0` blocks/tick まで増加。
-    * **空中連続使用ブースト**: 空中使用記録に `"elastic.airLaunch"` イベントが存在する場合、チャージ速度が `4.5`〜`5.2` blocks/tick（距離に応じて補間）へ強化される。
-* **リリース射出**: チャージ入力を離すとパチンコ射出へ移行する。また、チャージ中に手動解除（再使用 / バーストチャージ）した場合も、伸びが `5.0`m を超えていれば解除と同時に射出する。
+  * 自然長 `currentLength` を短縮し、`minRopeLength` に達した後の余剰短縮分は `state.extraCharge`（追加チャージ）として蓄積する（伸長時は `extraCharge` から先に消費）。
+  * **チャージ速度補正（`modifyElasticReelSpeed`）**: たるみ吸収時は高速化（`slackReelSpeed`）し、さらに距離（`distanceReelSpeed`）に応じて巻き取りが速くなる。空中使用記録に `"elastic.airLaunch"` がある空中連続使用時は `chargeSpeedBoost` によりさらに高速チャージされる。
+* **リリース射出**: チャージ入力を離す、またはチャージ中に手動解除（再使用 / バーストチャージ）するとパチンコ射出が発動する。
 
 ## 3. パチンコ射出ステートマシンと空中使用記録
 
 * **有効伸び量**: `stretch = max(0, distance - currentLength) + extraCharge`。
-* **リリース遷移（`onElasticTick`）**:
-  * チャージ終了時、`stretch <= 5.0`（`minStretch`）なら射出せず、`currentLength` を `[1.5, 250]` に収めて `extraCharge = 0` にリセット。
-  * `stretch > 5.0` なら `isChargeReleasing = true`, `releaseShotPending = true` とし、空中使用記録に `"elastic.airLaunch"` を記録し、`"random.bow"` を再生する。
-* **射出終了条件**:
-  * `distance <= currentLength`（アンカー通過・自然長到達）で即終了。
-  * `minFlightTicks: 4` 経過後、接近速度 `<= 0.4`（`stallApproachSpeed`）が `5` tick（`maxStallTicks`）続くと失速終了。
-  * 着地（`isGroundedForHookshot`）または `60` tick（`maxReleaseTicks`）経過で終了。
+* **リリース遷移（`onElasticTick` / `onElasticBeforeDetach`）**:
+  * チャージ終了時、`stretch <= release.minStretch` なら射出せず、`currentLength` を範囲内に収めて `extraCharge` をリセットする。
+  * `stretch > release.minStretch` なら射出状態へ移行し、空中使用記録に `"elastic.airLaunch"` を記録して射出 SE を鳴らす。
+* **射出終了条件**: 自然長以下へ到達、最低飛行時間（`minFlightTicks`）経過後の失速（`stallApproachSpeed` 以下が `maxStallTicks` 継続）、着地、または最大飛行時間（`maxReleaseTicks`）経過で終了する。
 
 ## 4. 物理・移動仕様
 
-`calculateElasticVelocity`（`math.ts`）により、有効自然長 `effectiveNaturalLength = naturalLength - extraCharge` を基準に 3 つのモードで動作する。
+`calculateElasticVelocity`（`math.ts`）により、有効自然長 `naturalLength - extraCharge` を基準に 3 つのモードで動作する。
 
-1. **射出ティック（`releaseShotPending === true`）**:
-   * アンカー方向 `toAnchor` に対し、上向きバイアス `upwardBias: 0.22` と横移動入力（A/D）による最大 `12°`（`maxLateralAngleDeg`）の横曲げを加えた方向へ射出。
-   * エアロベスト装備時は有効伸び量を `1.3` 倍（`boostedStretchMultiplier`）として計算。
-   * 伸び `5.0`m〜`90.0`m（`referenceStretch`）を指数 `1.6`（`launchSpeedExponent`）で補間し、初速 `1.45`〜`4.0` blocks/tick を直接与える。適用後 `extraCharge = 0` にリセット。
-2. **射出後の放物線飛行（`isChargeReleasing && !releaseShotPending`）**:
-   * ゴムの引っ張りを止め、重力と標準空中抵抗（`AIR_DRAG_BASE`）のみの放物線飛行にする。
+1. **射出ティック**: アンカー方向に上向きバイアス（`release.upwardBias`）と A/D 横入力による横曲げ（最大 `maxLateralAngleDeg`）を加えた方向へ、伸び量に応じた初速（`minLaunchSpeed`〜`maxLaunchSpeed`）を直接与える。エアロベスト装備時は伸び量が `boostedStretchMultiplier` 倍として扱われる。適用後 `extraCharge` をリセットする。
+2. **射出後の放物線飛行**: ゴムの張力を切り、重力と標準空気抵抗のみの放物線飛行にする。
 3. **チャージ中 / ぶら下がり中**:
-   * **チャージ中（`isReelingIn`）**: ばね定数 `chargeStiffness: 0.003`、減衰 `chargeDamping: 0.085`、重力相殺サポートあり。W/S 入力でばね定数を調整可能（W: `+0.5` 倍 / エアロベスト時 `+1.2` 倍、S: 最小 `0.65` 倍 / エアロベスト時 `0.3` 倍）。
-   * **ぶら下がり中**: ばね定数 `0.65 / clamp(naturalLength, 18.0, 120.0)`、減衰 `0.001`。
-   * 最大加速度 `1.35`、最大拘束長 `max(250, currentLength * 1.5)`（超過時 `baumgarteFactor: 0.15` でクランプ）。
+   * チャージ中は `chargeStiffness`・`chargeDamping` と重力相殺サポートが働き、W/S 入力で張力を強弱調整できる（`inputChargeControl`、エアロベストで調整幅拡大）。
+   * ぶら下がり中は距離に応じた緩いゴム張力（`hangElasticity`）が働く。
 
 ## 5. 解除条件
 
-* **過伸張破断（`shouldDetach`）**: `stretch > 105.0`（`maxOverstretchDistance`）に達すると、破断 SE `"various_hookshot_addon.elastic_break"` で強制解除する。
+* **過伸張破断（`shouldDetach`）**: 有効伸び量が `maxOverstretchDistance` を超えると、破断 SE（`overstretchSoundId`）とともに強制解除する。
 
 ## 6. 描画・サウンド・HUD
 
-* **ワイヤー描画（`ELASTIC_WIRE_STYLE` + `renderElasticWire`）**:
-  * パーティクル: `"various_hookshot_addon:wire_elastic"`、`shapeMode: "sag"`。伸び量に応じて粒子間隔（`0.08`〜`3.2`）と粒子サイズ（`0.07`〜`0.28`）が変化。
-  * 色は伸び `15`m ごとに 7 段階（黄橙 `{ 1.0, 0.68, 0.15 }` → 深紅 `{ 1.0, 0.06, 0.06 }`、`90m+`）で変化する。
-* **チャージマイルストーン音**: `15`m 刻み（最大 `90`m、ヒステリシス `5`m）で `"note.guitar"` をピッチ `[0.65, 0.85, 1.1, 1.35, 1.65, 1.95]` で再生。
-* **サウンド**: 発射 `"armor.equip_leather"`、着弾 `"leashknot.place"`、空振り `"leashknot.break"`、射出 `"random.bow"`、破断 `"various_hookshot_addon.elastic_break"`。
-* **HUD（`formatElasticHudText`）**:
-  * `${isReelingIn ? "[溜め] " : ""}${distance}m / ${currentLength}m${stretch > 0.1 ? " (+X.Xm)" : ""}`
+* **ワイヤー描画（`ELASTIC_WIRE_STYLE` + `renderElasticWire`）**: たるみ表現（`"sag"`）で描画し、伸び量に応じて粒子間隔・サイズが変化する。色は伸びマイルストーンごとに黄橙から深紅へ段階変化し、同時に音程が上がるマイルストーン音（`chargeMilestoneSound`）が鳴る。
+* **HUD（`formatElasticHudText`）**: チャージ中は `[溜め]` プレフィックスを付け、現在距離 / 自然長と伸び量 `(+X.Xm)` を表示する。
 
 ## 7. 実装ファイル一覧
 

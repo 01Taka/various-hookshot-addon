@@ -1,25 +1,23 @@
 # マグネットフックショット（magnet）最新仕様書
 
-> 実装コード（`src/modules/hookshot/hooks/magnet/`）に基づく最新の仕様書です。設計メモやコメントよりも実際の実装を優先して記載しています。
+> 実装コード（`src/modules/hookshot/hooks/magnet/`）に基づく最新の仕様書です。
+> 調整可能なパラメータ（射程・減衰距離・速度・クールダウン・SE など）の具体値は記載せず、`config.ts` を参照する形で記述しています。
 
 ## 1. 基本仕様・定義
 
-| 項目 | 実装値 | 参照 |
-| --- | --- | --- |
-| Hookshot ID | `"magnet"` | `type.ts` (`MAGNET_HOOKSHOT_ID`) |
-| アイテム ID | `"various_hookshot_addon:magnet_hookshot"` | `config.ts` (`MAGNET_ITEM_ID`) |
-| 最大射程 | `100` ブロック | `config.ts` (`maxDistance`) |
-| アンカーモード | `"blockCenter"` | `config.ts` (`anchorMode`) |
-| クールダウンカテゴリ | なし | `config.ts` |
-| アンカー破壊時解除 | `stepMagnetState` 内で `isBlockGone` により毎 tick 監視 | `runtime-tick.ts` |
-| 耐久消費 | `consumeDurabilityOnDetach: false`（**着弾時のみ** `1` 消費） | `config.ts`, `runtime-shot.ts` |
-| モーションシステム | `setMotionMode("magnet", "system")`, `order: 20` | `index.ts`, `runtime-tick.ts` |
+* **位置づけ**: ブロック中心に磁化ノードを置き、**吸引・ブロック吸着固定・反発**を切り替えて立体的に移動する中〜長距離フックショット。
+* **識別子**: Hookshot ID `"magnet"`（`MAGNET_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:magnet_hookshot"`（`MAGNET_ITEM_ID`）。
+* **射程**: 長射程（`config.ts` の `maxDistance`）。ただし一定距離以遠は磁力が減衰し、限界距離以上で効果ゼロになる。
+* **アンカー・破壊検知**: `"blockCenter"` モードでブロック中心に設置し、`stepMagnetState` 内で `isBlockGone` により毎 tick 破壊を監視する。
+* **クールダウン**: なし。
+* **耐久消費**: `consumeDurabilityOnDetach: false`（**着弾・ノード切替時のみ** `1` 消費）。
+* **モーションシステム**: `setMotionMode("magnet", "system")`, `order: 20`。
 
 ## 2. 操作・入力
 
 * **使用（右クリック）**:
-  * 未接続時（`onMagnetShot`）: 視線先のブロック中心へ磁化ノードを設置する（空振り時 SE `"note.bass"`、成功時耐久 `1` 消費 + `"crossbow.shoot"` + `"block.lodestone.place"`）。
-  * 接続中（`onMagnetToggleWhileActive`）: 新しい有効ブロックを狙っていれば即座に磁化先を切り替え（耐久 `1` 消費）、空振り（非ブロック方向）を狙っていれば手動解除（`"manual"`）する。
+  * 未接続時（`onMagnetShot`）: 視線先のブロック中心へ磁化ノードを設置し、耐久を `1` 消費する。
+  * 接続中（`onMagnetToggleWhileActive`）: 新しい有効ブロックを狙っていれば即座にノードを切り替え（耐久 `1` 消費）、空振り（非ブロック方向）を狙っていれば手動解除（`"manual"`）する。
 * **モード入力（`resolveDesiredMagnetMode`）**:
   * `Jump` のみ: **吸引（`attract`）**
   * `Sneak` のみ: **反発（`repel`）**
@@ -29,40 +27,30 @@
 ## 3. 物理・移動仕様（`math.ts`, `runtime-tick.ts`, `hold-stick.ts`）
 
 ### 3.1 距離減衰（`calculateMagnetEffectRatio`）
-* `d <= 50`m（`fullEffectDistance`）: `effectRatio = 1.0`（100%）
-* `50 < d < 80`m（`zeroEffectDistance`）: smoothstep `1 - t^2 * (3 - 2t)` で滑らかに減衰
-* `d >= 80`m: `effectRatio = 0.0`（待機ゾーン）
+* `physics.fullEffectDistance` 以内は効果 100%、`zeroEffectDistance` までは smoothstep で滑らかに減衰し、`zeroEffectDistance` 以上は効果 0%（待機ゾーン）となる。
 
 ### 3.2 吸引（`attract`）
-* 初回 tick 速度 `1.6` blocks/tick（`attractInitialSpeed`）、以降毎 tick `+0.2`（`attractAccel`）ずつ加速し、最大 `3.0` blocks/tick（`attractMaxSpeed`）。
-* 到着減速: `maxArrivalSpeed = max(0.5, distance - 0.8)` でオーバーシュートを抑制。
-* **重力相殺ランプ**: 開始時は重力の `35%`（`attractGravityCancelStart: 0.35`）を相殺し、`20` tick（`attractGravityCancelRampTicks`）かけて `100%`（× `effectRatio`）まで引き上げる。
+* 初速 `attractInitialSpeed` から毎 tick `attractAccel` で加速し、`attractMaxSpeed` まで達する。接近時は `MAGNET_ARRIVAL_MIN_SPEED` / `MAGNET_ARRIVAL_STOP_OFFSET` でオーバーシュートを抑える。
+* 開始時から一部の重力を相殺し、`attractGravityCancelRampTicks` かけて完全相殺（× `effectRatio`）へ近づける。
 
 ### 3.3 吸着固定（`stick`）
-* `attract` 中に以下のいずれかを満たすと吸着状態（`isStuck = true`、SE `"random.click"` ピッチ `1.4`）になる:
-  * 頭（`+1.62`m）または足元とアンカーの距離が `1.0`m 以下（`MAGNET_HEAD_STICK_RADIUS`）。
-  * 胸位置（`+1.0`m）から接触主軸方向へ `surfaceDist + 0.25`m レイキャストしてアンカーブロックにヒットする。
-* 吸着中は **Jump のバニラ入力をロック**（`"magnet.stick"`）し、非接地時は一時浮遊（`TemporaryLevitationManager`）を付与して、最初の tick で速度をゼロブレーキしたのち、`anchor - (0, 1.0, 0)` を目標に `keepToward` で空間固定する。
-* 吸着先固定位置から `1.5`m（`MAGNET_HOLD_RELEASE_RADIUS`）以上離れ、かつ接触条件を満たさなくなるか、`attract` を離すと吸着を解除する。
+* `attract` 中に頭・足元がアンカー付近（`MAGNET_HEAD_STICK_RADIUS`）に入るか、胸位置から接触主軸方向へのレイキャストでアンカーブロックに接触すると吸着状態（`isStuck = true`）になる。
+* 吸着中は **Jump のバニラ入力をロック**（`"magnet.stick"`）し、非接地時は一時浮遊（`TemporaryLevitationManager`）を付与して、最初の tick で速度をゼロにしたのち `keepToward` で空間固定する。
+* 固定位置から `MAGNET_HOLD_RELEASE_RADIUS` 以上離れて非接触になるか、`attract` を離すと吸着を解除する。
 
 ### 3.4 反発（`repel`）
-* 距離スケーリング: `inverseDistScale = 10.0 / max(distance, 10.0)`（`repelRefDistance: 10.0`）。
-* **反発バースト（モード突入 tick）**: クールダウン `10` tick（`repelBurstCooldownTicks`）経過済みなら、アンカーから遠ざかる方向へ `2.2 * inverseDistScale * effectRatio` の速度加算を行う。`delta.y >= 0.4`（`repelSlowFallMinImpulseY`）または適用インパルス Y `>= 0.4` の場合、落下距離をリセットする。
-* **持続反発**: `5` tick（`repelSustainDelayTicks`）経過後、毎 tick `0.2 * inverseDistScale^2 * effectRatio` を加算する。
+* 距離に応じた逆比スケーリング（`repelRefDistance` 基準）で力を計算する。
+* **反発バースト（モード突入 tick）**: クールダウン（`repelBurstCooldownTicks`）経過済みなら強い押し出し速度を加算する。上向きインパルスが `repelSlowFallMinImpulseY` 以上の場合は落下距離をリセットする。
+* **持続反発**: `repelSustainDelayTicks` 経過後、距離の逆二乗に比例した持続加速を加える。
 
 ## 4. 解除条件
 
-* アンカーブロック破壊（`isBlockGone`）、ディメンション不一致、自動着地解除、空振りトグル、持ち替え、死亡により解除。
-* 解除時（`onMagnetDetach`）に Jump 入力ロックと一時浮遊を確実に解除する。
+* アンカーブロック破壊、ディメンション不一致、自動着地解除、空振りトグル、持ち替え、死亡により解除し、Jump 入力ロックと一時浮遊を確実に解除する。
 
 ## 5. 描画・サウンド・HUD
 
-* **ガイド点（`runtime-render.ts`）**: 手元からアンカーまでの直線上に 4 点（手元側 2 点、アンカー側 2 点）のパーティクルを表示（`none`: `wire_magnet_guide`、`attract`: `wire_magnet_attract`、`repel`: `wire_magnet_repel`）。
-* **ブロック枠線**: `none` 薄水色、`attract` 青 `{ 0.2, 0.65, 1.0 }`、`repel` 赤 `{ 1.0, 0.25, 0.25 }`。
-* **帯電パーティクル**: `attract` / `repel` 中は `4` tick ごとに `"various_hookshot_addon:magnet_charge"` をアンカーへ生成。
-* **サウンド**: 発動中（`effectRatio > 0`）は `10` tick ごとに `"beacon.ambient"`（吸引ピッチ `1.15`、反発ピッチ `0.85`）、解除 `"beacon.deactivate"`。
-* **HUD（`formatMagnetHudText`）**:
-  * `{distance}m (効果 {effectPercent}%) | {吸着:保持(Jump) | 吸引(Jump) | 反発(Shift) | 待機ゾーン | 待機}`
+* **ガイド点・枠線・帯電**: 手元〜アンカー間の 4 点ガイド（待機/吸引/反発で粒子切替）、ブロック枠線（薄水色/青/赤）、および発動中の帯電パーティクルを描画する。
+* **HUD（`formatMagnetHudText`）**: 距離・磁力効果率（%）と現在の状態（`吸着:保持(Jump)` / `吸引(Jump)` / `反発(Shift)` / `待機ゾーン` / `待機`）を表示する。
 
 ## 6. 実装ファイル一覧
 
