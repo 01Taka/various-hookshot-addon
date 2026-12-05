@@ -63,6 +63,7 @@ export const rodHookshotConfig: Omit<RodHookshotDefinition, "calculateImpulse"> 
         minRatio: 0.5,
         criticalColor: { r: 1.0, g: 0.06, b: 0.06, a: 1.0 },
         maxColorWeight: 0.65,
+        fadeTicks: 4,
         soundId: "hit.wood",
         minPitch: 0.7,
         maxPitch: 1.3,

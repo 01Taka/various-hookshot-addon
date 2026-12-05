@@ -64,6 +64,8 @@ export interface PoleSnapConfig {
     criticalColor: WireColor;
     /** criticalColor へ寄せる最大割合 (0〜1, 省略時 1.0)。1未満にすると元の色が残る */
     maxColorWeight?: number;
+    /** 元の色へ戻るまでのフェード時間 (ticks, 例: 4 = 0.2秒) */
+    fadeTicks?: number;
     /** 警告開始時に鳴らす効果音ID */
     soundId: string;
     minPitch?: number;
@@ -90,6 +92,8 @@ export interface PoleSnapState {
   snapped?: boolean;
   /** 着弾時の負荷率（radialSpeed / radialSpeedThreshold）。警告閾値以上かつ未破損時に記録 */
   stressRatio?: number;
+  /** 変色フェードアウトの残り tick 数 */
+  stressFadeTicks?: number;
 }
 
 /**
@@ -140,6 +144,7 @@ export function recordPoleStress(
   if (ratio < warning.minRatio || ratio >= 1.0) return;
 
   state.stressRatio = ratio;
+  state.stressFadeTicks = warning.fadeTicks;
 
   const span = Math.max(EPSILON, 1 - warning.minRatio);
   const t = Math.max(0, Math.min(1, (ratio - warning.minRatio) / span));
@@ -155,6 +160,28 @@ export function recordPoleStress(
 }
 
 /**
+ * stressWarning.fadeTicks が設定されている場合、残り tick を進めてフェードアウトさせます。
+ */
+export function tickPoleStress(
+  player: Player,
+  state: BaseHookshotState & PoleSnapState,
+  config: PoleSnapConfig,
+  ctx: HookshotContext,
+): void {
+  const fadeTicks = config.stressWarning?.fadeTicks;
+  if (!fadeTicks || fadeTicks <= 0 || state.stressRatio === undefined) return;
+
+  const next = (state.stressFadeTicks ?? 0) - 1;
+  if (next > 0) {
+    state.stressFadeTicks = next;
+  } else {
+    state.stressRatio = undefined;
+    state.stressFadeTicks = undefined;
+  }
+  ctx.setActiveState(player, state);
+}
+
+/**
  * 記録された負荷率に応じて、元の色（fragment.color）から criticalColor へ補間した色を返します。
  */
 export function getPoleStressColor(
@@ -164,8 +191,14 @@ export function getPoleStressColor(
   const warning = config.stressWarning;
   if (!warning || state.stressRatio === undefined) return undefined;
 
+  const fadeScale =
+    warning.fadeTicks && warning.fadeTicks > 0
+      ? Math.max(0, Math.min(1, (state.stressFadeTicks ?? 0) / warning.fadeTicks))
+      : 1;
+  if (fadeScale <= 0) return undefined;
+
   const maxWeight = Math.max(0, Math.min(1, warning.maxColorWeight ?? 1.0));
-  const t = Math.max(0, Math.min(1, state.stressRatio)) * maxWeight;
+  const t = Math.max(0, Math.min(1, state.stressRatio)) * maxWeight * fadeScale;
   const base = config.fragment.color;
   const crit = warning.criticalColor;
   return {

@@ -4,6 +4,7 @@ import {
   markPoleSnap,
   recordPoleStress,
   renderPoleWire,
+  tickPoleStress,
 } from "../../system/pole-snap";
 import { bambooHookshotConfig } from "./config";
 import { calculateBambooHookshot } from "./math";
@@ -49,6 +50,9 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
   onAttach: (player, state) => {
     onBambooAttach(player, state);
     recordPoleStress(player, state, bambooHookshotConfig.snap);
+  },
+  onTick: (player, state, _reel, ctx) => {
+    tickPoleStress(player, state, bambooHookshotConfig.snap, ctx);
   },
   render: (player, state) => renderPoleWire(player, state, bambooHookshotConfig),
   onBeforeDetach: (player, state, _options, ctx) => {

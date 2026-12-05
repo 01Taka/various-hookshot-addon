@@ -4,6 +4,7 @@ import {
   markPoleSnap,
   recordPoleStress,
   renderPoleWire,
+  tickPoleStress,
 } from "../../system/pole-snap";
 import { rodHookshotConfig } from "./config";
 import { calculateRodHookshot } from "./math";
@@ -31,6 +32,9 @@ export const rodHookshotDefinition: RodHookshotDefinition = {
   onAttach: (player, state) => {
     markPoleSnap(player, state, rodHookshotConfig.snap);
     recordPoleStress(player, state, rodHookshotConfig.snap);
+  },
+  onTick: (player, state, _reel, ctx) => {
+    tickPoleStress(player, state, rodHookshotConfig.snap, ctx);
   },
   render: (player, state) => renderPoleWire(player, state, rodHookshotConfig),
   shouldDetach: (_player, state) =>
