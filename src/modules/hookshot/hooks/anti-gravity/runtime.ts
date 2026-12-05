@@ -886,15 +886,27 @@ function contributeAntiGravityMotion(
       g,
       config.hover,
     );
-    out.gravity({ kind: "vector", value: physics.gravity }, "ambient");
+    const gLen = Vector3Utils.magnitude(physics.gravity);
+    const gDir =
+      gLen > EPSILON
+        ? Vector3Utils.scale(physics.gravity, 1 / gLen)
+        : VANILLA_GRAVITY_DIR;
+    out.gravityDirection(gDir, "ambient");
+    out.gravity({ value: gLen, method: "override" }, "ambient");
     out.addAcceleration(
       Vector3Utils.add(moveAccel, Vector3Utils.scale(n, -hoverAccel)),
     );
   } else if (redirect) {
     if (!alwaysEffect) hoverLevitation.clear(player);
-    out.gravity({ kind: "vector", value: physics.gravity }, "active");
+    const gLen = Vector3Utils.magnitude(physics.gravity);
+    const gDir =
+      gLen > EPSILON
+        ? Vector3Utils.scale(physics.gravity, 1 / gLen)
+        : VANILLA_GRAVITY_DIR;
+    out.gravityDirection(gDir, "active");
+    out.gravity({ value: gLen, method: "override" }, "active");
     if (!snapshot.onGround || customMove) {
-      out.drag({ kind: "constant", drag: physics.drag }, "active");
+      out.drag({ value: physics.drag, method: "override", worldAxis: true }, "active");
     }
     const speed = Vector3Utils.magnitude(snapshot.velocity);
     out.target({
@@ -941,9 +953,15 @@ function contributeAntiGravityMotion(
       : false;
     const useEffect = alwaysEffect || (lagActive && useEffectCandidate);
 
-    out.gravity({ kind: "vector", value: physics.gravity }, "active");
+    const gLen = Vector3Utils.magnitude(physics.gravity);
+    const gDir =
+      gLen > EPSILON
+        ? Vector3Utils.scale(physics.gravity, 1 / gLen)
+        : VANILLA_GRAVITY_DIR;
+    out.gravityDirection(gDir, "active");
+    out.gravity({ value: gLen, method: "override" }, "active");
     if (!snapshot.onGround || customMove) {
-      out.drag({ kind: "constant", drag: physics.drag }, "active");
+      out.drag({ value: physics.drag, method: "override", worldAxis: true }, "active");
     }
 
     // Shift を押していて通常高度以下の間、および最初のカウントダウン音後に Shift を離してから edgeHoldGraceTicks の間は段差から落ちないようにする

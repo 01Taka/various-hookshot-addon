@@ -1,6 +1,7 @@
 import type { Player } from "@minecraft/server";
 import { FLOOR_PROBE_DEPTH } from "./correction.constants";
 import type { PlayerFloor, PlayerMedium, PlayerSurrounding } from "./player-physics";
+import { getSystemEffectLevel } from "./temporary-levitation";
 
 /** 足元と頭のブロックの typeId（読めないものは空文字） */
 function bodyBlockIds(player: Player): string[] {
@@ -35,11 +36,29 @@ function readFloor(player: Player): PlayerFloor | undefined {
  */
 export function readPlayerMedium(player: Player): PlayerMedium {
   let slowFalling = false;
+  let systemSlowFalling = false;
   let levitation = 0;
+  let systemLevitation = 0;
   try {
-    slowFalling = player.getEffect("slow_falling") !== undefined;
-    const effect = player.getEffect("levitation");
-    if (effect) levitation = effect.amplifier + 1;
+    const slowEffect = player.getEffect("slow_falling");
+    if (slowEffect !== undefined) {
+      const sysLevel = getSystemEffectLevel(player.id, "slow_falling");
+      if (sysLevel > 0 && sysLevel === slowEffect.amplifier + 1) {
+        systemSlowFalling = true;
+      } else {
+        slowFalling = true;
+      }
+    }
+    const levEffect = player.getEffect("levitation");
+    if (levEffect !== undefined) {
+      const level = levEffect.amplifier + 1;
+      const sysLevel = getSystemEffectLevel(player.id, "levitation");
+      if (sysLevel > 0 && sysLevel === level) {
+        systemLevitation = level;
+      } else {
+        levitation = level;
+      }
+    }
   } catch {
     // 効果を取得できない場合は無いものとして扱う
   }
@@ -59,6 +78,8 @@ export function readPlayerMedium(player: Player): PlayerMedium {
   }
   const medium: PlayerMedium = { inWater, slowFalling };
   if (levitation > 0) medium.levitation = levitation;
+  if (systemSlowFalling) medium.systemSlowFalling = true;
+  if (systemLevitation > 0) medium.systemLevitation = systemLevitation;
   if (surrounding) medium.surrounding = surrounding;
   const floor = readFloor(player);
   if (floor) medium.floor = floor;

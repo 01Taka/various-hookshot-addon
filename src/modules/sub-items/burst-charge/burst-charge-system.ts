@@ -9,6 +9,7 @@ import {
 import {
   getMainhandItem,
   isItemOnCooldown,
+  markSystemEffect,
   startItemCooldownSafe,
 } from "../../../lib/addon-utils";
 import { motionSystem } from "../../../lib/addon-utils";
@@ -216,6 +217,7 @@ export class BurstChargeSystem {
         amplifier: 0,
         showParticles: false,
       });
+      markSystemEffect(player.id, "levitation", BURST_CHARGE_LEVITATION_TICKS, 0);
     } catch {}
   }
 }

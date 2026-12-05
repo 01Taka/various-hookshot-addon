@@ -147,8 +147,18 @@ function withWaterGain(expected: Vector3, medium: PlayerMedium, onGround: boolea
 
         // MotionSystem：体の重力（vector）・抗力（constant）・移動（加速度）・床の向きの目標
         const requests = emptyRequests();
-        requests.gravity.push({ owner, order: 0, priority: "active", spec: { kind: "vector", value: gravity }, since: 0 });
-        requests.drag.push({ owner, order: 1, priority: "active", spec: { kind: "constant", drag } });
+        const gLen = Math.hypot(gravity.x, gravity.y, gravity.z);
+        if (gLen > 0) {
+          requests.gravityDirections.push({
+            owner,
+            order: 0,
+            priority: "active",
+            dir: { x: gravity.x / gLen, y: gravity.y / gLen, z: gravity.z / gLen },
+            since: 0,
+          });
+        }
+        requests.gravity.push({ owner, order: 0, priority: "active", spec: { value: gLen, method: "override" }, since: 0 });
+        requests.drag.push({ owner, order: 1, priority: "active", spec: { value: drag, method: "override", worldAxis: true } });
         requests.acceleration.push({ owner, value: moveAccel });
         requests.targets.push({
           owner,
@@ -209,8 +219,9 @@ for (const sc of scenarios) {
   core.register(owner, {
     order: 0,
     contribute: (_p, s, out) => {
-      out.gravity({ kind: "vector", value: gravity }, "active");
-      out.drag({ kind: "constant", drag }, "active");
+      out.gravityDirection(n, "active");
+      out.gravity({ value: 0.08, method: "override" }, "active");
+      out.drag({ value: drag, method: "override", worldAxis: true }, "active");
       out.target({
         axes: { dir: n },
         approach: named("preciseHover", (ctx) =>
@@ -239,6 +250,100 @@ for (const sc of scenarios) {
     if (t >= 100) maxLate = Math.max(maxLate, Math.abs(sim.position.y - 2));
   }
   console.log(`SIM  hover air: final y ${sim.position.y.toFixed(5)}, max |y−2| after 100 ticks ${maxLate.toExponential(2)}`);
+}
+
+{
+  // 4. 新仕様の単体チェック（gravityDirection / worldAxis / systemEffects / effects / method）
+  const baseSnap: MotionSnapshot = {
+    position: { x: 0, y: 10, z: 0 },
+    velocity: { x: 0.5, y: 0, z: 0 },
+    predicted: false,
+    staleRatio: 0,
+    medium: { inWater: false, slowFalling: false },
+    onGround: false,
+    lastImpulse: { x: 0, y: 0, z: 0 },
+  };
+
+  // 4-1. gravityDirection({ x: 1, y: 0, z: 0 }) のとき、既定（worldAxis: false）の重力・ドラッグが横向きに追従する
+  {
+    const req = emptyRequests();
+    req.gravityDirections.push({
+      owner: motionOwner("ag"),
+      order: 0,
+      priority: "active",
+      dir: { x: 1, y: 0, z: 0 },
+      since: 1,
+    });
+    req.drag.push({
+      owner: motionOwner("ag"),
+      order: 0,
+      priority: "active",
+      spec: { value: { y: 0.98, xz: 0.91 } },
+    });
+    const res = solveMotion(baseSnap, req);
+    if (
+      Math.abs(res.gravity.x - 0.08) > 1e-9 ||
+      Math.abs(res.gravity.y) > 1e-9 ||
+      Math.abs(res.drag.x - 0.98) > 1e-9 ||
+      Math.abs(res.drag.y - 0.91) > 1e-9
+    ) {
+      failures++;
+      console.log(`FAIL 4-1 gravityDirection follow: g=${JSON.stringify(res.gravity)} d=${JSON.stringify(res.drag)}`);
+    } else {
+      console.log("OK   4-1 gravityDirection follow (worldAxis=false)");
+    }
+  }
+
+  // 4-2. systemEffects 既定 "ignore"：systemLevitation=1 が付いているとき自動で打ち消して通常重力になる
+  {
+    const snapSysLev: MotionSnapshot = {
+      ...baseSnap,
+      velocity: { x: 0, y: 0, z: 0 },
+      medium: { inWater: false, slowFalling: false, systemLevitation: 1 },
+    };
+    const req = emptyRequests();
+    req.constraints.push({
+      owner: motionOwner("rod"),
+      request: { shape: { kind: "sphereInside", center: { x: 0, y: 20, z: 0 }, radius: 15 } },
+    });
+    const res = solveMotion(snapSysLev, req);
+    // システム浮遊(0.784*v + 0.0098)を打ち消して通常の空中自由落下(y = -0.0784)にするため、負の y インパルスが出る
+    if (!res.intervened || Math.abs(res.nextVelocity.y - -0.0784) > 1e-9 || res.impulse.y >= -0.08) {
+      failures++;
+      console.log(`FAIL 4-2 systemEffects ignore: nextVy=${res.nextVelocity.y} iy=${res.impulse.y}`);
+    } else {
+      console.log("OK   4-2 systemEffects default ignore cancels systemLevitation");
+    }
+  }
+
+  // 4-3. DragValue "immovable" と GravityMethod "scale"
+  {
+    const req = emptyRequests();
+    req.gravity.push({
+      owner: motionOwner("scale"),
+      order: 0,
+      priority: "active",
+      spec: { value: 0.5, method: "scale" },
+      since: 1,
+    });
+    req.drag.push({
+      owner: motionOwner("stop"),
+      order: 0,
+      priority: "active",
+      spec: { value: "immovable" },
+    });
+    const res = solveMotion(baseSnap, req);
+    if (
+      Math.abs(res.drag.x) > 1e-9 ||
+      Math.abs(res.drag.y) > 1e-9 ||
+      Math.abs(res.gravity.y - -0.04) > 1e-9
+    ) {
+      failures++;
+      console.log(`FAIL 4-3 immovable/scale: g=${JSON.stringify(res.gravity)} d=${JSON.stringify(res.drag)}`);
+    } else {
+      console.log("OK   4-3 immovable drag & scale gravity");
+    }
+  }
 }
 
 if (failures > 0) {

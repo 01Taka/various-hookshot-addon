@@ -1,5 +1,6 @@
 import { Player, type Vector2 } from "@minecraft/server";
 import type { AABB } from "../math/geometry.utils";
+import { markSystemEffect } from "../physics/temporary-levitation";
 
 /**
  * プレイヤーの物理ボタン入力状態を判定します。
@@ -111,10 +112,12 @@ export function resetFallDistance(
   player: Player,
   options: { amplifier?: number; showParticles?: boolean } = {},
 ): void {
+  const amplifier = options.amplifier ?? 0;
   try {
     player.addEffect("slow_falling", 1, {
-      amplifier: options.amplifier ?? 0,
+      amplifier,
       showParticles: options.showParticles ?? false,
     });
+    markSystemEffect(player.id, "slow_falling", 1, amplifier);
   } catch {}
 }

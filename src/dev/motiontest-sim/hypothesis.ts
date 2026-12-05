@@ -21,7 +21,7 @@ interface Case {
 
 /** フックショットの抗力（横 0.99、縦 0.98。速さ 2.4 までは getAirDrag と同じ） */
 function hookDrag(out: MotionOutput): void {
-  out.drag({ kind: "constant", drag: { y: 0.98, xz: 0.99 } }, "active");
+  out.drag({ value: { y: 0.98, xz: 0.99 }, method: "override" }, "active");
 }
 
 const ANCHOR = { x: 0, y: 4, z: 0 };

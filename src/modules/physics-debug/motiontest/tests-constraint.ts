@@ -74,7 +74,7 @@ function legacyRigid(length: number): MotionTestCase["direct"] {
  */
 function hookDrag(snap: MotionSnapshot, out: MotionOutput): void {
   const v = snap.velocity;
-  out.drag({ kind: "constant", drag: { y: 0.98, xz: getAirDrag(Math.hypot(v.x, v.y, v.z)) } }, "active");
+  out.drag({ value: { y: 0.98, xz: getAirDrag(Math.hypot(v.x, v.y, v.z)) }, method: "override" }, "active");
 }
 
 function surface(length: number, strength = ROD_BAUMGARTE, velocityGain?: number): MotionTestCase["contribute"] {

@@ -16,7 +16,7 @@ export function motionOwner(name: string): MotionOwner {
 /** 重力・抗力の段階 */
 export type MotionPriority = "ambient" | "active";
 
-/** シチュエーション（抗力・重力をシチュエーション別に指定するときの鍵） */
+/** シチュエーション（物質による分類。エフェクトは含めない） */
 export type MotionSituation =
   | "air"
   | "ground"
@@ -26,24 +26,46 @@ export type MotionSituation =
   | "powder_snow"
   | "ladder"
   | "ice"
-  | "blue_ice"
-  | "levitation"
-  | "slow_falling";
+  | "blue_ice";
 
-/** 重力の指定（1 tick の加速度。抗力の前に足す） */
-export type GravitySpec =
-  | { kind: "vanilla" }
-  | { kind: "none" }
-  | { kind: "y"; value: number }
-  | { kind: "vector"; value: Vector3 }
-  | { kind: "scale"; factor: number }
-  | {
-      kind: "situational";
-      gravity: Partial<Record<MotionSituation, SimpleGravitySpec>>;
-      fallback?: SimpleGravitySpec;
-    };
+/** エフェクトが付いているときの振る舞い */
+export type EffectBehavior<Rule> = "apply" | "ignore" | Rule;
 
-export type SimpleGravitySpec = Exclude<GravitySpec, { kind: "situational" }>;
+export interface EffectSettings<Rule> {
+  levitation?: EffectBehavior<Rule>;
+  slowFalling?: EffectBehavior<Rule>;
+}
+
+/**
+ * 重力の値
+ * - "vanilla" : バニラの重力
+ * - "zero"    : 0（無重力）
+ * - number    : 重力方向への加速度（正が gravityDirection の向き＝下向き）
+ */
+export type GravityValue = "vanilla" | "zero" | number;
+
+/**
+ * 重力の適用方法（省略時は "override"）
+ * - "override" : 物質の重力を無視して value を使う
+ * - "scale"    : バニラ重力に value を掛ける（倍率）
+ * - "add"      : バニラ重力に value を足す
+ */
+export type GravityMethod = "override" | "scale" | "add";
+
+export interface GravityRule {
+  value: GravityValue;
+  method?: GravityMethod;
+  /** true なら常にワールド座標の −Y 固定。false（既定）なら gravityDirection を下とする */
+  worldAxis?: boolean;
+}
+
+export interface GravitySpec extends GravityRule {
+  situation?: Partial<Record<MotionSituation, GravityRule>>;
+  /** 外部（シュルカー・ポーション等）のエフェクトの扱い（既定: "apply"） */
+  effects?: EffectSettings<GravityRule>;
+  /** システムが付与したエフェクトの扱い（既定: "ignore"） */
+  systemEffects?: EffectSettings<GravityRule>;
+}
 
 /** 抗力（1 tick に残る割合） */
 export type AxisDrag =
@@ -52,14 +74,38 @@ export type AxisDrag =
   /** axis は世界の軸（±x・±y・±z）に限る */
   | { along: number; across: number; axis: Vector3 };
 
-export type DragSpec =
-  | { kind: "vanilla" }
-  | { kind: "constant"; drag: AxisDrag }
-  | {
-      kind: "situational";
-      drag: Partial<Record<MotionSituation, AxisDrag>>;
-      fallback?: AxisDrag | "vanilla";
-    };
+/**
+ * 抗力の値
+ * - "vanilla"   : バニラの抗力
+ * - "immovable" : 0（毎 tick 速度を止める）
+ * - number      : 全軸同じ維持率
+ * - AxisDrag    : 軸別の維持率
+ */
+export type DragValue = "vanilla" | "immovable" | number | AxisDrag;
+
+/**
+ * 抗力の適用方法（省略時は "override"）
+ * - "override" : 物質の抗力を無視して value を使う
+ * - "multiply" : バニラ抗力 × value
+ * - "min"      : min(バニラ抗力, value) — 強い抵抗を優先
+ * - "max"      : max(バニラ抗力, value) — 弱い抵抗を優先
+ */
+export type DragMethod = "override" | "multiply" | "min" | "max";
+
+export interface DragRule {
+  value: DragValue;
+  method?: DragMethod;
+  /** true なら常にワールド軸固定。false（既定）なら gravityDirection を y 軸・垂直面を xz とする */
+  worldAxis?: boolean;
+}
+
+export interface DragSpec extends DragRule {
+  situation?: Partial<Record<MotionSituation, DragRule>>;
+  /** 外部エフェクトの扱い（既定: "apply"） */
+  effects?: EffectSettings<DragRule>;
+  /** システムが付与したエフェクトの扱い（既定: "ignore"） */
+  systemEffects?: EffectSettings<DragRule>;
+}
 
 /** 接地中に効かせるか（skip は接地中だけ、その要求を出さなかったことにする） */
 export type WhenOnGround = "apply" | "skip";
@@ -139,6 +185,7 @@ export interface ConstraintRequest {
 
 /** contribute に渡す、要求を出す口 */
 export interface MotionOutput {
+  gravityDirection(dir: Vector3, priority: MotionPriority, options?: { whenOnGround?: WhenOnGround }): void;
   gravity(spec: GravitySpec, priority: MotionPriority, options?: { whenOnGround?: WhenOnGround }): void;
   drag(spec: DragSpec, priority: MotionPriority, options?: { whenOnGround?: WhenOnGround }): void;
   addVelocity(v: Vector3, options?: { whenOnGround?: WhenOnGround }): void;
@@ -184,6 +231,7 @@ export interface MotionSnapshot {
 
 /** 解決に使う、集めた要求（owner と出した順番つき） */
 export interface CollectedRequests {
+  gravityDirections: { owner: MotionOwner; order: number; priority: MotionPriority; dir: Vector3; since: number; whenOnGround?: WhenOnGround }[];
   gravity: { owner: MotionOwner; order: number; priority: MotionPriority; spec: GravitySpec; since: number; whenOnGround?: WhenOnGround }[];
   drag: { owner: MotionOwner; order: number; priority: MotionPriority; spec: DragSpec; whenOnGround?: WhenOnGround }[];
   velocity: { owner: MotionOwner; value: Vector3; whenOnGround?: WhenOnGround }[];
@@ -194,7 +242,7 @@ export interface CollectedRequests {
 }
 
 export function emptyRequests(): CollectedRequests {
-  return { gravity: [], drag: [], velocity: [], acceleration: [], raw: [], targets: [], constraints: [] };
+  return { gravityDirections: [], gravity: [], drag: [], velocity: [], acceleration: [], raw: [], targets: [], constraints: [] };
 }
 
 export interface MotionSolveOptions {

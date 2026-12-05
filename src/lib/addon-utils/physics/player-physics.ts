@@ -44,9 +44,14 @@ export type PlayerFloor = "ice" | "blue_ice";
 /** プレイヤーがいる媒質と、重力に効く効果 */
 export interface PlayerMedium {
   inWater: boolean;
+  /** 外部（ポーション等）から付与された低速落下 */
   slowFalling: boolean;
-  /** 浮遊のレベル（amplifier + 1）。省略・0 なら浮遊なし */
+  /** 外部（シュルカー等）から付与された浮遊のレベル（amplifier + 1）。省略・0 ならなし */
   levitation?: number;
+  /** システムが付与した低速落下（落下ダメージリセット等） */
+  systemSlowFalling?: boolean;
+  /** システムが付与した浮遊のレベル（ジッター対策等） */
+  systemLevitation?: number;
   /** 体が入っているブロック。省略なら空中（または水中） */
   surrounding?: PlayerSurrounding;
   /** 足元のブロック。省略なら普通の地面 */
@@ -94,9 +99,17 @@ export function getPlayerVerticalStep(
   return { drag, offset };
 }
 
+function effectiveLevitation(medium: PlayerMedium): number {
+  return Math.max(medium.levitation ?? 0, medium.systemLevitation ?? 0);
+}
+
+function effectiveSlowFalling(medium: PlayerMedium): boolean {
+  return medium.slowFalling || !!medium.systemSlowFalling;
+}
+
 /** 0 に戻る状態以外の、縦の抗力と重力（浮遊・液体・低速落下で切り替える） */
 function verticalFreeStep(medium: PlayerMedium, vy: number): VerticalStep {
-  const level = medium.levitation ?? 0;
+  const level = effectiveLevitation(medium);
   if (level > 0) {
     const base =
       medium.surrounding === "lava"
@@ -108,7 +121,7 @@ function verticalFreeStep(medium: PlayerMedium, vy: number): VerticalStep {
   }
   if (medium.surrounding === "lava") return MEASURED_PLAYER_VERTICAL.lava;
   if (medium.inWater) return MEASURED_PLAYER_VERTICAL.water;
-  if (medium.slowFalling && vy <= 0) {
+  if (effectiveSlowFalling(medium) && vy <= 0) {
     return MEASURED_PLAYER_VERTICAL.slowFallingDescending;
   }
   return MEASURED_PLAYER_VERTICAL.air;
@@ -164,7 +177,7 @@ export function getPlayerStep(
   // クモの巣・粉雪：速度は毎 tick 0 に戻る
   if (medium.surrounding === "cobweb" || medium.surrounding === "powder_snow") {
     const m = MEASURED_PLAYER_STUCK[medium.surrounding];
-    const level = medium.levitation ?? 0;
+    const level = effectiveLevitation(medium);
     const pull = level > 0 ? LEVITATION_LIFT * level : MEASURED_PLAYER_VERTICAL.air.offset / MEASURED_PLAYER_VERTICAL.air.drag;
     return {
       horizontal: { drag: 0, offset: 0, efficiency: m.horizontal },

@@ -8,7 +8,7 @@ import {
 import { CONSTRAINT_ITERATIONS, MOTION_MAX_IMPULSE } from "../tuning.constants";
 import { calculateAxisModelImpulse, getPlayerAxisModels, hasVerticalConsecutiveLoss } from "../player-axis-model";
 import { applyConstraints } from "./constraints";
-import { getMotionSituation, resolveDrag, resolveGravity } from "./resolve";
+import { getMotionSituation, resolveDrag, resolveGravity, resolveGravityDirection } from "./resolve";
 import type {
   ApproachContext,
   CollectedRequests,
@@ -60,6 +60,7 @@ export function filterOnGround(requests: CollectedRequests, onGround: boolean): 
   if (!onGround) return requests;
   const keep = <T extends { whenOnGround?: string }>(list: T[]) => list.filter((r) => r.whenOnGround !== "skip");
   return {
+    gravityDirections: keep(requests.gravityDirections),
     gravity: keep(requests.gravity),
     drag: keep(requests.drag),
     velocity: keep(requests.velocity),
@@ -99,8 +100,9 @@ export function solveMotion(
   const consecutive = Math.abs(snapshot.lastImpulse.y) > IMPULSE_EPS;
   const engineForImpulse = engine;
 
-  const drag = resolveDrag(requests.drag, situation, engine);
-  const gravity = resolveGravity(requests.gravity, situation, engine, drag.drag);
+  const gravityDir = resolveGravityDirection(requests.gravityDirections);
+  const drag = resolveDrag(requests.drag, situation, medium, onGround, velocity.y, gravityDir.dir);
+  const gravity = resolveGravity(requests.gravity, situation, medium, onGround, velocity.y, drag.drag, gravityDir.dir);
 
   const base = add(mul(drag.drag, velocity), gravity.offset);
   const additions = add(mul(drag.drag, sum(requests.acceleration)), sum(requests.velocity));
@@ -162,7 +164,7 @@ export function solveMotion(
 
   const dragVanilla = drag.vanilla.x && drag.vanilla.y && drag.vanilla.z;
   const controlled =
-    !(gravity.vanilla && dragVanilla) || target !== null || !isZero(additions, IMPULSE_EPS) || constraintChanged;
+    !(gravity.vanilla && dragVanilla && gravityDir.vanilla) || target !== null || !isZero(additions, IMPULSE_EPS) || constraintChanged;
   const hasRaw = !isZero(rawApplied, IMPULSE_EPS);
   const intervened = controlled || hasRaw;
 

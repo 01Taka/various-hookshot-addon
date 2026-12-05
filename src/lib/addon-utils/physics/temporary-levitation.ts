@@ -1,6 +1,66 @@
-import type { Player } from "@minecraft/server";
+import { system, type Player } from "@minecraft/server";
 
 export const DEFAULT_TEMPORARY_LEVITATION_TICKS = 6;
+
+export type SystemTrackedEffect = "levitation" | "slow_falling";
+
+interface SystemEffectEntry {
+  expiresTick: number;
+  level: number;
+}
+
+const systemEffects = new Map<string, Partial<Record<SystemTrackedEffect, SystemEffectEntry>>>();
+
+/**
+ * システムが付与したエフェクト（浮遊・低速落下）を記録します。
+ * MotionSystem が外部付与とシステム付与を区別するために使用します。
+ */
+export function markSystemEffect(
+  playerId: string,
+  effect: SystemTrackedEffect,
+  durationTicks: number,
+  amplifier = 0,
+): void {
+  const ticks = Math.max(1, Math.floor(durationTicks));
+  const expiresTick = system.currentTick + ticks;
+  const level = amplifier + 1;
+  let record = systemEffects.get(playerId);
+  if (!record) {
+    record = {};
+    systemEffects.set(playerId, record);
+  }
+  const prev = record[effect];
+  record[effect] = {
+    expiresTick: prev ? Math.max(prev.expiresTick, expiresTick) : expiresTick,
+    level,
+  };
+}
+
+/**
+ * システムが付与したエフェクトの記録を削除します。
+ */
+export function clearSystemEffect(playerId: string, effect: SystemTrackedEffect): void {
+  const record = systemEffects.get(playerId);
+  if (!record) return;
+  delete record[effect];
+  if (!record.levitation && !record.slow_falling) {
+    systemEffects.delete(playerId);
+  }
+}
+
+/**
+ * 現在有効なシステム付与エフェクトのレベル（amplifier + 1）を返します。無効なら 0。
+ */
+export function getSystemEffectLevel(playerId: string, effect: SystemTrackedEffect): number {
+  const record = systemEffects.get(playerId);
+  const entry = record?.[effect];
+  if (!entry) return 0;
+  if (system.currentTick >= entry.expiresTick) {
+    clearSystemEffect(playerId, effect);
+    return 0;
+  }
+  return entry.level;
+}
 
 export interface TemporaryLevitationOptions {
   /** 1 tick ごとに付与する持続時間（tick）。既定は 6（アイコン点滅・抜け防止。終了時は removeEffect で即解除） */
@@ -34,6 +94,7 @@ export class TemporaryLevitationManager {
         showParticles: false,
       });
       this.activePlayers.add(id);
+      markSystemEffect(id, "levitation", durationTicks, 0);
     } catch {}
   }
 
@@ -41,6 +102,7 @@ export class TemporaryLevitationManager {
     const id = player.id;
     if (!this.activePlayers.has(id)) return;
     this.activePlayers.delete(id);
+    clearSystemEffect(id, "levitation");
     try {
       player.removeEffect("levitation");
     } catch {}
@@ -48,5 +110,6 @@ export class TemporaryLevitationManager {
 
   forget(playerId: string): void {
     this.activePlayers.delete(playerId);
+    clearSystemEffect(playerId, "levitation");
   }
 }

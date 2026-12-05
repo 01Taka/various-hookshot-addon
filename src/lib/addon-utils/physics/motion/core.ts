@@ -49,6 +49,7 @@ interface PlayerState {
   lastImpulse: Vector3;
   /** 前の新しい読み取りの後に加えた（まだクライアントで効いていないかもしれない）インパルス */
   queued: Vector3;
+  gravityDirectionSince: Map<MotionOwner, number>;
   gravitySince: Map<MotionOwner, number>;
   targets: Map<MotionOwner, { ticks: number; state: Record<string, unknown> }>;
   arrival: Map<MotionOwner, number>;
@@ -138,6 +139,7 @@ export class MotionCore<P> {
         predict: null,
         lastImpulse: { ...ZERO },
         queued: { ...ZERO },
+        gravityDirectionSince: new Map(),
         gravitySince: new Map(),
         targets: new Map(),
         arrival: new Map(),
@@ -205,7 +207,9 @@ export class MotionCore<P> {
     }
     st.staleSkipWeight = requestedSkipWeight;
 
-    // 重力の since：続けて出していない owner は忘れる
+    // 重力方向・重力の since：続けて出していない owner は忘れる
+    const dirOwners = new Set(requests.gravityDirections.map((d) => d.owner));
+    for (const owner of [...st.gravityDirectionSince.keys()]) if (!dirOwners.has(owner)) st.gravityDirectionSince.delete(owner);
     const gravityOwners = new Set(requests.gravity.map((g) => g.owner));
     for (const owner of [...st.gravitySince.keys()]) if (!gravityOwners.has(owner)) st.gravitySince.delete(owner);
     // 目標の ticks・state：続けて出していない owner は忘れる
@@ -260,6 +264,18 @@ export class MotionCore<P> {
   ): MotionOutput {
     const tick = this.tickCount;
     return {
+      gravityDirection: (dir, priority, options) => {
+        mark();
+        if (!state.gravityDirectionSince.has(owner)) state.gravityDirectionSince.set(owner, tick);
+        requests.gravityDirections.push({
+          owner,
+          order: nextOrder(),
+          priority,
+          dir: { ...dir },
+          since: state.gravityDirectionSince.get(owner)!,
+          whenOnGround: options?.whenOnGround,
+        });
+      },
       gravity: (spec, priority, options) => {
         mark();
         if (!state.gravitySince.has(owner)) state.gravitySince.set(owner, tick);

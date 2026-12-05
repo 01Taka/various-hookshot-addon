@@ -19,8 +19,6 @@ export * from "./config";
 
 const ROD_OUTSIDE_STRENGTH = 0.5;
 const ROD_LEVITATION_MAX_ANGLE_COS = Math.cos(Math.PI / 6);
-const VANILLA_GRAVITY_Y = -0.08;
-const VANILLA_AIR_DRAG = { y: 0.98, xz: 0.91 } as const;
 
 const rodLevitation = new TemporaryLevitationManager();
 let motionRegistered = false;
@@ -47,22 +45,6 @@ export function initRodHookshot(): void {
         return;
       }
       if (player.dimension.id !== state.anchor.dimensionId) return;
-      out.gravity(
-        {
-          kind: "situational",
-          gravity: { levitation: { kind: "y", value: VANILLA_GRAVITY_Y } },
-          fallback: { kind: "vanilla" },
-        },
-        "ambient",
-      );
-      out.drag(
-        {
-          kind: "situational",
-          drag: { levitation: VANILLA_AIR_DRAG },
-          fallback: "vanilla",
-        },
-        "ambient",
-      );
       out.constraint({
         shape: {
           kind: "sphereInside",
