@@ -42,6 +42,8 @@ export interface BambooVaultConfig {
   stretchRadialDecelRatio?: number;
   /** 伸長側で実際に削った動径速度のうち接線方向へ変換する割合 (例: 0.85 = 85%) */
   stretchRadialToTangentRatio?: number;
+  /** 棒高跳び時の自動解除までの最大超過伸長距離 (blocks)。未指定時は共通の maxOverstretchDistance を使う */
+  maxOverstretchDistance?: number;
 }
 
 export interface BambooPhysicsParams extends BambooPhysicsConfig {

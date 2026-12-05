@@ -43,9 +43,14 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
     ) {
       state.snapped = true;
     }
+    const effectiveOverstretch =
+      (state.isFirstVault
+        ? bambooHookshotConfig.airUse.first.vault.maxOverstretchDistance
+        : bambooHookshotConfig.airUse.repeat.vault?.maxOverstretchDistance) ??
+      maxOverstretchDistance;
     return (
       getPoleSnapDetach(state, snap) ??
-      (distance - state.currentLength >= maxOverstretchDistance
+      (distance - state.currentLength >= effectiveOverstretch
         ? { detach: true }
         : { detach: false })
     );
