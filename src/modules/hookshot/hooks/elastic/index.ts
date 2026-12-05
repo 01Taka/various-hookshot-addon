@@ -1,6 +1,9 @@
+import { motionSystem } from "../../../../lib/addon-utils";
+import { MOTION_OWNERS } from "../../../motion-owners";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
+import { getActiveState, isStateAnchored } from "../../system/active-state";
 import { elasticHookshotConfig } from "./config";
-import { calculateElasticHookshot } from "./math";
+import { contributeElasticMotion } from "./math";
 import {
   applyElasticLengthDelta,
   formatElasticHudText,
@@ -8,8 +11,13 @@ import {
   onElasticBeforeDetach,
   onElasticTick,
   renderElasticWire,
+  takePendingElasticLaunch,
 } from "./runtime-tick";
-import { ElasticHookshotDefinition } from "./type";
+import {
+  ELASTIC_HOOKSHOT_ID,
+  ElasticHookshotDefinition,
+  ElasticHookshotState,
+} from "./type";
 
 export * from "./type";
 export * from "./config";
@@ -20,33 +28,66 @@ export {
   markElasticAirLaunch,
 } from "./runtime-tick";
 
+let motionRegistered = false;
+
+export function initElasticHookshot(): void {
+  if (motionRegistered) return;
+  motionRegistered = true;
+  motionSystem.register(MOTION_OWNERS.elastic, {
+    order: 0,
+    contribute: (player, snapshot, out) => {
+      const pendingLaunch = takePendingElasticLaunch(player.id);
+      if (pendingLaunch) {
+        out.target({ axes: "xyz", approach: () => pendingLaunch });
+        return;
+      }
+
+      const raw = getActiveState(player);
+      if (!raw || raw.hookshotId !== ELASTIC_HOOKSHOT_ID || !isStateAnchored(raw)) {
+        return;
+      }
+      if (player.dimension.id !== raw.anchor.dimensionId) return;
+      const state = raw as ElasticHookshotState;
+      const {
+        minConstraintLength,
+        constraintLengthMultiplier,
+        ...elasticParams
+      } = elasticHookshotConfig.physics;
+
+      const launched = contributeElasticMotion(
+        player,
+        state.anchor,
+        {
+          naturalLength: state.currentLength,
+          extraCharge: state.extraCharge,
+          maxLength: Math.max(
+            minConstraintLength,
+            state.currentLength * constraintLengthMultiplier,
+          ),
+          baumgarteFactor: elasticHookshotConfig.baumgarteFactor ?? 0.15,
+          isReelingIn: state.isReelingIn,
+          isChargeReleasing: state.isChargeReleasing,
+          releaseShotPending: state.releaseShotPending,
+          boostInputChargeControl: AeroVestSystem.isEquipped(player),
+          release: elasticHookshotConfig.release,
+          ...elasticParams,
+        },
+        snapshot,
+        out,
+      );
+      if (launched) {
+        state.releaseShotPending = false;
+      }
+    },
+  });
+}
+
 /**
  * リード（minecraft:lead）を使用した伸縮性（ゴム紐）フックショットの定義
  */
 export const elasticHookshotDefinition: ElasticHookshotDefinition = {
   ...elasticHookshotConfig,
-  calculateImpulse: (player, state) => {
-    const {
-      minConstraintLength,
-      constraintLengthMultiplier,
-      ...elasticParams
-    } = elasticHookshotConfig.physics;
-    return calculateElasticHookshot(player, state.anchor, {
-      naturalLength: state.currentLength,
-      extraCharge: state.extraCharge,
-      maxLength: Math.max(
-        minConstraintLength,
-        state.currentLength * constraintLengthMultiplier,
-      ),
-      baumgarteFactor: elasticHookshotConfig.baumgarteFactor ?? 0.15,
-      isReelingIn: state.isReelingIn,
-      isChargeReleasing: state.isChargeReleasing,
-      releaseShotPending: state.releaseShotPending,
-      boostInputChargeControl: AeroVestSystem.isEquipped(player),
-      release: elasticHookshotConfig.release,
-      ...elasticParams,
-    });
-  },
+  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
   // チャージ＆リリース型の入力: 射出中はジャンプを無視し、スニーク・同時押しではチャージを維持する
   adjustReelInput: (_player, state, input) => ({
     jumpPressed: input.jumpPressed && !state.isChargeReleasing,
@@ -55,13 +96,7 @@ export const elasticHookshotDefinition: ElasticHookshotDefinition = {
   }),
   render: (player, state) => renderElasticWire(player, state),
   onBeforeDetach: (player, state, options, ctx) =>
-    onElasticBeforeDetach(
-      player,
-      state,
-      options,
-      elasticHookshotDefinition.calculateImpulse,
-      ctx,
-    ),
+    onElasticBeforeDetach(player, state, options, ctx),
   modifyReelSpeed: (player, state, mode, baseSpeed) =>
     modifyElasticReelSpeed(player, state, mode, baseSpeed),
   customApplyLengthDelta: (_player, state, mode, delta) =>

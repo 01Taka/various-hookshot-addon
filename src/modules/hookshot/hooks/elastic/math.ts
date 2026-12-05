@@ -1,26 +1,19 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
-import { PlayerDirectionResolver } from "../../../../lib/addon-utils";
-import { MINECRAFT_GRAVITY } from "../../../../lib/addon-utils/physics-legacy";
 import {
-  AIR_DRAG_BASE,
-  EPSILON,
-  INPUT_DEADZONE,
-} from "../../constants";
-import {
-  clampOutwardVelocity,
-  convertTargetVelocityToImpulse,
-  getAirDrag,
-  getDirectionAndDistance,
-  getNormalComponent,
-  predictTickPhysics,
-} from "../../math/physics-utils";
+  MotionOutput,
+  MotionSnapshot,
+  PlayerDirectionResolver,
+} from "../../../../lib/addon-utils";
+import { EPSILON, INPUT_DEADZONE } from "../../constants";
+import { getNormalComponent } from "../../math/physics-utils";
 import {
   ElasticInputChargeControlConfig,
-  ElasticPhysicsConfig,
-  ElasticReleaseConfig,
   ElasticRopeParams,
 } from "./type";
+
+/** バニラの標準重力加速度 (blocks/tick^2) */
+const VANILLA_GRAVITY = 0.08;
 
 /**
  * 前後入力（W/S）に応じたチャージ中バネ定数の倍率を計算します。
@@ -82,10 +75,70 @@ function getLateralLaunchOffset(
   return Vector3Utils.scale(lateralTangent, lateralWeight / tangentLen);
 }
 
-export function calculateElasticVelocity(
+export function calculateElasticLaunchVelocity(
   player: Player,
+  position: Vector3,
   anchor: Vector3,
   {
+    naturalLength,
+    extraCharge = 0,
+    boostInputChargeControl,
+    release,
+  }: Pick<
+    ElasticRopeParams,
+    "naturalLength" | "extraCharge" | "boostInputChargeControl" | "release"
+  >,
+): Vector3 | null {
+  const diff = Vector3Utils.subtract(position, anchor);
+  const r = Vector3Utils.magnitude(diff);
+  if (r < EPSILON) return null;
+  const normal = Vector3Utils.scale(diff, 1 / r);
+  const effectiveNaturalLength = naturalLength - extraCharge;
+  if (r <= effectiveNaturalLength) return null;
+  const stretch = r - effectiveNaturalLength;
+
+  const toAnchor = Vector3Utils.scale(normal, -1);
+  const lateralOffset = getLateralLaunchOffset(
+    player,
+    toAnchor,
+    release.maxLateralAngleDeg,
+  );
+  const biasedDir = {
+    x: toAnchor.x + lateralOffset.x,
+    y: toAnchor.y + release.upwardBias + lateralOffset.y,
+    z: toAnchor.z + lateralOffset.z,
+  };
+  const launchDir = Vector3Utils.normalize(biasedDir);
+  const stretchSpan = Math.max(
+    EPSILON,
+    release.referenceStretch - release.minStretch,
+  );
+  const effectiveStretch =
+    boostInputChargeControl && release.boostedStretchMultiplier
+      ? stretch * release.boostedStretchMultiplier
+      : stretch;
+  const t = Math.min(
+    1,
+    Math.max(0, (effectiveStretch - release.minStretch) / stretchSpan),
+  );
+  const launchSpeed =
+    release.minLaunchSpeed +
+    (release.maxLaunchSpeed - release.minLaunchSpeed) *
+      Math.pow(t, release.launchSpeedExponent);
+  return Vector3Utils.scale(launchDir, launchSpeed);
+}
+
+/**
+ * 伸縮ゴムロープ（elastic）の毎 tick の要求を MotionSystem へ出力します。
+ */
+export function contributeElasticMotion(
+  player: Player,
+  anchor: Vector3,
+  params: ElasticRopeParams,
+  snapshot: MotionSnapshot,
+  out: MotionOutput,
+): boolean {
+  const {
     naturalLength,
     extraCharge = 0,
     maxLength,
@@ -105,72 +158,41 @@ export function calculateElasticVelocity(
     inputChargeControl,
     boostInputChargeControl,
     release,
-  }: ElasticRopeParams,
-): Vector3 | null {
-  const { dir: normal, distance: r } = getDirectionAndDistance(
-    anchor,
-    player.location,
-  );
-  if (r < EPSILON) return null;
+  } = params;
+
+  const diff = Vector3Utils.subtract(snapshot.position, anchor);
+  const r = Vector3Utils.magnitude(diff);
+  if (r < EPSILON) return false;
+  const normal = Vector3Utils.scale(diff, 1 / r);
 
   const effectiveNaturalLength = naturalLength - extraCharge;
+  if (r <= effectiveNaturalLength) return false;
 
-  // たるみ中は自由運動（テンション発生時のみ作動）
-  if (r <= effectiveNaturalLength) return null;
-
-  const currentVel = player.getVelocity();
-  const speed = Vector3Utils.magnitude(currentVel);
   const isCharging = !!isReelingIn;
   const isLaunching = !isCharging && !!isChargeReleasing;
   const stretch = r - effectiveNaturalLength;
 
-  // --- 1. リリース直後の1Tick目: 一撃のパチンコ初速（アンカー方向＋上向きバイアス＋横曲げ）を射出 ---
+  // 1. リリース直後の1Tick目: パチンコ初速を目標速度として射出
   if (isLaunching && releaseShotPending) {
-    const toAnchor = Vector3Utils.scale(normal, -1);
-    const lateralOffset = getLateralLaunchOffset(
+    const launchVel = calculateElasticLaunchVelocity(
       player,
-      toAnchor,
-      release.maxLateralAngleDeg,
+      snapshot.position,
+      anchor,
+      { naturalLength, extraCharge, boostInputChargeControl, release },
     );
-    const biasedDir = {
-      x: toAnchor.x + lateralOffset.x,
-      y: toAnchor.y + release.upwardBias + lateralOffset.y,
-      z: toAnchor.z + lateralOffset.z,
-    };
-    const launchDir = Vector3Utils.normalize(biasedDir);
-    const stretchSpan = Math.max(
-      EPSILON,
-      release.referenceStretch - release.minStretch,
-    );
-    const effectiveStretch =
-      boostInputChargeControl && release.boostedStretchMultiplier
-        ? stretch * release.boostedStretchMultiplier
-        : stretch;
-    const t = Math.min(
-      1,
-      Math.max(0, (effectiveStretch - release.minStretch) / stretchSpan),
-    );
-    const launchSpeed =
-      release.minLaunchSpeed +
-      (release.maxLaunchSpeed - release.minLaunchSpeed) *
-        Math.pow(t, release.launchSpeedExponent);
-    return Vector3Utils.scale(launchDir, launchSpeed);
+    if (launchVel) {
+      out.target({ axes: "xyz", approach: () => launchVel });
+      return true;
+    }
+    return false;
   }
 
-  // --- 2. 放物線飛行中: 引き寄せを止め、空気抵抗＋重力のみの自由放物線 ---
+  // 2. 放物線飛行中: 自由運動
   if (isLaunching) {
-    return predictTickPhysics({
-      velocity: currentVel,
-      dragXZ: AIR_DRAG_BASE,
-    });
+    return false;
   }
 
-  // --- 3. チャージ中 / 通常ぶら下がり中: ゴムの復元力計算 ---
-  const vPred = predictTickPhysics({
-    velocity: currentVel,
-    dragXZ: getAirDrag(speed),
-  });
-
+  // 3. チャージ中 / 通常ぶら下がり中: ゴムの復元力＋ダンピング
   let activeStiffness: number;
   if (isCharging) {
     activeStiffness = chargeStiffness;
@@ -192,45 +214,26 @@ export function calculateElasticVelocity(
   }
   const activeDamping = isCharging ? chargeDamping : damping;
 
-  // ゴムの復元力（フックの法則）＋ チャージ中は角度に応じた重力支え分を加算して落下を防ぐ
   const gravitySupport = isCharging
-    ? Math.max(0, -normal.y * MINECRAFT_GRAVITY)
+    ? Math.max(0, -normal.y * VANILLA_GRAVITY)
     : 0;
   const springAccel = Math.min(
     activeStiffness * stretch + gravitySupport,
     maxAcceleration,
   );
-
-  // 法線方向の速度に比例した減衰（外向き・内向きどちらにも効かせる）
-  const vn = getNormalComponent(vPred, normal);
+  const vn = getNormalComponent(snapshot.velocity, normal);
   const dampingAccel = vn * activeDamping;
 
-  // 内向き(-normal)に加速度を加えた目標速度
-  let target = Vector3Utils.subtract(
-    vPred,
-    Vector3Utils.scale(normal, springAccel + dampingAccel),
-  );
-
-  // 限界長を超えたら硬い拘束
-  if (maxLength) {
-    const penetration = Math.max(0, r - maxLength);
-    if (penetration > 0) {
-      target = clampOutwardVelocity(
-        target,
-        normal,
-        -penetration * baumgarteFactor,
-      );
-    }
+  const accel = Vector3Utils.scale(normal, -(springAccel + dampingAccel));
+  if (accel.x !== 0 || accel.y !== 0 || accel.z !== 0) {
+    out.addAcceleration(accel);
   }
 
-  return target;
-}
-
-export function calculateElasticHookshot(
-  player: Player,
-  anchor: Vector3,
-  params: ElasticRopeParams,
-): Vector3 {
-  const velocity = calculateElasticVelocity(player, anchor, params);
-  return convertTargetVelocityToImpulse(player, velocity);
+  if (maxLength) {
+    out.constraint({
+      shape: { kind: "sphereInside", center: anchor, radius: maxLength },
+      strength: baumgarteFactor,
+    });
+  }
+  return false;
 }
