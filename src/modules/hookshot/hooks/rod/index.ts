@@ -1,4 +1,4 @@
-import { motionSystem } from "../../../../lib/addon-utils";
+import { motionSystem, TemporaryLevitationManager } from "../../../../lib/addon-utils";
 import { MOTION_OWNERS } from "../../../motion-owners";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
 import {
@@ -15,6 +15,8 @@ import { ROD_HOOKSHOT_ID, RodHookshotDefinition } from "./type";
 export * from "./type";
 export * from "./config";
 
+const ROD_OUTSIDE_STRENGTH = 0.5;
+const rodLevitation = new TemporaryLevitationManager();
 let motionRegistered = false;
 
 export function initRodHookshot(): void {
@@ -30,11 +32,19 @@ export function initRodHookshot(): void {
       if (player.dimension.id !== state.anchor.dimensionId) return;
       out.constraint({
         shape: {
-          kind: "sphereSurface",
+          kind: "sphereInside",
           center: state.anchor,
           radius: state.currentLength,
         },
         strength: rodHookshotConfig.baumgarteFactor ?? 0.15,
+      });
+      out.constraint({
+        shape: {
+          kind: "sphereOutside",
+          center: state.anchor,
+          radius: state.currentLength,
+        },
+        strength: ROD_OUTSIDE_STRENGTH,
       });
     },
   });
@@ -53,7 +63,13 @@ export const rodHookshotDefinition: RodHookshotDefinition = {
     recordPoleStress(player, state, rodHookshotConfig.snap);
   },
   onTick: (player, state, _reel, ctx) => {
+    if (isStateAnchored(state)) {
+      rodLevitation.apply(player, { durationTicks: 1 });
+    }
     tickPoleStress(player, state, rodHookshotConfig.snap, ctx);
+  },
+  onDetach: (player) => {
+    rodLevitation.clear(player);
   },
   render: (player, state) => renderPoleWire(player, state, rodHookshotConfig),
   shouldDetach: (_player, state) =>
