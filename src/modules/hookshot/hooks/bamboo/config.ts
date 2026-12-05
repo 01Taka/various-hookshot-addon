@@ -65,27 +65,26 @@ export const bambooHookshotConfig: Omit<
     // 着地後1回目の使用（棒高跳び）
     first: {
       speedFlexBonus: {
-        factorXZ: 16.0,
+        factorXZ: 14.0,
         factorY: 1.0,
-        maxBonus: 12.0,
+        maxBonus: 10.0,
       },
       compression: {
-        horizontalPushScale: 0.3,
+        horizontalPushScale: 0.35,
         disableUpwardDecay: true,
       },
       stretch: {
-        // 1段目: 0〜2.5 ブロックは動径→接線方向変換、2段目: 2.5〜5.0 は brake、3段目: 5.0〜 で解除
         conversion: {
-          distance: 2.5,
-          radialDecel: 0.08,
+          distance: 2.0,
+          radialDecel: 0.1,
           radialDecelRatio: 0.15,
-          toTangentRatio: 0.85,
+          toTangentRatio: 0.7,
         },
         brake: {
           outwardRetention: 0.55,
-          horizontalRetention: 0.88,
+          horizontalRetention: 0.9,
         },
-        detachOverstretchDistance: 5.0,
+        detachOverstretchDistance: 4.0,
       },
     },
     // 空中での2回目以降の使用
