@@ -1,10 +1,10 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
-import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
-import { calculateRigidVelocity } from "../../math/legacy-shared";
+import { MotionOutput, MotionSnapshot } from "../../../../lib/addon-utils";
+import { EPSILON } from "../../constants";
+import { calculatePendulumPumpAcceleration } from "../../math/steering-math";
 import {
   ZiplineHookshotOptions,
-  ZiplineRailPhysicsConfig,
   ZiplineRailStepInput,
   ZiplineRailStepResult,
 } from "./type";
@@ -128,39 +128,70 @@ export function stepZiplineRailAnchor(
 }
 
 /**
- * ジップラインの吊り下げ鎖（足元基準 5.0m = 胴 4.0m）の剛体拘束インパルスを計算します。
- * 視線ステアリングの3D遠心力は使わず、通常の振り子スイング＋エアロベスト加速と
- * レール平行方向（強め）／垂直方向（弱め）の分離ダンピングを適用します。
+ * ジップラインの吊り下げ鎖の拘束・ポンプ・分離ダンピングを MotionSystem へ出力します。
  */
-export function calculateZiplineHookshot(
+export function contributeZiplineMotion(
   player: Player,
   anchor: Vector3,
   ropeLength: number,
   options: ZiplineHookshotOptions,
-): Vector3 {
-  const targetVelocity = calculateRigidVelocity(player, anchor, ropeLength, {
-    isReelingIn: false,
-    enableSteering: false,
-    baumgarteFactor: options.baumgarteFactor,
-    physics: options.physics,
-    steering: options.steering,
-    swingPumpAccel: options.swingPumpAccel,
-    suppressPumpParallelDir: options.suppressParallelSwing
-      ? options.railDir
-      : undefined,
-  });
+  snapshot: MotionSnapshot,
+  out: MotionOutput,
+): void {
+  const diff = Vector3Utils.subtract(snapshot.position, anchor);
+  const r = Vector3Utils.magnitude(diff);
+  if (r < EPSILON) return;
+  const normal = Vector3Utils.scale(diff, 1 / r);
 
-  if (!targetVelocity) {
-    return { x: 0, y: 0, z: 0 };
+  const { physics, steering } = options;
+  const isTaut = r >= ropeLength - physics.tautMargin;
+  const bottomWeight = Math.max(0, -normal.y);
+  const radialWeight = bottomWeight * bottomWeight;
+  const inInnerSwingZone =
+    !snapshot.onGround &&
+    r < ropeLength &&
+    r >= ropeLength - physics.innerSwingMargin &&
+    radialWeight > 0;
+
+  let accelSum: Vector3 = { x: 0, y: 0, z: 0 };
+  let vWork: Vector3 = { ...snapshot.velocity };
+
+  if (!snapshot.onGround && options.swingPumpAccel > 0 && (isTaut || inInnerSwingZone)) {
+    let pump = calculatePendulumPumpAcceleration(
+      player,
+      normal,
+      vWork,
+      options.swingPumpAccel,
+      steering.pumpLowSpeedStart,
+      steering.pumpLowSpeedEnd,
+    );
+    if (options.suppressParallelSwing) {
+      const hx = options.railDir.x;
+      const hz = options.railDir.z;
+      const hLen = Math.hypot(hx, hz);
+      if (hLen > EPSILON) {
+        const ux = hx / hLen;
+        const uz = hz / hLen;
+        const parallel = pump.x * ux + pump.z * uz;
+        pump = {
+          x: pump.x - ux * parallel,
+          y: pump.y,
+          z: pump.z - uz * parallel,
+        };
+      }
+    }
+    if (pump.x !== 0 || pump.y !== 0 || pump.z !== 0) {
+      vWork = Vector3Utils.add(vWork, pump);
+      accelSum = Vector3Utils.add(accelSum, pump);
+    }
   }
 
   const parallelDamping = options.parallelDamping ?? 0.14;
   const lateralDamping = options.lateralDamping ?? 0.02;
-  if ((parallelDamping > 0 || lateralDamping > 0) && !player.isOnGround) {
-    const relX = targetVelocity.x - options.anchorVelocity.x;
-    const relZ = targetVelocity.z - options.anchorVelocity.z;
+  if ((parallelDamping > 0 || lateralDamping > 0) && !snapshot.onGround) {
+    const relX = vWork.x - options.anchorVelocity.x;
+    const relZ = vWork.z - options.anchorVelocity.z;
     const horizLen = Math.hypot(options.railDir.x, options.railDir.z);
-
     if (horizLen > 0.0001) {
       const dx = options.railDir.x / horizLen;
       const dz = options.railDir.z / horizLen;
@@ -169,26 +200,46 @@ export function calculateZiplineHookshot(
       const alongZ = dz * relAlong;
       const perpX = relX - alongX;
       const perpZ = relZ - alongZ;
-
-      return convertTargetVelocityToImpulse(player, {
-        x:
-          options.anchorVelocity.x +
-          alongX * (1 - parallelDamping) +
-          perpX * (1 - lateralDamping),
-        y: targetVelocity.y,
-        z:
-          options.anchorVelocity.z +
-          alongZ * (1 - parallelDamping) +
-          perpZ * (1 - lateralDamping),
-      });
+      accelSum = {
+        x: accelSum.x - alongX * parallelDamping - perpX * lateralDamping,
+        y: accelSum.y,
+        z: accelSum.z - alongZ * parallelDamping - perpZ * lateralDamping,
+      };
+    } else {
+      accelSum = {
+        x: accelSum.x - relX * parallelDamping,
+        y: accelSum.y,
+        z: accelSum.z - relZ * parallelDamping,
+      };
     }
-
-    return convertTargetVelocityToImpulse(player, {
-      x: targetVelocity.x - relX * parallelDamping,
-      y: targetVelocity.y,
-      z: targetVelocity.z - relZ * parallelDamping,
-    });
   }
 
-  return convertTargetVelocityToImpulse(player, targetVelocity);
+  if (accelSum.x !== 0 || accelSum.y !== 0 || accelSum.z !== 0) {
+    out.addAcceleration(accelSum);
+  }
+
+  const vn = Vector3Utils.dot(vWork, normal);
+  if (inInnerSwingZone && vn > -physics.inwardEscapeThreshold) {
+    out.constraint({
+      shape: {
+        kind: "sphereSurface",
+        center: anchor,
+        radius: ropeLength,
+        velocity: options.anchorVelocity,
+      },
+      strength: physics.innerBaumgarteFactor * radialWeight,
+      velocityGain: physics.radialCorrectionGain * radialWeight,
+    });
+  } else {
+    out.constraint({
+      shape: {
+        kind: "sphereInside",
+        center: anchor,
+        radius: ropeLength,
+        velocity: options.anchorVelocity,
+      },
+      strength: options.baumgarteFactor,
+      velocityGain: physics.radialCorrectionGain,
+    });
+  }
 }
