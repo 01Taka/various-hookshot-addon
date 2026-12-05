@@ -3,7 +3,7 @@ import {
   initAntiGravityHookshot,
 } from "./hooks/anti-gravity";
 import { bambooHookshotDefinition } from "./hooks/bamboo";
-import { boneHookshotDefinition } from "./hooks/bone";
+import { boneHookshotDefinition, initBoneHookshot } from "./hooks/bone";
 import {
   cycloneHookshotDefinition,
   initCycloneHookshotTracking,
@@ -54,6 +54,7 @@ export function initHookshotSystem(): void {
   initCycloneHookshotTracking();
   initAntiGravityHookshot();
   initMagnetHookshot();
+  initBoneHookshot();
   HookshotSystem.register(antiGravityHookshotDefinition);
   HookshotSystem.register(bambooHookshotDefinition);
   HookshotSystem.register(boneHookshotDefinition);

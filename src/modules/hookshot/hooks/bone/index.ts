@@ -1,16 +1,53 @@
-import { boneHookshotConfig } from "./config";
-import { calculateBoneImpulse } from "./math";
+import { motionSystem, proportional } from "../../../../lib/addon-utils";
+import { MOTION_OWNERS } from "../../../motion-owners";
+import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { BONE_CONFIG, boneHookshotConfig } from "./config";
+import { getBonePivot } from "./math";
 import {
   formatBoneHudText,
   handleBoneCustomShot,
   handleBoneTick,
   renderBoneHookshot,
 } from "./runtime";
-import { BoneHookshotDefinition } from "./type";
+import { BONE_HOOKSHOT_ID, BoneHookshotDefinition, BoneHookshotState } from "./type";
 
 export * from "./type";
 export * from "./config";
 export * from "./math";
+
+let motionRegistered = false;
+
+export function initBoneHookshot(): void {
+  if (motionRegistered) return;
+  motionRegistered = true;
+  motionSystem.register(MOTION_OWNERS.bone, {
+    order: 0,
+    contribute: (player, _snapshot, out) => {
+      const state = getActiveState(player);
+      if (!state || state.hookshotId !== BONE_HOOKSHOT_ID || !isStateAnchored(state)) {
+        return;
+      }
+      if (player.dimension.id !== state.anchor.dimensionId) return;
+      const boneState = state as BoneHookshotState;
+      const pivot = getBonePivot(boneState);
+      if (pivot) {
+        out.constraint({
+          shape: {
+            kind: "sphereSurface",
+            center: pivot,
+            radius: boneState.chord,
+          },
+          strength: boneHookshotConfig.baumgarteFactor ?? 0.2,
+        });
+      } else {
+        out.target({
+          axes: "xyz",
+          approach: proportional(boneState.tip, { gain: BONE_CONFIG.holdGain }),
+        });
+      }
+    },
+  });
+}
 
 /**
  * 骨のフックショット（距離連動 3〜4 節剛体リンク・段階展開・関節回転）の定義
@@ -22,12 +59,7 @@ export const boneHookshotDefinition: BoneHookshotDefinition = {
   onTick: (player, state, _info, ctx) => handleBoneTick(player, state, ctx),
   // 設置中に解除しても、展開済みの骨の本数だけ回収する（本数が少ないほど回収が短い）
   getRetractStepCount: (state) => state.deployedBones,
-  calculateImpulse: (player, state) =>
-    calculateBoneImpulse(
-      player,
-      state,
-      boneHookshotConfig.baumgarteFactor ?? 0.2,
-    ),
+  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
   render: (player, state) => renderBoneHookshot(player, state),
   formatHudText: (player, state, distance) =>
     formatBoneHudText(player, state, distance),
