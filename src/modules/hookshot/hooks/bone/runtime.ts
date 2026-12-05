@@ -34,10 +34,13 @@ import {
   BoneLockCount,
 } from "./type";
 
-const ROTATE_JOINT_ORDER: readonly BoneJointId[] = ["anchor", "j1", "j2"];
+const ROTATE_JOINT_ORDER: readonly BoneJointId[] = ["j1", "j2"];
+const ROTATE_STAGE_COUNT = ROTATE_JOINT_ORDER.length;
 
 function getNextLockedJoint(state: BoneHookshotState): BoneJointId | null {
-  return state.rotateStage < 3 ? ROTATE_JOINT_ORDER[state.rotateStage] : null;
+  return state.rotateStage < ROTATE_STAGE_COUNT
+    ? ROTATE_JOINT_ORDER[state.rotateStage]
+    : null;
 }
 
 function formatJointLabel(joint: BoneJointId): string {
@@ -294,10 +297,10 @@ function handleLockedRotationInput(
   }
 
   // 最後まで回転した後は Jump を押しても何もしない
-  if (!jumpEdge || state.rotateStage >= 3) return;
+  if (!jumpEdge || state.rotateStage >= ROTATE_STAGE_COUNT) return;
 
   const joint = ROTATE_JOINT_ORDER[state.rotateStage];
-  state.rotatedBones[state.rotateStage] = true;
+  state.rotatedBones[state.rotateStage + 1] = true;
   state.rotateStage += 1;
   startLockedRotation(
     player,
@@ -528,7 +531,7 @@ export function formatBoneHudText(
     if (state.rotateStage === 0) {
       return `[固定状態 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
     }
-    return `[回転状態 ${state.rotateStage}/3 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
+    return `[回転状態 ${state.rotateStage}/${ROTATE_STAGE_COUNT} 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
   }
   if (state.lockCount === 0) {
     return `[振り子] ${state.chord.toFixed(1)}m`;
