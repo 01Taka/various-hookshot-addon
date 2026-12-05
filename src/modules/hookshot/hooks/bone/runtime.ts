@@ -400,9 +400,9 @@ export function handleBoneTick(
   return true;
 }
 
-// 色W: ベースの色（根元・回転消費済み）、色A: 回転可能（骨っぽい青灰）、振り子中: 青灰
+// 色W: ベースの色（根元・回転消費済み）、色A: 回転可能（暖かい琥珀寄りの骨色）、振り子中: 青灰
 const BONE_COLOR_W: WireColor = { r: 0.94, g: 0.91, b: 0.8, a: 1.0 };
-const BONE_COLOR_A: WireColor = { r: 0.62, g: 0.72, b: 0.8, a: 1.0 };
+const BONE_COLOR_A: WireColor = { r: 0.92, g: 0.74, b: 0.38, a: 1.0 };
 const BONE_PENDULUM_COLOR: WireColor = { r: 0.56, g: 0.68, b: 0.78, a: 1.0 };
 const BONE_SHAFT_INSET = 0.5;
 const BONE_KNOB_OFFSET = 0.19;
