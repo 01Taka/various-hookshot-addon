@@ -55,25 +55,22 @@ export function calculateUpwardDecayFactor(
 
 /**
  * 伸長側（r >= naturalLength）で剛体ロッドと同じ円弧拘束を適用した目標速度を計算します。
- * ゲインで徐々に動径速度を抑えつつ、抑えた外向き速度の一部を接線方向へ変換して滑らかに曲げます。
+ * 抑えた外向き速度の一部を接線方向へ変換して滑らかに曲げます。
  */
 function calculateRodStretchVelocity(
   vPred: Vector3,
   normal: Vector3,
   stretch: number,
   baumgarteFactor: number,
-  radialGain: number = 1.0,
   radialToTangentRatio: number = 0.0,
 ): Vector3 {
   const vn = getNormalComponent(vPred, normal);
   let vt = Vector3Utils.subtract(vPred, Vector3Utils.scale(normal, vn));
 
   const targetRadialSpeed = -stretch * baumgarteFactor;
-  const clampedGain = Math.max(0, Math.min(1, radialGain));
-  const nextRadialSpeed = vn + (targetRadialSpeed - vn) * clampedGain;
 
   // 外向きの動径速度を抑えた分の一部を接線方向へ逃がし、急な減速・折れを防ぐ
-  const suppressedOutward = Math.max(0, vn - Math.max(0, nextRadialSpeed));
+  const suppressedOutward = Math.max(0, vn);
   const transferRatio = Math.max(0, Math.min(1, radialToTangentRatio));
   const tangentialBoost = suppressedOutward * transferRatio;
   if (tangentialBoost > EPSILON) {
@@ -86,7 +83,7 @@ function calculateRodStretchVelocity(
     }
   }
 
-  return Vector3Utils.add(vt, Vector3Utils.scale(normal, nextRadialSpeed));
+  return Vector3Utils.add(vt, Vector3Utils.scale(normal, targetRadialSpeed));
 }
 
 /**
@@ -220,14 +217,13 @@ export function calculateBambooVelocity(
   }
 
   // 3. 伸長・限界長状態 (r >= naturalLength):
-  // 初回使用時は剛体ロッドと同じく円弧上に拘束しつつ、外向き速度を滑らかに接線方向へ逃がして奥へ抜ける
+  // 初回使用時は剛体ロッドと同じく接線速度を維持しつつ円弧上に拘束し、奥へ抜けられるようにする
   if (firstVault?.stretchBaumgarteFactor !== undefined) {
     return calculateRodStretchVelocity(
       vPred,
       normal,
       stretch,
       firstVault.stretchBaumgarteFactor,
-      firstVault.stretchRadialGain,
       firstVault.stretchRadialToTangentRatio,
     );
   }
