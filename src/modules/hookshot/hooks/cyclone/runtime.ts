@@ -9,7 +9,10 @@ import {
   isBlockGone,
   isInputButtonPressed,
   isSneakButtonPressed,
+  motionSystem,
 } from "../../../../lib/addon-utils";
+import { MOTION_OWNERS } from "../../../motion-owners";
+import { getActiveState, isStateAnchored } from "../../system/active-state";
 import {
   BlockOutlineRenderer,
   CYCLONE_BLOCK_OUTLINE_STYLE,
@@ -19,7 +22,7 @@ import { HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import {
   calculateCycloneLimitRatio,
-  calculateCycloneStateImpulse,
+  calculateCycloneTargetVelocity,
   calculateCurrentSpeed,
   calculateEyeRadius,
   computeCycloneAxis,
@@ -34,7 +37,7 @@ import {
   resolveCycloneSpinSign,
   stepCycloneState,
 } from "./math";
-import { startCycloneLaunch } from "./post-release";
+import { consumePendingCycloneTarget, startCycloneLaunch } from "./post-release";
 import {
   isFallingTooFastToCatch,
   startCycloneFallBrake,
@@ -301,17 +304,42 @@ export function onCycloneTick(
   ctx.setActiveState(player, state);
 }
 
-export function calculateCycloneImpulse(
-  player: Player,
-  state: CycloneHookshotState,
-): Vector3 {
-  return calculateCycloneStateImpulse(
-    state,
-    evaluateStateFrame(player, state),
-    player.getVelocity(),
-    state.axisNormal,
-    cycloneHookshotConfig.physics,
-  );
+let motionRegistered = false;
+
+export function registerCycloneMotion(): void {
+  if (motionRegistered) return;
+  motionRegistered = true;
+  motionSystem.register(MOTION_OWNERS.cyclone, {
+    order: 0,
+    contribute: (player, snapshot, out) => {
+      const pending = consumePendingCycloneTarget(player.id);
+      if (pending) {
+        out.target({
+          axes: pending.axes,
+          approach: () => pending.target,
+        });
+        return;
+      }
+
+      const raw = getActiveState(player);
+      if (!raw || raw.hookshotId !== CYCLONE_HOOKSHOT_ID || !isStateAnchored(raw)) {
+        return;
+      }
+      if (player.dimension.id !== raw.anchor.dimensionId) return;
+      const state = raw as CycloneHookshotState;
+      const target = calculateCycloneTargetVelocity(
+        state,
+        evaluateStateFrame(player, state),
+        snapshot.velocity,
+        state.axisNormal,
+        cycloneHookshotConfig.physics,
+      );
+      out.target({
+        axes: "xyz",
+        approach: () => target,
+      });
+    },
+  });
 }
 
 function axisPoint(
