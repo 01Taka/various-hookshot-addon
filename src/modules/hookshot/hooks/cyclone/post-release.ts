@@ -1,12 +1,5 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player } from "@minecraft/server";
-import {
-  calculateVelocityImpulse,
-  MINECRAFT_DRAG,
-  MINECRAFT_GRAVITY,
-} from "../../../../lib/addon-utils/physics-legacy";
-import { motionSystem } from "../../../../lib/addon-utils";
-import { MOTION_OWNERS } from "../../../motion-owners";
+import { Player, Vector3 } from "@minecraft/server";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
@@ -21,6 +14,21 @@ import {
   CycloneLaunchState,
   CyclonePostReleaseState,
 } from "./type";
+
+const VANILLA_AIR_DRAG_XZ = 0.91;
+
+export interface PendingCycloneTarget {
+  axes: "xyz" | "xz";
+  target: Vector3;
+}
+
+const pendingCycloneTargets = new Map<string, PendingCycloneTarget>();
+
+export function consumePendingCycloneTarget(playerId: string): PendingCycloneTarget | null {
+  const entry = pendingCycloneTargets.get(playerId) ?? null;
+  if (entry) pendingCycloneTargets.delete(playerId);
+  return entry;
+}
 
 /** 大砲の発射後の効果の余韻エフェクトID */
 export const CYCLONE_LAUNCH_EFFECT_ID = "cyclone.launch";
@@ -56,11 +64,13 @@ function processCycloneLaunch(
     launch,
     player.location,
     player.getVelocity(),
-    vestRetention ?? MINECRAFT_DRAG.air.xz,
+    vestRetention ?? VANILLA_AIR_DRAG_XZ,
     cycloneHookshotConfig.physics,
   );
   if (result.ended) return false;
-  if (result.impulse) motionSystem.addImpulse(player, MOTION_OWNERS.cyclone, result.impulse);
+  if (result.target) {
+    pendingCycloneTargets.set(player.id, { axes: "xyz", target: result.target });
+  }
   return true;
 }
 
@@ -77,29 +87,23 @@ function processCycloneSling(
   const vestRetention =
     AeroVestSystem.getEquippedVestInfo(player)?.options.retentionXZ;
   const minRetention = Math.max(
-    MINECRAFT_DRAG.air.xz,
-    vestRetention ?? MINECRAFT_DRAG.air.xz,
+    VANILLA_AIR_DRAG_XZ,
+    vestRetention ?? VANILLA_AIR_DRAG_XZ,
   );
   const startRetention = Math.max(minRetention, post.initialRetentionXZ);
   const t = post.remainingTicks / Math.max(1, post.totalTicks);
   const targetRetention = minRetention + (startRetention - minRetention) * t;
 
-  if (targetRetention > MINECRAFT_DRAG.air.xz + EPSILON) {
+  if (targetRetention > VANILLA_AIR_DRAG_XZ + EPSILON) {
     const vel = player.getVelocity();
-    const impulse = calculateVelocityImpulse({
-      targetVelocity: {
+    pendingCycloneTargets.set(player.id, {
+      axes: "xz",
+      target: {
         x: vel.x * targetRetention,
-        y: null,
+        y: vel.y,
         z: vel.z * targetRetention,
       },
-      currentVelocity: vel,
-      dragXZ: MINECRAFT_DRAG.air.xz,
-      dragY: MINECRAFT_DRAG.air.y,
-      gravity: MINECRAFT_GRAVITY,
     });
-    if (impulse.x !== 0 || impulse.z !== 0) {
-      motionSystem.addImpulse(player, MOTION_OWNERS.cyclone, { x: impulse.x, y: 0, z: impulse.z });
-    }
   }
 
   post.remainingTicks -= 1;
@@ -191,8 +195,8 @@ export function onCycloneBeforeDetach(
       (physics.slingMaxTicks - physics.slingMinTicks) * strength,
   );
   const initialRetentionXZ =
-    MINECRAFT_DRAG.air.xz +
-    (physics.slingMaxRetentionXZ - MINECRAFT_DRAG.air.xz) * strength;
+    VANILLA_AIR_DRAG_XZ +
+    (physics.slingMaxRetentionXZ - VANILLA_AIR_DRAG_XZ) * strength;
 
   HookshotSystem.startAfterEffect<CyclonePostReleaseState>(
     player,
