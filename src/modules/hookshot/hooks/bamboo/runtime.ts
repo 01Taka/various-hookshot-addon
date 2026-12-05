@@ -1,5 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player } from "@minecraft/server";
+import { isGroundedForHookshot } from "../../../../lib/addon-utils";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { countAirAttaches } from "../../system/air-use";
@@ -86,4 +87,69 @@ export function onBambooAttach(
   }
 
   state.taut = { hasCompressed: false, isTaut: false };
+  state.vault = undefined;
+
+  if (
+    airUses === 0 &&
+    isGroundedForHookshot(player) &&
+    (state.normal?.y ?? 0) >= bambooHookshotConfig.vault.minAnchorNormalY &&
+    dist > EPSILON
+  ) {
+    const inwardXZ = Math.max(
+      0,
+      (vel.x * (state.anchor.x - player.location.x) +
+        vel.z * (state.anchor.z - player.location.z)) /
+        dist,
+    );
+    const { vault } = bambooHookshotConfig;
+    if (inwardXZ >= vault.minEntrySpeed) {
+      const span = vault.fullEntrySpeed - vault.minEntrySpeed;
+      const t =
+        span > EPSILON
+          ? Math.max(0, Math.min(1, (inwardXZ - vault.minEntrySpeed) / span))
+          : 1;
+      state.vault = {
+        active: true,
+        transferRatio:
+          vault.minTransferRatio +
+          (vault.maxTransferRatio - vault.minTransferRatio) * t,
+        ticks: 0,
+      };
+    }
+  }
+}
+
+/**
+ * 地上1回目の棒高跳び（ヴォルト）状態の継続可否を毎Tick更新します。
+ * 終了条件を満たしたら active = false にし、以後は通常挙動へ戻します。
+ */
+export function updateBambooVault(
+  player: Player,
+  state: BambooHookshotState,
+): void {
+  const vaultState = state.vault;
+  if (!vaultState || !vaultState.active) return;
+
+  if (state.taut?.isTaut) {
+    vaultState.active = false;
+    return;
+  }
+
+  const { vault } = bambooHookshotConfig;
+  if (vaultState.ticks >= vault.maxTicks) {
+    vaultState.active = false;
+    return;
+  }
+
+  const diff = Vector3Utils.subtract(player.location, state.anchor);
+  const dist = Vector3Utils.magnitude(diff);
+  if (dist > EPSILON) {
+    const endSin = Math.sin((vault.endElevationDeg * Math.PI) / 180);
+    if (diff.y / dist > endSin) {
+      vaultState.active = false;
+      return;
+    }
+  }
+
+  vaultState.ticks += 1;
 }
