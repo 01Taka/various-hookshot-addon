@@ -78,9 +78,9 @@ export function calculateBambooVelocity(
     upwardDecayExponent,
     stretchOutwardRetention,
     stretchHorizontalRetention,
-    forcedTransferRatio,
-    skipUpwardDecay,
-    dropBackwardRadial,
+    isFirstGroundVault = false,
+    firstVaultHorizontalScale = 1.0,
+    firstVaultDisableUpwardDecay = false,
   }: BambooPhysicsParams,
 ): Vector3 | null {
   const { dir: normal, distance: r } = getDirectionAndDistance(
@@ -99,6 +99,9 @@ export function calculateBambooVelocity(
   });
 
   const stretch = r - naturalLength;
+  const vaultHorizScale = isFirstGroundVault
+    ? Math.max(0, Math.min(1, firstVaultHorizontalScale))
+    : 1.0;
 
   // 2. 圧縮状態 (r < naturalLength): フックの法則による動径外向き反発（しなり）
   if (stretch < 0) {
@@ -112,10 +115,12 @@ export function calculateBambooVelocity(
 
       // normal はアンカーから外向き。vn < targetSpeed なら押し戻す
       if (vn < targetSpeed) {
-        vPred = Vector3Utils.add(
-          vPred,
-          Vector3Utils.scale(normal, targetSpeed - vn),
-        );
+        const bottomOutPush = Vector3Utils.scale(normal, targetSpeed - vn);
+        vPred = Vector3Utils.add(vPred, {
+          x: bottomOutPush.x * vaultHorizScale,
+          y: bottomOutPush.y,
+          z: bottomOutPush.z * vaultHorizScale,
+        });
       }
       compression = maxCompression;
     }
@@ -135,25 +140,15 @@ export function calculateBambooVelocity(
     // 動径外向き(+normal)の反発加速度（バネ反発 - 動径速度ダンピング）
     let totalRadialAccel = springAccel - dampingAccel;
 
-    // 接線方向（竹のしなり解消方向）へ反発エネルギーを分配
-    const isForcedTransfer = forcedTransferRatio !== undefined;
-    const activeTransferRatio = isForcedTransfer
-      ? forcedTransferRatio
-      : tangentTransferRatio;
-
+    // 外向きに伸びる際（vn > 0）に、反発エネルギーの一部を接線方向（竹のしなり解消方向）へ分配
     let tangentialAccel = 0;
-    if (
-      (isForcedTransfer || vn > 0) &&
-      activeTransferRatio > 0 &&
-      totalRadialAccel > 0
-    ) {
-      const transferRatio = Math.min(Math.max(activeTransferRatio, 0), 1.0);
+    if (vn > 0 && tangentTransferRatio > 0 && totalRadialAccel > 0) {
+      const transferRatio = Math.min(Math.max(tangentTransferRatio, 0), 1.0);
       tangentialAccel = totalRadialAccel * transferRatio;
       totalRadialAccel *= 1.0 - transferRatio;
     }
 
-    const radialDir = dropBackwardRadial ? { x: 0, y: normal.y, z: 0 } : normal;
-    let reboundAccel = Vector3Utils.scale(radialDir, totalRadialAccel);
+    let reboundAccel = Vector3Utils.scale(normal, totalRadialAccel);
 
     if (tangentialAccel > 0) {
       const bendDir = calculateBambooBendDirection(
@@ -167,7 +162,7 @@ export function calculateBambooVelocity(
       );
     }
 
-    if (!skipUpwardDecay) {
+    if (!(isFirstGroundVault && firstVaultDisableUpwardDecay)) {
       const upwardDecayFactor = calculateUpwardDecayFactor(
         reboundAccel,
         upwardDecayThreshold,
@@ -177,6 +172,14 @@ export function calculateBambooVelocity(
       if (upwardDecayFactor < 1.0) {
         reboundAccel = Vector3Utils.scale(reboundAccel, upwardDecayFactor);
       }
+    }
+
+    if (vaultHorizScale < 1.0) {
+      reboundAccel = {
+        x: reboundAccel.x * vaultHorizScale,
+        y: reboundAccel.y,
+        z: reboundAccel.z * vaultHorizScale,
+      };
     }
 
     return Vector3Utils.add(vPred, reboundAccel);

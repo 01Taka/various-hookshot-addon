@@ -8,11 +8,7 @@ import {
 } from "../../system/pole-snap";
 import { bambooHookshotConfig } from "./config";
 import { calculateBambooHookshot } from "./math";
-import {
-  onBambooAttach,
-  updateBambooTautSound,
-  updateBambooVault,
-} from "./runtime";
+import { onBambooAttach, updateBambooTautSound } from "./runtime";
 import { BambooHookshotDefinition } from "./type";
 
 export * from "./type";
@@ -26,20 +22,12 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
   ...bambooHookshotConfig,
   calculateImpulse: (player, state) => {
     updateBambooTautSound(player, state);
-    updateBambooVault(player, state);
 
-    const vaultActive = state.vault?.active === true;
     return calculateBambooHookshot(player, state.anchor, {
       naturalLength: state.currentLength,
       surfaceNormal: state.normal,
+      isFirstGroundVault: state.isFirstGroundVault,
       ...bambooHookshotConfig.physics,
-      ...(vaultActive
-        ? {
-            forcedTransferRatio: state.vault!.transferRatio,
-            skipUpwardDecay: true,
-            dropBackwardRadial: bambooHookshotConfig.vault.dropBackwardRadial,
-          }
-        : {}),
     });
   },
   shouldDetach: (_player, state, distance) => {

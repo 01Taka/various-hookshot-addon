@@ -26,41 +26,16 @@ export interface BambooPhysicsConfig {
   upwardDecayExponent: number;
   stretchOutwardRetention: number;
   stretchHorizontalRetention: number;
+  /** 接地後初回（airUses === 0）かつ上向き面着弾時の水平押し出し倍率 (0〜1) */
+  firstVaultHorizontalScale?: number;
+  /** 接地後初回（airUses === 0）かつ上向き面着弾時に upwardDecay を無効化するか */
+  firstVaultDisableUpwardDecay?: boolean;
 }
 
 export interface BambooPhysicsParams extends BambooPhysicsConfig {
   naturalLength: number;
   surfaceNormal?: Vector3;
-  forcedTransferRatio?: number;
-  skipUpwardDecay?: boolean;
-  dropBackwardRadial?: boolean;
-}
-
-/** 地上1回目の助走付き使用を棒高跳び（ヴォルト）として扱う設定 */
-export interface BambooVaultConfig {
-  /** ヴォルトが発動するアンカー方向水平速度の下限 (blocks/tick) */
-  minEntrySpeed: number;
-  /** 接線方向へのエネルギー配分が最大になる水平速度 (blocks/tick) */
-  fullEntrySpeed: number;
-  /** 速度が minEntrySpeed のときの接線配分率 (0〜1) */
-  minTransferRatio: number;
-  /** 速度が fullEntrySpeed 以上のときの接線配分率 (0〜1) */
-  maxTransferRatio: number;
-  /** 対象とするアンカー面法線Yの下限（床・地面のみを対象にする） */
-  minAnchorNormalY: number;
-  /** アンカーから見たプレイヤーの仰角がこの角度（度）を超えたら終了する */
-  endElevationDeg: number;
-  /** 安全のための最大継続Tick数 */
-  maxTicks: number;
-  /** 残りの動径方向反発から手前向きの水平成分を除去するか */
-  dropBackwardRadial: boolean;
-}
-
-/** 地上1回目の棒高跳び（ヴォルト）状態 */
-export interface BambooVaultState {
-  active: boolean;
-  transferRatio: number;
-  ticks: number;
+  isFirstGroundVault?: boolean;
 }
 
 /** 圧縮から伸び切り（ピンと張った状態）への移行を検出するための状態 */
@@ -100,8 +75,8 @@ export interface BambooHookshotState
     PoleSnapState {
   /** ピン張り効果音の状態（着弾時に初期化する） */
   taut?: BambooTautState;
-  /** 地上1回目の棒高跳び（ヴォルト）状態 */
-  vault?: BambooVaultState;
+  /** 接地後初回（airUses === 0）かつ上向き面への着弾か（棒高跳び用の水平押し出し抑制に使う） */
+  isFirstGroundVault?: boolean;
 }
 
 export interface BambooHookshotDefinition
@@ -116,7 +91,6 @@ export interface BambooHookshotDefinition
   detachSoundId: string;
   physics: BambooPhysicsConfig;
   airChainBonus: BambooAirChainBonusConfig;
-  vault: BambooVaultConfig;
   tautSound: BambooTautSoundConfig;
   cooldownCategory: string;
   /** 高速着弾で折れる設定 */

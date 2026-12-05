@@ -57,22 +57,14 @@ export const bambooHookshotConfig: Omit<
     upwardDecayExponent: 1.5,
     stretchOutwardRetention: 0.55,
     stretchHorizontalRetention: 0.88,
+    firstVaultHorizontalScale: 0.0,
+    firstVaultDisableUpwardDecay: true,
   },
   airChainBonus: {
     speedFlexBonusFactorXZ: 16.0,
     speedFlexBonusFactorY: 1.0,
     maxSpeedFlexBonus: 12.0,
     repeatAirHookBonusMultiplier: 0.5,
-  },
-  vault: {
-    minEntrySpeed: 0.22,
-    fullEntrySpeed: 0.30,
-    minTransferRatio: 0.6,
-    maxTransferRatio: 0.95,
-    minAnchorNormalY: 0.5,
-    endElevationDeg: 75,
-    maxTicks: 30,
-    dropBackwardRadial: true,
   },
   snap: {
     // 突入時の実効速度。真下（verticalWeight: 1.5）なら約2.07（約45m落下）以上でしなり切り時に折れる
