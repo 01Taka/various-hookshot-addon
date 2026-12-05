@@ -11,10 +11,9 @@ import { BoneHookshotDefinition } from "./type";
 export * from "./type";
 export * from "./config";
 export * from "./math";
-export * from "./mode";
 
 /**
- * 骨のフックショット v2（1:1:1 の3節剛体ロッド・関節固定スタック・段階展開）の定義
+ * 骨のフックショット（距離連動 3〜4 節剛体リンク・段階展開・関節回転）の定義
  */
 export const boneHookshotDefinition: BoneHookshotDefinition = {
   ...boneHookshotConfig,

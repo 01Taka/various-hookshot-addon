@@ -33,12 +33,24 @@ import {
 } from "./math";
 import { BONE_HOOKSHOT_ID, BoneHookshotState } from "./type";
 
-function getNextLockedJointIndex(state: BoneHookshotState): number {
-  return Math.min(state.rotateStage + 1, state.boneCount - 1);
-}
+const AFTERIMAGE_BASE_TTL_TICKS = 7;
+const AFTERIMAGE_FADE_TICKS = 4;
+
+// 色W: ベースの色（根元・回転消費済み）、色A: 回転可能（暖かい琥珀寄りの骨色）、振り子中: 青灰
+const BONE_COLOR_W: WireColor = { r: 0.94, g: 0.91, b: 0.8, a: 1.0 };
+const BONE_COLOR_A: WireColor = { r: 0.92, g: 0.74, b: 0.38, a: 1.0 };
+const BONE_PENDULUM_COLOR: WireColor = { r: 0.56, g: 0.68, b: 0.78, a: 1.0 };
+const BONE_SHAFT_INSET = 0.5;
+const BONE_KNOB_OFFSET = 0.19;
+const BONE_KNOB_SIZE = 0.26;
+const BONE_AFTERIMAGE_SIZE = 0.1;
 
 function formatJointLabel(jointIndex: number): string {
   return jointIndex <= 0 ? "A" : `J${jointIndex}`;
+}
+
+function isTipOnlyStage(state: BoneHookshotState): boolean {
+  return state.nextRotateJoint >= state.boneCount - 1;
 }
 
 function readInput(player: Player): { jump: boolean; sneak: boolean } {
@@ -117,8 +129,7 @@ export function handleBoneCustomShot(
     lastDistance: d,
     stuckTicks: 0,
     lockCount: needsDeploy ? 0 : boneCount,
-    rotateStage: 0,
-    rotatedBones: Array.from({ length: boneCount }, () => false),
+    nextRotateJoint: 1,
     activeRotation: null,
     afterimages: [],
     nextJumpTick: 0,
@@ -200,8 +211,7 @@ function updateDeploying(
   } else if (state.deployedBones >= state.boneCount && !unreached) {
     state.isDeploying = false;
     state.lockCount = state.boneCount;
-    state.rotateStage = 0;
-    state.rotatedBones.fill(false);
+    state.nextRotateJoint = 1;
   }
 
   layOutStraightBones(state, dir);
@@ -242,9 +252,6 @@ function startLockedRotation(
   ctx.playSound(player, BONE_CONFIG.lockSoundId, soundPitch);
 }
 
-const AFTERIMAGE_BASE_TTL_TICKS = 7;
-const AFTERIMAGE_FADE_TICKS = 4;
-
 function stepActiveRotation(state: BoneHookshotState): void {
   const rot = state.activeRotation;
   if (!rot) return;
@@ -255,6 +262,7 @@ function stepActiveRotation(state: BoneHookshotState): void {
   const firstTtl = AFTERIMAGE_BASE_TTL_TICKS + elapsedTicks * 2;
   const halfAngle = rot.anglePerTick * 0.5;
   const arcPointIndex = rot.jointIndex + 1;
+
   state.afterimages.push({
     pos: getJointPosition(state, arcPointIndex),
     ttl: firstTtl,
@@ -270,6 +278,7 @@ function stepActiveRotation(state: BoneHookshotState): void {
     rot.axis,
     rot.anglePerTick - halfAngle,
   );
+
   rot.remainingTicks -= 1;
   if (rot.remainingTicks <= 0) {
     state.activeRotation = null;
@@ -284,87 +293,58 @@ function tickAfterimages(state: BoneHookshotState): void {
   state.afterimages = state.afterimages.filter((item) => item.ttl > 0);
 }
 
-function releaseToPendulum(
+function unlockToJoint(
   player: Player,
   state: BoneHookshotState,
   ctx: HookshotContext,
+  targetLockCount: number,
+  soundPitch: number,
 ): void {
   flushActiveRotation(state);
-  if (!trySetLockCount(state, 1)) {
-    const j1 = getJointPosition(state, 1);
-    state.chord = Math.max(
-      BONE_CONFIG.minChord,
-      Vector3Utils.distance(j1, state.tip),
-    );
-    state.lockCount = 1;
-  }
-  state.rotateStage = 0;
-  state.rotatedBones.fill(false);
-  ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.0);
-}
-
-function applyShiftCooldown(state: BoneHookshotState, now: number): void {
-  state.nextShiftTick = now + BONE_CONFIG.shiftCooldownTicks;
-  state.nextJumpTick = now + BONE_CONFIG.jumpCooldownTicks;
-}
-
-function unlockTipToPendulum(
-  player: Player,
-  state: BoneHookshotState,
-  ctx: HookshotContext,
-): void {
-  const tipJoint = state.boneCount - 1;
-  flushActiveRotation(state);
-  if (!trySetLockCount(state, tipJoint)) {
-    const pivot = getJointPosition(state, tipJoint);
+  if (!trySetLockCount(state, targetLockCount)) {
+    const pivot = getJointPosition(state, targetLockCount);
     state.chord = Math.max(
       BONE_CONFIG.minChord,
       Vector3Utils.distance(pivot, state.tip),
     );
-    state.lockCount = tipJoint;
+    state.lockCount = targetLockCount;
   }
-  ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.15);
+  ctx.playSound(player, BONE_CONFIG.unlockSoundId, soundPitch);
 }
 
-function isTipOnlyRotationStage(state: BoneHookshotState): boolean {
-  return state.rotateStage >= state.boneCount - 2;
-}
-
-function handleLockedRotationInput(
+function resetToWholePendulum(
   player: Player,
   state: BoneHookshotState,
   ctx: HookshotContext,
   now: number,
-  canJump: boolean,
-  canShift: boolean,
 ): void {
-  if (canShift) {
-    if (isTipOnlyRotationStage(state)) {
-      unlockTipToPendulum(player, state, ctx);
-    } else {
-      releaseToPendulum(player, state, ctx);
-    }
-    applyShiftCooldown(state, now);
-    return;
-  }
+  unlockToJoint(player, state, ctx, 1, 1.0);
+  state.nextRotateJoint = 1;
+  state.nextShiftTick = now + BONE_CONFIG.shiftCooldownTicks;
+  state.nextJumpTick = now + BONE_CONFIG.shiftToJumpCooldownTicks;
+}
 
-  if (!canJump) return;
-
-  const jointIndex = getNextLockedJointIndex(state);
-  state.rotatedBones[jointIndex] = true;
-  state.rotateStage += 1;
+function triggerJointRotation(
+  player: Player,
+  state: BoneHookshotState,
+  ctx: HookshotContext,
+  now: number,
+  jointIndex: number,
+): void {
+  state.lockCount = state.boneCount;
+  state.nextRotateJoint = Math.min(jointIndex + 1, state.boneCount - 1);
   state.nextJumpTick = now + BONE_CONFIG.jumpCooldownTicks;
   startLockedRotation(
     player,
     state,
     ctx,
     jointIndex,
-    1.2 + Math.min(state.rotateStage, state.boneCount) * 0.08,
+    1.2 + jointIndex * 0.08,
   );
 }
 
 /**
- * Jump / Shift の押下（立ち上がり）で振り子・固定・回転を切り替えます。
+ * Jump / Shift の押下（立ち上がり）で振り子・固定・回転・先端振り子を切り替えます。
  * 設置中は入力を受け付けません（押しっぱなしは設置後に発火しない）。
  */
 function handleLockInput(
@@ -383,27 +363,25 @@ function handleLockInput(
   const now = system.currentTick;
   const canJump = jumpEdge && now >= state.nextJumpTick;
   const canShift = sneakEdge && now >= state.nextShiftTick;
+  const tipJoint = state.boneCount - 1;
 
   if (state.lockCount >= state.boneCount) {
-    handleLockedRotationInput(player, state, ctx, now, canJump, canShift);
+    if (canShift) {
+      if (isTipOnlyStage(state)) {
+        unlockToJoint(player, state, ctx, tipJoint, 1.15);
+      } else {
+        resetToWholePendulum(player, state, ctx, now);
+      }
+    } else if (canJump) {
+      triggerJointRotation(player, state, ctx, now, state.nextRotateJoint);
+    }
     return;
   }
 
   if (canJump) {
-    const tipJoint = state.boneCount - 1;
     // 先端だけの振り子状態から Jump を押したら、固定に戻ると同時に先端を回転させる
-    if (state.lockCount === tipJoint && isTipOnlyRotationStage(state)) {
-      state.lockCount = state.boneCount;
-      state.rotatedBones[tipJoint] = true;
-      state.rotateStage += 1;
-      state.nextJumpTick = now + BONE_CONFIG.jumpCooldownTicks;
-      startLockedRotation(
-        player,
-        state,
-        ctx,
-        tipJoint,
-        1.2 + Math.min(state.rotateStage, state.boneCount) * 0.08,
-      );
+    if (state.lockCount === tipJoint && isTipOnlyStage(state)) {
+      triggerJointRotation(player, state, ctx, now, tipJoint);
       return;
     }
 
@@ -411,19 +389,17 @@ function handleLockInput(
     if (trySetLockCount(state, nextLock)) {
       state.nextJumpTick = now + BONE_CONFIG.jumpCooldownTicks;
       if (nextLock >= state.boneCount) {
-        state.rotateStage = 0;
-        state.rotatedBones.fill(false);
+        state.nextRotateJoint = 1;
       }
       ctx.playSound(player, BONE_CONFIG.lockSoundId, 1.0 + nextLock * 0.15);
     }
   } else if (canShift && state.lockCount > 1) {
-    releaseToPendulum(player, state, ctx);
-    applyShiftCooldown(state, now);
+    resetToWholePendulum(player, state, ctx, now);
   }
 }
 
 /**
- * 毎Tick更新：設置の進行、固定・解除入力、支点より先の骨の剛体回転。
+ * 毎Tick更新：残像減衰、設置進行、入力処理、回転または自由剛体回転。
  */
 export function handleBoneTick(
   player: Player,
@@ -450,15 +426,6 @@ export function handleBoneTick(
   return true;
 }
 
-// 色W: ベースの色（根元・回転消費済み）、色A: 回転可能（暖かい琥珀寄りの骨色）、振り子中: 青灰
-const BONE_COLOR_W: WireColor = { r: 0.94, g: 0.91, b: 0.8, a: 1.0 };
-const BONE_COLOR_A: WireColor = { r: 0.92, g: 0.74, b: 0.38, a: 1.0 };
-const BONE_PENDULUM_COLOR: WireColor = { r: 0.56, g: 0.68, b: 0.78, a: 1.0 };
-const BONE_SHAFT_INSET = 0.5;
-const BONE_KNOB_OFFSET = 0.19;
-const BONE_KNOB_SIZE = 0.26;
-const BONE_AFTERIMAGE_SIZE = 0.1;
-
 function getBoneColor(state: BoneHookshotState, boneIndex: number): WireColor {
   if (state.isDeploying) return BONE_PENDULUM_COLOR;
   if (state.lockCount < state.boneCount) {
@@ -467,7 +434,7 @@ function getBoneColor(state: BoneHookshotState, boneIndex: number): WireColor {
   // 固定・回転状態: 根元(0)は常にW、先端は常に回転できるのでA、中間は回転が残っていればA・消費済みならW
   if (boneIndex === 0) return BONE_COLOR_W;
   if (boneIndex === state.boneCount - 1) return BONE_COLOR_A;
-  return state.rotatedBones[boneIndex] ? BONE_COLOR_W : BONE_COLOR_A;
+  return boneIndex < state.nextRotateJoint ? BONE_COLOR_W : BONE_COLOR_A;
 }
 
 function createBoneMolangMap(color: WireColor, size?: number): MolangVariableMap {
@@ -543,9 +510,8 @@ function renderAfterimages(
 ): void {
   for (const item of state.afterimages) {
     const fadeRatio = Math.min(1, item.ttl / AFTERIMAGE_FADE_TICKS);
-    const alpha = 0.75 * fadeRatio;
     const map = createBoneMolangMap(
-      { ...BONE_COLOR_W, a: alpha },
+      { ...BONE_COLOR_W, a: 0.75 * fadeRatio },
       BONE_AFTERIMAGE_SIZE,
     );
     try {
@@ -603,19 +569,14 @@ export function formatBoneHudText(
     return `[展開 ${state.deployedBones}/${state.boneCount}] ${state.chord.toFixed(1)}m`;
   }
   if (state.lockCount >= state.boneCount) {
-    const nextLabel = formatJointLabel(getNextLockedJointIndex(state));
-    if (state.rotateStage === 0) {
-      return `[固定状態 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
-    }
-    return `[回転状態 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
+    const nextLabel = formatJointLabel(state.nextRotateJoint);
+    const modeLabel = state.nextRotateJoint === 1 ? "固定状態" : "回転状態";
+    return `[${modeLabel} 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
   }
   if (state.lockCount <= 1) {
     return `[振り子] ${state.chord.toFixed(1)}m`;
   }
-  if (
-    state.lockCount === state.boneCount - 1 &&
-    isTipOnlyRotationStage(state)
-  ) {
+  if (state.lockCount === state.boneCount - 1 && isTipOnlyStage(state)) {
     return `[先端振り子] ${state.chord.toFixed(1)}m`;
   }
   return `[固定 ${state.lockCount}/${state.boneCount}] ${state.chord.toFixed(1)}m`;

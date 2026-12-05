@@ -59,8 +59,10 @@ export const BONE_CONFIG = {
   lockedRotateDurationTicks: 6,
   /** Jump 入力後のクールタイム (ticks) */
   jumpCooldownTicks: 5,
-  /** Shift 入力後のクールタイム (ticks) */
+  /** 全体振り子への Shift リセット後の Shift クールタイム (ticks) */
   shiftCooldownTicks: 20,
+  /** 全体振り子への Shift リセット後の Jump クールタイム (ticks) */
+  shiftToJumpCooldownTicks: 10,
   /** 骨折れ時のパーティクル */
   breakParticleId: "minecraft:critical_hit_emitter",
   /** 骨を伸ばしたときの効果音 */

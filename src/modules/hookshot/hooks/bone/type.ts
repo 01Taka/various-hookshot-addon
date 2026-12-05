@@ -43,10 +43,8 @@ export interface BoneHookshotState
   stuckTicks: number;
   /** 固定数 k（0〜boneCount、boneCount で全固定） */
   lockCount: number;
-  /** 固定状態中の関節回転段階 */
-  rotateStage: number;
-  /** 固定状態中に実際に回転した骨 (index: 0..boneCount-1) */
-  rotatedBones: boolean[];
+  /** 固定状態で次に回転する関節インデックス (1: J1 〜 boneCount-1: 先端関節) */
+  nextRotateJoint: number;
   /** 時間経過で進行中の関節回転（なければ null） */
   activeRotation: BoneActiveRotation | null;
   /** 回転中の残像ポイント */
