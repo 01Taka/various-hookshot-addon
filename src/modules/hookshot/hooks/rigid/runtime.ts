@@ -2,7 +2,7 @@ import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
 import { MotionOutput, MotionSnapshot } from "../../../../lib/addon-utils";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
-import { AIR_DRAG_BASE, EPSILON } from "../../constants";
+import { EPSILON, HOOKSHOT_AIR_DRAG } from "../../constants";
 import {
   calculateAboveAnchorDecayFactor,
   calculatePendulumPumpAcceleration,
@@ -240,7 +240,7 @@ export function contributeRigidMotion(
   );
   const c3D = steerResult ? steerResult.centrifugal3DRatio : 0;
 
-  const baseDragXZ = AIR_DRAG_BASE;
+  const baseDragXZ = HOOKSHOT_AIR_DRAG.xz;
   const effectiveDragXZ =
     isSteeringApplied && c3D > 0
       ? baseDragXZ + (1.0 - baseDragXZ) * c3D
@@ -250,7 +250,7 @@ export function contributeRigidMotion(
       value: "vanilla",
       situation: {
         air: {
-          value: { y: 0.98, xz: effectiveDragXZ },
+          value: { y: HOOKSHOT_AIR_DRAG.y, xz: effectiveDragXZ },
           method: "max",
           worldAxis: true,
         },

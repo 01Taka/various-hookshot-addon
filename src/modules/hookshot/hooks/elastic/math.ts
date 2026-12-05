@@ -5,7 +5,7 @@ import {
   MotionSnapshot,
   PlayerDirectionResolver,
 } from "../../../../lib/addon-utils";
-import { AIR_DRAG_BASE, EPSILON, INPUT_DEADZONE } from "../../constants";
+import { EPSILON, HOOKSHOT_AIR_DRAG_SPEC, INPUT_DEADZONE } from "../../constants";
 import { getNormalComponent } from "../../math/physics-utils";
 import {
   ElasticInputChargeControlConfig,
@@ -168,19 +168,7 @@ export function contributeElasticMotion(
   const effectiveNaturalLength = naturalLength - extraCharge;
   if (r <= effectiveNaturalLength) return false;
 
-  out.drag(
-    {
-      value: "vanilla",
-      situation: {
-        air: {
-          value: { y: 0.98, xz: AIR_DRAG_BASE },
-          method: "max",
-          worldAxis: true,
-        },
-      },
-    },
-    "active",
-  );
+  out.drag(HOOKSHOT_AIR_DRAG_SPEC, "active");
 
   const isCharging = !!isReelingIn;
   const isLaunching = !isCharging && !!isChargeReleasing;

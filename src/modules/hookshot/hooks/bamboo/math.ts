@@ -2,7 +2,7 @@ import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
 import { MotionOutput, MotionSnapshot } from "../../../../lib/addon-utils";
 import { calculateBendDirection } from "../../../render/line-renderer";
-import { AIR_DRAG_BASE, EPSILON } from "../../constants";
+import { EPSILON, HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
 import { getNormalComponent } from "../../math/physics-utils";
 import { BambooPhysicsParams } from "./type";
 
@@ -117,19 +117,7 @@ export function contributeBambooMotion(
   if (r < EPSILON) return;
   const normal = Vector3Utils.scale(diff, 1 / r);
 
-  out.drag(
-    {
-      value: "vanilla",
-      situation: {
-        air: {
-          value: { y: 0.98, xz: AIR_DRAG_BASE },
-          method: "max",
-          worldAxis: true,
-        },
-      },
-    },
-    "active",
-  );
+  out.drag(HOOKSHOT_AIR_DRAG_SPEC, "active");
 
   const stretch = r - naturalLength;
   const vaultHorizScale = firstCompression

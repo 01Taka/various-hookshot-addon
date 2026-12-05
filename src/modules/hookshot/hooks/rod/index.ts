@@ -1,7 +1,7 @@
 import { Player } from "@minecraft/server";
 import { motionSystem, TemporaryLevitationManager } from "../../../../lib/addon-utils";
 import { MOTION_OWNERS } from "../../../motion-owners";
-import { AIR_DRAG_BASE } from "../../constants";
+import { HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
 import {
   applyPoleSnap,
@@ -46,19 +46,7 @@ export function initRodHookshot(): void {
         return;
       }
       if (player.dimension.id !== state.anchor.dimensionId) return;
-      out.drag(
-        {
-          value: "vanilla",
-          situation: {
-            air: {
-              value: { y: 0.98, xz: AIR_DRAG_BASE },
-              method: "max",
-              worldAxis: true,
-            },
-          },
-        },
-        "active",
-      );
+      out.drag(HOOKSHOT_AIR_DRAG_SPEC, "active");
       out.constraint({
         shape: {
           kind: "sphereInside",

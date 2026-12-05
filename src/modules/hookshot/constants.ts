@@ -1,3 +1,5 @@
+import type { DragSpec } from "../../lib/addon-utils";
+
 /**
  * フックショットシステム全体で共有する技術的・物理的定数。
  * ※ ゲームバランス調整に影響するパラメータは各 definitions/*.ts の HookshotDefinition に配置し、
@@ -21,6 +23,21 @@ export const PROJECTION_FALLBACK_DISTANCE = 0.25;
 
 /** 標準空中水平空気抵抗 (XZ) */
 export const AIR_DRAG_BASE = 0.99;
+
+/** フックショット接続中の標準空中抗力 */
+export const HOOKSHOT_AIR_DRAG = { y: 0.98, xz: AIR_DRAG_BASE } as const;
+
+/** フックショット接続中の標準空中抗力（空中時のみ適用、他環境はバニラ維持） */
+export const HOOKSHOT_AIR_DRAG_SPEC: DragSpec = {
+  value: "vanilla",
+  situation: {
+    air: {
+      value: HOOKSHOT_AIR_DRAG,
+      method: "max",
+      worldAxis: true,
+    },
+  },
+};
 
 /** 過剰加速防止の動的空気抵抗が効き始める速度閾値 (blocks/tick) */
 export const AIR_DRAG_SPEED_THRESHOLD = 2.4;

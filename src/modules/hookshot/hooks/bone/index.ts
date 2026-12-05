@@ -1,6 +1,6 @@
 import { motionSystem, proportional } from "../../../../lib/addon-utils";
 import { MOTION_OWNERS } from "../../../motion-owners";
-import { AIR_DRAG_BASE } from "../../constants";
+import { HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
 import { BONE_CONFIG, boneHookshotConfig } from "./config";
 import { getBonePivot } from "./math";
@@ -32,19 +32,7 @@ export function initBoneHookshot(): void {
       const boneState = state as BoneHookshotState;
       const pivot = getBonePivot(boneState);
       if (pivot) {
-        out.drag(
-          {
-            value: "vanilla",
-            situation: {
-              air: {
-                value: { y: 0.98, xz: AIR_DRAG_BASE },
-                method: "max",
-                worldAxis: true,
-              },
-            },
-          },
-          "active",
-        );
+        out.drag(HOOKSHOT_AIR_DRAG_SPEC, "active");
         out.constraint({
           shape: {
             kind: "sphereSurface",
