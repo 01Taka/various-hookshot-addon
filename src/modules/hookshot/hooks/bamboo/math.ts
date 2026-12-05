@@ -78,7 +78,7 @@ export function calculateBambooVelocity(
     upwardDecayExponent,
     stretchOutwardRetention,
     stretchHorizontalRetention,
-    isFirstGroundVault = false,
+    isFirstVault = false,
     firstVaultHorizontalScale = 1.0,
     firstVaultDisableUpwardDecay = false,
   }: BambooPhysicsParams,
@@ -99,7 +99,7 @@ export function calculateBambooVelocity(
   });
 
   const stretch = r - naturalLength;
-  const vaultHorizScale = isFirstGroundVault
+  const vaultHorizScale = isFirstVault
     ? Math.max(0, Math.min(1, firstVaultHorizontalScale))
     : 1.0;
 
@@ -162,7 +162,7 @@ export function calculateBambooVelocity(
       );
     }
 
-    if (!(isFirstGroundVault && firstVaultDisableUpwardDecay)) {
+    if (!(isFirstVault && firstVaultDisableUpwardDecay)) {
       const upwardDecayFactor = calculateUpwardDecayFactor(
         reboundAccel,
         upwardDecayThreshold,
