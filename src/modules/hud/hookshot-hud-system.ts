@@ -2,8 +2,10 @@ import { Vector3Utils } from "@minecraft/math";
 import { Player, system, world } from "@minecraft/server";
 import { getMainhandItem, PlayerStateManager } from "../../lib/addon-utils";
 import {
+  formatPoleSnapStressText,
   getAntiGravityStrength,
   getAntiGravityWarpStatus,
+  getPoleSnapConfig,
   HookshotDefinition,
   HookshotState,
   HookshotSystem,
@@ -153,10 +155,12 @@ export class HookshotHudSystem {
     def: HookshotDefinition,
   ): void {
     if (!HookshotSystem.isStateAnchored(state)) {
-      this.showActionBar(
-        player,
-        `[構え] ${state.currentLength.toFixed(1)}m / ${def.maxDistance.toFixed(1)}m`,
-      );
+      const baseText = `[構え] ${state.currentLength.toFixed(1)}m / ${def.maxDistance.toFixed(1)}m`;
+      const snapConfig = getPoleSnapConfig(def);
+      const text = snapConfig
+        ? `${baseText} | ${formatPoleSnapStressText(player, state, snapConfig)}`
+        : baseText;
+      this.showActionBar(player, text);
       return;
     }
     const distance = Vector3Utils.distance(player.location, state.anchor);

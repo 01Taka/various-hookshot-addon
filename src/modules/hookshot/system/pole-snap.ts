@@ -199,6 +199,48 @@ export function recordPoleStress(
 }
 
 /**
+ * 定義が PoleSnapConfig (`snap`) を持っていれば返します。
+ */
+export function getPoleSnapConfig(def: object): PoleSnapConfig | null {
+  if (!("snap" in def)) return null;
+  const candidate = (def as { snap?: PoleSnapConfig }).snap;
+  return candidate && typeof candidate.radialSpeedThreshold === "number"
+    ? candidate
+    : null;
+}
+
+/**
+ * 現在の速度で state.anchor 方向へ着弾した場合の、破損閾値に対する負荷率 (0〜) を返します。
+ */
+export function getPoleSnapStressRatio(
+  player: Player,
+  state: BaseHookshotState,
+  config: PoleSnapConfig,
+): number {
+  const speed = getInwardRadialSpeed(
+    player,
+    state.anchor,
+    config.horizontalWeight,
+  );
+  return speed / Math.max(EPSILON, config.radialSpeedThreshold);
+}
+
+/**
+ * HUD 表示用の負荷率テキスト（例: `負荷 85%`）を整形します。
+ */
+export function formatPoleSnapStressText(
+  player: Player,
+  state: BaseHookshotState,
+  config: PoleSnapConfig,
+): string {
+  const ratio = getPoleSnapStressRatio(player, state, config);
+  const pct = Math.round(ratio * 100);
+  const warnRatio = config.stressWarning?.minRatio ?? 0.5;
+  const color = ratio >= 1.0 ? "§c" : ratio >= warnRatio ? "§e" : "§7";
+  return `${color}負荷 ${pct}%§r`;
+}
+
+/**
  * stressWarning.fadeTicks が設定されている場合、残り tick を進めてフェードアウトさせます。
  */
 export function tickPoleStress(

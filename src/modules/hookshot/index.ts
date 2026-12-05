@@ -26,6 +26,10 @@ export {
   hasAirEvent,
 } from "./system/air-use";
 export type { InputLockOwner } from "./system/input-lock";
+export {
+  formatPoleSnapStressText,
+  getPoleSnapConfig,
+} from "./system/pole-snap";
 
 export * from "./hooks/anti-gravity";
 export * from "./hooks/bamboo";

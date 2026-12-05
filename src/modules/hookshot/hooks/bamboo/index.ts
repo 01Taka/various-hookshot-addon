@@ -1,5 +1,6 @@
 import {
   applyPoleSnap,
+  formatPoleSnapStressText,
   getPoleSnapDetach,
   recordPoleStress,
   renderPoleWire,
@@ -56,6 +57,8 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
     tickPoleStress(player, state, bambooHookshotConfig.snap, ctx);
   },
   render: (player, state) => renderPoleWire(player, state, bambooHookshotConfig),
+  formatHudText: (player, state, distance) =>
+    `${distance.toFixed(1)}m / ${state.currentLength.toFixed(1)}m | ${formatPoleSnapStressText(player, state, bambooHookshotConfig.snap)}`,
   onBeforeDetach: (player, state, _options, ctx) => {
     applyPoleSnap(
       player,
