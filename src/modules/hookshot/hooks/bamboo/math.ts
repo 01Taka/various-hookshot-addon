@@ -54,40 +54,39 @@ export function calculateUpwardDecayFactor(
 }
 
 /**
- * 伸長側（r >= naturalLength）で上向き速度（y > 0）を固定量＋比例量のハイブリッドで削り、
+ * 伸長側（r >= naturalLength）で外向き動径速度を固定量＋比例量のハイブリッドで削り、
  * その一定割合を接線方向（vt）へ変換した目標速度を計算します。
  */
 function calculateStretchDirectionConversion(
   vPred: Vector3,
   normal: Vector3,
-  maxUpwardDecel: number,
-  upwardDecelRatio: number,
-  upwardToTangentRatio: number,
+  maxRadialDecel: number,
+  radialDecelRatio: number,
+  radialToTangentRatio: number,
 ): Vector3 {
-  if (vPred.y <= 0) {
-    return vPred;
-  }
+  const vn = getNormalComponent(vPred, normal);
+  let vt = Vector3Utils.subtract(vPred, Vector3Utils.scale(normal, vn));
+
+  const outward = Math.max(0, vn);
+  const inward = Math.min(0, vn);
 
   const rawDecel =
-    Math.max(0, maxUpwardDecel) + vPred.y * Math.max(0, upwardDecelRatio);
-  const upwardDecel = Math.min(vPred.y, rawDecel);
-  const nextY = vPred.y - upwardDecel;
+    Math.max(0, maxRadialDecel) + outward * Math.max(0, radialDecelRatio);
+  const radialDecel = Math.min(outward, rawDecel);
+  const nextRadialSpeed = inward + (outward - radialDecel);
 
-  const vn = getNormalComponent(vPred, normal);
-  const vt = Vector3Utils.subtract(vPred, Vector3Utils.scale(normal, vn));
-  const vtMag = Vector3Utils.magnitude(vt);
-  const tangentBoost = upwardDecel * Math.max(0, upwardToTangentRatio);
-
-  if (tangentBoost <= EPSILON || vtMag <= EPSILON) {
-    return { x: vPred.x, y: nextY, z: vPred.z };
+  const tangentialBoost = radialDecel * Math.max(0, radialToTangentRatio);
+  if (tangentialBoost > EPSILON) {
+    const vtMag = Vector3Utils.magnitude(vt);
+    if (vtMag > EPSILON) {
+      vt = Vector3Utils.add(
+        vt,
+        Vector3Utils.scale(vt, tangentialBoost / vtMag),
+      );
+    }
   }
 
-  const boostVec = Vector3Utils.scale(vt, tangentBoost / vtMag);
-  return {
-    x: vPred.x + boostVec.x,
-    y: nextY + boostVec.y,
-    z: vPred.z + boostVec.z,
-  };
+  return Vector3Utils.add(vt, Vector3Utils.scale(normal, nextRadialSpeed));
 }
 
 /**
@@ -221,18 +220,18 @@ export function calculateBambooVelocity(
   }
 
   // 3. 伸長・限界長状態 (r >= naturalLength):
-  // 初回使用時は減速ではなく上向き速度 (y > 0) の一部を接線方向 (vt) へ変換し、最外ライン（maxOverstretchDistance）で解除する
+  // 初回使用時は減速ではなく外向き動径速度の一部を接線方向へ変換し、最外ライン（maxOverstretchDistance）で解除する
   if (
-    firstVault?.stretchUpwardDecel !== undefined ||
-    firstVault?.stretchUpwardDecelRatio !== undefined ||
-    firstVault?.stretchUpwardToTangentRatio !== undefined
+    firstVault?.stretchRadialDecel !== undefined ||
+    firstVault?.stretchRadialDecelRatio !== undefined ||
+    firstVault?.stretchRadialToTangentRatio !== undefined
   ) {
     return calculateStretchDirectionConversion(
       vPred,
       normal,
-      firstVault.stretchUpwardDecel ?? 0.0,
-      firstVault.stretchUpwardDecelRatio ?? 0.0,
-      firstVault.stretchUpwardToTangentRatio ?? 0.0,
+      firstVault.stretchRadialDecel ?? 0.0,
+      firstVault.stretchRadialDecelRatio ?? 0.0,
+      firstVault.stretchRadialToTangentRatio ?? 0.0,
     );
   }
 

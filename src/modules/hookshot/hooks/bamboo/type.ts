@@ -34,12 +34,12 @@ export interface BambooVaultConfig {
   horizontalPushScale: number;
   /** 上向き成分に対する減衰（upwardDecay）を無効化するか */
   disableUpwardDecay: boolean;
-  /** 伸長側（r >= naturalLength）で1Tickあたり上向き速度 (y > 0) から削る固定量 (blocks/tick) */
-  stretchUpwardDecel?: number;
-  /** 伸長側で上向き速度 (y > 0) に比例して追加で削る割合 (例: 0.25 = 25%) */
-  stretchUpwardDecelRatio?: number;
-  /** 伸長側で実際に削った上向き速度のうち接線方向 (vt) へ変換する割合 (例: 0.85 = 85%) */
-  stretchUpwardToTangentRatio?: number;
+  /** 伸長側（r >= naturalLength）で1Tickあたり外向き動径速度から削る固定量 (blocks/tick) */
+  stretchRadialDecel?: number;
+  /** 伸長側で外向き動径速度に比例して追加で削る割合 (例: 0.15 = 15%) */
+  stretchRadialDecelRatio?: number;
+  /** 伸長側で実際に削った動径速度のうち接線方向へ変換する割合 (例: 0.85 = 85%) */
+  stretchRadialToTangentRatio?: number;
 }
 
 export interface BambooPhysicsParams extends BambooPhysicsConfig {
