@@ -27,8 +27,8 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
       naturalLength: state.currentLength,
       surfaceNormal: state.normal,
       firstVault: state.isFirstVault
-        ? bambooHookshotConfig.airUse.firstVault
-        : undefined,
+        ? bambooHookshotConfig.airUse.first.vault
+        : bambooHookshotConfig.airUse.repeat.vault,
       ...bambooHookshotConfig.physics,
     });
   },

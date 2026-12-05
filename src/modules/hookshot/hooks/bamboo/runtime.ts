@@ -44,6 +44,9 @@ export function onBambooAttach(
     BAMBOO_HOOKSHOT_ID,
   );
   const isFirstUse = airUses === 0;
+  const airUseProfile = isFirstUse
+    ? bambooHookshotConfig.airUse.first
+    : bambooHookshotConfig.airUse.repeat;
 
   const vel = player.getVelocity();
   const toAnchor = Vector3Utils.subtract(state.anchor, player.location);
@@ -57,17 +60,11 @@ export function onBambooAttach(
     );
     const inwardY = Math.max(0, vel.y * dirToAnchor.y);
 
-    const { factorXZ, factorY, maxBonus, repeatMultiplier } =
-      bambooHookshotConfig.airUse.speedFlexBonus;
+    const { factorXZ, factorY, maxBonus } = airUseProfile.speedFlexBonus;
 
     const rawBonus = inwardXZ * factorXZ + inwardY * factorY;
     if (rawBonus > 0) {
-      let bonus = Math.min(rawBonus, maxBonus);
-
-      // 着地せずに2回目以降の着弾なら、回数によらず一律の倍率を掛ける
-      if (!isFirstUse) {
-        bonus *= Math.max(0, Math.min(1, repeatMultiplier));
-      }
+      const bonus = Math.min(rawBonus, maxBonus);
 
       // ボーナスで伸ばしても最大長（maxDistance）は超えない。
       // 超えると、伸長操作をしたときに最大長へ戻されて逆に縮んでしまうため

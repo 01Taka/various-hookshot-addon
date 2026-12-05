@@ -28,8 +28,8 @@ export interface BambooPhysicsConfig {
   stretchHorizontalRetention: number;
 }
 
-/** 初回使用時（airUses === 0）の棒高跳び挙動の設定 */
-export interface BambooFirstVaultConfig {
+/** 棒高跳び挙動（水平押し出し抑制・剛体ロッド伸長）の設定 */
+export interface BambooVaultConfig {
   /** 圧縮・底打ち時の水平押し出し倍率 (0〜1) */
   horizontalPushScale: number;
   /** 上向き成分に対する減衰（upwardDecay）を無効化するか */
@@ -41,7 +41,7 @@ export interface BambooFirstVaultConfig {
 export interface BambooPhysicsParams extends BambooPhysicsConfig {
   naturalLength: number;
   surfaceNormal?: Vector3;
-  firstVault?: BambooFirstVaultConfig;
+  firstVault?: BambooVaultConfig;
 }
 
 /** 圧縮から伸び切り（ピンと張った状態）への移行を検出するための状態 */
@@ -61,17 +61,20 @@ export interface BambooSpeedFlexBonusConfig {
   factorY: number;
   /** ボーナス長の上限 (blocks) */
   maxBonus: number;
-  /**
-   * 着地せずに2回目以降の着弾をしたときに、ボーナス長に掛ける倍率 (0〜1)。
-   * 2回目以降は回数によらず一律でこの倍率になる（3回目以降にさらに減ることはない）。
-   */
-  repeatMultiplier: number;
+}
+
+/** 使用回数フェーズ（初回 / 連続空中）ごとの挙動設定 */
+export interface BambooAirUseProfile {
+  speedFlexBonus: BambooSpeedFlexBonusConfig;
+  vault?: BambooVaultConfig;
 }
 
 /** 着地後の使用回数（初回か連続空中か）に応じた挙動の設定 */
 export interface BambooAirUseConfig {
-  speedFlexBonus: BambooSpeedFlexBonusConfig;
-  firstVault: BambooFirstVaultConfig;
+  /** 着地後1回目の使用 */
+  first: BambooAirUseProfile & { vault: BambooVaultConfig };
+  /** 着地せずに2回目以降の使用 */
+  repeat: BambooAirUseProfile;
 }
 
 export interface BambooTautSoundConfig {
