@@ -1,7 +1,7 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
-import { calculateRigidVelocity } from "../rigid/math";
+import { calculateRigidVelocity } from "../../math/legacy-shared";
 import {
   ZiplineHookshotOptions,
   ZiplineRailPhysicsConfig,

@@ -16,7 +16,6 @@ import {
   isSneakButtonPressed,
   MotionOutput,
   MotionSnapshot,
-  readPlayerMedium,
   resetFallDistance,
   TemporaryLevitationManager,
 } from "../../../../lib/addon-utils";
@@ -30,18 +29,8 @@ import {
 } from "../../../render";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
-import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { antiGravityHoverProbe } from "./hover-probe";
-import {
-  AntiGravityHoverMode,
-  antiGravityHoverSettings,
-  calculatePreciseNormalTarget,
-  convertPreciseTargetToImpulse,
-  HoverReading,
-  readHoverState,
-  rememberHoverTarget,
-  resetHoverPrediction,
-} from "./hover-precise";
+import { calculatePreciseNormalTarget } from "./hover-target";
 import { HookshotContext } from "../../types";
 import { ANTI_GRAVITY_ITEM_ID, antiGravityHookshotConfig } from "./config";
 import {
@@ -54,9 +43,7 @@ import {
   getFloorFaceCenter,
   getProbeOrigins,
   isInsideCylinder,
-  replaceNormalComponent,
   isWithinAngle,
-  stepVelocity,
   toDominantAxisExcluding,
   VANILLA_AIR_DRAG,
   VANILLA_GRAVITY_DIR,
@@ -76,6 +63,16 @@ import {
 } from "./type";
 
 const ZERO: Vector3 = { x: 0, y: 0, z: 0 };
+
+export type AntiGravityLagOverride = "auto" | "slow" | "fastdown" | "effect" | "off";
+export type AntiGravityHoverMode = "normal" | "slow" | "fastdown" | "effect";
+
+/** 反重力のラグ対策モード設定（デバッグコマンド hoverlag で切り替え可能。既定は effect） */
+export const antiGravityHoverSettings: {
+  lagMode: AntiGravityLagOverride;
+} = {
+  lagMode: "effect",
+};
 /** 床の面までの距離を測る線を、体の面より少し後ろから出す距離（面に触れていても測れるように） */
 const PROBE_BACKOFF = 0.05;
 /** アンカーの円を、ブロックの中心から軸の向きへずらす距離（撃った面の少し外。ブロックに埋もれないように） */
@@ -627,180 +624,6 @@ function measureFloorDistance(
     nearestFloorCoord,
     prevDist,
   );
-}
-
-/**
- * 体の重力からプレイヤーへ力を与えます（円柱の中でも外でも同じ1通り）。
- * 重力（強さでバニラと補間）＋浮く力 → 接近ブレーキ。反発の tick は速度を重力の向きへ曲げる。
- * 他のフックショットに接続中・接地中は、バニラ重力との差分だけを足す（空気抵抗はバニラのまま）。
- * customMove のときは、自前の移動の加速度も含める（接地中は地面の摩擦を空気抵抗に置き換える。§6.9）。
- */
-function applyBodyForces(
-  player: Player,
-  body: AntiGravityBody,
-  redirect: boolean,
-  customMove: boolean,
-): void {
-  const config = antiGravityHookshotConfig;
-  const g = config.body.gravityMagnitude;
-  const n = body.gravityDir;
-  const strength = getBodyStrength(body.elapsedTicks, config.body);
-  const physics = getBodyPhysics(n, strength, config.body);
-  const velocity = player.getVelocity();
-  const connected = isConnectedToOtherHook(player);
-  const additiveOnly = connected || player.isOnGround;
-
-  const normalSpeed = Vector3Utils.dot(velocity, n);
-  const distance = measureFloorDistance(
-    player,
-    n,
-    velocity,
-    Math.max(
-      body.hoverHeight + config.hover.probeExtra,
-      config.brake.height + Math.max(0, normalSpeed),
-    ),
-    player.location,
-    body,
-  );
-  // 床の面の円（§10.3）に使う
-  body.floorDistance = distance;
-
-  const precise = antiGravityHoverSettings.method === "precise";
-  const location = player.location;
-  /** precise で浮かせる計算に使った読み取り（古い読み取りなら予測） */
-  let reading: HoverReading | null = null;
-  let target: Vector3 | null = null;
-  let additive: Vector3 = ZERO;
-  if (redirect) {
-    target = Vector3Utils.scale(n, Vector3Utils.magnitude(velocity));
-  } else {
-    const hoverAccel = calculateHoverAccel(
-      distance,
-      body.hoverHeight,
-      normalSpeed,
-      strength,
-      g,
-      config.hover,
-    );
-    const accel = Vector3Utils.subtract(
-      physics.gravity,
-      Vector3Utils.scale(n, hoverAccel),
-    );
-    let moveAccel = customMove ? calculateCustomMovement(player, body) : ZERO;
-    if (additiveOnly) {
-      additive = Vector3Utils.subtract(
-        accel,
-        Vector3Utils.scale(VANILLA_GRAVITY_DIR, g),
-      );
-      if (customMove) {
-        // 他のフックショットに接続中: 空中なので、加速度をそのまま足せば空気抵抗がかかる
-        // 接地中: 地面の摩擦を打ち消して、空中と同じ空気抵抗にする
-        additive =
-          player.isOnGround && !connected
-            ? addGroundMovement(velocity, additive, moveAccel)
-            : Vector3Utils.add(additive, moveAccel);
-      }
-    } else if (precise) {
-      // 計測した物理に合わせた計算（hover-precise.ts）。床の向きは速度の制御、それ以外は体の重力のまま
-      reading = readHoverState(player, location, velocity, distance, n);
-      const base = stepVelocity(
-        reading.velocity,
-        Vector3Utils.add(physics.gravity, moveAccel),
-        physics.drag,
-      );
-      const targetN = calculatePreciseNormalTarget({
-        normalSpeed: Vector3Utils.dot(reading.velocity, n),
-        distance: reading.distance,
-        hoverHeight: body.hoverHeight,
-        strength,
-        gravityN: Vector3Utils.dot(physics.gravity, n),
-        dragN:
-          Math.abs(n.x) * physics.drag.x +
-          Math.abs(n.y) * physics.drag.y +
-          Math.abs(n.z) * physics.drag.z,
-        maxAccel: config.hover.maxAccel,
-        probeExtra: config.hover.probeExtra,
-      });
-      target = replaceNormalComponent(base, n, targetN);
-    } else {
-      target = stepVelocity(
-        velocity,
-        Vector3Utils.add(accel, moveAccel),
-        physics.drag,
-      );
-    }
-  }
-
-  // 接近ブレーキ（床の面へ向かう速度だけ）
-  const predictedNormal = target
-    ? Vector3Utils.dot(target, n)
-    : normalSpeed + Vector3Utils.dot(additive, n);
-  const brakedNormal = applyApproachBrake(
-    predictedNormal,
-    distance,
-    strength,
-    config.brake,
-  );
-  const braking = brakedNormal < predictedNormal;
-  if (braking) {
-    if (target) {
-      target = replaceNormalComponent(target, n, brakedNormal);
-    } else {
-      additive = Vector3Utils.add(
-        additive,
-        Vector3Utils.scale(n, brakedNormal - predictedNormal),
-      );
-    }
-    if (!body.wasBraking) {
-      playSoundSafe(
-        player,
-        config.effects.brakeSoundId,
-        config.effects.brakeSoundPitch,
-      );
-    }
-  }
-  body.wasBraking = braking;
-
-  let impulse: Vector3;
-  if (!target) {
-    impulse = additive;
-  } else if (precise) {
-    impulse = convertPreciseTargetToImpulse(
-      target,
-      reading ? reading.velocity : velocity,
-      readPlayerMedium(player),
-      player.isOnGround,
-    );
-  } else {
-    impulse = convertTargetVelocityToImpulse(player, target);
-  }
-  if (reading && target)
-    rememberHoverTarget(player, location, reading, target, n);
-  else resetHoverPrediction(player);
-  motionSystem.addImpulse(player, MOTION_OWNERS.antiGravity, impulse);
-  if (antiGravityHoverProbe.active) {
-    antiGravityHoverProbe.emit({
-      player,
-      location,
-      velocity,
-      method: antiGravityHoverSettings.method,
-      predicted: reading?.predicted ?? false,
-      gravityDir: n,
-      hoverHeight: body.hoverHeight,
-      distance,
-      normalSpeed,
-      strength,
-      onGround: player.isOnGround,
-      additive: target === null,
-      redirect,
-      braking,
-      impulse,
-      staleRatio: 0,
-      hoverMode: "normal",
-      bobPhase: null,
-      stepOut: false,
-    });
-  }
 }
 
 const LAG_ENTER_STALE_RATIO = 0.15;
@@ -1640,20 +1463,13 @@ export function tickAntiGravityField(
     const customMove = shouldUseCustomMovement(player);
     setVanillaMovementLocked(player, customMove);
     if (!warped) {
-      if (antiGravityHoverSettings.method === "system") {
-        resetHoverPrediction(player);
-        pendingSystemInputs.set(player.id, {
-          tick: system.currentTick,
-          body,
-          strength: getBodyStrength(body.elapsedTicks, config.body),
-          redirect,
-          customMove,
-        });
-      } else {
-        pendingSystemInputs.delete(player.id);
-        clearLagState(player);
-        applyBodyForces(player, body, redirect, customMove);
-      }
+      pendingSystemInputs.set(player.id, {
+        tick: system.currentTick,
+        body,
+        strength: getBodyStrength(body.elapsedTicks, config.body),
+        redirect,
+        customMove,
+      });
     } else {
       pendingSystemInputs.delete(player.id);
       clearLagState(player);

@@ -8,7 +8,7 @@ import {
 import {
   AntiGravityLagOverride,
   antiGravityHoverSettings,
-} from "../hookshot/hooks/anti-gravity/hover-precise";
+} from "../hookshot/hooks/anti-gravity/runtime";
 import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
 
 /**

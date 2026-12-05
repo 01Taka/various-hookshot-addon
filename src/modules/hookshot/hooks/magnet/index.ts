@@ -1,7 +1,6 @@
 import { Vector3 } from "@minecraft/server";
 import { setMotionMode } from "../../../../lib/addon-utils";
 import { magnetHookshotConfig } from "./config";
-import { magnetStickStrategyOf } from "./stick-strategy";
 import { renderMagnetHookshot } from "./runtime-render";
 import { onMagnetShot, onMagnetToggleWhileActive } from "./runtime-shot";
 import {
@@ -20,11 +19,6 @@ export * from "./math";
 export { createMagnetState } from "./runtime-shot";
 export { stepMagnetState } from "./runtime-tick";
 export { renderMagnetHookshot } from "./runtime-render";
-export {
-  getMagnetStickStrategyName,
-  setMagnetStickStrategy,
-} from "./stick-strategy";
-export type { MagnetStickStrategy, MagnetStickTickContext } from "./stick-strategy";
 export { magnetStickProbe } from "./stick-probe";
 export type { MagnetStickEvent } from "./stick-probe";
 
@@ -36,11 +30,6 @@ export function initMagnetHookshot(): void {
 export const magnetHookshotDefinition: MagnetHookshotDefinition = {
   ...magnetHookshotConfig,
   calculateImpulse: (player, state): Vector3 => {
-    if (state.activeMode === "attract" && state.isStuck) {
-      // 計測で差し替えたレガシー方式があれば、そちらを優先する
-      const strategy = magnetStickStrategyOf(player);
-      if (strategy) return strategy.impulse(player);
-    }
     queueMagnetMotion(player, state, magnetHookshotConfig.physics);
     return { x: 0, y: 0, z: 0 };
   },

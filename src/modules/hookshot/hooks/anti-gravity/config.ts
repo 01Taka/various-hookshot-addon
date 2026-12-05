@@ -1,9 +1,11 @@
-import { MINECRAFT_GRAVITY } from "../../../../lib/addon-utils/physics-legacy";
 import { ANTI_GRAVITY_WIRE_STYLE } from "../../../render";
 import {
   ANTI_GRAVITY_HOOKSHOT_ID,
   AntiGravityHookshotDefinition,
 } from "./type";
+
+/** バニラの標準重力加速度 (blocks/tick^2) */
+const VANILLA_GRAVITY = 0.08;
 
 export const ANTI_GRAVITY_ITEM_ID =
   "various_hookshot_addon:anti_gravity_hookshot";
@@ -36,7 +38,7 @@ export const antiGravityHookshotConfig: Omit<
   body: {
     holdTicks: 10,
     fadeTicks: 20,
-    gravityMagnitude: MINECRAFT_GRAVITY,
+    gravityMagnitude: VANILLA_GRAVITY,
     dragAlongGravity: 0.98,
     dragAcrossGravity: 0.91,
   },
@@ -53,7 +55,7 @@ export const antiGravityHookshotConfig: Omit<
     heightStep: 0.18,
     spring: 0.05,
     damping: 0.3,
-    maxAccel: MINECRAFT_GRAVITY * 2,
+    maxAccel: VANILLA_GRAVITY * 2,
     probeExtra: 3,
     lookAheadDistance: 0.6,
     stepMargin: 0.1,

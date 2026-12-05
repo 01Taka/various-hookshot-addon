@@ -13,7 +13,6 @@ import {
   setMotionMode,
   toggleMotionMode,
 } from "../../lib/addon-utils";
-import { antiGravityHoverSettings } from "../hookshot/hooks/anti-gravity/hover-precise";
 import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
 
 /**
@@ -31,10 +30,6 @@ const FEATURE_ENUM = "various_hookshot_addon:motion_feature";
 const MODE_ENUM = "various_hookshot_addon:motion_mode";
 const MODE_VALUES: MotionMode[] = ["legacy", "system"];
 let initialized = false;
-
-function syncAntiGravity(mode: MotionMode): void {
-  antiGravityHoverSettings.method = mode === "system" ? "system" : "precise";
-}
 
 export function initMotionModeCommand(): void {
   if (initialized) return;
@@ -80,7 +75,6 @@ export function initMotionModeCommand(): void {
           } else {
             next = toggleMotionMode(target);
           }
-          if (target === "anti-gravity") syncAntiGravity(next);
           player.sendMessage(`${CHAT_HEAD}[${TAG}]${CHAT_BODY} ${target} -> ${next}`);
         });
         return { status: CustomCommandStatus.Success };

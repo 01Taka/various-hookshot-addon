@@ -15,11 +15,9 @@ import { named, proportional } from "../lib/addon-utils/physics/motion/approach"
 import { MotionCore } from "../lib/addon-utils/physics/motion/core";
 import { EngineSimulator } from "../lib/addon-utils/physics/motion/engine-simulator";
 import { solveMotion } from "../lib/addon-utils/physics/motion/solver";
+import { calculateAxisModelImpulse, getPlayerAxisModels } from "../lib/addon-utils/physics/player-axis-model";
 import { emptyRequests, motionOwner, MotionSnapshot } from "../lib/addon-utils/physics/motion/types";
-import {
-  calculatePreciseNormalTarget,
-  convertPreciseTargetToImpulse,
-} from "../modules/hookshot/hooks/anti-gravity/hover-precise";
+import { calculatePreciseNormalTarget } from "../modules/hookshot/hooks/anti-gravity/hover-target";
 
 // ---- 小道具 ----
 let seed = 12345;
@@ -141,7 +139,11 @@ function withWaterGain(expected: Vector3, medium: PlayerMedium, onGround: boolea
         const base = step(velocity, add(gravity, moveAccel));
         const t = normalTarget(velocity);
         const preciseTarget = add(base, scale(n, t - dot(base, n)));
-        const expected = withWaterGain(convertPreciseTargetToImpulse(preciseTarget, velocity, medium, onGround), medium, onGround);
+        const expected = withWaterGain(
+      calculateAxisModelImpulse(getPlayerAxisModels(medium, velocity.y, onGround), velocity, preciseTarget),
+      medium,
+      onGround,
+    );
 
         // MotionSystem：体の重力（vector）・抗力（constant）・移動（加速度）・床の向きの目標
         const requests = emptyRequests();

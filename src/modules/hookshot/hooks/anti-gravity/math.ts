@@ -1,6 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Vector3 } from "@minecraft/server";
-import { MINECRAFT_DRAG } from "../../../../lib/addon-utils/physics-legacy";
+import { MEASURED_PLAYER_VERTICAL } from "../../../../lib/addon-utils/physics/player-physics";
 import { EPSILON } from "../../constants";
 import {
   AntiGravityBodyConfig,
@@ -14,9 +14,9 @@ export const VANILLA_GRAVITY_DIR: Vector3 = { x: 0, y: -1, z: 0 };
 
 /** バニラの空中の空気抵抗（各軸） */
 export const VANILLA_AIR_DRAG: Vector3 = {
-  x: MINECRAFT_DRAG.air.xz,
-  y: MINECRAFT_DRAG.air.y,
-  z: MINECRAFT_DRAG.air.xz,
+  x: 0.91,
+  y: MEASURED_PLAYER_VERTICAL.air.drag,
+  z: 0.91,
 };
 
 /** プレイヤーの当たり判定（幅の半分・高さ） */

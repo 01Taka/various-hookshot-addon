@@ -2,7 +2,7 @@ import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
 import { EPSILON } from "../../constants";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
-import { calculateRodVelocity } from "../rod/math";
+import { calculateRodVelocity } from "../../math/legacy-shared";
 import { BONE_CONFIG } from "./config";
 import { BoneActiveRotation, BoneHookshotState } from "./type";
 

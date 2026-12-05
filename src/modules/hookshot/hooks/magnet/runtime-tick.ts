@@ -32,12 +32,6 @@ import {
 import { contributeMagnetStick, endMagnetStick, startMagnetStick } from "./hold-stick";
 import { copyVector, magnetStickProbe } from "./stick-probe";
 import {
-  beginMagnetStickStrategy,
-  finishMagnetStickStrategy,
-  getMagnetStickStrategyName,
-  magnetStickStrategyOf,
-} from "./stick-strategy";
-import {
   calculateMagnetEffectRatio,
   calculateMagnetFixedStickLocation,
   contributeMagnetHookshotMotion,
@@ -127,7 +121,6 @@ function clearMagnetStickState(
   pendingStickSamples.delete(player.id);
   if (state.isStuck) {
     endMagnetStick(player);
-    finishMagnetStickStrategy(player);
     if (magnetStickProbe.active) magnetStickProbe.emit({ kind: "end", player, reason });
   }
   state.isStuck = false;
@@ -161,20 +154,13 @@ function updateMagnetStickState(
       magnetStickProbe.emit({
         kind: "start",
         player,
-        mode: getMagnetStickStrategyName(),
+        mode: "center",
         anchor: copyVector(state.anchor),
         contactDir: copyVector(contactDir),
         fixedLocation: calculateMagnetFixedStickLocation(state.anchor, contactDir),
         velocity: copyVector(player.getVelocity()),
       });
       emitStuck(player);
-    }
-    const strategy = beginMagnetStickStrategy(player);
-    if (strategy) {
-      // 差し替えた方式（計測で比べるためのもの）
-      state.stuckLocation = undefined;
-      strategy.start(player, state.anchor, contactDir);
-      return;
     }
     // 点保持（MotionSystem + 浮遊 I）：この tick から contributeMagnetStick に任せる
     state.stuckLocation = startMagnetStick(player, state.anchor, contactDir, {
@@ -184,17 +170,6 @@ function updateMagnetStickState(
   }
 
   if (magnetStickProbe.active) emitStuck(player);
-
-  const strategy = magnetStickStrategyOf(player);
-  if (strategy) {
-    const reason = strategy.tick(player, {
-      chestPos,
-      anchor: state.anchor,
-      canStick: () => canStickAtCurrentPosition(player, state, chestPos).canStick,
-    });
-    if (reason) clearMagnetStickState(player, state, reason);
-    return;
-  }
 
   // 目標から大きく離れ、くっつく条件も外れたら、通常の吸引へ戻す
   const distToTarget = state.stuckLocation
@@ -308,7 +283,6 @@ export function onMagnetDetach(player: Player): void {
   pendingStickSamples.delete(player.id);
   unlockInput(player, MAGNET_JUMP_LOCK_OWNER, InputPermissionCategory.Jump);
   endMagnetStick(player);
-  finishMagnetStickStrategy(player);
   if (magnetStickProbe.active) magnetStickProbe.emit({ kind: "end", player, reason: "detach" });
 }
 
