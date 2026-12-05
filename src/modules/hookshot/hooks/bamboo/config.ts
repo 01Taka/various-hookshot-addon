@@ -64,16 +64,6 @@ export const bambooHookshotConfig: Omit<
     maxSpeedFlexBonus: 12.0,
     repeatAirHookBonusMultiplier: 0.5,
   },
-  vault: {
-    minEntrySpeed: 0.22,
-    fullEntrySpeed: 0.30,
-    minTransferRatio: 0.6,
-    maxTransferRatio: 0.95,
-    minAnchorNormalY: 0.5,
-    endElevationDeg: 75,
-    maxTicks: 30,
-    dropBackwardRadial: true,
-  },
   snap: {
     // 突入時の実効速度。真下に刺した場合、約3.1以上でしなり切り（maxCompression）時に折れる
     radialSpeedThreshold: 3.1,

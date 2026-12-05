@@ -78,9 +78,6 @@ export function calculateBambooVelocity(
     upwardDecayExponent,
     stretchOutwardRetention,
     stretchHorizontalRetention,
-    forcedTransferRatio,
-    skipUpwardDecay,
-    dropBackwardRadial,
   }: BambooPhysicsParams,
 ): Vector3 | null {
   const { dir: normal, distance: r } = getDirectionAndDistance(
@@ -135,25 +132,15 @@ export function calculateBambooVelocity(
     // 動径外向き(+normal)の反発加速度（バネ反発 - 動径速度ダンピング）
     let totalRadialAccel = springAccel - dampingAccel;
 
-    // 接線方向（竹のしなり解消方向）へ反発エネルギーを分配
-    const isForcedTransfer = forcedTransferRatio !== undefined;
-    const activeTransferRatio = isForcedTransfer
-      ? forcedTransferRatio
-      : tangentTransferRatio;
-
+    // 外向きに伸びる際（vn > 0）に、反発エネルギーの一部を接線方向（竹のしなり解消方向）へ分配
     let tangentialAccel = 0;
-    if (
-      (isForcedTransfer || vn > 0) &&
-      activeTransferRatio > 0 &&
-      totalRadialAccel > 0
-    ) {
-      const transferRatio = Math.min(Math.max(activeTransferRatio, 0), 1.0);
+    if (vn > 0 && tangentTransferRatio > 0 && totalRadialAccel > 0) {
+      const transferRatio = Math.min(Math.max(tangentTransferRatio, 0), 1.0);
       tangentialAccel = totalRadialAccel * transferRatio;
       totalRadialAccel *= 1.0 - transferRatio;
     }
 
-    const radialDir = dropBackwardRadial ? { x: 0, y: normal.y, z: 0 } : normal;
-    let reboundAccel = Vector3Utils.scale(radialDir, totalRadialAccel);
+    let reboundAccel = Vector3Utils.scale(normal, totalRadialAccel);
 
     if (tangentialAccel > 0) {
       const bendDir = calculateBambooBendDirection(
@@ -167,16 +154,14 @@ export function calculateBambooVelocity(
       );
     }
 
-    if (!skipUpwardDecay) {
-      const upwardDecayFactor = calculateUpwardDecayFactor(
-        reboundAccel,
-        upwardDecayThreshold,
-        upwardMinScale,
-        upwardDecayExponent,
-      );
-      if (upwardDecayFactor < 1.0) {
-        reboundAccel = Vector3Utils.scale(reboundAccel, upwardDecayFactor);
-      }
+    const upwardDecayFactor = calculateUpwardDecayFactor(
+      reboundAccel,
+      upwardDecayThreshold,
+      upwardMinScale,
+      upwardDecayExponent,
+    );
+    if (upwardDecayFactor < 1.0) {
+      reboundAccel = Vector3Utils.scale(reboundAccel, upwardDecayFactor);
     }
 
     return Vector3Utils.add(vPred, reboundAccel);
