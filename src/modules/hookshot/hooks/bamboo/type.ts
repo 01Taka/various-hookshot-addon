@@ -34,6 +34,8 @@ export interface BambooVaultConfig {
   horizontalPushScale: number;
   /** 上向き成分に対する減衰（upwardDecay）を無効化するか */
   disableUpwardDecay: boolean;
+  /** 伸長側（r >= naturalLength）で方向変換を行う距離の上限 (blocks)。これ以降は通常の減衰範囲へ移行する */
+  stretchConversionDistance?: number;
   /** 伸長側（r >= naturalLength）で1Tickあたり外向き動径速度から削る固定量 (blocks/tick) */
   stretchRadialDecel?: number;
   /** 伸長側で外向き動径速度に比例して追加で削る割合 (例: 0.15 = 15%) */

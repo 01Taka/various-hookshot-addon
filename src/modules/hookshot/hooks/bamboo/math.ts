@@ -220,11 +220,14 @@ export function calculateBambooVelocity(
   }
 
   // 3. 伸長・限界長状態 (r >= naturalLength):
-  // 初回使用時は減速ではなく外向き動径速度の一部を接線方向へ変換し、最外ライン（maxOverstretchDistance）で解除する
+  // 初回使用時は stretchConversionDistance 未満を変換範囲とし、それ以降は通常の減衰範囲へフォールスルーして最外ラインで解除する
   if (
-    firstVault?.stretchRadialDecel !== undefined ||
-    firstVault?.stretchRadialDecelRatio !== undefined ||
-    firstVault?.stretchRadialToTangentRatio !== undefined
+    firstVault &&
+    (firstVault.stretchConversionDistance === undefined ||
+      stretch < firstVault.stretchConversionDistance) &&
+    (firstVault.stretchRadialDecel !== undefined ||
+      firstVault.stretchRadialDecelRatio !== undefined ||
+      firstVault.stretchRadialToTangentRatio !== undefined)
   ) {
     return calculateStretchDirectionConversion(
       vPred,
