@@ -2,7 +2,6 @@ import { Vector3Utils } from "@minecraft/math";
 import { Dimension, Player, system, Vector3 } from "@minecraft/server";
 import { isInputButtonPressed, isSneakButtonPressed, motionSystem } from "../../../../lib/addon-utils";
 import { MOTION_OWNERS } from "../../../motion-owners";
-import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { HookshotContext } from "../../types";
 import {
   computeHeadTargetToFoot,
@@ -177,10 +176,8 @@ function performTeleportAt(
     return;
   }
 
-  // 予測の状態を捨てる。初速は今までどおりテレポートと同じ tick に加える（次の tick にするのは段階 2。移す計画を参照）
-  motionSystem.teleported(player, MOTION_OWNERS.redstone);
   const targetVel = Vector3Utils.scale(tangent, def.tpInitialSpeed);
-  motionSystem.addImpulse(player, MOTION_OWNERS.redstone, convertTargetVelocityToImpulse(player, targetVel));
+  motionSystem.teleported(player, MOTION_OWNERS.redstone, { velocity: targetVel });
 
   ctx.consumeDurability(player, def.itemTypeId, state.slotIndex);
   ctx.playSound(player, def.tpSoundId);
