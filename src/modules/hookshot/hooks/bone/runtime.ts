@@ -131,8 +131,8 @@ export function handleBoneCustomShot(
     rotateStage: 0,
     rotatedBones: [false, false, false],
     activeRotation: null,
-    nextJumpLockTick: 0,
-    nextShiftInstantLockTick: 0,
+    nextJumpTick: 0,
+    nextShiftTick: 0,
     j1: anchor,
     j2: anchor,
     tip: anchor,
@@ -262,7 +262,6 @@ function releaseToPendulum(
   state: BoneHookshotState,
   ctx: HookshotContext,
 ): void {
-  const wasRotated = state.rotateStage > 0;
   flushActiveRotation(state);
   if (!trySetLockCount(state, 0)) {
     state.chord = Math.max(
@@ -273,35 +272,35 @@ function releaseToPendulum(
   }
   state.rotateStage = 0;
   state.rotatedBones = [false, false, false];
-  if (wasRotated) {
-    const now = system.currentTick;
-    state.nextJumpLockTick = now + BONE_CONFIG.jumpLockCooldownTicks;
-    state.nextShiftInstantLockTick =
-      now +
-      BONE_CONFIG.jumpLockCooldownTicks * BONE_COUNT +
-      BONE_CONFIG.shiftInstantLockExtraCooldownTicks;
-  }
   ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.0);
+}
+
+function applyShiftCooldown(state: BoneHookshotState, now: number): void {
+  state.nextShiftTick = now + BONE_CONFIG.shiftCooldownTicks;
+  state.nextJumpTick = now + BONE_CONFIG.jumpCooldownTicks;
 }
 
 function handleLockedRotationInput(
   player: Player,
   state: BoneHookshotState,
   ctx: HookshotContext,
-  jumpEdge: boolean,
-  sneakEdge: boolean,
+  now: number,
+  canJump: boolean,
+  canShift: boolean,
 ): void {
-  if (sneakEdge) {
+  if (canShift) {
     releaseToPendulum(player, state, ctx);
+    applyShiftCooldown(state, now);
     return;
   }
 
   // 最後まで回転した後は Jump を押しても何もしない
-  if (!jumpEdge || state.rotateStage >= ROTATE_STAGE_COUNT) return;
+  if (!canJump || state.rotateStage >= ROTATE_STAGE_COUNT) return;
 
   const joint = ROTATE_JOINT_ORDER[state.rotateStage];
   state.rotatedBones[state.rotateStage + 1] = true;
   state.rotateStage += 1;
+  state.nextJumpTick = now + BONE_CONFIG.jumpCooldownTicks;
   startLockedRotation(
     player,
     state,
@@ -328,33 +327,36 @@ function handleLockInput(
 
   if (state.isDeploying) return;
 
+  const now = system.currentTick;
+  const canJump = jumpEdge && now >= state.nextJumpTick;
+  const canShift = sneakEdge && now >= state.nextShiftTick;
+
   if (state.lockCount === 3) {
-    handleLockedRotationInput(player, state, ctx, jumpEdge, sneakEdge);
+    handleLockedRotationInput(player, state, ctx, now, canJump, canShift);
     return;
   }
 
-  const now = system.currentTick;
-  if (jumpEdge) {
-    if (now < state.nextJumpLockTick) return;
+  if (canJump) {
     const nextLock = (state.lockCount + 1) as BoneLockCount;
     if (trySetLockCount(state, nextLock)) {
-      state.nextJumpLockTick = now + BONE_CONFIG.jumpLockCooldownTicks;
+      state.nextJumpTick = now + BONE_CONFIG.jumpCooldownTicks;
       if (nextLock === 3) {
         state.rotateStage = 0;
         state.rotatedBones = [false, false, false];
       }
       ctx.playSound(player, BONE_CONFIG.lockSoundId, 1.0 + nextLock * 0.15);
     }
-  } else if (sneakEdge) {
+  } else if (canShift) {
     if (state.lockCount === 0) {
-      if (now < state.nextShiftInstantLockTick) return;
       if (trySetLockCount(state, 3)) {
         state.rotateStage = 0;
         state.rotatedBones = [false, false, false];
+        applyShiftCooldown(state, now);
         ctx.playSound(player, BONE_CONFIG.lockSoundId, 1.45);
       }
     } else {
       releaseToPendulum(player, state, ctx);
+      applyShiftCooldown(state, now);
     }
   }
 }
