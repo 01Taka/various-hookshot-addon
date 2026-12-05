@@ -54,12 +54,13 @@ export function calculateUpwardDecayFactor(
 }
 
 /**
- * 伸長側（r >= naturalLength）で外向き動径速度を固定量まで削り、その一定割合を接線方向へ変換した目標速度を計算します。
+ * 伸長側（r >= naturalLength）で外向き動径速度を固定量＋比例量のハイブリッドで削り、その一定割合を接線方向へ変換した目標速度を計算します。
  */
 function calculateStretchDirectionConversion(
   vPred: Vector3,
   normal: Vector3,
   maxRadialDecel: number,
+  radialDecelRatio: number,
   radialToTangentRatio: number,
 ): Vector3 {
   const vn = getNormalComponent(vPred, normal);
@@ -68,7 +69,9 @@ function calculateStretchDirectionConversion(
   const outward = Math.max(0, vn);
   const inward = Math.min(0, vn);
 
-  const radialDecel = Math.min(outward, Math.max(0, maxRadialDecel));
+  const rawDecel =
+    Math.max(0, maxRadialDecel) + outward * Math.max(0, radialDecelRatio);
+  const radialDecel = Math.min(outward, rawDecel);
   const nextRadialSpeed = inward + (outward - radialDecel);
 
   const tangentialBoost = radialDecel * Math.max(0, radialToTangentRatio);
@@ -219,12 +222,14 @@ export function calculateBambooVelocity(
   // 初回使用時は減速ではなく外向き動径速度の一部を接線方向へ変換し、最外ライン（maxOverstretchDistance）で解除する
   if (
     firstVault?.stretchRadialDecel !== undefined ||
+    firstVault?.stretchRadialDecelRatio !== undefined ||
     firstVault?.stretchRadialToTangentRatio !== undefined
   ) {
     return calculateStretchDirectionConversion(
       vPred,
       normal,
       firstVault.stretchRadialDecel ?? 0.0,
+      firstVault.stretchRadialDecelRatio ?? 0.0,
       firstVault.stretchRadialToTangentRatio ?? 0.0,
     );
   }
