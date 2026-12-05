@@ -60,11 +60,6 @@ export const bambooHookshotConfig: Omit<
       minScale: 0.25,
       exponent: 1.5,
     },
-    // 伸長時（r >= naturalLength）の減速ブレーキ
-    stretchBrake: {
-      outwardRetention: 0.55,
-      horizontalRetention: 0.88,
-    },
   },
   airUse: {
     // 着地後1回目の使用（棒高跳び）
@@ -79,12 +74,16 @@ export const bambooHookshotConfig: Omit<
         disableUpwardDecay: true,
       },
       stretch: {
-        // 1段目: 0〜2.5 ブロックは動径→接線方向変換、2段目: 2.5〜5.0 は stretchBrake、3段目: 5.0〜 で解除
+        // 1段目: 0〜2.5 ブロックは動径→接線方向変換、2段目: 2.5〜5.0 は brake、3段目: 5.0〜 で解除
         conversion: {
           distance: 2.5,
           radialDecel: 0.08,
           radialDecelRatio: 0.15,
           toTangentRatio: 0.85,
+        },
+        brake: {
+          outwardRetention: 0.55,
+          horizontalRetention: 0.88,
         },
         detachOverstretchDistance: 5.0,
       },
@@ -97,7 +96,11 @@ export const bambooHookshotConfig: Omit<
         maxBonus: 6.0,
       },
       stretch: {
-        // 変換範囲なし（0〜2.5 は stretchBrake、2.5〜 で解除）
+        // 変換範囲なし（0〜2.5 は brake、2.5〜 で解除）
+        brake: {
+          outwardRetention: 0.55,
+          horizontalRetention: 0.88,
+        },
         detachOverstretchDistance: 2.5,
       },
     },

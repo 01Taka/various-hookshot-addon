@@ -103,9 +103,8 @@ export function calculateBambooVelocity(
     surfaceNormal,
     compression: compressionConfig,
     upwardDecay,
-    stretchBrake,
     firstCompression,
-    stretchConversion,
+    stretch: stretchConfig,
   }: BambooPhysicsParams,
 ): Vector3 | null {
   const {
@@ -221,7 +220,8 @@ export function calculateBambooVelocity(
   }
 
   // 3. 伸長・限界長状態 (r >= naturalLength):
-  // 変換設定があれば distance 未満を変換範囲とし、それ以降は通常の減衰範囲（stretchBrake）へフォールスルーする
+  // 変換設定があれば distance 未満を変換範囲とし、それ以降は減衰範囲（stretch.brake）へフォールスルーする
+  const { conversion: stretchConversion, brake: stretchBrake } = stretchConfig;
   if (stretchConversion && stretch < stretchConversion.distance) {
     return calculateStretchDirectionConversion(
       vPred,

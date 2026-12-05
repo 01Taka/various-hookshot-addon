@@ -31,7 +31,7 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
       naturalLength: state.currentLength,
       surfaceNormal: state.normal,
       firstCompression: profile.compression,
-      stretchConversion: profile.stretch.conversion,
+      stretch: profile.stretch,
       ...bambooHookshotConfig.physics,
     });
   },

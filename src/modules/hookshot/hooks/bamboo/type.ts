@@ -40,7 +40,6 @@ export interface BambooStretchBrakeConfig {
 export interface BambooPhysicsConfig {
   compression: BambooCompressionConfig;
   upwardDecay: BambooUpwardDecayConfig;
-  stretchBrake: BambooStretchBrakeConfig;
 }
 
 /** 初回使用時の圧縮フェーズ補正設定 */
@@ -65,8 +64,10 @@ export interface BambooStretchConversionConfig {
 
 /** 伸長フェーズの3段構成設定（変換範囲 → 減衰範囲 → 解除距離） */
 export interface BambooAirUseStretchConfig {
-  /** 変換範囲（1段目）の設定。未指定時は即座に physics.stretchBrake の減衰範囲になる */
+  /** 変換範囲（1段目）の設定。未指定時は即座に brake の減衰範囲になる */
   conversion?: BambooStretchConversionConfig;
+  /** 減衰範囲（2段目）のブレーキ設定 */
+  brake: BambooStretchBrakeConfig;
   /** 自動解除までの最大超過伸長距離 (blocks) */
   detachOverstretchDistance: number;
 }
@@ -75,7 +76,7 @@ export interface BambooPhysicsParams extends BambooPhysicsConfig {
   naturalLength: number;
   surfaceNormal?: Vector3;
   firstCompression?: BambooFirstCompressionConfig;
-  stretchConversion?: BambooStretchConversionConfig;
+  stretch: BambooAirUseStretchConfig;
 }
 
 /** 圧縮から伸び切り（ピンと張った状態）への移行を検出するための状態 */
