@@ -1,7 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { MolangVariableMap, Player, Vector3 } from "@minecraft/server";
 import {
-  MotionOwner,
   motionSystem,
   resetFallDistance,
 } from "../../../core";
@@ -89,8 +88,6 @@ interface PoleSnapBrakeData {
   step: number;
   /** 残りの減速回数 */
   remaining: number;
-  /** MotionSystem へインパルスを加える owner（折れたフックのもの） */
-  owner: MotionOwner;
 }
 
 /** 折れる判定を持つフックの状態 */
@@ -347,7 +344,26 @@ export function applyPoleSnap(
  * 折れた後の減速を余韻エフェクトとして登録します（HookshotSystem.init で呼ぶ）。
  * 着地・水中・ディメンション移動・新しいフックで終わる。
  */
+const pendingPoleSnapBrakes = new Map<string, { dir: Vector3; step: number }>();
+let poleSnapMotionRegistered = false;
+
 export function registerPoleSnapBrakeEffect(): void {
+  if (!poleSnapMotionRegistered) {
+    poleSnapMotionRegistered = true;
+    motionSystem.register(MOTION_OWNERS.poleSnap, {
+      order: 0,
+      contribute: (player, snapshot, out) => {
+        const pending = pendingPoleSnapBrakes.get(player.id);
+        if (!pending) return;
+        pendingPoleSnapBrakes.delete(player.id);
+        const inward = Math.max(0, Vector3Utils.dot(snapshot.velocity, pending.dir));
+        const removal = Math.min(pending.step, inward);
+        if (removal > EPSILON) {
+          out.addVelocity(Vector3Utils.scale(pending.dir, -removal));
+        }
+      },
+    });
+  }
   registerAfterEffect<PoleSnapBrakeData>({
     id: POLE_SNAP_BRAKE_EFFECT_ID,
     hookshotId: "core",
@@ -376,9 +392,6 @@ function startPoleSnapBrake(
     dir,
     step: inward * brake.ratioPerTick,
     remaining: brake.ticks,
-    owner:
-      (MOTION_OWNERS as Record<string, MotionOwner>)[hookshotId] ??
-      MOTION_OWNERS.hookshot,
   };
   if (data.step <= EPSILON) return;
 
@@ -392,15 +405,7 @@ function startPoleSnapBrake(
  * 最後の減速の後に落下ダメージの蓄積を改めてリセットし、false を返して終わります。
  */
 function stepPoleSnapBrake(player: Player, data: PoleSnapBrakeData): boolean {
-  const inward = Math.max(0, Vector3Utils.dot(player.getVelocity(), data.dir));
-  const removal = Math.min(data.step, inward);
-  if (removal > EPSILON) {
-    motionSystem.addImpulse(
-      player,
-      data.owner,
-      Vector3Utils.scale(data.dir, -removal),
-    );
-  }
+  pendingPoleSnapBrakes.set(player.id, { dir: data.dir, step: data.step });
   data.remaining -= 1;
   if (data.remaining > 0) return true;
   // 減速している間に落ちた分の蓄積も消す

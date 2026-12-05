@@ -5,8 +5,8 @@ import { motionOwner } from "./physics";
  * 移す計画：note/docs/hold-control/motion-migration-plan.md
  */
 export const MOTION_OWNERS = {
-  /** フックショットの毎 tick のインパルス（hookshot-system の calculateImpulse） */
-  hookshot: motionOwner("hookshot"),
+  /** 棒・竹が折れた後の減速（pole-snap） */
+  poleSnap: motionOwner("hookshot/pole-snap"),
   antiGravity: motionOwner("hookshot/anti-gravity"),
   magnet: motionOwner("hookshot/magnet"),
   rod: motionOwner("hookshot/rod"),

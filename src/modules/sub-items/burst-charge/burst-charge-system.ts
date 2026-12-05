@@ -41,6 +41,8 @@ export const BURST_CHARGE_UPWARD_IMPULSE = 0.85;
  * - オフハンド併用: オフハンドにバーストチャージを持ち、メインハンドにフックショットまたは素手で左クリックすると1個消費して発動
  * 1秒のクールダウン（インターバル）が適用されます。クリエイティブモードでは消費しません。
  */
+const pendingBurstPlayers = new Set<string>();
+
 export class BurstChargeSystem {
   private static isInitialized = false;
   private static useListeners: Array<
@@ -62,6 +64,18 @@ export class BurstChargeSystem {
   public static init(): void {
     if (this.isInitialized) return;
     this.isInitialized = true;
+
+    motionSystem.register(MOTION_OWNERS.burstCharge, {
+      order: 0,
+      contribute: (player, _snapshot, out) => {
+        if (!pendingBurstPlayers.has(player.id)) return;
+        pendingBurstPlayers.delete(player.id);
+        out.target({
+          axes: "y",
+          approach: () => ({ x: 0, y: BURST_CHARGE_UPWARD_IMPULSE, z: 0 }),
+        });
+      },
+    });
 
     world.afterEvents.playerSwingStart.subscribe((event) => {
       this.handleSwing(
@@ -210,11 +224,7 @@ export class BurstChargeSystem {
       }
     } catch {}
 
-    try {
-      const currentVelocity = player.getVelocity();
-      const impulseY = -currentVelocity.y + BURST_CHARGE_UPWARD_IMPULSE;
-      motionSystem.addImpulse(player, MOTION_OWNERS.burstCharge, { x: 0, y: impulseY, z: 0 });
-    } catch {}
+    pendingBurstPlayers.add(player.id);
 
     try {
       player.addEffect("levitation", BURST_CHARGE_LEVITATION_TICKS, {

@@ -5,11 +5,8 @@ import {
   system,
   Vector3,
 } from "@minecraft/server";
-import {
-  motionSystem,
-  resetFallDistance,
-} from "../../../../core";
-import { MOTION_OWNERS } from "../../../../core/motion-owners";
+import { resetFallDistance } from "../../../../core";
+
 import { HookshotSystem } from "../../hookshot-system";
 import { AfterEffectEndReason, HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
@@ -28,6 +25,14 @@ import {
 } from "./fall-brake-debug";
 
 /** 受け止めサイクロンの余韻エフェクトID */
+const pendingFallBrakeDeltaY = new Map<string, number>();
+
+export function consumePendingCycloneFallBrake(playerId: string): number | null {
+  const deltaY = pendingFallBrakeDeltaY.get(playerId) ?? null;
+  if (deltaY !== null) pendingFallBrakeDeltaY.delete(playerId);
+  return deltaY;
+}
+
 export const CYCLONE_FALL_BRAKE_EFFECT_ID = "cyclone.fallBrake";
 /** アンカーが高い場合に一瞬出す漏斗の余韻エフェクトID */
 export const CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID = "cyclone.fallBrakeFizzle";
@@ -185,7 +190,7 @@ function processCycloneFallBrake(
     }
     const decel = decelAt(h);
     if (decel > 0) {
-      motionSystem.addImpulse(player, MOTION_OWNERS.cyclone, { x: 0, y: Math.min(decel, -vel.y), z: 0 });
+      pendingFallBrakeDeltaY.set(player.id, Math.min(decel, -vel.y));
     }
   }
 

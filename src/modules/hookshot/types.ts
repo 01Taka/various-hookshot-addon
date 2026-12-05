@@ -328,8 +328,6 @@ export interface BaseHookshotDefinition<
    * アンカーをブロック表面に置くフック向け。独自に破壊判定するフックや空中に固定するフックでは無効のままにする。
    */
   detachOnAnchorBroken?: boolean;
-  /** 毎Tickの物理インパルス計算 */
-  calculateImpulse: (player: Player, state: TState) => Vector3;
 
   // --- 狙い先（発射と HUD の距離表示で共通） ---
   /**
@@ -448,13 +446,6 @@ export interface BaseHookshotDefinition<
     state: TState,
     distance: number,
   ) => { detach: true; options?: UnhookOptions } | { detach: false };
-  /** 物理インパルス適用後のフック */
-  onImpulseApplied?: (
-    player: Player,
-    state: TState,
-    impulse: Vector3,
-    ctx: HookshotContext,
-  ) => void;
   /** カスタム描画フック（未指定時は HookRenderManager.renderHookshot を使用） */
   render?: (player: Player, state: TState) => void;
   /** 標準描画時に渡すワイヤー軸解決フック */

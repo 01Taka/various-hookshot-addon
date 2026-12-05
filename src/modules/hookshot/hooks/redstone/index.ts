@@ -14,7 +14,6 @@ export * from "./math";
 
 export const redstoneHookshotDefinition: RedstoneHookshotDefinition = {
   ...redstoneHookshotConfig,
-  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
   customShot: (player, ctx) =>
     shotRedstone(player, redstoneHookshotConfig, ctx),
   onBeforeDetach: (player, state, _options, ctx) =>

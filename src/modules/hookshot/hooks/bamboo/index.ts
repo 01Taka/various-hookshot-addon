@@ -63,7 +63,6 @@ export function initBambooHookshot(): void {
  */
 export const bambooHookshotDefinition: BambooHookshotDefinition = {
   ...bambooHookshotConfig,
-  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
   shouldDetach: (_player, state, distance) => {
     const { physics, snap, airUse } = bambooHookshotConfig;
     const maxCompression = physics.compression.maxCompression;

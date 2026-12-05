@@ -77,7 +77,6 @@ export function initRodHookshot(): void {
  */
 export const rodHookshotDefinition: RodHookshotDefinition = {
   ...rodHookshotConfig,
-  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
   // 動径方向に速すぎる速度で刺すと折れる（即時解除＋クールタイム＋落下ダメージの蓄積リセット）
   onAttach: (player, state) => {
     markPoleSnap(player, state, rodHookshotConfig.snap);

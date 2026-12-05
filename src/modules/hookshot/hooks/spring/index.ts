@@ -84,7 +84,6 @@ export function initSpringHookshot(): void {
 export const springHookshotDefinition: SpringHookshotDefinition = {
   ...springHookshotConfig,
   getWireAxis: (state) => getSpringBendingAxis(state),
-  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
   onAttach: (_player, state, { initialDirection, distance }) => {
     state.initialDirection = initialDirection;
     const targetMinLength = Math.min(

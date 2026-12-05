@@ -669,10 +669,7 @@ export class HookshotSystem {
         }
       }
 
-      const impulse = def.calculateImpulse(player, state);
-      motionSystem.addImpulse(player, MOTION_OWNERS.hookshot, impulse);
 
-      def.onImpulseApplied?.(player, state, impulse, this.context);
 
       if (def.render) {
         def.render(player, state);

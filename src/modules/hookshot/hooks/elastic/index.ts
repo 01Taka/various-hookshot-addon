@@ -91,7 +91,6 @@ export function initElasticHookshot(): void {
  */
 export const elasticHookshotDefinition: ElasticHookshotDefinition = {
   ...elasticHookshotConfig,
-  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
   // チャージ＆リリース型の入力: 射出中はジャンプを無視し、スニーク・同時押しではチャージを維持する
   adjustReelInput: (_player, state, input) => ({
     jumpPressed: input.jumpPressed && !state.isChargeReleasing,

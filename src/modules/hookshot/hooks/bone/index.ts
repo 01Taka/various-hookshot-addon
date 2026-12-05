@@ -64,7 +64,6 @@ export const boneHookshotDefinition: BoneHookshotDefinition = {
   onTick: (player, state, _info, ctx) => handleBoneTick(player, state, ctx),
   // 設置中に解除しても、展開済みの骨の本数だけ回収する（本数が少ないほど回収が短い）
   getRetractStepCount: (state) => state.deployedBones,
-  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
   render: (player, state) => renderBoneHookshot(player, state),
   formatHudText: (player, state, distance) =>
     formatBoneHudText(player, state, distance),

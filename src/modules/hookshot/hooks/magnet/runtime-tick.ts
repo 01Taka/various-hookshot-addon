@@ -299,6 +299,7 @@ const pendingStickSamples = new Map<
   string,
   { location: Vector3; velocity: Vector3; onGround: boolean; predicted: boolean }
 >();
+const pendingRepelEntryPlayers = new Set<string>();
 
 export function queueMagnetMotion(
   player: Player,
@@ -322,6 +323,9 @@ function contributeMagnetMotion(
   pendingMagnetInputs.delete(player.id);
 
   const { state, config } = input;
+  if (state.activeMode === "repel" && state.isModeEntryTick) {
+    pendingRepelEntryPlayers.add(player.id);
+  }
   if (state.activeMode === "attract" && state.isStuck) {
     const sample = contributeMagnetStick(player, snapshot, out);
     if (sample) pendingStickSamples.set(player.id, sample);
@@ -351,6 +355,11 @@ export function registerMagnetMotion(): void {
     contribute: contributeMagnetMotion,
   });
   motionSystem.probe.subscribe((sample) => {
+    if (pendingRepelEntryPlayers.delete(sample.player.id)) {
+      if (sample.result.impulse.y >= magnetHookshotConfig.physics.repelSlowFallMinImpulseY) {
+        resetFallDistance(sample.player);
+      }
+    }
     const pending = pendingStickSamples.get(sample.player.id);
     if (!pending) return;
     pendingStickSamples.delete(sample.player.id);
@@ -369,21 +378,6 @@ export function registerMagnetMotion(): void {
       },
     });
   });
-}
-
-export function onMagnetImpulseApplied(
-  player: Player,
-  state: MagnetHookshotState,
-  impulse: Vector3,
-): void {
-  if (
-    (impulse.x !== 0 || impulse.y !== 0 || impulse.z !== 0) &&
-    state.activeMode === "repel" &&
-    state.isModeEntryTick &&
-    impulse.y >= magnetHookshotConfig.physics.repelSlowFallMinImpulseY
-  ) {
-    resetFallDistance(player);
-  }
 }
 
 export function formatMagnetHudText(

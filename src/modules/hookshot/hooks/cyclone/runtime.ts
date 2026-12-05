@@ -41,6 +41,7 @@ import {
 } from "./math";
 import { consumePendingCycloneTarget, startCycloneLaunch } from "./post-release";
 import {
+  consumePendingCycloneFallBrake,
   isFallingTooFastToCatch,
   startCycloneFallBrake,
 } from "./fall-brake";
@@ -320,6 +321,12 @@ export function registerCycloneMotion(): void {
           axes: pending.axes,
           approach: () => pending.target,
         });
+        return;
+      }
+
+      const fallBrakeY = consumePendingCycloneFallBrake(player.id);
+      if (fallBrakeY !== null) {
+        out.addVelocity({ x: 0, y: fallBrakeY, z: 0 });
         return;
       }
 

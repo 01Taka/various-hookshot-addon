@@ -88,7 +88,6 @@ export function initZiplineHookshot(): void {
 
 export const ziplineHookshotDefinition: ZiplineHookshotDefinition = {
   ...ziplineHookshotConfig,
-  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
   customShot: (player, ctx) => shotZipline(player, ctx),
   onTick: (player, state, _info, ctx) => onZiplineTick(player, state, ctx),
   render: (player, state) => renderZiplineHookshot(player, state),

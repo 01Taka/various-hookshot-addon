@@ -5,7 +5,6 @@ import { onMagnetShot, onMagnetToggleWhileActive } from "./runtime-shot";
 import {
   formatMagnetHudText,
   onMagnetDetach,
-  onMagnetImpulseApplied,
   queueMagnetMotion,
   registerMagnetMotion,
   stepMagnetState,
@@ -27,10 +26,6 @@ export function initMagnetHookshot(): void {
 
 export const magnetHookshotDefinition: MagnetHookshotDefinition = {
   ...magnetHookshotConfig,
-  calculateImpulse: (player, state): Vector3 => {
-    queueMagnetMotion(player, state, magnetHookshotConfig.physics);
-    return { x: 0, y: 0, z: 0 };
-  },
   customShot: (player, ctx) => onMagnetShot(player, ctx),
   onToggleWhileActive: (player, _state, ctx) =>
     onMagnetToggleWhileActive(player, ctx),
@@ -46,10 +41,9 @@ export const magnetHookshotDefinition: MagnetHookshotDefinition = {
       return false;
     }
     ctx.setActiveState(player, state);
+    queueMagnetMotion(player, state, magnetHookshotConfig.physics);
   },
   onDetach: (player) => onMagnetDetach(player),
-  onImpulseApplied: (player, state, impulse) =>
-    onMagnetImpulseApplied(player, state, impulse),
   render: (player, state) => renderMagnetHookshot(player, state),
   formatHudText: (player, state, distance) =>
     formatMagnetHudText(player, state, distance),

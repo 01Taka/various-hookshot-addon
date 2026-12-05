@@ -27,7 +27,6 @@ export const antiGravityHookshotDefinition: AntiGravityHookshotDefinition = {
   consumeDurabilityOnDetach: false,
   customShot: (player, ctx) => shootAntiGravity(player, ctx),
   // 接続状態を作らないので呼ばれない
-  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
 };
 
 /** 反重力フックショットの余韻エフェクトを登録します（initHookshotSystem から呼ぶ） */

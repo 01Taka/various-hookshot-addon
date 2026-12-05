@@ -16,7 +16,6 @@ import { RIGID_HOOKSHOT_ID, RigidHookshotDefinition, RigidHookshotState } from "
 
 export * from "./type";
 export * from "./config";
-export * from "./math";
 
 let motionRegistered = false;
 
@@ -41,7 +40,6 @@ export function initRigidHookshot(): void {
  */
 export const rigidHookshotDefinition: RigidHookshotDefinition = {
   ...rigidHookshotConfig,
-  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
   onAttach: (_player, state) => {
     state.autoTakeUpRemainingTicks =
       rigidHookshotConfig.autoTakeUp.ticks > 0

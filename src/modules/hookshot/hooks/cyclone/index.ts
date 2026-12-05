@@ -35,7 +35,6 @@ export const cycloneHookshotDefinition: CycloneHookshotDefinition = {
   onBeforeDetach: (player, state, options, ctx) => {
     onCycloneBeforeDetach(player, state, options, ctx);
   },
-  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
   render: (player, state) => renderCycloneVortex(player, state),
   formatHudText: (player, state, distance) =>
     formatCycloneHudText(player, state, distance),
