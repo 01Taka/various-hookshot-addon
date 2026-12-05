@@ -17,7 +17,12 @@ import { BONE_WIRE_STYLE } from "../../../render/wire-styles";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { HookshotContext } from "../../types";
-import { BONE_CONFIG, BONE_COUNT, BONE_ITEM_ID, BONE_MAX_DISTANCE } from "./config";
+import {
+  BONE_CONFIG,
+  BONE_COUNT,
+  BONE_ITEM_ID,
+  BONE_MAX_DISTANCE,
+} from "./config";
 import {
   applyJointRotationStep,
   getBonePivot,
@@ -27,34 +32,32 @@ import {
   rotateFreeBones,
   trySetLockCount,
 } from "./math";
-import {
-  BONE_HOOKSHOT_ID,
-  BoneHookshotState,
-  BoneJointId,
-  BoneLockCount,
-} from "./type";
+import { BONE_HOOKSHOT_ID, BoneHookshotState } from "./type";
 
-const ROTATE_JOINT_ORDER: readonly BoneJointId[] = [
-  "j1",
-  ...Array.from({ length: BONE_CONFIG.j2MaxRotations }, () => "j2" as const),
-];
-const ROTATE_STAGE_COUNT = ROTATE_JOINT_ORDER.length;
-
-function getNextLockedJoint(state: BoneHookshotState): BoneJointId | null {
-  return state.rotateStage < ROTATE_STAGE_COUNT
-    ? ROTATE_JOINT_ORDER[state.rotateStage]
-    : null;
+/**
+ * 固定状態での回転順を構築します。
+ * - 3本: J1 → J2 → J2
+ * - 4本: J1 → J2 → J3 → J3
+ */
+function getRotateOrder(boneCount: number): number[] {
+  const order: number[] = [];
+  for (let j = 1; j < boneCount - 1; j++) {
+    order.push(j);
+  }
+  const tipJoint = boneCount - 1;
+  for (let r = 0; r < BONE_CONFIG.tipJointMaxRotations; r++) {
+    order.push(tipJoint);
+  }
+  return order;
 }
 
-function formatJointLabel(joint: BoneJointId): string {
-  switch (joint) {
-    case "j1":
-      return "J1";
-    case "j2":
-      return "J2";
-    case "anchor":
-      return "A";
-  }
+function getNextLockedJointIndex(state: BoneHookshotState): number | null {
+  const order = getRotateOrder(state.boneCount);
+  return state.rotateStage < order.length ? order[state.rotateStage] : null;
+}
+
+function formatJointLabel(jointIndex: number): string {
+  return jointIndex <= 0 ? "A" : `J${jointIndex}`;
 }
 
 function readInput(player: Player): { jump: boolean; sneak: boolean } {
@@ -83,7 +86,7 @@ function directionFromAnchor(
 }
 
 /**
- * 即着弾発射。骨1本 b = max(d, M)/3 を確定し、次の関節位置までの骨を即座に展開します。
+ * 即着弾発射。距離に応じて 3 本または 4 本（40m 以上）を決定し、次の関節位置までの骨を展開します。
  */
 export function handleBoneCustomShot(
   player: Player,
@@ -105,15 +108,16 @@ export function handleBoneCustomShot(
     normal,
   );
   const d = Vector3Utils.distance(player.location, anchor);
-  const boneLength = Math.max(d, BONE_CONFIG.minRange) / BONE_COUNT;
+  const boneCount = d >= BONE_CONFIG.fourBoneMinDistance ? 4 : BONE_COUNT;
+  const boneLength = Math.max(d, BONE_CONFIG.minRange) / boneCount;
   // ちょうど関節の距離にいる場合は押し出さない（浮動小数の誤差を許容）
   const deployedBones = Math.min(
-    BONE_COUNT,
+    boneCount,
     Math.max(1, Math.ceil(d / boneLength - 1e-3)),
   );
   const input = readInput(player);
   const needsDeploy =
-    deployedBones < BONE_COUNT ||
+    deployedBones < boneCount ||
     boneLength * deployedBones - d >= BONE_CONFIG.stuckGap;
 
   const state: BoneHookshotState = {
@@ -124,20 +128,20 @@ export function handleBoneCustomShot(
     currentLength: boneLength * deployedBones,
     jumpConsumed: input.jump,
     sneakConsumed: input.sneak,
+    boneCount,
     boneLength,
     deployedBones,
     isDeploying: needsDeploy,
     lastDeployTick: system.currentTick,
     lastDistance: d,
     stuckTicks: 0,
-    lockCount: needsDeploy ? 0 : 3,
+    lockCount: needsDeploy ? 0 : boneCount,
     rotateStage: 0,
-    rotatedBones: [false, false, false],
+    rotatedBones: Array.from({ length: boneCount }, () => false),
     activeRotation: null,
     nextJumpTick: 0,
     nextShiftTick: 0,
-    j1: anchor,
-    j2: anchor,
+    joints: Array.from({ length: boneCount - 1 }, () => anchor),
     tip: anchor,
     chord: 0,
   };
@@ -156,9 +160,11 @@ function breakBones(
   state: BoneHookshotState,
   ctx: HookshotContext,
 ): void {
-  const points: Vector3[] = [state.anchor, state.tip];
-  if (state.deployedBones >= 2) points.push(state.j1);
-  if (state.deployedBones >= 3) points.push(state.j2);
+  const points: Vector3[] = [
+    state.anchor,
+    ...state.joints.slice(0, state.deployedBones - 1),
+    state.tip,
+  ];
   for (const point of points) {
     try {
       player.dimension.spawnParticle(BONE_CONFIG.breakParticleId, point);
@@ -198,18 +204,22 @@ function updateDeploying(
   state.lastDistance = distance;
 
   if (
-    state.deployedBones < BONE_COUNT &&
+    state.deployedBones < state.boneCount &&
     now - state.lastDeployTick >= BONE_CONFIG.deployIntervalTicks
   ) {
     state.deployedBones += 1;
     state.lastDeployTick = now;
     state.stuckTicks = 0;
-    ctx.playSound(player, BONE_CONFIG.deploySoundId, 1.0 + state.deployedBones * 0.1);
-  } else if (state.deployedBones >= BONE_COUNT && !unreached) {
+    ctx.playSound(
+      player,
+      BONE_CONFIG.deploySoundId,
+      1.0 + state.deployedBones * 0.1,
+    );
+  } else if (state.deployedBones >= state.boneCount && !unreached) {
     state.isDeploying = false;
-    state.lockCount = 3;
+    state.lockCount = state.boneCount;
     state.rotateStage = 0;
-    state.rotatedBones = [false, false, false];
+    state.rotatedBones.fill(false);
   }
 
   layOutStraightBones(state, dir);
@@ -221,7 +231,7 @@ function flushActiveRotation(state: BoneHookshotState): void {
   if (!rot) return;
   applyJointRotationStep(
     state,
-    rot.joint,
+    rot.jointIndex,
     rot.axis,
     rot.anglePerTick * rot.remainingTicks,
   );
@@ -232,15 +242,15 @@ function startLockedRotation(
   player: Player,
   state: BoneHookshotState,
   ctx: HookshotContext,
-  joint: BoneJointId,
+  jointIndex: number,
   soundPitch: number,
 ): void {
   flushActiveRotation(state);
   const plan = planLockedJointRotation(
     state,
-    joint,
+    jointIndex,
     player.getViewDirection(),
-    BONE_CONFIG.lockedRotateDistances[joint],
+    BONE_CONFIG.lockedRotateDistance,
     BONE_CONFIG.lockedRotateMaxAngleRad,
     BONE_CONFIG.lockedRotateDurationTicks,
   );
@@ -253,7 +263,7 @@ function startLockedRotation(
 function stepActiveRotation(state: BoneHookshotState): void {
   const rot = state.activeRotation;
   if (!rot) return;
-  applyJointRotationStep(state, rot.joint, rot.axis, rot.anglePerTick);
+  applyJointRotationStep(state, rot.jointIndex, rot.axis, rot.anglePerTick);
   rot.remainingTicks -= 1;
   if (rot.remainingTicks <= 0) {
     state.activeRotation = null;
@@ -267,14 +277,15 @@ function releaseToPendulum(
 ): void {
   flushActiveRotation(state);
   if (!trySetLockCount(state, 1)) {
+    const j1 = getJointPosition(state, 1);
     state.chord = Math.max(
       BONE_CONFIG.minChord,
-      Vector3Utils.distance(state.j1, state.tip),
+      Vector3Utils.distance(j1, state.tip),
     );
     state.lockCount = 1;
   }
   state.rotateStage = 0;
-  state.rotatedBones = [false, false, false];
+  state.rotatedBones.fill(false);
   ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.0);
 }
 
@@ -297,19 +308,18 @@ function handleLockedRotationInput(
     return;
   }
 
-  // 最後まで回転した後は Jump を押しても何もしない
-  if (!canJump || state.rotateStage >= ROTATE_STAGE_COUNT) return;
+  const order = getRotateOrder(state.boneCount);
+  if (!canJump || state.rotateStage >= order.length) return;
 
-  const joint = ROTATE_JOINT_ORDER[state.rotateStage];
-  const boneIndex = joint === "j1" ? 1 : 2;
-  state.rotatedBones[boneIndex] = true;
+  const jointIndex = order[state.rotateStage];
+  state.rotatedBones[jointIndex] = true;
   state.rotateStage += 1;
   state.nextJumpTick = now + BONE_CONFIG.jumpCooldownTicks;
   startLockedRotation(
     player,
     state,
     ctx,
-    joint,
+    jointIndex,
     1.2 + state.rotateStage * 0.08,
   );
 }
@@ -335,18 +345,18 @@ function handleLockInput(
   const canJump = jumpEdge && now >= state.nextJumpTick;
   const canShift = sneakEdge && now >= state.nextShiftTick;
 
-  if (state.lockCount === 3) {
+  if (state.lockCount >= state.boneCount) {
     handleLockedRotationInput(player, state, ctx, now, canJump, canShift);
     return;
   }
 
   if (canJump) {
-    const nextLock = (state.lockCount + 1) as BoneLockCount;
+    const nextLock = state.lockCount + 1;
     if (trySetLockCount(state, nextLock)) {
       state.nextJumpTick = now + BONE_CONFIG.jumpCooldownTicks;
-      if (nextLock === 3) {
+      if (nextLock >= state.boneCount) {
         state.rotateStage = 0;
-        state.rotatedBones = [false, false, false];
+        state.rotatedBones.fill(false);
       }
       ctx.playSound(player, BONE_CONFIG.lockSoundId, 1.0 + nextLock * 0.15);
     }
@@ -371,7 +381,7 @@ export function handleBoneTick(
   handleLockInput(player, state, ctx);
 
   if (!state.isDeploying) {
-    if (state.lockCount === 3) {
+    if (state.lockCount >= state.boneCount) {
       stepActiveRotation(state);
     } else {
       rotateFreeBones(state, player.location);
@@ -390,7 +400,7 @@ const BONE_KNOB_OFFSET = 0.16;
 
 function isBoneGray(state: BoneHookshotState, boneIndex: number): boolean {
   if (state.isDeploying) return true;
-  if (state.lockCount < 3) {
+  if (state.lockCount < state.boneCount) {
     return boneIndex >= state.lockCount;
   }
   return state.rotatedBones[boneIndex] ?? false;
@@ -442,7 +452,7 @@ function drawBoneSegment(
     style: BONE_WIRE_STYLE,
   });
 
-  // 骨の両端に ω 状のこぶ（2粒）を配置する（真ん中の骨は軸周りに90°回転）
+  // 骨の両端に ω 状のこぶ（2粒）を配置する（偶数・奇数本目で 90° 交互回転）
   const basePerp = computeKnobPerpendicular(dir, viewDir);
   const perp = rotateKnobs90 ? Vector3Utils.cross(dir, basePerp) : basePerp;
   const offset = Vector3Utils.scale(perp, BONE_KNOB_OFFSET);
@@ -461,7 +471,7 @@ function drawBoneSegment(
 }
 
 /**
- * 骨（A → J1 → J2 → 先端）を描画し、今動いている関節（支点 J_k）だけをハイライトします。
+ * 骨（A → J1 → J2 (→ J3) → 先端）を描画し、今動いている関節だけをハイライトします。
  */
 export function renderBoneHookshot(
   player: Player,
@@ -469,10 +479,11 @@ export function renderBoneHookshot(
 ): void {
   if (!player.isValid) return;
 
-  const points: Vector3[] = [state.anchor];
-  if (state.deployedBones >= 2) points.push(state.j1);
-  if (state.deployedBones >= 3) points.push(state.j2);
-  points.push(state.tip);
+  const points: Vector3[] = [
+    state.anchor,
+    ...state.joints.slice(0, state.deployedBones - 1),
+    state.tip,
+  ];
 
   let viewDir: Vector3;
   try {
@@ -494,10 +505,10 @@ export function renderBoneHookshot(
   }
 
   const nextJoint =
-    state.lockCount === 3 ? getNextLockedJoint(state) : null;
+    state.lockCount >= state.boneCount ? getNextLockedJointIndex(state) : null;
   const pivot =
-    state.lockCount === 3
-      ? nextJoint
+    state.lockCount >= state.boneCount
+      ? nextJoint !== null
         ? getJointPosition(state, nextJoint)
         : null
       : getBonePivot(state);
@@ -517,21 +528,22 @@ export function formatBoneHudText(
   _distance: number,
 ): string {
   if (state.isDeploying) {
-    return `[展開 ${state.deployedBones}/${BONE_COUNT}] ${state.chord.toFixed(1)}m`;
+    return `[展開 ${state.deployedBones}/${state.boneCount}] ${state.chord.toFixed(1)}m`;
   }
-  if (state.lockCount === 3) {
-    const nextJoint = getNextLockedJoint(state);
-    if (!nextJoint) {
+  if (state.lockCount >= state.boneCount) {
+    const nextJoint = getNextLockedJointIndex(state);
+    if (nextJoint === null) {
       return `[回転完了] ${state.chord.toFixed(1)}m`;
     }
     const nextLabel = formatJointLabel(nextJoint);
     if (state.rotateStage === 0) {
       return `[固定状態 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
     }
-    return `[回転状態 ${state.rotateStage}/${ROTATE_STAGE_COUNT} 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
+    const totalStages = getRotateOrder(state.boneCount).length;
+    return `[回転状態 ${state.rotateStage}/${totalStages} 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
   }
   if (state.lockCount <= 1) {
     return `[振り子] ${state.chord.toFixed(1)}m`;
   }
-  return `[固定 2/3] ${state.chord.toFixed(1)}m`;
+  return `[固定 ${state.lockCount}/${state.boneCount}] ${state.chord.toFixed(1)}m`;
 }

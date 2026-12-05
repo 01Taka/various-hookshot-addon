@@ -4,30 +4,31 @@ import { EPSILON } from "../../constants";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { calculateRodVelocity } from "../rod/math";
 import { BONE_CONFIG } from "./config";
-import {
-  BoneActiveRotation,
-  BoneHookshotState,
-  BoneJointId,
-  BoneLockCount,
-} from "./type";
+import { BoneActiveRotation, BoneHookshotState } from "./type";
 
 /**
- * 固定数 k に対応する支点 J_k を返します（k=3 は支点なし）。
+ * 固定数 k に対応する支点 J_k を返します（k >= boneCount は支点なし）。
  */
 export function getBonePivot(
   state: BoneHookshotState,
-  lockCount: BoneLockCount = state.lockCount,
+  lockCount: number = state.lockCount,
 ): Vector3 | null {
-  switch (lockCount) {
-    case 0:
-      return state.anchor;
-    case 1:
-      return state.j1;
-    case 2:
-      return state.j2;
-    default:
-      return null;
+  if (lockCount === 0) return state.anchor;
+  if (lockCount >= 1 && lockCount < state.boneCount) {
+    return state.joints[lockCount - 1] ?? null;
   }
+  return null;
+}
+
+/**
+ * 関節インデックス（0: anchor, 1: J1, 2: J2, ...）の座標を返します。
+ */
+export function getJointPosition(
+  state: BoneHookshotState,
+  jointIndex: number,
+): Vector3 {
+  if (jointIndex <= 0) return state.anchor;
+  return state.joints[jointIndex - 1] ?? state.tip;
 }
 
 /**
@@ -48,13 +49,15 @@ function computeArcAxisAndAngle(
     const helper =
       Math.abs(from.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
     axis = Vector3Utils.normalize(Vector3Utils.cross(from, helper));
-    const angle = maxAngleRad !== undefined ? Math.min(Math.PI, maxAngleRad) : Math.PI;
+    const angle =
+      maxAngleRad !== undefined ? Math.min(Math.PI, maxAngleRad) : Math.PI;
     return { axis, angle };
   }
 
   axis = Vector3Utils.scale(axis, 1 / rawSin);
   const fullAngle = Math.acos(rawCos);
-  const angle = maxAngleRad !== undefined ? Math.min(fullAngle, maxAngleRad) : fullAngle;
+  const angle =
+    maxAngleRad !== undefined ? Math.min(fullAngle, maxAngleRad) : fullAngle;
   return angle > EPSILON ? { axis, angle } : null;
 }
 
@@ -96,8 +99,9 @@ export function layOutStraightBones(
 ): void {
   const a = state.anchor;
   const b = state.boneLength;
-  state.j1 = Vector3Utils.add(a, Vector3Utils.scale(dir, b));
-  state.j2 = Vector3Utils.add(a, Vector3Utils.scale(dir, b * 2));
+  for (let i = 0; i < state.joints.length; i++) {
+    state.joints[i] = Vector3Utils.add(a, Vector3Utils.scale(dir, b * (i + 1)));
+  }
   state.tip = Vector3Utils.add(
     a,
     Vector3Utils.scale(dir, b * state.deployedBones),
@@ -130,31 +134,11 @@ export function rotateFreeBones(
       rotateShortestArc(Vector3Utils.subtract(p, pivot), from, to),
     );
 
-  if (state.lockCount === 0) {
-    state.j1 = rotateAroundPivot(state.j1);
-    state.j2 = rotateAroundPivot(state.j2);
-  } else if (state.lockCount === 1) {
-    state.j2 = rotateAroundPivot(state.j2);
+  for (let i = state.lockCount; i < state.joints.length; i++) {
+    state.joints[i] = rotateAroundPivot(state.joints[i]);
   }
   // 弦長を厳密に保つため先端は直接配置する
   state.tip = Vector3Utils.add(pivot, Vector3Utils.scale(to, state.chord));
-}
-
-/**
- * 指定された関節の位置を返します。
- */
-export function getJointPosition(
-  state: BoneHookshotState,
-  joint: BoneJointId,
-): Vector3 {
-  switch (joint) {
-    case "j1":
-      return state.j1;
-    case "j2":
-      return state.j2;
-    case "anchor":
-      return state.anchor;
-  }
 }
 
 /**
@@ -162,43 +146,45 @@ export function getJointPosition(
  */
 export function applyJointRotationStep(
   state: BoneHookshotState,
-  joint: BoneJointId,
+  jointIndex: number,
   axis: Vector3,
   angleRad: number,
 ): void {
   if (Math.abs(angleRad) < EPSILON) return;
-  const pivot = getJointPosition(state, joint);
+  const pivot = getJointPosition(state, jointIndex);
   const cos = Math.cos(angleRad);
   const sin = Math.sin(angleRad);
 
   const rotatePoint = (p: Vector3): Vector3 =>
     Vector3Utils.add(
       pivot,
-      rotateAroundAxis(Vector3Utils.subtract(p, pivot), axis, cos, sin),
+      rotateAroundAxis(
+        Vector3Utils.subtract(p, pivot),
+        axis,
+        cos,
+        sin,
+      ),
     );
 
-  if (joint === "anchor") {
-    state.j1 = rotatePoint(state.j1);
-    state.j2 = rotatePoint(state.j2);
-  } else if (joint === "j1") {
-    state.j2 = rotatePoint(state.j2);
+  for (let i = jointIndex; i < state.joints.length; i++) {
+    state.joints[i] = rotatePoint(state.joints[i]);
   }
   state.tip = rotatePoint(state.tip);
 }
 
 /**
- * 完全固定 (k=3) 中に、指定関節から先端までの距離に応じた角度（目標弧長 targetDistance）で
+ * 固定状態中に、指定関節から先端までの距離に応じた角度（目標弧長 targetDistance）で
  * durationTicks にわたって目標方向へ回転するアニメーション計画を作成します。
  */
 export function planLockedJointRotation(
   state: BoneHookshotState,
-  joint: BoneJointId,
+  jointIndex: number,
   targetDir: Vector3,
   targetDistance: number,
   maxAngleRad: number,
   durationTicks: number,
 ): BoneActiveRotation | null {
-  const pivot = getJointPosition(state, joint);
+  const pivot = getJointPosition(state, jointIndex);
   const toTip = Vector3Utils.subtract(state.tip, pivot);
   const tipDist = Vector3Utils.magnitude(toTip);
   const dirLen = Vector3Utils.magnitude(targetDir);
@@ -212,7 +198,7 @@ export function planLockedJointRotation(
 
   const ticks = Math.max(1, Math.round(durationTicks));
   return {
-    joint,
+    jointIndex,
     axis: rot.axis,
     anglePerTick: rot.angle / ticks,
     remainingTicks: ticks,
@@ -224,7 +210,7 @@ export function planLockedJointRotation(
  */
 export function trySetLockCount(
   state: BoneHookshotState,
-  next: BoneLockCount,
+  next: number,
 ): boolean {
   const pivot = getBonePivot(state, next);
   if (pivot) {
@@ -238,8 +224,8 @@ export function trySetLockCount(
 
 /**
  * 現在の固定状態に応じた剛体拘束インパルスを計算します。
- * k<3: 支点 J_k を中心とする弦長の剛体ロッド（ロッドフックと同じ計算）
- * k=3: 先端位置に完全固定
+ * k < boneCount: 支点 J_k を中心とする弦長の剛体ロッド（ロッドフックと同じ計算）
+ * k === boneCount: 先端位置に完全固定
  */
 export function calculateBoneImpulse(
   player: Player,

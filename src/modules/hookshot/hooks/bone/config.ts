@@ -6,7 +6,7 @@ export const BONE_ITEM_ID = "various_hookshot_addon:bone_hookshot";
 /** 最大射程 (m) */
 export const BONE_MAX_DISTANCE = 80;
 
-/** 骨の本数 */
+/** 基本の骨の本数 */
 export const BONE_COUNT = 3;
 
 export const boneHookshotConfig: Omit<
@@ -35,6 +35,8 @@ export const boneHookshotConfig: Omit<
 export const BONE_CONFIG = {
   /** 最小射程 M (m)。これ未満で撃つと骨1本 = M/3 で段階的に押し出す */
   minRange: 9,
+  /** この距離 (m) 以上で撃つと骨が 4 本になる */
+  fourBoneMinDistance: 40,
   /** 設置中、次の骨を伸ばすまでの間隔 (ticks) */
   deployIntervalTicks: 5,
   /** 「未到達」とみなすロッド長と実距離の差 (m) */
@@ -47,20 +49,16 @@ export const BONE_CONFIG = {
   stuckGraceTicks: 1,
   /** 固定・解除後の支点〜先端の最小弦長 (m)。これ未満になる操作は無視する */
   minChord: 1.5,
-  /** 完全固定 (k=3) 時の位置保持ゲイン */
+  /** 完全固定時の位置保持ゲイン */
   holdGain: 0.5,
-  /** 完全固定 (k=3) 時に 1 回の操作で先端を回転移動させる関節ごとの目標弧長 (m) */
-  lockedRotateDistances: {
-    anchor: 4.5,
-    j1: 7.5,
-    j2: 7.5,
-  },
-  /** 完全固定 (k=3) 時の 1 回の回転の最大角度 (rad, 135°) */
+  /** 固定状態中の 1 回の操作で先端を回転移動させる目標弧長 (m) */
+  lockedRotateDistance: 7.5,
+  /** 固定状態中の 1 回の回転の最大角度 (rad, 135°) */
   lockedRotateMaxAngleRad: (135 * Math.PI) / 180,
-  /** 完全固定 (k=3) 時の 1 回の回転にかける時間 (ticks) */
+  /** 固定状態中の 1 回の回転にかける時間 (ticks) */
   lockedRotateDurationTicks: 6,
-  /** 先端側の関節 J2 を連続で回転できる回数 */
-  j2MaxRotations: 2,
+  /** 先端側の関節（J2 / 4本時は J3）を連続で回転できる回数 */
+  tipJointMaxRotations: 2,
   /** Jump 入力後のクールタイム (ticks) */
   jumpCooldownTicks: 5,
   /** Shift 入力後のクールタイム (ticks) */
