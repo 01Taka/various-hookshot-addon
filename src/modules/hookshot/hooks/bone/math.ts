@@ -1,8 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, Vector3 } from "@minecraft/server";
+import { Vector3 } from "@minecraft/server";
 import { EPSILON } from "../../constants";
-import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
-import { calculateRodVelocity } from "../../math/legacy-shared";
 import { BONE_CONFIG } from "./config";
 import { BoneActiveRotation, BoneHookshotState } from "./type";
 
@@ -220,29 +218,4 @@ export function trySetLockCount(
   }
   state.lockCount = next;
   return true;
-}
-
-/**
- * 現在の固定状態に応じた剛体拘束インパルスを計算します。
- * k < boneCount: 支点 J_k を中心とする弦長の剛体ロッド（ロッドフックと同じ計算）
- * k === boneCount: 先端位置に完全固定
- */
-export function calculateBoneImpulse(
-  player: Player,
-  state: BoneHookshotState,
-  baumgarteFactor: number,
-): Vector3 {
-  const pivot = getBonePivot(state);
-  if (pivot) {
-    return convertTargetVelocityToImpulse(
-      player,
-      calculateRodVelocity(player, pivot, state.chord, baumgarteFactor),
-    );
-  }
-
-  const error = Vector3Utils.subtract(state.tip, player.location);
-  return convertTargetVelocityToImpulse(
-    player,
-    Vector3Utils.scale(error, BONE_CONFIG.holdGain),
-  );
 }
