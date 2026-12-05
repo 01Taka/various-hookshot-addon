@@ -11,5 +11,5 @@ export const BONE_LOCK_ROTATE_MODES: readonly BoneLockRotateMode[] = [
  * - "roundtrip": Jump で J1→J2→A、Shift で逆順 A→J2→J1 に追加回転してから k=2 へ解除
  */
 export const boneHookshotSettings: { lockRotateMode: BoneLockRotateMode } = {
-  lockRotateMode: "direct",
+  lockRotateMode: "roundtrip",
 };

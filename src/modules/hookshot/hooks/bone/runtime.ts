@@ -1,11 +1,18 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, system, Vector3 } from "@minecraft/server";
+import {
+  Dimension,
+  MolangVariableMap,
+  Player,
+  system,
+  Vector3,
+} from "@minecraft/server";
 import {
   getDirectionVector,
   isInputButtonPressed,
   isSneakButtonPressed,
 } from "../../../../lib/addon-utils";
 import { LineRenderer } from "../../../render/line-renderer";
+import { WireColor } from "../../../render/types";
 import { BONE_WIRE_STYLE } from "../../../render/wire-styles";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
@@ -362,6 +369,85 @@ export function handleBoneTick(
   return true;
 }
 
+const BONE_LOCKED_COLOR: WireColor = { r: 0.94, g: 0.91, b: 0.8, a: 1.0 };
+const BONE_FREE_COLOR: WireColor = { r: 0.48, g: 0.48, b: 0.5, a: 1.0 };
+const BONE_SHAFT_INSET = 0.26;
+const BONE_KNOB_OFFSET = 0.16;
+
+function isBoneGray(state: BoneHookshotState, boneIndex: number): boolean {
+  if (state.isDeploying) return true;
+  if (state.lockCount < 3) {
+    return boneIndex >= state.lockCount;
+  }
+  const stage = state.rotateStage;
+  if (stage <= 0) return false;
+  if (boneIndex === 1) return stage >= 1;
+  if (boneIndex === 2) return stage >= 2;
+  return stage >= 3;
+}
+
+function createBoneColorMap(color: WireColor): MolangVariableMap {
+  const map = new MolangVariableMap();
+  map.setFloat("variable.color_r", color.r);
+  map.setFloat("variable.color_g", color.g);
+  map.setFloat("variable.color_b", color.b);
+  map.setFloat("variable.color_a", color.a);
+  return map;
+}
+
+function computeKnobPerpendicular(dir: Vector3, viewDir: Vector3): Vector3 {
+  const crossView = Vector3Utils.cross(dir, viewDir);
+  const crossLen = Vector3Utils.magnitude(crossView);
+  if (crossLen > EPSILON) {
+    return Vector3Utils.scale(crossView, 1 / crossLen);
+  }
+  const fallbackRef: Vector3 =
+    Math.abs(dir.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+  return Vector3Utils.normalize(Vector3Utils.cross(dir, fallbackRef));
+}
+
+function drawBoneSegment(
+  dimension: Dimension,
+  start: Vector3,
+  end: Vector3,
+  viewDir: Vector3,
+  color: WireColor,
+): void {
+  const diff = Vector3Utils.subtract(end, start);
+  const length = Vector3Utils.magnitude(diff);
+  if (length < 0.25) return;
+
+  const dir = Vector3Utils.scale(diff, 1 / length);
+  // 骨同士の境目に隙間を開ける（短すぎる場合は割合で縮める）
+  const inset = Math.min(BONE_SHAFT_INSET, length * 0.2);
+  const shaftStart = Vector3Utils.add(start, Vector3Utils.scale(dir, inset));
+  const shaftEnd = Vector3Utils.subtract(end, Vector3Utils.scale(dir, inset));
+
+  LineRenderer.drawWire(dimension, {
+    dimensionId: dimension.id,
+    start: shaftEnd,
+    end: shaftStart,
+    color,
+    style: BONE_WIRE_STYLE,
+  });
+
+  // 骨の両端に ω 状のこぶ（2粒）を配置する
+  const perp = computeKnobPerpendicular(dir, viewDir);
+  const offset = Vector3Utils.scale(perp, BONE_KNOB_OFFSET);
+  const colorMap = createBoneColorMap(color);
+  const knobPositions = [
+    Vector3Utils.add(shaftStart, offset),
+    Vector3Utils.subtract(shaftStart, offset),
+    Vector3Utils.add(shaftEnd, offset),
+    Vector3Utils.subtract(shaftEnd, offset),
+  ];
+  for (const pos of knobPositions) {
+    try {
+      dimension.spawnParticle(BONE_WIRE_STYLE.particleId, pos, colorMap);
+    } catch {}
+  }
+}
+
 /**
  * 骨（A → J1 → J2 → 先端）を描画し、今動いている関節（支点 J_k）だけをハイライトします。
  */
@@ -376,13 +462,16 @@ export function renderBoneHookshot(
   if (state.deployedBones >= 3) points.push(state.j2);
   points.push(state.tip);
 
+  let viewDir: Vector3;
+  try {
+    viewDir = player.getViewDirection();
+  } catch {
+    viewDir = { x: 0, y: 0, z: 1 };
+  }
+
   for (let i = 0; i < points.length - 1; i++) {
-    LineRenderer.drawWire(player.dimension, {
-      dimensionId: player.dimension.id,
-      start: points[i + 1],
-      end: points[i],
-      style: BONE_WIRE_STYLE,
-    });
+    const color = isBoneGray(state, i) ? BONE_FREE_COLOR : BONE_LOCKED_COLOR;
+    drawBoneSegment(player.dimension, points[i], points[i + 1], viewDir, color);
   }
 
   const pivot =
