@@ -26,7 +26,7 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
     return calculateBambooHookshot(player, state.anchor, {
       naturalLength: state.currentLength,
       surfaceNormal: state.normal,
-      isFirstGroundVault: state.isFirstGroundVault,
+      isFirstVault: state.isFirstVault,
       ...bambooHookshotConfig.physics,
     });
   },
