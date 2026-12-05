@@ -11,6 +11,7 @@ import { initMagStickCommand } from "./magstick-command";
 import { initMotionModeCommand } from "./motionmode-command";
 import { initMotionTestCommand } from "./motiontest/motiontest-command";
 import { initPhysicsScanCommand } from "./physics-scan-command";
+import { initSpeedMeasure } from "./speed-measure";
 import { initZeroGCommand } from "./zerog-command";
 
 export { computeJitterReport } from "./jitter-stats";
@@ -34,4 +35,5 @@ export function initPhysicsDebug(): void {
   initMotionModeCommand();
   initZeroGCommand();
   initMotionTestCommand();
+  initSpeedMeasure();
 }

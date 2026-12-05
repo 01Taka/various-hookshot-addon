@@ -26,6 +26,18 @@ export interface EquippedVestInfo {
 
 export class AeroVestSystem {
   private static isInitialized = false;
+  private static durabilityConsumeListeners: Array<
+    (player: Player, amount: number) => void
+  > = [];
+
+  /**
+   * エアロベストの耐久消費を監視するリスナーを登録します。
+   */
+  public static registerDurabilityConsumeListener(
+    listener: (player: Player, amount: number) => void,
+  ): void {
+    this.durabilityConsumeListeners.push(listener);
+  }
 
   /**
    * エアロベストシステムを初期化し、慣性飛行プロバイダを登録します。
@@ -101,6 +113,9 @@ export class AeroVestSystem {
 
       durabilityComp.damage = Math.min(durabilityComp.damage + 1, maxStopDamage);
       getEquippableComponent(player)?.setEquipment(EquipmentSlot.Chest, item);
+      for (const listener of this.durabilityConsumeListeners) {
+        listener(player, 1);
+      }
 
       if (durabilityComp.damage >= maxStopDamage) {
         try {

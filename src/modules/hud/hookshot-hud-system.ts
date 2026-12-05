@@ -28,6 +28,16 @@ const PREVIEW_INVALID_PREFIX = "§c[着弾不可]§r ";
  */
 export class HookshotHudSystem {
   private static isInitialized = false;
+  private static statusProviders: Array<(player: Player) => string | null> = [];
+
+  /**
+   * アクションバー末尾に追加表示するステータスプロバイダを登録します。
+   */
+  public static registerStatusProvider(
+    provider: (player: Player) => string | null,
+  ): void {
+    this.statusProviders.push(provider);
+  }
 
   public static init(): void {
     if (this.isInitialized) return;
@@ -74,14 +84,29 @@ export class HookshotHudSystem {
 
   /** 持ち物やフックの状態に関係なく続く効果の表示（なければ null） */
   private static getStatusText(player: Player): string | null {
+    const parts: string[] = [];
+
     const strength = getAntiGravityStrength(player);
-    if (strength === null) return null;
-    const gravityText = `§d重力 ${Math.round(strength * 100)}%§r`;
-    // ワープまでの速さ（しきい値に対する割合）。予告を超えたら赤で示す
-    const warp = getAntiGravityWarpStatus(player);
-    if (!warp) return gravityText;
-    const color = warp.warning ? "§c" : "§7";
-    return `${gravityText} / ${color}速度 ${Math.round(warp.ratio * 100)}%§r`;
+    if (strength !== null) {
+      const gravityText = `§d重力 ${Math.round(strength * 100)}%§r`;
+      // ワープまでの速さ（しきい値に対する割合）。予告を超えたら赤で示す
+      const warp = getAntiGravityWarpStatus(player);
+      if (!warp) {
+        parts.push(gravityText);
+      } else {
+        const color = warp.warning ? "§c" : "§7";
+        parts.push(`${gravityText} / ${color}速度 ${Math.round(warp.ratio * 100)}%§r`);
+      }
+    }
+
+    for (const provider of this.statusProviders) {
+      const status = provider(player);
+      if (status) {
+        parts.push(status);
+      }
+    }
+
+    return parts.length > 0 ? parts.join(" | ") : null;
   }
 
   /** アクションバーに表示します（状態表示があれば末尾に付ける） */

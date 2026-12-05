@@ -9,6 +9,18 @@ import {
 } from "../constants";
 import { AirUseEntry, AirUseRecord, HookshotId } from "../types";
 
+type HookshotAttachListener = (player: Player) => void;
+const attachListeners: HookshotAttachListener[] = [];
+
+/**
+ * フックショットの着弾を監視するリスナーを登録します。
+ */
+export function registerHookshotAttachListener(
+  listener: HookshotAttachListener,
+): void {
+  attachListeners.push(listener);
+}
+
 const AIR_USE_KEY = "hookshotAirUseRecord";
 
 /** 空中使用記録を取得します。着地中（記録なし）なら null。 */
@@ -42,6 +54,9 @@ function pushAirUseEntry(player: Player, entry: AirUseEntry): void {
 
 /** フックが刺さった記録を追加します（コアが着弾時に呼ぶ）。 */
 export function recordAirAttach(player: Player, hookshotId: HookshotId): void {
+  for (const listener of attachListeners) {
+    listener(player);
+  }
   pushAirUseEntry(player, {
     kind: "attach",
     hookshotId,

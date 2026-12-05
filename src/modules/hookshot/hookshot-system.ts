@@ -52,12 +52,14 @@ import {
   getAirUse,
   markAirEvent,
   recordAirAttach,
+  registerHookshotAttachListener,
   tickAirUse,
 } from "./system/air-use";
 import { calculateAnchorPosition, isAnchorSupported } from "./system/anchor";
 import {
   consumeHookshotDurability,
   hasSwitchedItem,
+  registerHookshotDurabilityListener,
 } from "./system/durability";
 import {
   clearPendingRaycast,
@@ -106,6 +108,33 @@ export class HookshotSystem {
   private static isInitialized = false;
   /** プレイヤー死亡時に呼ばれる後片付け処理（解除後も動き続ける状態の破棄用） */
   private static deathCleanups: Array<(player: Player) => void> = [];
+  /** フック発射を監視するリスナー */
+  private static shotListeners: Array<(player: Player) => void> = [];
+
+  /**
+   * フック発射（クールダウン通過後）を監視するリスナーを登録します。
+   */
+  public static registerShotListener(listener: (player: Player) => void): void {
+    this.shotListeners.push(listener);
+  }
+
+  /**
+   * フック着弾を監視するリスナーを登録します。
+   */
+  public static registerAttachListener(
+    listener: (player: Player) => void,
+  ): void {
+    registerHookshotAttachListener(listener);
+  }
+
+  /**
+   * フックショットの耐久消費を監視するリスナーを登録します。
+   */
+  public static registerDurabilityConsumeListener(
+    listener: (player: Player, amount: number) => void,
+  ): void {
+    registerHookshotDurabilityListener(listener);
+  }
 
   /**
    * プレイヤー死亡時の後片付け処理を登録します。
@@ -448,6 +477,9 @@ export class HookshotSystem {
    */
   public static shot(player: Player, def: HookshotDefinition): boolean {
     if (this.isBlockedByCooldown(player, def)) return false;
+    for (const listener of this.shotListeners) {
+      listener(player);
+    }
     return shot(player, def, this.context);
   }
 

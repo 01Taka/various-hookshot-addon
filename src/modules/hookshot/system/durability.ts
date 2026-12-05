@@ -8,6 +8,18 @@ import {
 } from "@minecraft/server";
 import { getMainhandItem } from "../../../lib/addon-utils";
 
+type HookshotDurabilityListener = (player: Player, amount: number) => void;
+const durabilityListeners: HookshotDurabilityListener[] = [];
+
+/**
+ * フックショットの耐久消費を監視するリスナーを登録します。
+ */
+export function registerHookshotDurabilityListener(
+  listener: HookshotDurabilityListener,
+): void {
+  durabilityListeners.push(listener);
+}
+
 /**
  * アイテムを持ち替えたか（スロット変更、またはメインハンドのアイテムが別物に変化したか）を判定します。
  */
@@ -68,6 +80,9 @@ export function consumeHookshotDurability(
   }
 
   const nextDamage = durability.damage + 1;
+  for (const listener of durabilityListeners) {
+    listener(player, 1);
+  }
   if (nextDamage >= durability.maxDurability) {
     updateSlot(undefined);
     try {
