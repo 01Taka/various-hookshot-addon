@@ -57,6 +57,8 @@ export const bambooHookshotConfig: Omit<
     upwardDecayExponent: 1.5,
     stretchOutwardRetention: 0.55,
     stretchHorizontalRetention: 0.88,
+    firstVaultHorizontalScale: 0.0,
+    firstVaultDisableUpwardDecay: true,
   },
   airChainBonus: {
     speedFlexBonusFactorXZ: 16.0,

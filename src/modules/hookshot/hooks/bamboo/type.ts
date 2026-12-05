@@ -26,11 +26,16 @@ export interface BambooPhysicsConfig {
   upwardDecayExponent: number;
   stretchOutwardRetention: number;
   stretchHorizontalRetention: number;
+  /** 接地後初回（airUses === 0）かつ上向き面着弾時の水平押し出し倍率 (0〜1) */
+  firstVaultHorizontalScale?: number;
+  /** 接地後初回（airUses === 0）かつ上向き面着弾時に upwardDecay を無効化するか */
+  firstVaultDisableUpwardDecay?: boolean;
 }
 
 export interface BambooPhysicsParams extends BambooPhysicsConfig {
   naturalLength: number;
   surfaceNormal?: Vector3;
+  isFirstGroundVault?: boolean;
 }
 
 /** 圧縮から伸び切り（ピンと張った状態）への移行を検出するための状態 */
@@ -70,6 +75,8 @@ export interface BambooHookshotState
     PoleSnapState {
   /** ピン張り効果音の状態（着弾時に初期化する） */
   taut?: BambooTautState;
+  /** 接地後初回（airUses === 0）かつ上向き面への着弾か（棒高跳び用の水平押し出し抑制に使う） */
+  isFirstGroundVault?: boolean;
 }
 
 export interface BambooHookshotDefinition

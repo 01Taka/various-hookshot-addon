@@ -78,6 +78,9 @@ export function calculateBambooVelocity(
     upwardDecayExponent,
     stretchOutwardRetention,
     stretchHorizontalRetention,
+    isFirstGroundVault = false,
+    firstVaultHorizontalScale = 1.0,
+    firstVaultDisableUpwardDecay = false,
   }: BambooPhysicsParams,
 ): Vector3 | null {
   const { dir: normal, distance: r } = getDirectionAndDistance(
@@ -96,6 +99,9 @@ export function calculateBambooVelocity(
   });
 
   const stretch = r - naturalLength;
+  const vaultHorizScale = isFirstGroundVault
+    ? Math.max(0, Math.min(1, firstVaultHorizontalScale))
+    : 1.0;
 
   // 2. 圧縮状態 (r < naturalLength): フックの法則による動径外向き反発（しなり）
   if (stretch < 0) {
@@ -109,10 +115,12 @@ export function calculateBambooVelocity(
 
       // normal はアンカーから外向き。vn < targetSpeed なら押し戻す
       if (vn < targetSpeed) {
-        vPred = Vector3Utils.add(
-          vPred,
-          Vector3Utils.scale(normal, targetSpeed - vn),
-        );
+        const bottomOutPush = Vector3Utils.scale(normal, targetSpeed - vn);
+        vPred = Vector3Utils.add(vPred, {
+          x: bottomOutPush.x * vaultHorizScale,
+          y: bottomOutPush.y,
+          z: bottomOutPush.z * vaultHorizScale,
+        });
       }
       compression = maxCompression;
     }
@@ -154,14 +162,24 @@ export function calculateBambooVelocity(
       );
     }
 
-    const upwardDecayFactor = calculateUpwardDecayFactor(
-      reboundAccel,
-      upwardDecayThreshold,
-      upwardMinScale,
-      upwardDecayExponent,
-    );
-    if (upwardDecayFactor < 1.0) {
-      reboundAccel = Vector3Utils.scale(reboundAccel, upwardDecayFactor);
+    if (!(isFirstGroundVault && firstVaultDisableUpwardDecay)) {
+      const upwardDecayFactor = calculateUpwardDecayFactor(
+        reboundAccel,
+        upwardDecayThreshold,
+        upwardMinScale,
+        upwardDecayExponent,
+      );
+      if (upwardDecayFactor < 1.0) {
+        reboundAccel = Vector3Utils.scale(reboundAccel, upwardDecayFactor);
+      }
+    }
+
+    if (vaultHorizScale < 1.0) {
+      reboundAccel = {
+        x: reboundAccel.x * vaultHorizScale,
+        y: reboundAccel.y,
+        z: reboundAccel.z * vaultHorizScale,
+      };
     }
 
     return Vector3Utils.add(vPred, reboundAccel);

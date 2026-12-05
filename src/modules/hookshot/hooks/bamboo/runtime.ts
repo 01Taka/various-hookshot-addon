@@ -85,5 +85,6 @@ export function onBambooAttach(
     }
   }
 
+  state.isFirstGroundVault = airUses === 0 && (state.normal?.y ?? 0) >= 0.5;
   state.taut = { hasCompressed: false, isTaut: false };
 }
