@@ -429,15 +429,17 @@ function drawBoneSegment(
     style: BONE_WIRE_STYLE,
   });
 
-  // 骨の両端に ω 状のこぶ（2粒）を配置する
-  const perp = computeKnobPerpendicular(dir, viewDir);
-  const offset = Vector3Utils.scale(perp, BONE_KNOB_OFFSET);
+  // 骨の両端に ω 状のこぶ（2粒）を配置する（始端と終端で90°直交させ、正面から十字に見えるようにする）
+  const perpA = computeKnobPerpendicular(dir, viewDir);
+  const perpB = Vector3Utils.normalize(Vector3Utils.cross(dir, perpA));
+  const offsetA = Vector3Utils.scale(perpA, BONE_KNOB_OFFSET);
+  const offsetB = Vector3Utils.scale(perpB, BONE_KNOB_OFFSET);
   const colorMap = createBoneColorMap(color);
   const knobPositions = [
-    Vector3Utils.add(shaftStart, offset),
-    Vector3Utils.subtract(shaftStart, offset),
-    Vector3Utils.add(shaftEnd, offset),
-    Vector3Utils.subtract(shaftEnd, offset),
+    Vector3Utils.add(shaftStart, offsetA),
+    Vector3Utils.subtract(shaftStart, offsetA),
+    Vector3Utils.add(shaftEnd, offsetB),
+    Vector3Utils.subtract(shaftEnd, offsetB),
   ];
   for (const pos of knobPositions) {
     try {
