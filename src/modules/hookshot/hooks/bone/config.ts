@@ -1,4 +1,4 @@
-import { BONE_WIRE_STYLE } from "../../../render";
+import { BONE_WIRE_STYLE } from "../../../../core/render";
 import { BONE_HOOKSHOT_ID, BoneHookshotDefinition } from "./type";
 
 export const BONE_ITEM_ID = "various_hookshot_addon:bone_hookshot";

@@ -1,5 +1,7 @@
 import { Player } from "@minecraft/server";
-import { PlayerStateManager } from "../../../lib/addon-utils";
+import {
+  PlayerStateManager,
+} from "../../../core";
 import { AirProbingState, HookshotState } from "../types";
 
 /** アクティブなフックの状態を保存する PlayerStateManager のキー */

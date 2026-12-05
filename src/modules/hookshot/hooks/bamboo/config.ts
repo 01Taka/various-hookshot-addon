@@ -1,4 +1,4 @@
-import { BAMBOO_WIRE_STYLE } from "../../../render";
+import { BAMBOO_WIRE_STYLE } from "../../../../core/render";
 import { BAMBOO_HOOKSHOT_ID, BambooHookshotDefinition } from "./type";
 
 export const BAMBOO_ITEM_ID = "various_hookshot_addon:bamboo_hookshot";

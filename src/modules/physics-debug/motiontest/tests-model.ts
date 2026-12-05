@@ -4,13 +4,13 @@ import {
   HORIZONTAL_CONSECUTIVE_LOSS,
   VERTICAL_CONSECUTIVE_LOSS,
   WATER_CONSECUTIVE_GAIN,
-} from "../../../lib/addon-utils/physics/correction.constants";
+} from "../../../core/physics/correction.constants";
 import {
   getPlayerAxisModels,
   predictAxisModelVelocity,
   proportional,
   rampVelocity,
-} from "../../../lib/addon-utils";
+} from "../../../core";
 import {
   addV,
   Axis,

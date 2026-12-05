@@ -1,5 +1,5 @@
 import { Vector3 } from "@minecraft/server";
-import { WireStyle } from "../../../render/types";
+import { WireStyle } from "../../../../core/render/types";
 import { BaseHookshotDefinition, BaseHookshotState } from "../../types";
 
 export const REDSTONE_HOOKSHOT_ID = "redstone" as const;

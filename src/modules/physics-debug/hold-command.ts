@@ -7,7 +7,9 @@ import {
   Vector3,
   world,
 } from "@minecraft/server";
-import { PlayerMedium } from "../../lib/addon-utils";
+import {
+  PlayerMedium,
+} from "../../core";
 import {
   calculateHoldImpulse,
   DEFAULT_HOLD_CONTROLLER_CONFIG,

@@ -1,6 +1,9 @@
 import { Player } from "@minecraft/server";
-import { motionSystem, TemporaryLevitationManager } from "../../../../lib/addon-utils";
-import { MOTION_OWNERS } from "../../../motion-owners";
+import {
+  motionSystem,
+  TemporaryLevitationManager,
+} from "../../../../core";
+import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
 import {

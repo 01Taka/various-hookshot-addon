@@ -1,5 +1,5 @@
 import { BlockRaycastHit, Player, Vector3 } from "@minecraft/server";
-import { WireStyle } from "../render/types";
+import { WireStyle } from "../../core/render/types";
 
 export type HookshotId = string;
 

@@ -1,4 +1,4 @@
-import { MAGNET_GUIDE_WIRE_STYLE } from "../../../render";
+import { MAGNET_GUIDE_WIRE_STYLE } from "../../../../core/render";
 import { MAGNET_HOOKSHOT_ID, MagnetHookshotDefinition } from "./type";
 
 export const MAGNET_ITEM_ID = "various_hookshot_addon:magnet_hookshot";

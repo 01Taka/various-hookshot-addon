@@ -2,7 +2,7 @@ import {
   REDSTONE_CHARGED_WIRE_STYLE,
   REDSTONE_CONFIRMED_WIRE_STYLE,
   REDSTONE_FLYING_WIRE_STYLE,
-} from "../../../render";
+} from "../../../../core/render";
 import { REDSTONE_HOOKSHOT_ID, RedstoneHookshotDefinition } from "./type";
 
 export const REDSTONE_ITEM_ID = "various_hookshot_addon:redstone_hookshot";

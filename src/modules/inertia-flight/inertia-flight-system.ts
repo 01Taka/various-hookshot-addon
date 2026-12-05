@@ -1,11 +1,13 @@
 import { Player, system, world } from "@minecraft/server";
 import {
   isSneakButtonPressed,
-  motionSystem,
   PlayerDirectionResolver,
-  PlayerStateManager,
 } from "../../lib/addon-utils";
-import { MOTION_OWNERS } from "../motion-owners";
+import {
+  motionSystem,
+  PlayerStateManager,
+} from "../../core";
+import { MOTION_OWNERS } from "../../core/motion-owners";
 import {
   InertiaFlightOptions,
   InertiaFlightProvider,

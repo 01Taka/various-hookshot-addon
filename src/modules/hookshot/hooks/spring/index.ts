@@ -1,6 +1,8 @@
 import { system } from "@minecraft/server";
-import { motionSystem } from "../../../../lib/addon-utils";
-import { MOTION_OWNERS } from "../../../motion-owners";
+import {
+  motionSystem,
+} from "../../../../core";
+import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
 import { springHookshotConfig } from "./config";
 import { contributeSpringMotion } from "./math";

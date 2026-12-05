@@ -9,18 +9,20 @@ import {
   isBlockGone,
   isInputButtonPressed,
   isSneakButtonPressed,
+} from "../../../../lib/addon-utils";
+import {
   MotionOutput,
   MotionSnapshot,
   motionSystem,
   resetFallDistance,
-} from "../../../../lib/addon-utils";
-import { MOTION_OWNERS } from "../../../motion-owners";
+} from "../../../../core";
+import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import {
   isInputLockedBy,
   setInputLocked,
   unlockInput,
-} from "../../system/input-lock";
+} from "../../../../core/input-lock";
 import {
   MAGNET_HEAD_STICK_RADIUS,
   MAGNET_HOLD_RELEASE_RADIUS,

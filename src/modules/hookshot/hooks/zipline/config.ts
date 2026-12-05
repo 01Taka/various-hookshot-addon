@@ -1,4 +1,4 @@
-import { ZIPLINE_WIRE_STYLE } from "../../../render";
+import { ZIPLINE_WIRE_STYLE } from "../../../../core/render";
 import { ZIPLINE_HOOKSHOT_ID, ZiplineHookshotDefinition } from "./type";
 
 export const ZIPLINE_ITEM_ID = "various_hookshot_addon:zipline_hookshot";

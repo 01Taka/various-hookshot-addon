@@ -113,3 +113,20 @@ export class TemporaryLevitationManager {
     clearSystemEffect(playerId, "levitation");
   }
 }
+
+/**
+ * 低速落下を1tick付与して、落下ダメージの蓄積をリセットします。
+ */
+export function resetFallDistance(
+  player: Player,
+  options: { amplifier?: number; showParticles?: boolean } = {},
+): void {
+  const amplifier = options.amplifier ?? 0;
+  try {
+    player.addEffect("slow_falling", 1, {
+      amplifier,
+      showParticles: options.showParticles ?? false,
+    });
+    markSystemEffect(player.id, "slow_falling", 1, amplifier);
+  } catch {}
+}

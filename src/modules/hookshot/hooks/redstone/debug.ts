@@ -7,7 +7,7 @@ import {
   Vector3,
   world,
 } from "@minecraft/server";
-import { REDSTONE_CHARGED_WIRE_STYLE, REDSTONE_CONFIRMED_WIRE_STYLE, REDSTONE_FLYING_WIRE_STYLE } from "../../../render";
+import { REDSTONE_CHARGED_WIRE_STYLE, REDSTONE_CONFIRMED_WIRE_STYLE, REDSTONE_FLYING_WIRE_STYLE } from "../../../../core/render";
 import { EPSILON } from "../../constants";
 
 export interface RedstoneDebugSnapshot {

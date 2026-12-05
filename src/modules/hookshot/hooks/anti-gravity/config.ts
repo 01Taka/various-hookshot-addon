@@ -1,4 +1,4 @@
-import { ANTI_GRAVITY_WIRE_STYLE } from "../../../render";
+import { ANTI_GRAVITY_WIRE_STYLE } from "../../../../core/render";
 import {
   ANTI_GRAVITY_HOOKSHOT_ID,
   AntiGravityHookshotDefinition,

@@ -6,7 +6,7 @@ import {
   MotionSnapshot,
   predictPlayerFreeVelocity,
   resetFallDistance,
-} from "../../../../lib/addon-utils";
+} from "../../../../core";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import { getDirectionAndDistance } from "../../math/physics-utils";
 import {

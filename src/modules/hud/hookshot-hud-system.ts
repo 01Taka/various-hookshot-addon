@@ -1,6 +1,11 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, system, world } from "@minecraft/server";
-import { getMainhandItem, PlayerStateManager } from "../../lib/addon-utils";
+import {
+  getMainhandItem,
+} from "../../lib/addon-utils";
+import {
+  PlayerStateManager,
+} from "../../core";
 import {
   getAntiGravityStrength,
   getAntiGravityWarpStatus,

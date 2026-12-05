@@ -6,7 +6,9 @@ import {
   Vector3,
   world,
 } from "@minecraft/server";
-import { PlayerStateManager } from "../../lib/addon-utils";
+import {
+  PlayerStateManager,
+} from "../../core";
 import { HookshotId, HookshotSystem, TICKS_PER_SECOND } from "../hookshot";
 import { HookshotHudSystem } from "../hud";
 import { AeroVestSystem, BurstChargeSystem } from "../sub-items";

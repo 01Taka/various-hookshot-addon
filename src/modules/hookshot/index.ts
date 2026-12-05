@@ -25,7 +25,7 @@ export {
   getConsecutiveAttaches,
   hasAirEvent,
 } from "./system/air-use";
-export type { InputLockOwner } from "./system/input-lock";
+export type { InputLockOwner } from "../../core/input-lock";
 export {
   getInwardRadialSpeed,
   type PoleSnapConfig,

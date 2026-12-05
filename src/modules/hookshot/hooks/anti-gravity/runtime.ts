@@ -14,19 +14,23 @@ import {
   isBlockGone,
   isInputButtonPressed,
   isSneakButtonPressed,
+} from "../../../../lib/addon-utils";
+import {
   MotionOutput,
   MotionSnapshot,
   resetFallDistance,
   TemporaryLevitationManager,
-} from "../../../../lib/addon-utils";
-import { motionSystem } from "../../../../lib/addon-utils";
-import { MOTION_OWNERS } from "../../../motion-owners";
+} from "../../../../core";
+import {
+  motionSystem,
+} from "../../../../core";
+import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { AeroVestSystem } from "../../../sub-items";
 import {
   ANTI_GRAVITY_CHARGE_OUTLINE_STYLE,
   ANTI_GRAVITY_FIELD_OUTLINE_STYLE,
   BlockOutlineRenderer,
-} from "../../../render";
+} from "../../../../core/render";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { antiGravityHoverProbe } from "./hover-probe";

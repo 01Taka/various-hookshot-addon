@@ -1,6 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Dimension, Player, Vector3 } from "@minecraft/server";
-import { LineRenderer } from "../../../render";
+import { LineRenderer } from "../../../../core/render";
 import { EPSILON } from "../../constants";
 import { slicePolylineByDistance } from "./math";
 import { RedstoneHookshotDefinition, RedstoneHookshotState } from "./type";

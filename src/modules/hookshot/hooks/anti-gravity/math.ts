@@ -1,6 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Vector3 } from "@minecraft/server";
-import { MEASURED_PLAYER_VERTICAL } from "../../../../lib/addon-utils/physics/player-physics";
+import { MEASURED_PLAYER_VERTICAL } from "../../../../core/physics/player-physics";
 import { EPSILON } from "../../constants";
 import {
   AntiGravityBodyConfig,

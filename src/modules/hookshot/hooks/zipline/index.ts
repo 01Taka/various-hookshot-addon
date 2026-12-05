@@ -2,9 +2,11 @@ import { Vector3Utils } from "@minecraft/math";
 import {
   isInputButtonPressed,
   isSneakButtonPressed,
-  motionSystem,
 } from "../../../../lib/addon-utils";
-import { MOTION_OWNERS } from "../../../motion-owners";
+import {
+  motionSystem,
+} from "../../../../core";
+import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
 import { ziplineHookshotConfig } from "./config";

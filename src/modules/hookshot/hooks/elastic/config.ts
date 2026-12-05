@@ -1,4 +1,4 @@
-import { ELASTIC_WIRE_STYLE, WireColor } from "../../../render";
+import { ELASTIC_WIRE_STYLE, WireColor } from "../../../../core/render";
 import { ELASTIC_HOOKSHOT_ID, ElasticHookshotDefinition } from "./type";
 
 export const ELASTIC_ITEM_ID = "various_hookshot_addon:elastic_hookshot";

@@ -1,4 +1,6 @@
-import type { DragSpec } from "../../lib/addon-utils";
+import type {
+  DragSpec,
+} from "../../core";
 
 /**
  * フックショットシステム全体で共有する技術的・物理的定数。

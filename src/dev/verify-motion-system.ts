@@ -7,16 +7,16 @@
  * 2. precise ホバー：床の向きの目標 + 体の重力・抗力・移動の加速度 = runtime.ts の precise と同じインパルス
  * 3. エンジンのシミュレーター：MotionCore で点保持・ホバーを動かし、止まるか・ずれるかを見る
  */
-import { WATER_CONSECUTIVE_GAIN } from "../lib/addon-utils/physics/correction.constants";
+import { WATER_CONSECUTIVE_GAIN } from "../core/physics/correction.constants";
 import type { Vector3 } from "@minecraft/server";
 import { calculateHoldImpulse } from "../lib/addon-utils/physics-legacy/hold";
-import type { PlayerMedium } from "../lib/addon-utils/physics/player-physics";
-import { named, proportional } from "../lib/addon-utils/physics/motion/approach";
-import { MotionCore } from "../lib/addon-utils/physics/motion/core";
-import { EngineSimulator } from "../lib/addon-utils/physics/motion/engine-simulator";
-import { solveMotion } from "../lib/addon-utils/physics/motion/solver";
-import { calculateAxisModelImpulse, getPlayerAxisModels } from "../lib/addon-utils/physics/player-axis-model";
-import { emptyRequests, motionOwner, MotionSnapshot } from "../lib/addon-utils/physics/motion/types";
+import type { PlayerMedium } from "../core/physics/player-physics";
+import { named, proportional } from "../core/physics/motion/approach";
+import { MotionCore } from "../core/physics/motion/core";
+import { EngineSimulator } from "../core/physics/motion/engine-simulator";
+import { solveMotion } from "../core/physics/motion/solver";
+import { calculateAxisModelImpulse, getPlayerAxisModels } from "../core/physics/player-axis-model";
+import { emptyRequests, motionOwner, MotionSnapshot } from "../core/physics/motion/types";
 import { calculatePreciseNormalTarget } from "../modules/hookshot/hooks/anti-gravity/hover-target";
 
 // ---- 小道具 ----

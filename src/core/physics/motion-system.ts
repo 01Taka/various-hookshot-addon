@@ -1,5 +1,5 @@
 import { Player, system, Vector3, world } from "@minecraft/server";
-import { createProbe } from "../debug/probe";
+import { createProbe } from "../../lib/addon-utils/debug/probe";
 import { MotionContributor, MotionCore, MotionTickResult } from "./motion/core";
 import type { RawReading } from "./motion/predict";
 import { motionOwner, MotionOwner, MotionSolveOptions } from "./motion/types";

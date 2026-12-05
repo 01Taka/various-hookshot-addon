@@ -1,4 +1,4 @@
-import { SPRING_WIRE_STYLE } from "../../../render";
+import { SPRING_WIRE_STYLE } from "../../../../core/render";
 import { SPRING_HOOKSHOT_ID, SpringHookshotDefinition } from "./type";
 
 export const SPRING_ITEM_ID = "various_hookshot_addon:spring_hookshot";

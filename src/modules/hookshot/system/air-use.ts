@@ -1,8 +1,10 @@
 import { Player, system } from "@minecraft/server";
 import {
   isGroundedForHookshot,
-  PlayerStateManager,
 } from "../../../lib/addon-utils";
+import {
+  PlayerStateManager,
+} from "../../../core";
 import {
   AIR_USE_GROUND_GRACE_TICKS,
   AIR_USE_MAX_ENTRIES,

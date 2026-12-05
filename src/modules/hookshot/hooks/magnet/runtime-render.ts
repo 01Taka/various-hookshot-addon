@@ -9,7 +9,7 @@ import {
   MAGNET_NODE_OUTLINE_STYLE,
   MAGNET_REPEL_OUTLINE_STYLE,
   MAGNET_REPEL_WIRE_STYLE,
-} from "../../../render";
+} from "../../../../core/render";
 import {
   MAGNET_CHARGE_INTERVAL_TICKS,
   MAGNET_CHARGE_PARTICLE_ID,

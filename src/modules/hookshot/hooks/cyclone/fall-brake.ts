@@ -5,8 +5,11 @@ import {
   system,
   Vector3,
 } from "@minecraft/server";
-import { motionSystem, resetFallDistance } from "../../../../lib/addon-utils";
-import { MOTION_OWNERS } from "../../../motion-owners";
+import {
+  motionSystem,
+  resetFallDistance,
+} from "../../../../core";
+import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { HookshotSystem } from "../../hookshot-system";
 import { AfterEffectEndReason, HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";

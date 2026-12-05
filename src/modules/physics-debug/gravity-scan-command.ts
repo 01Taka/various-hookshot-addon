@@ -9,7 +9,9 @@ import {
   Vector3,
   world,
 } from "@minecraft/server";
-import { MEASURED_PLAYER_VERTICAL } from "../../lib/addon-utils";
+import {
+  MEASURED_PLAYER_VERTICAL,
+} from "../../core";
 import { CHAT_BODY, CHAT_HEAD, fmtParam } from "./chat-format";
 import {
   checkFallSteps,

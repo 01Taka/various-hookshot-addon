@@ -1,6 +1,5 @@
 import { Player, type Vector2 } from "@minecraft/server";
 import type { AABB } from "../math/geometry.utils";
-import { markSystemEffect } from "../physics/temporary-levitation";
 
 /**
  * プレイヤーの物理ボタン入力状態を判定します。
@@ -100,24 +99,4 @@ export function getPlayerAABB(player: Player): AABB {
  */
 export function isGroundedForHookshot(player: Player): boolean {
   return player.isOnGround || player.isInWater || player.isClimbing;
-}
-
-/**
- * 低速落下を1tick付与して、落下ダメージの蓄積をリセットします。
- *
- * @param player 対象のプレイヤー
- * @param options 付与する効果の強さとパーティクル表示（省略時は amplifier: 0・パーティクルなし）
- */
-export function resetFallDistance(
-  player: Player,
-  options: { amplifier?: number; showParticles?: boolean } = {},
-): void {
-  const amplifier = options.amplifier ?? 0;
-  try {
-    player.addEffect("slow_falling", 1, {
-      amplifier,
-      showParticles: options.showParticles ?? false,
-    });
-    markSystemEffect(player.id, "slow_falling", 1, amplifier);
-  } catch {}
 }

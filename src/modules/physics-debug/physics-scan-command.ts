@@ -10,7 +10,10 @@ import {
   Vector3,
   world,
 } from "@minecraft/server";
-import { getPlayerStep, PlayerMedium } from "../../lib/addon-utils";
+import {
+  getPlayerStep,
+  PlayerMedium,
+} from "../../core";
 import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
 
 /**

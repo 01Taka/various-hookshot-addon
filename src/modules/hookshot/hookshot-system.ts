@@ -10,12 +10,14 @@ import {
 import {
   getDirectionVector,
   isItemOnCooldown,
-  motionSystem,
-  PlayerStateManager,
   startItemCooldownSafe,
 } from "../../lib/addon-utils";
-import { HookRenderManager } from "../render";
-import { MOTION_OWNERS } from "../motion-owners";
+import {
+  motionSystem,
+  PlayerStateManager,
+} from "../../core";
+import { HookRenderManager } from "../../core/render";
+import { MOTION_OWNERS } from "../../core/motion-owners";
 import { InertiaFlightSystem } from "../inertia-flight";
 import {
   AfterEffectEndReason,
@@ -76,7 +78,7 @@ import {
   releaseAllInputLocks,
   setInputLocked,
   unlockInput,
-} from "./system/input-lock";
+} from "../../core/input-lock";
 import { handleReelInput } from "./system/reel";
 import {
   registerRetractEffect,

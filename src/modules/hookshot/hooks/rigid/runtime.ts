@@ -1,6 +1,9 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
-import { MotionOutput, MotionSnapshot } from "../../../../lib/addon-utils";
+import {
+  MotionOutput,
+  MotionSnapshot,
+} from "../../../../core";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { EPSILON, HOOKSHOT_AIR_DRAG } from "../../constants";
 import {

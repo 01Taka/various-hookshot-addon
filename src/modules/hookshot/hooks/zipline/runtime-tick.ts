@@ -4,8 +4,10 @@ import {
   isBlockGone,
   isInputButtonPressed,
   isSneakButtonPressed,
-  resetFallDistance,
 } from "../../../../lib/addon-utils";
+import {
+  resetFallDistance,
+} from "../../../../core";
 import { TICKS_PER_SECOND } from "../../constants";
 import { HookshotContext } from "../../types";
 import { ziplineHookshotConfig } from "./config";

@@ -9,14 +9,16 @@ import {
   isBlockGone,
   isInputButtonPressed,
   isSneakButtonPressed,
-  motionSystem,
 } from "../../../../lib/addon-utils";
-import { MOTION_OWNERS } from "../../../motion-owners";
+import {
+  motionSystem,
+} from "../../../../core";
+import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
 import {
   BlockOutlineRenderer,
   CYCLONE_BLOCK_OUTLINE_STYLE,
-} from "../../../render";
+} from "../../../../core/render";
 import { HookshotSystem } from "../../hookshot-system";
 import { HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";

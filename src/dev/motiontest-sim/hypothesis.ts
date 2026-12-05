@@ -3,9 +3,9 @@
 // 必要なケースだけ下の CASES に書き足して使う（使い終わったケースは消してよい）。
 //   npx tsx src/dev/motiontest-sim/hypothesis.ts
 import type { Vector3 } from "@minecraft/server";
-import { MotionCore } from "../../lib/addon-utils/physics/motion/core";
-import { EngineSimulator } from "../../lib/addon-utils/physics/motion/engine-simulator";
-import { motionOwner, MotionOutput, MotionSnapshot } from "../../lib/addon-utils/physics/motion/types";
+import { MotionCore } from "../../core/physics/motion/core";
+import { EngineSimulator } from "../../core/physics/motion/engine-simulator";
+import { motionOwner, MotionOutput, MotionSnapshot } from "../../core/physics/motion/types";
 
 const AIR = { inWater: false, slowFalling: false };
 

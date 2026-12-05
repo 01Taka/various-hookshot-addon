@@ -6,7 +6,10 @@ import {
   system,
   Vector3,
 } from "@minecraft/server";
-import { PlayerMedium, readPlayerMedium } from "../../lib/addon-utils";
+import {
+  PlayerMedium,
+  readPlayerMedium,
+} from "../../core";
 import { antiGravityHookshotConfig } from "../hookshot/hooks/anti-gravity/config";
 import {
   AntiGravityHoverSample,

@@ -1,4 +1,4 @@
-import { motionOwner } from "../lib/addon-utils";
+import { motionOwner } from "./physics";
 
 /**
  * MotionSystem に要求を出す・インパルスを加える機能の名前（owner）の一覧。

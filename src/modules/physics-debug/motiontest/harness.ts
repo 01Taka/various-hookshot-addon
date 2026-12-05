@@ -12,8 +12,8 @@ import {
   predictAxisModelVelocity,
   readPlayerMedium,
   tickMotionPlayer,
-} from "../../../lib/addon-utils";
-import { STALE_READING_MIN_SPEED as STALE_MIN_SPEED } from "../../../lib/addon-utils/physics/correction.constants";
+} from "../../../core";
+import { STALE_READING_MIN_SPEED as STALE_MIN_SPEED } from "../../../core/physics/correction.constants";
 import { CHAT_BODY, CHAT_HEAD, sendSeriesDetail } from "../chat-format";
 
 /**

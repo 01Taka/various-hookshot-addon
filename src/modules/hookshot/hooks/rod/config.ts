@@ -1,4 +1,4 @@
-import { ROD_WIRE_STYLE } from "../../../render";
+import { ROD_WIRE_STYLE } from "../../../../core/render";
 import { ROD_HOOKSHOT_ID, RodHookshotDefinition } from "./type";
 
 export const ROD_ITEM_ID = "various_hookshot_addon:rod_hookshot";

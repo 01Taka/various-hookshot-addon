@@ -2,7 +2,7 @@ import { Vector3Utils } from "@minecraft/math";
 import { Player, system, Vector3 } from "@minecraft/server";
 import { isGroundedForHookshot } from "../../../../lib/addon-utils";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
-import { HookRenderManager } from "../../../render";
+import { HookRenderManager } from "../../../../core/render";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import {

@@ -4,9 +4,9 @@ import {
   MotionOwner,
   motionSystem,
   resetFallDistance,
-} from "../../../lib/addon-utils";
-import { MOTION_OWNERS } from "../../motion-owners";
-import { HookRenderManager, WireColor, WireStyle } from "../../render";
+} from "../../../core";
+import { MOTION_OWNERS } from "../../../core/motion-owners";
+import { HookRenderManager, WireColor, WireStyle } from "../../../core/render";
 import { EPSILON } from "../constants";
 import {
   AnchorPosition,

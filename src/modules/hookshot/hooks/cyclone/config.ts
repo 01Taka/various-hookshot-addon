@@ -1,4 +1,4 @@
-import { ROD_WIRE_STYLE } from "../../../render";
+import { ROD_WIRE_STYLE } from "../../../../core/render";
 import { CYCLONE_HOOKSHOT_ID, CycloneHookshotDefinition } from "./type";
 
 export const cycloneHookshotConfig: Omit<

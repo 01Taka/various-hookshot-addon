@@ -1,5 +1,7 @@
 import { world } from "@minecraft/server";
-import { PlayerStateManager } from "./lib/addon-utils";
+import {
+  PlayerStateManager,
+} from "./core";
 import { initHookshotSystem } from "./modules/hookshot";
 import { initHookshotHudSystem } from "./modules/hud";
 import { initPhysicsDebug } from "./modules/physics-debug";

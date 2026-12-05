@@ -12,7 +12,7 @@ import {
   getPlayerAxisModels,
   PlayerMedium,
   readPlayerMedium,
-} from "../../lib/addon-utils";
+} from "../../core";
 import { CHAT_BODY, CHAT_HEAD, DetailSample, sendVyDyDetail } from "./chat-format";
 import { analyzeZeroG, AXES, ZeroGRecord } from "./zerog-analysis";
 

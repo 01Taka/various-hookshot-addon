@@ -11,9 +11,9 @@ import {
   isInputButtonPressed,
   isSneakButtonPressed,
 } from "../../../../lib/addon-utils";
-import { LineRenderer } from "../../../render/line-renderer";
-import { WireColor } from "../../../render/types";
-import { BONE_WIRE_STYLE } from "../../../render/wire-styles";
+import { LineRenderer } from "../../../../core/render/line-renderer";
+import { WireColor } from "../../../../core/render/types";
+import { BONE_WIRE_STYLE } from "../../../../core/render/wire-styles";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { HookshotContext } from "../../types";

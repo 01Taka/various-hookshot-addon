@@ -1,5 +1,7 @@
-import { motionSystem } from "../../../../lib/addon-utils";
-import { MOTION_OWNERS } from "../../../motion-owners";
+import {
+  motionSystem,
+} from "../../../../core";
+import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { getActiveState, isStateAnchored, saveActiveState } from "../../system/active-state";
 import { elasticHookshotConfig } from "./config";

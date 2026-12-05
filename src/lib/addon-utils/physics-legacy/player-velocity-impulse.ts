@@ -1,5 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
-import { getPlayerStep, PlayerMedium } from "../physics/player-physics";
+import { getPlayerStep, PlayerMedium } from "../../../core/physics/player-physics";
 
 /**
  * 計測したプレイヤーの物理（player-physics.ts）で、次の tick の速度を目標の速度にするインパルスを返します。

@@ -1,4 +1,4 @@
-import { RIGID_WIRE_STYLE } from "../../../render";
+import { RIGID_WIRE_STYLE } from "../../../../core/render";
 import { RIGID_HOOKSHOT_ID, RigidHookshotDefinition } from "./type";
 
 export const RIGID_ITEM_ID = "various_hookshot_addon:rigid_hookshot";

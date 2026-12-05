@@ -1,7 +1,10 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
-import { MotionOutput, MotionSnapshot } from "../../../../lib/addon-utils";
-import { calculateBendDirection } from "../../../render/line-renderer";
+import {
+  MotionOutput,
+  MotionSnapshot,
+} from "../../../../core";
+import { calculateBendDirection } from "../../../../core/render/line-renderer";
 import { EPSILON, HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
 import { getNormalComponent } from "../../math/physics-utils";
 import { BambooPhysicsParams } from "./type";

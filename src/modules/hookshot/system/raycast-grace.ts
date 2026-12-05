@@ -1,5 +1,7 @@
 import { BlockRaycastHit, Player } from "@minecraft/server";
-import { PlayerStateManager } from "../../../lib/addon-utils";
+import {
+  PlayerStateManager,
+} from "../../../core";
 import { HookshotDefinition, HookshotId } from "../types";
 import { playSoundSafe } from "./active-state";
 import { hasSwitchedItem } from "./durability";

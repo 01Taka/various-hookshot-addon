@@ -1,6 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, system, Vector3 } from "@minecraft/server";
-import { HookRenderManager, LineRenderer, WireStyle } from "../../render";
+import { HookRenderManager, LineRenderer, WireStyle } from "../../../core/render";
 import {
   RETRACT_END_MIN_DISTANCE,
   RETRACT_START_MIN_DISTANCE,

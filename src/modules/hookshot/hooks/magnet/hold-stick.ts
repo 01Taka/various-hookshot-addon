@@ -6,7 +6,7 @@ import {
   MotionSnapshot,
   proportional,
   TemporaryLevitationManager,
-} from "../../../../lib/addon-utils";
+} from "../../../../core";
 import { PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import { calculateMagnetFixedStickLocation } from "./math";
 import { copyVector, magnetStickProbe } from "./stick-probe";

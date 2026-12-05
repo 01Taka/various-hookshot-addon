@@ -9,11 +9,15 @@ import {
 import {
   getMainhandItem,
   isItemOnCooldown,
-  markSystemEffect,
   startItemCooldownSafe,
 } from "../../../lib/addon-utils";
-import { motionSystem } from "../../../lib/addon-utils";
-import { MOTION_OWNERS } from "../../motion-owners";
+import {
+  markSystemEffect,
+} from "../../../core";
+import {
+  motionSystem,
+} from "../../../core";
+import { MOTION_OWNERS } from "../../../core/motion-owners";
 import { HookshotSystem } from "../../hookshot";
 
 /** バーストチャージ用消費アイテムID */

@@ -4,8 +4,8 @@
 // ミニエンジン：player-physics.ts の物理、ブロックとの当たり（箱）、続けて加えたときの縦の損失 0.0032（弱める向き、全媒質）、
 // 10% の tick は古い読み取り。入力はなし（ダッシュジャンプは待ち時間切れになる）。引数 all で motiontest all と同じ流れ。
 import * as mc from "@minecraft/server";
-import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS, WATER_CONSECUTIVE_GAIN } from "../../lib/addon-utils/physics/correction.constants";
-import { getPlayerStep } from "../../lib/addon-utils/physics/player-physics";
+import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS, WATER_CONSECUTIVE_GAIN } from "../../core/physics/correction.constants";
+import { getPlayerStep } from "../../core/physics/player-physics";
 import { startTest } from "../../modules/physics-debug/motiontest/harness";
 import { startSuite } from "../../modules/physics-debug/motiontest/suite";
 import { MODEL_TESTS } from "../../modules/physics-debug/motiontest/tests-model";

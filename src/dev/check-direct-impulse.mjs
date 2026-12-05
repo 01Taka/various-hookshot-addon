@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const ALLOWED = ["lib/addon-utils/physics/motion-system.ts", "modules/physics-debug/", "dev/"];
+const ALLOWED = ["core/physics/motion-system.ts", "modules/physics-debug/", "dev/"];
 const PATTERN = /\.applyImpulse\s*\(/;
 
 function walk(dir, out) {

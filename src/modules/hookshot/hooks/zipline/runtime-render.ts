@@ -6,7 +6,7 @@ import {
   ZIPLINE_RAIL_STYLE,
   ZIPLINE_SUPPORT_OUTLINE_STYLE,
   ZIPLINE_WIRE_STYLE,
-} from "../../../render";
+} from "../../../../core/render";
 import { ziplineHookshotConfig } from "./config";
 import { ZiplineHookshotState } from "./type";
 

@@ -1,6 +1,6 @@
 import type { Vector3 } from "@minecraft/server";
-import { STALE_READING_MIN_SPEED as STALE_MIN_SPEED } from "../physics/correction.constants";
-import { getPlayerVerticalStep, PlayerMedium } from "../physics/player-physics";
+import { STALE_READING_MIN_SPEED as STALE_MIN_SPEED } from "../../../core/physics/correction.constants";
+import { getPlayerVerticalStep, PlayerMedium } from "../../../core/physics/player-physics";
 
 /**
  * ラグに強い点保持。読み取りの乱れで激しく動くより、小さな揺れが続くほうを選ぶ設計です。
