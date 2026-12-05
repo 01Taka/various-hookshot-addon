@@ -7,7 +7,7 @@ import {
   world,
 } from "@minecraft/server";
 import { PlayerStateManager } from "../../lib/addon-utils";
-import { HookshotSystem, TICKS_PER_SECOND } from "../hookshot";
+import { HookshotId, HookshotSystem, TICKS_PER_SECOND } from "../hookshot";
 import { HookshotHudSystem } from "../hud";
 import { AeroVestSystem } from "../sub-items";
 import { CHAT_BODY, CHAT_HEAD, fmt, fmtVec } from "./chat-format";
@@ -69,6 +69,7 @@ type SpeedMeasureSession =
       max20TickSpeedXZ: number | null;
       hookShots: number;
       hookHits: number;
+      usedHookshots: HookshotId[];
       hookDurabilityConsumed: number;
       vestDurabilityConsumed: number;
       totalDamage: number;
@@ -164,17 +165,28 @@ function getMeasuringSession(
   return session;
 }
 
-function recordMeasureHookShot(player: Player): void {
-  const session = getMeasuringSession(player);
-  if (session) {
-    session.hookShots += 1;
+function recordUsedHookshot(
+  session: Extract<SpeedMeasureSession, { phase: "measuring" }>,
+  hookshotId: HookshotId,
+): void {
+  if (!session.usedHookshots.includes(hookshotId)) {
+    session.usedHookshots.push(hookshotId);
   }
 }
 
-function recordMeasureHookHit(player: Player): void {
+function recordMeasureHookShot(player: Player, hookshotId: HookshotId): void {
+  const session = getMeasuringSession(player);
+  if (session) {
+    session.hookShots += 1;
+    recordUsedHookshot(session, hookshotId);
+  }
+}
+
+function recordMeasureHookHit(player: Player, hookshotId: HookshotId): void {
   const session = getMeasuringSession(player);
   if (session) {
     session.hookHits += 1;
+    recordUsedHookshot(session, hookshotId);
   }
 }
 
@@ -396,6 +408,7 @@ function beginMeasuring(player: Player, now: number): void {
     max20TickSpeedXZ: null,
     hookShots: 0,
     hookHits: 0,
+    usedHookshots: [],
     hookDurabilityConsumed: 0,
     vestDurabilityConsumed: 0,
     totalDamage: 0,
@@ -505,6 +518,10 @@ function finishMeasurement(
       ? `3D ${fmt(session.max20TickSpeed3D, 2)} m/s / 水平 ${fmt(session.max20TickSpeedXZ, 2)} m/s`
       : `- (${PEAK_WINDOW_TICKS}t未満)`;
   const statusSuffix = died ? " §c(死亡により終了)" : "";
+  const usedHookshotsText =
+    session.usedHookshots.length > 0
+      ? session.usedHookshots.join(" -> ")
+      : "なし";
 
   player.sendMessage(`${CHAT_HEAD}[Speed] 計測結果${statusSuffix}`);
   player.sendMessage(
@@ -523,6 +540,7 @@ function finishMeasurement(
   player.sendMessage(
     `${CHAT_BODY}フック: 発射 ${session.hookShots}回 / 着弾 ${session.hookHits}回 | 消費耐久: ${totalDurability} (フック ${session.hookDurabilityConsumed} / ベスト ${session.vestDurabilityConsumed})`,
   );
+  player.sendMessage(`${CHAT_BODY}使用フック: ${usedHookshotsText}`);
   player.sendMessage(
     `${CHAT_BODY}被ダメージ: ${fmt(session.totalDamage, 1)} (うち落下: ${fmt(session.fallDamage, 1)})`,
   );
