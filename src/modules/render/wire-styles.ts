@@ -64,6 +64,7 @@ export const BONE_WIRE_STYLE: WireStyle = {
   stepDistance: 0.55,
   shapeMode: "straight",
   anchorParticleId: "various_hookshot_addon:wire_bone",
+  baseParticleSize: 0.155,
 };
 
 /**

@@ -225,6 +225,9 @@ export class LineRenderer {
 
       wireMolangVars = new MolangVariableMap();
       wireMolangVars.setFloat("variable.wire_size", wireSize);
+    } else if (style.baseParticleSize !== undefined) {
+      wireMolangVars = new MolangVariableMap();
+      wireMolangVars.setFloat("variable.wire_size", style.baseParticleSize);
     }
 
     const wireColor = context.color ?? style.color;

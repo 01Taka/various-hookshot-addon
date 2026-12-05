@@ -25,7 +25,6 @@ import {
 } from "./config";
 import {
   applyJointRotationStep,
-  getBonePivot,
   getJointPosition,
   layOutStraightBones,
   planLockedJointRotation,
@@ -243,17 +242,27 @@ function startLockedRotation(
   ctx.playSound(player, BONE_CONFIG.lockSoundId, soundPitch);
 }
 
-const AFTERIMAGE_TTL_TICKS = 5;
+const AFTERIMAGE_BASE_TTL_TICKS = 7;
+const AFTERIMAGE_FADE_TICKS = 4;
 
 function stepActiveRotation(state: BoneHookshotState): void {
   const rot = state.activeRotation;
   if (!rot) return;
-  for (let i = rot.jointIndex; i < state.joints.length; i++) {
-    state.afterimages.push({ pos: state.joints[i], ttl: AFTERIMAGE_TTL_TICKS });
-  }
-  state.afterimages.push({ pos: state.tip, ttl: AFTERIMAGE_TTL_TICKS });
-
-  applyJointRotationStep(state, rot.jointIndex, rot.axis, rot.anglePerTick);
+  const elapsedTicks = Math.max(
+    0,
+    BONE_CONFIG.lockedRotateDurationTicks - rot.remainingTicks,
+  );
+  const firstTtl = AFTERIMAGE_BASE_TTL_TICKS + elapsedTicks * 2;
+  const halfAngle = rot.anglePerTick * 0.5;
+  state.afterimages.push({ pos: state.tip, ttl: firstTtl });
+  applyJointRotationStep(state, rot.jointIndex, rot.axis, halfAngle);
+  state.afterimages.push({ pos: state.tip, ttl: firstTtl + 1 });
+  applyJointRotationStep(
+    state,
+    rot.jointIndex,
+    rot.axis,
+    rot.anglePerTick - halfAngle,
+  );
   rot.remainingTicks -= 1;
   if (rot.remainingTicks <= 0) {
     state.activeRotation = null;
@@ -391,29 +400,24 @@ export function handleBoneTick(
   return true;
 }
 
-const BONE_LOCKED_COLOR: WireColor = { r: 0.94, g: 0.91, b: 0.8, a: 1.0 };
+// 色W: ベースの色（根元・回転消費済み）、色A: 回転可能（骨っぽい青灰）、振り子中: 青灰
+const BONE_COLOR_W: WireColor = { r: 0.94, g: 0.91, b: 0.8, a: 1.0 };
+const BONE_COLOR_A: WireColor = { r: 0.62, g: 0.72, b: 0.8, a: 1.0 };
 const BONE_PENDULUM_COLOR: WireColor = { r: 0.56, g: 0.68, b: 0.78, a: 1.0 };
-const BONE_ROTATED_COLOR: WireColor = { r: 0.4, g: 0.4, b: 0.44, a: 1.0 };
-const BONE_CORE_LOCKED_COLOR: WireColor = { r: 0.96, g: 0.86, b: 0.52, a: 1.0 };
-const BONE_CORE_FREE_COLOR: WireColor = { r: 0.62, g: 0.74, b: 0.84, a: 1.0 };
-const BONE_CORE_ACTIVE_COLOR: WireColor = { r: 0.4, g: 0.95, b: 0.75, a: 1.0 };
 const BONE_SHAFT_INSET = 0.5;
-const BONE_KNOB_OFFSET = 0.16;
-const BONE_KNOB_SIZE = 0.21;
-const BONE_CORE_SIZE = 0.14;
-const BONE_CORE_ACTIVE_SIZE = 0.18;
+const BONE_KNOB_OFFSET = 0.19;
+const BONE_KNOB_SIZE = 0.26;
 const BONE_AFTERIMAGE_SIZE = 0.1;
 
 function getBoneColor(state: BoneHookshotState, boneIndex: number): WireColor {
   if (state.isDeploying) return BONE_PENDULUM_COLOR;
   if (state.lockCount < state.boneCount) {
-    return boneIndex >= state.lockCount
-      ? BONE_PENDULUM_COLOR
-      : BONE_LOCKED_COLOR;
+    return boneIndex >= state.lockCount ? BONE_PENDULUM_COLOR : BONE_COLOR_W;
   }
-  return state.rotatedBones[boneIndex]
-    ? BONE_ROTATED_COLOR
-    : BONE_LOCKED_COLOR;
+  // 固定・回転状態: 根元(0)は常にW、先端は常に回転できるのでA、中間は回転が残っていればA・消費済みならW
+  if (boneIndex === 0) return BONE_COLOR_W;
+  if (boneIndex === state.boneCount - 1) return BONE_COLOR_A;
+  return state.rotatedBones[boneIndex] ? BONE_COLOR_W : BONE_COLOR_A;
 }
 
 function createBoneMolangMap(color: WireColor, size?: number): MolangVariableMap {
@@ -483,40 +487,15 @@ function drawBoneSegment(
   }
 }
 
-function renderJointCores(
-  dimension: Dimension,
-  state: BoneHookshotState,
-  activeJointIndex: number | null,
-): void {
-  const visibleJoints = Math.min(state.joints.length, state.deployedBones - 1);
-  for (let i = 0; i < visibleJoints; i++) {
-    const jointIndex = i + 1;
-    const isActive = jointIndex === activeJointIndex;
-    const color = isActive
-      ? BONE_CORE_ACTIVE_COLOR
-      : jointIndex <= state.lockCount
-        ? BONE_CORE_LOCKED_COLOR
-        : BONE_CORE_FREE_COLOR;
-    const size = isActive ? BONE_CORE_ACTIVE_SIZE : BONE_CORE_SIZE;
-    const map = createBoneMolangMap(color, size);
-    try {
-      dimension.spawnParticle(
-        BONE_WIRE_STYLE.particleId,
-        state.joints[i],
-        map,
-      );
-    } catch {}
-  }
-}
-
 function renderAfterimages(
   dimension: Dimension,
   state: BoneHookshotState,
 ): void {
   for (const item of state.afterimages) {
-    const alpha = 0.55 * (item.ttl / AFTERIMAGE_TTL_TICKS);
+    const fadeRatio = Math.min(1, item.ttl / AFTERIMAGE_FADE_TICKS);
+    const alpha = 0.75 * fadeRatio;
     const map = createBoneMolangMap(
-      { r: 0.72, g: 0.9, b: 1.0, a: alpha },
+      { ...BONE_COLOR_W, a: alpha },
       BONE_AFTERIMAGE_SIZE,
     );
     try {
@@ -526,7 +505,7 @@ function renderAfterimages(
 }
 
 /**
- * 骨（A → J1 → J2 (→ J3) → 先端）を描画し、関節コア・残像・ハイライトを表示します。
+ * 骨（A → J1 → J2 (→ J3) → 先端）と回転円周の軌跡を描画します。
  */
 export function renderBoneHookshot(
   player: Player,
@@ -559,22 +538,7 @@ export function renderBoneHookshot(
     );
   }
 
-  const activeJointIndex =
-    state.lockCount >= state.boneCount
-      ? getNextLockedJointIndex(state)
-      : state.lockCount;
-  renderJointCores(player.dimension, state, activeJointIndex);
   renderAfterimages(player.dimension, state);
-
-  const pivot =
-    state.lockCount >= state.boneCount
-      ? getJointPosition(state, getNextLockedJointIndex(state))
-      : getBonePivot(state);
-  if (pivot) {
-    try {
-      player.dimension.spawnParticle(BONE_CONFIG.highlightParticleId, pivot);
-    } catch {}
-  }
 }
 
 /**

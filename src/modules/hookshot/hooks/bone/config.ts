@@ -61,8 +61,6 @@ export const BONE_CONFIG = {
   jumpCooldownTicks: 5,
   /** Shift 入力後のクールタイム (ticks) */
   shiftCooldownTicks: 20,
-  /** 支点ハイライトのパーティクル */
-  highlightParticleId: "minecraft:villager_happy",
   /** 骨折れ時のパーティクル */
   breakParticleId: "minecraft:critical_hit_emitter",
   /** 骨を伸ばしたときの効果音 */
