@@ -254,9 +254,16 @@ function stepActiveRotation(state: BoneHookshotState): void {
   );
   const firstTtl = AFTERIMAGE_BASE_TTL_TICKS + elapsedTicks * 2;
   const halfAngle = rot.anglePerTick * 0.5;
-  state.afterimages.push({ pos: state.tip, ttl: firstTtl });
+  const arcPointIndex = rot.jointIndex + 1;
+  state.afterimages.push({
+    pos: getJointPosition(state, arcPointIndex),
+    ttl: firstTtl,
+  });
   applyJointRotationStep(state, rot.jointIndex, rot.axis, halfAngle);
-  state.afterimages.push({ pos: state.tip, ttl: firstTtl + 1 });
+  state.afterimages.push({
+    pos: getJointPosition(state, arcPointIndex),
+    ttl: firstTtl + 1,
+  });
   applyJointRotationStep(
     state,
     rot.jointIndex,
