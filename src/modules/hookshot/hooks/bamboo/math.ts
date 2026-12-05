@@ -1,15 +1,10 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
+import { MotionOutput, MotionSnapshot } from "../../../../lib/addon-utils";
 import { calculateBendDirection } from "../../../render/line-renderer";
 import { EPSILON } from "../../constants";
-import {
-  convertTargetVelocityToImpulse,
-  getAirDrag,
-  getDirectionAndDistance,
-  getNormalComponent,
-  predictTickPhysics,
-} from "../../math/physics-utils";
-import { BambooPhysicsConfig, BambooPhysicsParams } from "./type";
+import { getNormalComponent } from "../../math/physics-utils";
+import { BambooPhysicsParams } from "./type";
 
 /**
  * アンカーとプレイヤー位置、アンカー面法線から、パーティクル描画と完全に同期した竹のしなり方向（接線ベクトル）を計算します。
@@ -90,14 +85,10 @@ function calculateStretchDirectionConversion(
 }
 
 /**
- * 弾性圧縮ロッドモデル（竹ポール）に基づき、目標速度を計算します。
- * - 圧縮時 (r < naturalLength): フックの法則による動径外向き弾性反発力（ダンピング付き）
- *   外側に伸びる瞬間（vn > 0）、しなり反発エネルギーの一部をパーティクルのしなり解消方向へ分配して打ち出します。
- * - 伸長・限界長 (r >= naturalLength): 変換設定がある場合は conversion.distance 未満を方向変換し、
- *   それ以降は失速ブレーキ（stretch.brake、内向き引き戻し・下向き加速は行わない）を適用します。
+ * 弾性圧縮ロッドモデル（竹ポール）の要求を MotionSystem へ出力します。
  */
-export function calculateBambooVelocity(
-  player: Player,
+export function contributeBambooMotion(
+  _player: Player,
   anchor: Vector3,
   {
     naturalLength,
@@ -107,7 +98,9 @@ export function calculateBambooVelocity(
     firstCompression,
     stretch: stretchConfig,
   }: BambooPhysicsParams,
-): Vector3 | null {
+  snapshot: MotionSnapshot,
+  out: MotionOutput,
+): void {
   const {
     flexibility,
     baseStiffnessFactor,
@@ -118,20 +111,11 @@ export function calculateBambooVelocity(
     damping,
     maxAcceleration,
   } = compressionConfig;
-  const { dir: normal, distance: r } = getDirectionAndDistance(
-    anchor,
-    player.location,
-  );
-  if (r < EPSILON) return null;
 
-  const currentVel = player.getVelocity();
-  const speed = Vector3Utils.magnitude(currentVel);
-
-  // 1. 次Tickの自由予測速度（動的空気抵抗適用）
-  let vPred = predictTickPhysics({
-    velocity: currentVel,
-    dragXZ: getAirDrag(speed),
-  });
+  const diff = Vector3Utils.subtract(snapshot.position, anchor);
+  const r = Vector3Utils.magnitude(diff);
+  if (r < EPSILON) return;
+  const normal = Vector3Utils.scale(diff, 1 / r);
 
   const stretch = r - naturalLength;
   const vaultHorizScale = firstCompression
@@ -141,26 +125,26 @@ export function calculateBambooVelocity(
   // 2. 圧縮状態 (r < naturalLength): フックの法則による動径外向き反発（しなり）
   if (stretch < 0) {
     let compression = -stretch;
+    let vWork: Vector3 = { ...snapshot.velocity };
+    let accelSum: Vector3 = { x: 0, y: 0, z: 0 };
 
-    // 最大しなり量（限界圧縮）が指定されている場合の底打ち剛体拘束
     if (maxCompression !== undefined && compression > maxCompression) {
       const bottomOutExcess = compression - maxCompression;
       const targetSpeed = bottomOutExcess * bottomOutBaumgarteFactor;
-      const vn = getNormalComponent(vPred, normal);
-
-      // normal はアンカーから外向き。vn < targetSpeed なら押し戻す
+      const vn = getNormalComponent(vWork, normal);
       if (vn < targetSpeed) {
-        const bottomOutPush = Vector3Utils.scale(normal, targetSpeed - vn);
-        vPred = Vector3Utils.add(vPred, {
-          x: bottomOutPush.x * vaultHorizScale,
-          y: bottomOutPush.y,
-          z: bottomOutPush.z * vaultHorizScale,
-        });
+        const rawPush = Vector3Utils.scale(normal, targetSpeed - vn);
+        const scaledPush = {
+          x: rawPush.x * vaultHorizScale,
+          y: rawPush.y,
+          z: rawPush.z * vaultHorizScale,
+        };
+        vWork = Vector3Utils.add(vWork, scaledPush);
+        accelSum = Vector3Utils.add(accelSum, scaledPush);
       }
       compression = maxCompression;
     }
 
-    // しなりやすさ（flexibility）に応じた実効バネ定数の計算
     const effectiveStiffness =
       compressionStiffness ??
       baseStiffnessFactor / Math.max(0.01, flexibility);
@@ -169,13 +153,11 @@ export function calculateBambooVelocity(
       compression * effectiveStiffness,
       maxAcceleration,
     );
-    const vn = getNormalComponent(vPred, normal);
+    const vn = getNormalComponent(vWork, normal);
     const dampingAccel = vn * damping;
 
-    // 動径外向き(+normal)の反発加速度（バネ反発 - 動径速度ダンピング）
     let totalRadialAccel = springAccel - dampingAccel;
 
-    // 外向きに伸びる際（vn > 0）に、反発エネルギーの一部を接線方向（竹のしなり解消方向）へ分配
     let tangentialAccel = 0;
     if (vn > 0 && tangentTransferRatio > 0 && totalRadialAccel > 0) {
       const transferRatio = Math.min(Math.max(tangentTransferRatio, 0), 1.0);
@@ -187,7 +169,7 @@ export function calculateBambooVelocity(
 
     if (tangentialAccel > 0) {
       const bendDir = calculateBambooBendDirection(
-        player.location,
+        snapshot.position,
         anchor,
         surfaceNormal,
       );
@@ -217,61 +199,63 @@ export function calculateBambooVelocity(
       };
     }
 
-    return Vector3Utils.add(vPred, reboundAccel);
+    accelSum = Vector3Utils.add(accelSum, reboundAccel);
+    if (accelSum.x !== 0 || accelSum.y !== 0 || accelSum.z !== 0) {
+      out.addAcceleration(accelSum);
+    }
+    return;
   }
 
   // 3. 伸長・限界長状態 (r >= naturalLength):
-  // 変換設定があれば distance 未満を変換範囲とし、それ以降は減衰範囲（stretch.brake）へフォールスルーする
   const { conversion: stretchConversion, brake: stretchBrake } = stretchConfig;
   if (stretchConversion && stretch < stretchConversion.distance) {
-    return calculateStretchDirectionConversion(
-      vPred,
-      normal,
-      stretchConversion.radialDecel,
-      stretchConversion.radialDecelRatio,
-      stretchConversion.toTangentRatio,
-    );
+    out.target({
+      axes: "xyz",
+      approach: ({ free }) =>
+        calculateStretchDirectionConversion(
+          free,
+          normal,
+          stretchConversion.radialDecel,
+          stretchConversion.radialDecelRatio,
+          stretchConversion.toTangentRatio,
+        ),
+    });
+    return;
   }
 
-  // 減衰範囲: 引き戻しのない失速ブレーキ（下向き加速禁止）
-  let target = vPred;
-  const outwardSpeed = getNormalComponent(target, normal);
-  if (outwardSpeed > 0) {
-    const clampedOutwardRetention = Math.max(
-      0,
-      Math.min(1, stretchBrake.outwardRetention),
-    );
-    const reducedOutward = outwardSpeed * (1 - clampedOutwardRetention);
-    target = Vector3Utils.subtract(
-      target,
-      Vector3Utils.scale(normal, reducedOutward),
-    );
-  }
+  out.target({
+    axes: "xyz",
+    approach: ({ free }) => {
+      let target = free;
+      const outwardSpeed = getNormalComponent(target, normal);
+      if (outwardSpeed > 0) {
+        const clampedOutwardRetention = Math.max(
+          0,
+          Math.min(1, stretchBrake.outwardRetention),
+        );
+        const reducedOutward = outwardSpeed * (1 - clampedOutwardRetention);
+        target = Vector3Utils.subtract(
+          target,
+          Vector3Utils.scale(normal, reducedOutward),
+        );
+      }
 
-  const clampedHorizRetention = Math.max(
-    0,
-    Math.min(1, stretchBrake.horizontalRetention),
-  );
-  target = {
-    x: target.x * clampedHorizRetention,
-    y: target.y,
-    z: target.z * clampedHorizRetention,
-  };
+      const clampedHorizRetention = Math.max(
+        0,
+        Math.min(1, stretchBrake.horizontalRetention),
+      );
+      target = {
+        x: target.x * clampedHorizRetention,
+        y: target.y,
+        z: target.z * clampedHorizRetention,
+      };
 
-  // 竹のブレーキによって自由落下より下向きに叩きつけられないよう保護
-  const minSafeY = Math.min(0, vPred.y);
-  if (target.y < minSafeY) {
-    target.y = minSafeY;
-  }
+      const minSafeY = Math.min(0, free.y);
+      if (target.y < minSafeY) {
+        target.y = minSafeY;
+      }
 
-  return target;
-}
-
-export function calculateBambooHookshot(
-  player: Player,
-  anchor: Vector3,
-  params: BambooPhysicsParams,
-): Vector3 {
-  const velocity = calculateBambooVelocity(player, anchor, params);
-  return convertTargetVelocityToImpulse(player, velocity);
+      return target;
+    },
+  });
 }

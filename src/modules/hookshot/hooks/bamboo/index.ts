@@ -1,3 +1,6 @@
+import { motionSystem } from "../../../../lib/addon-utils";
+import { MOTION_OWNERS } from "../../../motion-owners";
+import { getActiveState, isStateAnchored } from "../../system/active-state";
 import {
   applyPoleSnap,
   getPoleSnapDetach,
@@ -7,34 +10,58 @@ import {
   tickPoleStress,
 } from "../../system/pole-snap";
 import { bambooHookshotConfig } from "./config";
-import { calculateBambooHookshot } from "./math";
+import { contributeBambooMotion } from "./math";
 import { onBambooAttach, updateBambooTautSound } from "./runtime";
-import { BambooHookshotDefinition } from "./type";
+import {
+  BAMBOO_HOOKSHOT_ID,
+  BambooHookshotDefinition,
+  BambooHookshotState,
+} from "./type";
 
 export * from "./type";
 export * from "./config";
 export * from "./math";
+
+let motionRegistered = false;
+
+export function initBambooHookshot(): void {
+  if (motionRegistered) return;
+  motionRegistered = true;
+  motionSystem.register(MOTION_OWNERS.bamboo, {
+    order: 0,
+    contribute: (player, snapshot, out) => {
+      const raw = getActiveState(player);
+      if (!raw || raw.hookshotId !== BAMBOO_HOOKSHOT_ID || !isStateAnchored(raw)) {
+        return;
+      }
+      if (player.dimension.id !== raw.anchor.dimensionId) return;
+      const state = raw as BambooHookshotState;
+      const profile = state.isFirstVault
+        ? bambooHookshotConfig.airUse.first
+        : bambooHookshotConfig.airUse.repeat;
+      contributeBambooMotion(
+        player,
+        state.anchor,
+        {
+          naturalLength: state.currentLength,
+          surfaceNormal: state.normal,
+          firstCompression: profile.compression,
+          stretch: profile.stretch,
+          ...bambooHookshotConfig.physics,
+        },
+        snapshot,
+        out,
+      );
+    },
+  });
+}
 
 /**
  * 竹（minecraft:bamboo）を使用した弾性圧縮ポール（しなる棒）フックショットの定義
  */
 export const bambooHookshotDefinition: BambooHookshotDefinition = {
   ...bambooHookshotConfig,
-  calculateImpulse: (player, state) => {
-    updateBambooTautSound(player, state);
-
-    const profile = state.isFirstVault
-      ? bambooHookshotConfig.airUse.first
-      : bambooHookshotConfig.airUse.repeat;
-
-    return calculateBambooHookshot(player, state.anchor, {
-      naturalLength: state.currentLength,
-      surfaceNormal: state.normal,
-      firstCompression: profile.compression,
-      stretch: profile.stretch,
-      ...bambooHookshotConfig.physics,
-    });
-  },
+  calculateImpulse: () => ({ x: 0, y: 0, z: 0 }),
   shouldDetach: (_player, state, distance) => {
     const { physics, snap, airUse } = bambooHookshotConfig;
     const maxCompression = physics.compression.maxCompression;
@@ -62,6 +89,7 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
     recordPoleStress(player, state, bambooHookshotConfig.snap);
   },
   onTick: (player, state, _reel, ctx) => {
+    updateBambooTautSound(player, state);
     tickPoleStress(player, state, bambooHookshotConfig.snap, ctx);
   },
   render: (player, state) => renderPoleWire(player, state, bambooHookshotConfig),
