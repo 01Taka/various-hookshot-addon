@@ -125,6 +125,8 @@ export function handleBoneCustomShot(
     rotateStage: 0,
     rotatedBones: [false, false, false],
     activeRotation: null,
+    nextJumpLockTick: 0,
+    nextShiftInstantLockTick: 0,
     j1: anchor,
     j2: anchor,
     tip: anchor,
@@ -259,8 +261,14 @@ function releaseAllLocks(
     );
     state.lockCount = 0;
   }
+  const now = system.currentTick;
   state.rotateStage = 0;
   state.rotatedBones = [false, false, false];
+  state.nextJumpLockTick = now + BONE_CONFIG.jumpLockCooldownTicks;
+  state.nextShiftInstantLockTick =
+    now +
+    BONE_CONFIG.jumpLockCooldownTicks * BONE_COUNT +
+    BONE_CONFIG.shiftInstantLockExtraCooldownTicks;
   ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.0);
 }
 
@@ -334,17 +342,27 @@ function handleLockInput(
     return;
   }
 
+  const now = system.currentTick;
   if (jumpEdge) {
+    if (now < state.nextJumpLockTick) return;
     const nextLock = (state.lockCount + 1) as BoneLockCount;
     if (trySetLockCount(state, nextLock)) {
+      state.nextJumpLockTick = now + BONE_CONFIG.jumpLockCooldownTicks;
       if (nextLock === 3) {
         state.rotateStage = 0;
         state.rotatedBones = [false, false, false];
       }
       ctx.playSound(player, BONE_CONFIG.lockSoundId, 1.0 + nextLock * 0.15);
     }
-  } else if (sneakEdge && state.lockCount > 0) {
-    if (trySetLockCount(state, (state.lockCount - 1) as BoneLockCount)) {
+  } else if (sneakEdge) {
+    if (state.lockCount === 0) {
+      if (now < state.nextShiftInstantLockTick) return;
+      if (trySetLockCount(state, 3)) {
+        state.rotateStage = 0;
+        state.rotatedBones = [false, false, false];
+        ctx.playSound(player, BONE_CONFIG.lockSoundId, 1.45);
+      }
+    } else if (trySetLockCount(state, (state.lockCount - 1) as BoneLockCount)) {
       ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.2);
     }
   }

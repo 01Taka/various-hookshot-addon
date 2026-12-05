@@ -55,6 +55,10 @@ export const BONE_CONFIG = {
   lockedRotateMaxAngleRad: Math.PI / 2,
   /** 完全固定 (k=3) 時の 1 回の回転にかける時間 (ticks) */
   lockedRotateDurationTicks: 6,
+  /** 関節固定 (k < 3) 1回あたりのクールタイム (ticks) */
+  jumpLockCooldownTicks: 8,
+  /** 回転終了で k=0 に戻ったあと、Shift 即固定 (0→3) に追加されるラグ (ticks) */
+  shiftInstantLockExtraCooldownTicks: 6,
   /** 支点ハイライトのパーティクル */
   highlightParticleId: "minecraft:villager_happy",
   /** 骨折れ時のパーティクル */

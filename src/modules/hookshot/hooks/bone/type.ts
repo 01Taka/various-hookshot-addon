@@ -46,6 +46,10 @@ export interface BoneHookshotState
   rotatedBones: [boolean, boolean, boolean];
   /** 時間経過で進行中の関節回転（なければ null） */
   activeRotation: BoneActiveRotation | null;
+  /** 次に Jump で関節固定できる Tick */
+  nextJumpLockTick: number;
+  /** 次に k=0 で Shift 即固定 (0→3) できる Tick */
+  nextShiftInstantLockTick: number;
   /** 第1関節 J1（1本目の先） */
   j1: Vector3;
   /** 第2関節 J2（2本目の先） */
