@@ -10,6 +10,17 @@ export const BONE_HOOKSHOT_ID = "bone" as const;
 /** 根元から空間に固定された骨の本数 (0〜3) */
 export type BoneLockCount = 0 | 1 | 2 | 3;
 
+/** 骨の関節識別子 */
+export type BoneJointId = "j1" | "j2" | "anchor";
+
+/** 完全固定 (k=3) 中に時間経過で進める回転アニメーション状態 */
+export interface BoneActiveRotation {
+  joint: BoneJointId;
+  axis: Vector3;
+  anglePerTick: number;
+  remainingTicks: number;
+}
+
 export interface BoneHookshotState
   extends BaseHookshotState<typeof BONE_HOOKSHOT_ID> {
   /** 骨1本の長さ b = max(d, M) / 3 */
@@ -31,6 +42,8 @@ export interface BoneHookshotState
   lockCount: BoneLockCount;
   /** 完全固定 (k=3) 中の関節回転段階 (0〜3) */
   rotateStage: number;
+  /** 時間経過で進行中の関節回転（なければ null） */
+  activeRotation: BoneActiveRotation | null;
   /** 第1関節 J1（1本目の先） */
   j1: Vector3;
   /** 第2関節 J2（2本目の先） */

@@ -4,7 +4,12 @@ import { EPSILON } from "../../constants";
 import { convertTargetVelocityToImpulse } from "../../math/physics-utils";
 import { calculateRodVelocity } from "../rod/math";
 import { BONE_CONFIG } from "./config";
-import { BoneHookshotState, BoneLockCount } from "./type";
+import {
+  BoneActiveRotation,
+  BoneHookshotState,
+  BoneJointId,
+  BoneLockCount,
+} from "./type";
 
 /**
  * 固定数 k に対応する支点 J_k を返します（k=3 は支点なし）。
@@ -25,16 +30,14 @@ export function getBonePivot(
   }
 }
 
-export type BoneJointId = "j1" | "j2" | "anchor";
-
 /**
- * 単位ベクトル from を to へ近づける回転軸と角度 (cos, sin) を計算します。
+ * 単位ベクトル from を to へ近づける回転軸と角度 (rad) を計算します。
  */
-function computeArcRotation(
+function computeArcAxisAndAngle(
   from: Vector3,
   to: Vector3,
   maxAngleRad?: number,
-): { axis: Vector3; cos: number; sin: number } | null {
+): { axis: Vector3; angle: number } | null {
   const rawCos = Math.max(-1, Math.min(1, Vector3Utils.dot(from, to)));
   let axis = Vector3Utils.cross(from, to);
   const rawSin = Vector3Utils.magnitude(axis);
@@ -45,20 +48,14 @@ function computeArcRotation(
     const helper =
       Math.abs(from.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
     axis = Vector3Utils.normalize(Vector3Utils.cross(from, helper));
-    if (maxAngleRad !== undefined && maxAngleRad < Math.PI) {
-      return { axis, cos: Math.cos(maxAngleRad), sin: Math.sin(maxAngleRad) };
-    }
-    return { axis, cos: -1, sin: 0 };
+    const angle = maxAngleRad !== undefined ? Math.min(Math.PI, maxAngleRad) : Math.PI;
+    return { axis, angle };
   }
 
   axis = Vector3Utils.scale(axis, 1 / rawSin);
-  if (maxAngleRad !== undefined) {
-    const angle = Math.acos(rawCos);
-    if (angle > maxAngleRad) {
-      return { axis, cos: Math.cos(maxAngleRad), sin: Math.sin(maxAngleRad) };
-    }
-  }
-  return { axis, cos: rawCos, sin: rawSin };
+  const fullAngle = Math.acos(rawCos);
+  const angle = maxAngleRad !== undefined ? Math.min(fullAngle, maxAngleRad) : fullAngle;
+  return angle > EPSILON ? { axis, angle } : null;
 }
 
 /**
@@ -85,9 +82,9 @@ function rotateAroundAxis(
  * 単位ベクトル from を to へ重ねる最短回転（Rodrigues）を v に適用します。
  */
 function rotateShortestArc(v: Vector3, from: Vector3, to: Vector3): Vector3 {
-  const rot = computeArcRotation(from, to);
+  const rot = computeArcAxisAndAngle(from, to);
   if (!rot) return v;
-  return rotateAroundAxis(v, rot.axis, rot.cos, rot.sin);
+  return rotateAroundAxis(v, rot.axis, Math.cos(rot.angle), Math.sin(rot.angle));
 }
 
 /**
@@ -161,30 +158,23 @@ export function getJointPosition(
 }
 
 /**
- * 完全固定 (k=3) 中に、指定関節より先の骨を目標方向へ最大 maxAngleRad だけ回転させます。
- * 回転後の先端が支点（同じ関節）からの距離を保つため、骨の長さと下流関節角は維持されます。
+ * 指定関節より先の骨を、軸 axis 周りに angleRad だけ回転させます。
  */
-export function rotateLockedJointToward(
+export function applyJointRotationStep(
   state: BoneHookshotState,
   joint: BoneJointId,
-  targetDir: Vector3,
-  maxAngleRad: number,
-): boolean {
+  axis: Vector3,
+  angleRad: number,
+): void {
+  if (Math.abs(angleRad) < EPSILON) return;
   const pivot = getJointPosition(state, joint);
-  const toTip = Vector3Utils.subtract(state.tip, pivot);
-  const tipDist = Vector3Utils.magnitude(toTip);
-  const dirLen = Vector3Utils.magnitude(targetDir);
-  if (tipDist < EPSILON || dirLen < EPSILON) return false;
-
-  const from = Vector3Utils.scale(toTip, 1 / tipDist);
-  const to = Vector3Utils.scale(targetDir, 1 / dirLen);
-  const rot = computeArcRotation(from, to, maxAngleRad);
-  if (!rot) return false;
+  const cos = Math.cos(angleRad);
+  const sin = Math.sin(angleRad);
 
   const rotatePoint = (p: Vector3): Vector3 =>
     Vector3Utils.add(
       pivot,
-      rotateAroundAxis(Vector3Utils.subtract(p, pivot), rot.axis, rot.cos, rot.sin),
+      rotateAroundAxis(Vector3Utils.subtract(p, pivot), axis, cos, sin),
     );
 
   if (joint === "anchor") {
@@ -194,7 +184,39 @@ export function rotateLockedJointToward(
     state.j2 = rotatePoint(state.j2);
   }
   state.tip = rotatePoint(state.tip);
-  return true;
+}
+
+/**
+ * 完全固定 (k=3) 中に、指定関節から先端までの距離に応じた角度（目標弧長 targetDistance）で
+ * durationTicks にわたって目標方向へ回転するアニメーション計画を作成します。
+ */
+export function planLockedJointRotation(
+  state: BoneHookshotState,
+  joint: BoneJointId,
+  targetDir: Vector3,
+  targetDistance: number,
+  maxAngleRad: number,
+  durationTicks: number,
+): BoneActiveRotation | null {
+  const pivot = getJointPosition(state, joint);
+  const toTip = Vector3Utils.subtract(state.tip, pivot);
+  const tipDist = Vector3Utils.magnitude(toTip);
+  const dirLen = Vector3Utils.magnitude(targetDir);
+  if (tipDist < EPSILON || dirLen < EPSILON) return null;
+
+  const from = Vector3Utils.scale(toTip, 1 / tipDist);
+  const to = Vector3Utils.scale(targetDir, 1 / dirLen);
+  const distanceAngle = Math.min(maxAngleRad, targetDistance / tipDist);
+  const rot = computeArcAxisAndAngle(from, to, distanceAngle);
+  if (!rot) return null;
+
+  const ticks = Math.max(1, Math.round(durationTicks));
+  return {
+    joint,
+    axis: rot.axis,
+    anglePerTick: rot.angle / ticks,
+    remainingTicks: ticks,
+  };
 }
 
 /**

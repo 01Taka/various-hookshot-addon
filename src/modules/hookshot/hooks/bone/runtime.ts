@@ -12,16 +12,21 @@ import { HookshotSystem } from "../../hookshot-system";
 import { HookshotContext } from "../../types";
 import { BONE_CONFIG, BONE_COUNT, BONE_ITEM_ID, BONE_MAX_DISTANCE } from "./config";
 import {
-  BoneJointId,
+  applyJointRotationStep,
   getBonePivot,
   getJointPosition,
   layOutStraightBones,
+  planLockedJointRotation,
   rotateFreeBones,
-  rotateLockedJointToward,
   trySetLockCount,
 } from "./math";
 import { boneHookshotSettings } from "./mode";
-import { BONE_HOOKSHOT_ID, BoneHookshotState, BoneLockCount } from "./type";
+import {
+  BONE_HOOKSHOT_ID,
+  BoneHookshotState,
+  BoneJointId,
+  BoneLockCount,
+} from "./type";
 
 const ROTATE_JOINT_ORDER: readonly BoneJointId[] = ["j1", "j2", "anchor"];
 
@@ -117,6 +122,7 @@ export function handleBoneCustomShot(
     stuckTicks: 0,
     lockCount: 0,
     rotateStage: 0,
+    activeRotation: null,
     j1: anchor,
     j2: anchor,
     tip: anchor,
@@ -194,6 +200,50 @@ function updateDeploying(
   return true;
 }
 
+function flushActiveRotation(state: BoneHookshotState): void {
+  const rot = state.activeRotation;
+  if (!rot) return;
+  applyJointRotationStep(
+    state,
+    rot.joint,
+    rot.axis,
+    rot.anglePerTick * rot.remainingTicks,
+  );
+  state.activeRotation = null;
+}
+
+function startLockedRotation(
+  player: Player,
+  state: BoneHookshotState,
+  ctx: HookshotContext,
+  joint: BoneJointId,
+  soundPitch: number,
+): void {
+  flushActiveRotation(state);
+  const plan = planLockedJointRotation(
+    state,
+    joint,
+    player.getViewDirection(),
+    BONE_CONFIG.lockedRotateDistance,
+    BONE_CONFIG.lockedRotateMaxAngleRad,
+    BONE_CONFIG.lockedRotateDurationTicks,
+  );
+  if (plan) {
+    state.activeRotation = plan;
+  }
+  ctx.playSound(player, BONE_CONFIG.lockSoundId, soundPitch);
+}
+
+function stepActiveRotation(state: BoneHookshotState): void {
+  const rot = state.activeRotation;
+  if (!rot) return;
+  applyJointRotationStep(state, rot.joint, rot.axis, rot.anglePerTick);
+  rot.remainingTicks -= 1;
+  if (rot.remainingTicks <= 0) {
+    state.activeRotation = null;
+  }
+}
+
 function handleLockedRotationInput(
   player: Player,
   state: BoneHookshotState,
@@ -206,15 +256,10 @@ function handleLockedRotationInput(
     if (jumpEdge) {
       const idx = state.rotateStage % 3;
       const joint = ROTATE_JOINT_ORDER[idx];
-      rotateLockedJointToward(
-        state,
-        joint,
-        player.getViewDirection(),
-        BONE_CONFIG.lockedRotateAngleRad,
-      );
+      startLockedRotation(player, state, ctx, joint, 1.2 + idx * 0.1);
       state.rotateStage = (idx + 1) % 3;
-      ctx.playSound(player, BONE_CONFIG.lockSoundId, 1.2 + idx * 0.1);
     } else if (sneakEdge) {
+      state.activeRotation = null;
       if (trySetLockCount(state, 2)) {
         ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.2);
       }
@@ -225,35 +270,30 @@ function handleLockedRotationInput(
   // roundtrip: Jump で J1→J2→A、Shift で A→J2→J1 に追加回転し、0 に戻ったら解除
   if (jumpEdge && state.rotateStage < 3) {
     const joint = ROTATE_JOINT_ORDER[state.rotateStage];
-    rotateLockedJointToward(
-      state,
-      joint,
-      player.getViewDirection(),
-      BONE_CONFIG.lockedRotateAngleRad,
-    );
     state.rotateStage += 1;
-    ctx.playSound(
+    startLockedRotation(
       player,
-      BONE_CONFIG.lockSoundId,
+      state,
+      ctx,
+      joint,
       1.2 + state.rotateStage * 0.08,
     );
   } else if (sneakEdge) {
     if (state.rotateStage > 0) {
       state.rotateStage -= 1;
       const joint = ROTATE_JOINT_ORDER[state.rotateStage];
-      rotateLockedJointToward(
-        state,
-        joint,
-        player.getViewDirection(),
-        BONE_CONFIG.lockedRotateAngleRad,
-      );
-      ctx.playSound(
+      startLockedRotation(
         player,
-        BONE_CONFIG.lockSoundId,
+        state,
+        ctx,
+        joint,
         1.1 + state.rotateStage * 0.08,
       );
-    } else if (trySetLockCount(state, 2)) {
-      ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.2);
+    } else {
+      state.activeRotation = null;
+      if (trySetLockCount(state, 2)) {
+        ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.2);
+      }
     }
   }
 }
@@ -310,7 +350,11 @@ export function handleBoneTick(
   handleLockInput(player, state, ctx);
 
   if (!state.isDeploying) {
-    rotateFreeBones(state, player.location);
+    if (state.lockCount === 3) {
+      stepActiveRotation(state);
+    } else {
+      rotateFreeBones(state, player.location);
+    }
   }
   state.currentLength = state.chord;
 
