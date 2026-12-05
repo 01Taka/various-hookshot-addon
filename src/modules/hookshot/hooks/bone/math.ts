@@ -25,25 +25,51 @@ export function getBonePivot(
   }
 }
 
-/**
- * 単位ベクトル from を to へ重ねる最短回転（Rodrigues）を v に適用します。
- */
-function rotateShortestArc(v: Vector3, from: Vector3, to: Vector3): Vector3 {
-  const cos = Math.max(-1, Math.min(1, Vector3Utils.dot(from, to)));
-  let axis = Vector3Utils.cross(from, to);
-  let sin = Vector3Utils.magnitude(axis);
+export type BoneJointId = "j1" | "j2" | "anchor";
 
-  if (sin < EPSILON) {
-    if (cos > 0) return v;
-    // 真逆：from に垂直な任意の軸で 180° 回転
+/**
+ * 単位ベクトル from を to へ近づける回転軸と角度 (cos, sin) を計算します。
+ */
+function computeArcRotation(
+  from: Vector3,
+  to: Vector3,
+  maxAngleRad?: number,
+): { axis: Vector3; cos: number; sin: number } | null {
+  const rawCos = Math.max(-1, Math.min(1, Vector3Utils.dot(from, to)));
+  let axis = Vector3Utils.cross(from, to);
+  const rawSin = Vector3Utils.magnitude(axis);
+
+  if (rawSin < EPSILON) {
+    if (rawCos > 0) return null;
+    // 真逆：from に垂直な任意の軸で回転
     const helper =
       Math.abs(from.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
     axis = Vector3Utils.normalize(Vector3Utils.cross(from, helper));
-    sin = 0;
-  } else {
-    axis = Vector3Utils.scale(axis, 1 / sin);
+    if (maxAngleRad !== undefined && maxAngleRad < Math.PI) {
+      return { axis, cos: Math.cos(maxAngleRad), sin: Math.sin(maxAngleRad) };
+    }
+    return { axis, cos: -1, sin: 0 };
   }
 
+  axis = Vector3Utils.scale(axis, 1 / rawSin);
+  if (maxAngleRad !== undefined) {
+    const angle = Math.acos(rawCos);
+    if (angle > maxAngleRad) {
+      return { axis, cos: Math.cos(maxAngleRad), sin: Math.sin(maxAngleRad) };
+    }
+  }
+  return { axis, cos: rawCos, sin: rawSin };
+}
+
+/**
+ * Rodrigues の回転公式でベクトル v を単位軸 axis 周りに (cos, sin) 回転します。
+ */
+function rotateAroundAxis(
+  v: Vector3,
+  axis: Vector3,
+  cos: number,
+  sin: number,
+): Vector3 {
   const kCrossV = Vector3Utils.cross(axis, v);
   const kDotV = Vector3Utils.dot(axis, v);
   return Vector3Utils.add(
@@ -53,6 +79,15 @@ function rotateShortestArc(v: Vector3, from: Vector3, to: Vector3): Vector3 {
     ),
     Vector3Utils.scale(axis, kDotV * (1 - cos)),
   );
+}
+
+/**
+ * 単位ベクトル from を to へ重ねる最短回転（Rodrigues）を v に適用します。
+ */
+function rotateShortestArc(v: Vector3, from: Vector3, to: Vector3): Vector3 {
+  const rot = computeArcRotation(from, to);
+  if (!rot) return v;
+  return rotateAroundAxis(v, rot.axis, rot.cos, rot.sin);
 }
 
 /**
@@ -106,6 +141,60 @@ export function rotateFreeBones(
   }
   // 弦長を厳密に保つため先端は直接配置する
   state.tip = Vector3Utils.add(pivot, Vector3Utils.scale(to, state.chord));
+}
+
+/**
+ * 指定された関節の位置を返します。
+ */
+export function getJointPosition(
+  state: BoneHookshotState,
+  joint: BoneJointId,
+): Vector3 {
+  switch (joint) {
+    case "j1":
+      return state.j1;
+    case "j2":
+      return state.j2;
+    case "anchor":
+      return state.anchor;
+  }
+}
+
+/**
+ * 完全固定 (k=3) 中に、指定関節より先の骨を目標方向へ最大 maxAngleRad だけ回転させます。
+ * 回転後の先端が支点（同じ関節）からの距離を保つため、骨の長さと下流関節角は維持されます。
+ */
+export function rotateLockedJointToward(
+  state: BoneHookshotState,
+  joint: BoneJointId,
+  targetDir: Vector3,
+  maxAngleRad: number,
+): boolean {
+  const pivot = getJointPosition(state, joint);
+  const toTip = Vector3Utils.subtract(state.tip, pivot);
+  const tipDist = Vector3Utils.magnitude(toTip);
+  const dirLen = Vector3Utils.magnitude(targetDir);
+  if (tipDist < EPSILON || dirLen < EPSILON) return false;
+
+  const from = Vector3Utils.scale(toTip, 1 / tipDist);
+  const to = Vector3Utils.scale(targetDir, 1 / dirLen);
+  const rot = computeArcRotation(from, to, maxAngleRad);
+  if (!rot) return false;
+
+  const rotatePoint = (p: Vector3): Vector3 =>
+    Vector3Utils.add(
+      pivot,
+      rotateAroundAxis(Vector3Utils.subtract(p, pivot), rot.axis, rot.cos, rot.sin),
+    );
+
+  if (joint === "anchor") {
+    state.j1 = rotatePoint(state.j1);
+    state.j2 = rotatePoint(state.j2);
+  } else if (joint === "j1") {
+    state.j2 = rotatePoint(state.j2);
+  }
+  state.tip = rotatePoint(state.tip);
+  return true;
 }
 
 /**

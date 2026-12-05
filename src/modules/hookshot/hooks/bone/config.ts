@@ -49,6 +49,8 @@ export const BONE_CONFIG = {
   minChord: 1.5,
   /** 完全固定 (k=3) 時の位置保持ゲイン */
   holdGain: 0.5,
+  /** 完全固定 (k=3) 時に 1 回の操作で関節を回転させる最大角度 (rad, 30°) */
+  lockedRotateAngleRad: (30 * Math.PI) / 180,
   /** 支点ハイライトのパーティクル */
   highlightParticleId: "minecraft:villager_happy",
   /** 骨折れ時のパーティクル */

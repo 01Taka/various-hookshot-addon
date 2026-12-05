@@ -12,12 +12,38 @@ import { HookshotSystem } from "../../hookshot-system";
 import { HookshotContext } from "../../types";
 import { BONE_CONFIG, BONE_COUNT, BONE_ITEM_ID, BONE_MAX_DISTANCE } from "./config";
 import {
+  BoneJointId,
   getBonePivot,
+  getJointPosition,
   layOutStraightBones,
   rotateFreeBones,
+  rotateLockedJointToward,
   trySetLockCount,
 } from "./math";
+import { boneHookshotSettings } from "./mode";
 import { BONE_HOOKSHOT_ID, BoneHookshotState, BoneLockCount } from "./type";
+
+const ROTATE_JOINT_ORDER: readonly BoneJointId[] = ["j1", "j2", "anchor"];
+
+function getNextLockedJoint(state: BoneHookshotState): BoneJointId {
+  if (boneHookshotSettings.lockRotateMode === "roundtrip") {
+    return state.rotateStage < 3
+      ? ROTATE_JOINT_ORDER[state.rotateStage]
+      : ROTATE_JOINT_ORDER[2];
+  }
+  return ROTATE_JOINT_ORDER[state.rotateStage % 3];
+}
+
+function formatJointLabel(joint: BoneJointId): string {
+  switch (joint) {
+    case "j1":
+      return "J1";
+    case "j2":
+      return "J2";
+    case "anchor":
+      return "A";
+  }
+}
 
 function readInput(player: Player): { jump: boolean; sneak: boolean } {
   try {
@@ -90,6 +116,7 @@ export function handleBoneCustomShot(
     lastDistance: d,
     stuckTicks: 0,
     lockCount: 0,
+    rotateStage: 0,
     j1: anchor,
     j2: anchor,
     tip: anchor,
@@ -167,8 +194,72 @@ function updateDeploying(
   return true;
 }
 
+function handleLockedRotationInput(
+  player: Player,
+  state: BoneHookshotState,
+  ctx: HookshotContext,
+  jumpEdge: boolean,
+  sneakEdge: boolean,
+): void {
+  const mode = boneHookshotSettings.lockRotateMode;
+  if (mode === "direct") {
+    if (jumpEdge) {
+      const idx = state.rotateStage % 3;
+      const joint = ROTATE_JOINT_ORDER[idx];
+      rotateLockedJointToward(
+        state,
+        joint,
+        player.getViewDirection(),
+        BONE_CONFIG.lockedRotateAngleRad,
+      );
+      state.rotateStage = (idx + 1) % 3;
+      ctx.playSound(player, BONE_CONFIG.lockSoundId, 1.2 + idx * 0.1);
+    } else if (sneakEdge) {
+      if (trySetLockCount(state, 2)) {
+        ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.2);
+      }
+    }
+    return;
+  }
+
+  // roundtrip: Jump で J1→J2→A、Shift で A→J2→J1 に追加回転し、0 に戻ったら解除
+  if (jumpEdge && state.rotateStage < 3) {
+    const joint = ROTATE_JOINT_ORDER[state.rotateStage];
+    rotateLockedJointToward(
+      state,
+      joint,
+      player.getViewDirection(),
+      BONE_CONFIG.lockedRotateAngleRad,
+    );
+    state.rotateStage += 1;
+    ctx.playSound(
+      player,
+      BONE_CONFIG.lockSoundId,
+      1.2 + state.rotateStage * 0.08,
+    );
+  } else if (sneakEdge) {
+    if (state.rotateStage > 0) {
+      state.rotateStage -= 1;
+      const joint = ROTATE_JOINT_ORDER[state.rotateStage];
+      rotateLockedJointToward(
+        state,
+        joint,
+        player.getViewDirection(),
+        BONE_CONFIG.lockedRotateAngleRad,
+      );
+      ctx.playSound(
+        player,
+        BONE_CONFIG.lockSoundId,
+        1.1 + state.rotateStage * 0.08,
+      );
+    } else if (trySetLockCount(state, 2)) {
+      ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.2);
+    }
+  }
+}
+
 /**
- * Jump / Shift の押下（立ち上がり）で関節の固定・解除を行います。
+ * Jump / Shift の押下（立ち上がり）で関節の固定・解除・完全固定中の回転を行います。
  * 設置中は入力を受け付けません（押しっぱなしは設置後に発火しない）。
  */
 function handleLockInput(
@@ -184,9 +275,18 @@ function handleLockInput(
 
   if (state.isDeploying) return;
 
-  if (jumpEdge && state.lockCount < 3) {
-    if (trySetLockCount(state, (state.lockCount + 1) as BoneLockCount)) {
-      ctx.playSound(player, BONE_CONFIG.lockSoundId, 1.0 + state.lockCount * 0.15);
+  if (state.lockCount === 3) {
+    handleLockedRotationInput(player, state, ctx, jumpEdge, sneakEdge);
+    return;
+  }
+
+  if (jumpEdge) {
+    const nextLock = (state.lockCount + 1) as BoneLockCount;
+    if (trySetLockCount(state, nextLock)) {
+      if (nextLock === 3) {
+        state.rotateStage = 0;
+      }
+      ctx.playSound(player, BONE_CONFIG.lockSoundId, 1.0 + nextLock * 0.15);
     }
   } else if (sneakEdge && state.lockCount > 0) {
     if (trySetLockCount(state, (state.lockCount - 1) as BoneLockCount)) {
@@ -219,7 +319,7 @@ export function handleBoneTick(
 }
 
 /**
- * 骨（A → J1 → J2 → 手元）を描画し、今動いている関節（支点 J_k）だけをハイライトします。
+ * 骨（A → J1 → J2 → 先端）を描画し、今動いている関節（支点 J_k）だけをハイライトします。
  */
 export function renderBoneHookshot(
   player: Player,
@@ -230,10 +330,7 @@ export function renderBoneHookshot(
   const points: Vector3[] = [state.anchor];
   if (state.deployedBones >= 2) points.push(state.j1);
   if (state.deployedBones >= 3) points.push(state.j2);
-  // 先端の骨は手元へつなぐ（k=3 は空間に固定された先端位置）
-  points.push(
-    state.lockCount === 3 ? state.tip : LineRenderer.getHandPosition(player),
-  );
+  points.push(state.tip);
 
   for (let i = 0; i < points.length - 1; i++) {
     LineRenderer.drawWire(player.dimension, {
@@ -244,7 +341,10 @@ export function renderBoneHookshot(
     });
   }
 
-  const pivot = getBonePivot(state);
+  const pivot =
+    state.lockCount === 3
+      ? getJointPosition(state, getNextLockedJoint(state))
+      : getBonePivot(state);
   if (pivot) {
     try {
       player.dimension.spawnParticle(BONE_CONFIG.highlightParticleId, pivot);
@@ -263,6 +363,12 @@ export function formatBoneHudText(
   if (state.isDeploying) {
     return `[展開 ${state.deployedBones}/${BONE_COUNT}] ${state.chord.toFixed(1)}m`;
   }
-  const label = state.lockCount === 3 ? "完全固定" : `固定 ${state.lockCount}`;
-  return `[${label}] ${state.chord.toFixed(1)}m`;
+  if (state.lockCount === 3) {
+    const nextLabel = formatJointLabel(getNextLockedJoint(state));
+    if (boneHookshotSettings.lockRotateMode === "roundtrip") {
+      return `[完全固定 ${state.rotateStage}/3 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
+    }
+    return `[完全固定 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
+  }
+  return `[固定 ${state.lockCount}] ${state.chord.toFixed(1)}m`;
 }

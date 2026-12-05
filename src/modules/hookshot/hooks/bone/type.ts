@@ -29,6 +29,8 @@ export interface BoneHookshotState
   stuckTicks: number;
   /** 固定数 k */
   lockCount: BoneLockCount;
+  /** 完全固定 (k=3) 中の関節回転段階 (0〜3) */
+  rotateStage: number;
   /** 第1関節 J1（1本目の先） */
   j1: Vector3;
   /** 第2関節 J2（2本目の先） */
