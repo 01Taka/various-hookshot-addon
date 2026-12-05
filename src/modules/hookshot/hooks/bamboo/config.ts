@@ -67,6 +67,7 @@ export const bambooHookshotConfig: Omit<
   snap: {
     // 底打ち時の近づく速さ。真下に刺した場合、約100ブロックの落下で底打ち時に約2.67になる
     radialSpeedThreshold: 2.65,
+    horizontalWeight: 0.5,
     cooldownTicks: 60,
     breakSoundId: "random.break",
     materialSoundId: "block.bamboo.break",
@@ -77,7 +78,7 @@ export const bambooHookshotConfig: Omit<
       perBlock: 2,
     },
     stressWarning: {
-      minRatio: 0.7,
+      minRatio: 0.5,
       criticalColor: { r: 1.0, g: 0.06, b: 0.06, a: 1.0 },
       maxColorWeight: 0.65,
       fadeTicks: 8,

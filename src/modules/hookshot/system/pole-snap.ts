@@ -31,6 +31,11 @@ export interface PoleSnapConfig {
    * この値以上なら折れる。遠ざかる向きの速さでは折れない。2.75 ≒ 約100ブロックの自由落下の速さ
    */
   radialSpeedThreshold: number;
+  /**
+   * 水平方向（真横）で刺したときの実効速度倍率 (0〜1, 省略時 1.0)。
+   * 下向き度合い max(0, -dir.y) に応じて horizontalWeight〜1.0 で線形補間される。
+   */
+  horizontalWeight?: number;
   /** 折れた後のクールタイム (ticks) */
   cooldownTicks: number;
   /** 折れた時の効果音（アイテムが壊れる音。解除音の代わりに鳴らす） */
@@ -101,12 +106,21 @@ export interface PoleSnapState {
  * 遠ざかる向き（上に刺して吊られる形）は円周上を振れて高度が下がるため、もともと落下のリスクがあり、
  * 「突き刺さって折れる」表現にも合わないので折れる判定に含めない。
  */
-export function getInwardRadialSpeed(player: Player, anchor: Vector3): number {
+export function getInwardRadialSpeed(
+  player: Player,
+  anchor: Vector3,
+  horizontalWeight = 1.0,
+): number {
   const toAnchor = Vector3Utils.subtract(anchor, player.location);
   const dist = Vector3Utils.magnitude(toAnchor);
   if (dist < EPSILON) return 0;
   const dir = Vector3Utils.scale(toAnchor, 1 / dist);
-  return Math.max(0, Vector3Utils.dot(player.getVelocity(), dir));
+  const rawSpeed = Math.max(0, Vector3Utils.dot(player.getVelocity(), dir));
+  if (horizontalWeight >= 1.0) return rawSpeed;
+
+  const downFactor = Math.max(0, -dir.y);
+  const weight = horizontalWeight + (1 - horizontalWeight) * downFactor;
+  return rawSpeed * weight;
 }
 
 /**
@@ -120,7 +134,8 @@ export function markPoleSnap(
   config: PoleSnapConfig,
 ): boolean {
   if (
-    getInwardRadialSpeed(player, state.anchor) >= config.radialSpeedThreshold
+    getInwardRadialSpeed(player, state.anchor, config.horizontalWeight) >=
+    config.radialSpeedThreshold
   ) {
     state.snapped = true;
   }
@@ -139,7 +154,11 @@ export function recordPoleStress(
   const warning = config.stressWarning;
   if (!warning || state.snapped) return;
 
-  const speed = getInwardRadialSpeed(player, state.anchor);
+  const speed = getInwardRadialSpeed(
+    player,
+    state.anchor,
+    config.horizontalWeight,
+  );
   const ratio = speed / Math.max(EPSILON, config.radialSpeedThreshold);
   if (ratio < warning.minRatio || ratio >= 1.0) return;
 
