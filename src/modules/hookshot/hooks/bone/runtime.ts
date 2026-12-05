@@ -34,10 +34,10 @@ import {
   BoneLockCount,
 } from "./type";
 
-const ROTATE_JOINT_ORDER: readonly BoneJointId[] = ["j2", "j1", "anchor"];
+const ROTATE_JOINT_ORDER: readonly BoneJointId[] = ["anchor", "j1", "j2"];
 
-function getNextLockedJoint(state: BoneHookshotState): BoneJointId {
-  return ROTATE_JOINT_ORDER[Math.min(state.rotateStage, 2)];
+function getNextLockedJoint(state: BoneHookshotState): BoneJointId | null {
+  return state.rotateStage < 3 ? ROTATE_JOINT_ORDER[state.rotateStage] : null;
 }
 
 function formatJointLabel(joint: BoneJointId): string {
@@ -106,6 +106,9 @@ export function handleBoneCustomShot(
     Math.max(1, Math.ceil(d / boneLength - 1e-3)),
   );
   const input = readInput(player);
+  const needsDeploy =
+    deployedBones < BONE_COUNT ||
+    boneLength * deployedBones - d >= BONE_CONFIG.stuckGap;
 
   const state: BoneHookshotState = {
     hookshotId: BONE_HOOKSHOT_ID,
@@ -117,11 +120,11 @@ export function handleBoneCustomShot(
     sneakConsumed: input.sneak,
     boneLength,
     deployedBones,
-    isDeploying: true,
+    isDeploying: needsDeploy,
     lastDeployTick: system.currentTick,
     lastDistance: d,
     stuckTicks: 0,
-    lockCount: 0,
+    lockCount: needsDeploy ? 0 : 3,
     rotateStage: 0,
     rotatedBones: [false, false, false],
     activeRotation: null,
@@ -198,6 +201,9 @@ function updateDeploying(
     ctx.playSound(player, BONE_CONFIG.deploySoundId, 1.0 + state.deployedBones * 0.1);
   } else if (state.deployedBones >= BONE_COUNT && !unreached) {
     state.isDeploying = false;
+    state.lockCount = 3;
+    state.rotateStage = 0;
+    state.rotatedBones = [false, false, false];
   }
 
   layOutStraightBones(state, dir);
@@ -248,11 +254,12 @@ function stepActiveRotation(state: BoneHookshotState): void {
   }
 }
 
-function releaseAllLocks(
+function releaseToPendulum(
   player: Player,
   state: BoneHookshotState,
   ctx: HookshotContext,
 ): void {
+  const wasRotated = state.rotateStage > 0;
   flushActiveRotation(state);
   if (!trySetLockCount(state, 0)) {
     state.chord = Math.max(
@@ -261,14 +268,16 @@ function releaseAllLocks(
     );
     state.lockCount = 0;
   }
-  const now = system.currentTick;
   state.rotateStage = 0;
   state.rotatedBones = [false, false, false];
-  state.nextJumpLockTick = now + BONE_CONFIG.jumpLockCooldownTicks;
-  state.nextShiftInstantLockTick =
-    now +
-    BONE_CONFIG.jumpLockCooldownTicks * BONE_COUNT +
-    BONE_CONFIG.shiftInstantLockExtraCooldownTicks;
+  if (wasRotated) {
+    const now = system.currentTick;
+    state.nextJumpLockTick = now + BONE_CONFIG.jumpLockCooldownTicks;
+    state.nextShiftInstantLockTick =
+      now +
+      BONE_CONFIG.jumpLockCooldownTicks * BONE_COUNT +
+      BONE_CONFIG.shiftInstantLockExtraCooldownTicks;
+  }
   ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.0);
 }
 
@@ -279,49 +288,28 @@ function handleLockedRotationInput(
   jumpEdge: boolean,
   sneakEdge: boolean,
 ): void {
-  if (!jumpEdge && !sneakEdge) return;
-
-  // Stage 0（まだ1つ目も回していない）: Jump で J2 回転、Shift で k=2 へ解除
-  if (state.rotateStage === 0) {
-    if (jumpEdge) {
-      state.rotatedBones[2] = true;
-      state.rotateStage = 1;
-      startLockedRotation(player, state, ctx, "j2", 1.2);
-    } else if (sneakEdge) {
-      state.activeRotation = null;
-      if (trySetLockCount(state, 2)) {
-        ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.2);
-      }
-    }
+  if (sneakEdge) {
+    releaseToPendulum(player, state, ctx);
     return;
   }
 
-  // Stage 1〜2（J1・A）: Jump で回転して次へ、Shift で回転せずスキップして次へ
-  if (state.rotateStage < 3) {
-    const joint = ROTATE_JOINT_ORDER[state.rotateStage];
-    const boneIndex = BONE_COUNT - 1 - state.rotateStage;
-    state.rotateStage += 1;
-    if (jumpEdge) {
-      state.rotatedBones[boneIndex] = true;
-      startLockedRotation(
-        player,
-        state,
-        ctx,
-        joint,
-        1.2 + state.rotateStage * 0.08,
-      );
-    } else {
-      ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.35);
-    }
-    return;
-  }
+  // 最後まで回転した後は Jump を押しても何もしない
+  if (!jumpEdge || state.rotateStage >= 3) return;
 
-  // Stage 3（最後まで到達）: Jump / Shift どちらでも A の固定を解除し k=0（初期状態）へ
-  releaseAllLocks(player, state, ctx);
+  const joint = ROTATE_JOINT_ORDER[state.rotateStage];
+  state.rotatedBones[state.rotateStage] = true;
+  state.rotateStage += 1;
+  startLockedRotation(
+    player,
+    state,
+    ctx,
+    joint,
+    1.2 + state.rotateStage * 0.08,
+  );
 }
 
 /**
- * Jump / Shift の押下（立ち上がり）で関節の固定・解除・完全固定中の回転を行います。
+ * Jump / Shift の押下（立ち上がり）で振り子・固定・回転を切り替えます。
  * 設置中は入力を受け付けません（押しっぱなしは設置後に発火しない）。
  */
 function handleLockInput(
@@ -362,8 +350,8 @@ function handleLockInput(
         state.rotatedBones = [false, false, false];
         ctx.playSound(player, BONE_CONFIG.lockSoundId, 1.45);
       }
-    } else if (trySetLockCount(state, (state.lockCount - 1) as BoneLockCount)) {
-      ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.2);
+    } else {
+      releaseToPendulum(player, state, ctx);
     }
   }
 }
@@ -505,9 +493,13 @@ export function renderBoneHookshot(
     );
   }
 
+  const nextJoint =
+    state.lockCount === 3 ? getNextLockedJoint(state) : null;
   const pivot =
     state.lockCount === 3
-      ? getJointPosition(state, getNextLockedJoint(state))
+      ? nextJoint
+        ? getJointPosition(state, nextJoint)
+        : null
       : getBonePivot(state);
   if (pivot) {
     try {
@@ -528,11 +520,18 @@ export function formatBoneHudText(
     return `[展開 ${state.deployedBones}/${BONE_COUNT}] ${state.chord.toFixed(1)}m`;
   }
   if (state.lockCount === 3) {
-    if (state.rotateStage >= 3) {
-      return `[完全固定 完了:解除待ち] ${state.chord.toFixed(1)}m`;
+    const nextJoint = getNextLockedJoint(state);
+    if (!nextJoint) {
+      return `[回転完了] ${state.chord.toFixed(1)}m`;
     }
-    const nextLabel = formatJointLabel(getNextLockedJoint(state));
-    return `[完全固定 ${state.rotateStage}/3 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
+    const nextLabel = formatJointLabel(nextJoint);
+    if (state.rotateStage === 0) {
+      return `[固定状態 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
+    }
+    return `[回転状態 ${state.rotateStage}/3 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
   }
-  return `[固定 ${state.lockCount}] ${state.chord.toFixed(1)}m`;
+  if (state.lockCount === 0) {
+    return `[振り子] ${state.chord.toFixed(1)}m`;
+  }
+  return `[振り子 固定${state.lockCount}] ${state.chord.toFixed(1)}m`;
 }
