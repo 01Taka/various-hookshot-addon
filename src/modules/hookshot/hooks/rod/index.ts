@@ -1,3 +1,4 @@
+import { Player } from "@minecraft/server";
 import { motionSystem, TemporaryLevitationManager } from "../../../../lib/addon-utils";
 import { MOTION_OWNERS } from "../../../motion-owners";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
@@ -9,6 +10,7 @@ import {
   renderPoleWire,
   tickPoleStress,
 } from "../../system/pole-snap";
+import { HookshotState } from "../../types";
 import { rodHookshotConfig } from "./config";
 import { ROD_HOOKSHOT_ID, RodHookshotDefinition } from "./type";
 
@@ -16,8 +18,23 @@ export * from "./type";
 export * from "./config";
 
 const ROD_OUTSIDE_STRENGTH = 0.5;
+const ROD_LEVITATION_MAX_ANGLE_COS = Math.cos(Math.PI / 6);
+const VANILLA_GRAVITY_Y = -0.08;
+const VANILLA_AIR_DRAG = { y: 0.98, xz: 0.91 } as const;
+
 const rodLevitation = new TemporaryLevitationManager();
 let motionRegistered = false;
+
+function shouldApplyRodLevitation(player: Player, state: HookshotState): boolean {
+  if (!isStateAnchored(state)) return false;
+  if (player.isOnGround || player.isInWater) return false;
+  const dx = player.location.x - state.anchor.x;
+  const dy = player.location.y - state.anchor.y;
+  const dz = player.location.z - state.anchor.z;
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist <= 1e-6) return false;
+  return Math.abs(dy) / dist >= ROD_LEVITATION_MAX_ANGLE_COS;
+}
 
 export function initRodHookshot(): void {
   if (motionRegistered) return;
@@ -30,6 +47,22 @@ export function initRodHookshot(): void {
         return;
       }
       if (player.dimension.id !== state.anchor.dimensionId) return;
+      out.gravity(
+        {
+          kind: "situational",
+          gravity: { levitation: { kind: "y", value: VANILLA_GRAVITY_Y } },
+          fallback: { kind: "vanilla" },
+        },
+        "ambient",
+      );
+      out.drag(
+        {
+          kind: "situational",
+          drag: { levitation: VANILLA_AIR_DRAG },
+          fallback: "vanilla",
+        },
+        "ambient",
+      );
       out.constraint({
         shape: {
           kind: "sphereInside",
@@ -63,8 +96,10 @@ export const rodHookshotDefinition: RodHookshotDefinition = {
     recordPoleStress(player, state, rodHookshotConfig.snap);
   },
   onTick: (player, state, _reel, ctx) => {
-    if (isStateAnchored(state)) {
+    if (shouldApplyRodLevitation(player, state)) {
       rodLevitation.apply(player, { durationTicks: 1 });
+    } else {
+      rodLevitation.clear(player);
     }
     tickPoleStress(player, state, rodHookshotConfig.snap, ctx);
   },
