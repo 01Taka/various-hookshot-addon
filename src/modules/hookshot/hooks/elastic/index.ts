@@ -1,7 +1,7 @@
 import { motionSystem } from "../../../../lib/addon-utils";
 import { MOTION_OWNERS } from "../../../motion-owners";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
-import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { getActiveState, isStateAnchored, saveActiveState } from "../../system/active-state";
 import { elasticHookshotConfig } from "./config";
 import { contributeElasticMotion } from "./math";
 import {
@@ -77,6 +77,8 @@ export function initElasticHookshot(): void {
       );
       if (launched) {
         state.releaseShotPending = false;
+        state.extraCharge = 0;
+        saveActiveState(player, state);
       }
     },
   });
@@ -115,13 +117,6 @@ export const elasticHookshotDefinition: ElasticHookshotDefinition = {
       };
     }
     return { detach: false };
-  },
-  onImpulseApplied: (player, state, _impulse, ctx) => {
-    if (state.releaseShotPending) {
-      state.releaseShotPending = false;
-      state.extraCharge = 0;
-      ctx.setActiveState(player, state);
-    }
   },
   formatHudText: (player, state, distance) =>
     formatElasticHudText(player, state, distance),
