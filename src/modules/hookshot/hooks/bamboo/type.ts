@@ -26,18 +26,22 @@ export interface BambooPhysicsConfig {
   upwardDecayExponent: number;
   stretchOutwardRetention: number;
   stretchHorizontalRetention: number;
-  /** 初回使用（airUses === 0）時の水平押し出し倍率 (0〜1) */
-  firstVaultHorizontalScale?: number;
-  /** 初回使用（airUses === 0）時に upwardDecay を無効化するか */
-  firstVaultDisableUpwardDecay?: boolean;
-  /** 初回使用（airUses === 0）の伸長側（r >= naturalLength）で剛体ロッド拘束に使う Baumgarte 係数 */
-  firstVaultStretchBaumgarteFactor?: number;
+}
+
+/** 初回使用時（airUses === 0）の棒高跳び挙動の設定 */
+export interface BambooFirstVaultConfig {
+  /** 圧縮・底打ち時の水平押し出し倍率 (0〜1) */
+  horizontalPushScale: number;
+  /** 上向き成分に対する減衰（upwardDecay）を無効化するか */
+  disableUpwardDecay: boolean;
+  /** 伸長側（r >= naturalLength）で剛体ロッド拘束に使う Baumgarte 係数 */
+  stretchBaumgarteFactor?: number;
 }
 
 export interface BambooPhysicsParams extends BambooPhysicsConfig {
   naturalLength: number;
   surfaceNormal?: Vector3;
-  isFirstVault?: boolean;
+  firstVault?: BambooFirstVaultConfig;
 }
 
 /** 圧縮から伸び切り（ピンと張った状態）への移行を検出するための状態 */
@@ -50,18 +54,24 @@ export interface BambooTautState {
  * 着弾時の速度しなりボーナス（アンカーへ向かう速度に応じて、着弾時のポール長を伸ばす）の設定。
  * 伸ばした結果のポール長は maxDistance を超えない。
  */
-export interface BambooAirChainBonusConfig {
+export interface BambooSpeedFlexBonusConfig {
   /** アンカーへ向かう水平速度 (blocks/tick) 1あたりのボーナス長 (blocks) */
-  speedFlexBonusFactorXZ: number;
+  factorXZ: number;
   /** アンカーへ向かう垂直速度 (blocks/tick) 1あたりのボーナス長 (blocks) */
-  speedFlexBonusFactorY: number;
+  factorY: number;
   /** ボーナス長の上限 (blocks) */
-  maxSpeedFlexBonus: number;
+  maxBonus: number;
   /**
    * 着地せずに2回目以降の着弾をしたときに、ボーナス長に掛ける倍率 (0〜1)。
    * 2回目以降は回数によらず一律でこの倍率になる（3回目以降にさらに減ることはない）。
    */
-  repeatAirHookBonusMultiplier: number;
+  repeatMultiplier: number;
+}
+
+/** 着地後の使用回数（初回か連続空中か）に応じた挙動の設定 */
+export interface BambooAirUseConfig {
+  speedFlexBonus: BambooSpeedFlexBonusConfig;
+  firstVault: BambooFirstVaultConfig;
 }
 
 export interface BambooTautSoundConfig {
@@ -92,7 +102,7 @@ export interface BambooHookshotDefinition
   maxOverstretchDistance: number;
   detachSoundId: string;
   physics: BambooPhysicsConfig;
-  airChainBonus: BambooAirChainBonusConfig;
+  airUse: BambooAirUseConfig;
   tautSound: BambooTautSoundConfig;
   cooldownCategory: string;
   /** 高速着弾で折れる設定 */

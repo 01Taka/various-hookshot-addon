@@ -54,6 +54,21 @@ export function calculateUpwardDecayFactor(
 }
 
 /**
+ * 伸長側（r >= naturalLength）で剛体ロッドと同じ円弧拘束を適用した目標速度を計算します。
+ */
+function calculateRodStretchVelocity(
+  vPred: Vector3,
+  normal: Vector3,
+  stretch: number,
+  baumgarteFactor: number,
+): Vector3 {
+  const vn = getNormalComponent(vPred, normal);
+  const vt = Vector3Utils.subtract(vPred, Vector3Utils.scale(normal, vn));
+  const targetRadialSpeed = -stretch * baumgarteFactor;
+  return Vector3Utils.add(vt, Vector3Utils.scale(normal, targetRadialSpeed));
+}
+
+/**
  * 弾性圧縮ロッドモデル（竹ポール）に基づき、目標速度を計算します。
  * - 圧縮時 (r < naturalLength): フックの法則による動径外向き弾性反発力（ダンピング付き）
  *   外側に伸びる瞬間（vn > 0）、しなり反発エネルギーの一部をパーティクルのしなり解消方向へ分配して打ち出します。
@@ -78,10 +93,7 @@ export function calculateBambooVelocity(
     upwardDecayExponent,
     stretchOutwardRetention,
     stretchHorizontalRetention,
-    isFirstVault = false,
-    firstVaultHorizontalScale = 1.0,
-    firstVaultDisableUpwardDecay = false,
-    firstVaultStretchBaumgarteFactor,
+    firstVault,
   }: BambooPhysicsParams,
 ): Vector3 | null {
   const { dir: normal, distance: r } = getDirectionAndDistance(
@@ -100,8 +112,8 @@ export function calculateBambooVelocity(
   });
 
   const stretch = r - naturalLength;
-  const vaultHorizScale = isFirstVault
-    ? Math.max(0, Math.min(1, firstVaultHorizontalScale))
+  const vaultHorizScale = firstVault
+    ? Math.max(0, Math.min(1, firstVault.horizontalPushScale))
     : 1.0;
 
   // 2. 圧縮状態 (r < naturalLength): フックの法則による動径外向き反発（しなり）
@@ -163,7 +175,7 @@ export function calculateBambooVelocity(
       );
     }
 
-    if (!(isFirstVault && firstVaultDisableUpwardDecay)) {
+    if (!firstVault?.disableUpwardDecay) {
       const upwardDecayFactor = calculateUpwardDecayFactor(
         reboundAccel,
         upwardDecayThreshold,
@@ -188,13 +200,12 @@ export function calculateBambooVelocity(
 
   // 3. 伸長・限界長状態 (r >= naturalLength):
   // 初回使用時は剛体ロッドと同じく接線速度を維持しつつ円弧上に拘束し、奥へ抜けられるようにする
-  if (isFirstVault && firstVaultStretchBaumgarteFactor !== undefined) {
-    const vn = getNormalComponent(vPred, normal);
-    const vt = Vector3Utils.subtract(vPred, Vector3Utils.scale(normal, vn));
-    const targetRadialSpeed = -stretch * firstVaultStretchBaumgarteFactor;
-    return Vector3Utils.add(
-      vt,
-      Vector3Utils.scale(normal, targetRadialSpeed),
+  if (firstVault?.stretchBaumgarteFactor !== undefined) {
+    return calculateRodStretchVelocity(
+      vPred,
+      normal,
+      stretch,
+      firstVault.stretchBaumgarteFactor,
     );
   }
 
