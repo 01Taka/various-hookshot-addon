@@ -34,26 +34,8 @@ import {
 } from "./math";
 import { BONE_HOOKSHOT_ID, BoneHookshotState } from "./type";
 
-/**
- * 固定状態での回転順を構築します。
- * - 3本: J1 → J2 → J2
- * - 4本: J1 → J2 → J3 → J3
- */
-function getRotateOrder(boneCount: number): number[] {
-  const order: number[] = [];
-  for (let j = 1; j < boneCount - 1; j++) {
-    order.push(j);
-  }
-  const tipJoint = boneCount - 1;
-  for (let r = 0; r < BONE_CONFIG.tipJointMaxRotations; r++) {
-    order.push(tipJoint);
-  }
-  return order;
-}
-
-function getNextLockedJointIndex(state: BoneHookshotState): number | null {
-  const order = getRotateOrder(state.boneCount);
-  return state.rotateStage < order.length ? order[state.rotateStage] : null;
+function getNextLockedJointIndex(state: BoneHookshotState): number {
+  return Math.min(state.rotateStage + 1, state.boneCount - 1);
 }
 
 function formatJointLabel(jointIndex: number): string {
@@ -308,10 +290,9 @@ function handleLockedRotationInput(
     return;
   }
 
-  const order = getRotateOrder(state.boneCount);
-  if (!canJump || state.rotateStage >= order.length) return;
+  if (!canJump) return;
 
-  const jointIndex = order[state.rotateStage];
+  const jointIndex = getNextLockedJointIndex(state);
   state.rotatedBones[jointIndex] = true;
   state.rotateStage += 1;
   state.nextJumpTick = now + BONE_CONFIG.jumpCooldownTicks;
@@ -320,7 +301,7 @@ function handleLockedRotationInput(
     state,
     ctx,
     jointIndex,
-    1.2 + state.rotateStage * 0.08,
+    1.2 + Math.min(state.rotateStage, state.boneCount) * 0.08,
   );
 }
 
@@ -504,13 +485,9 @@ export function renderBoneHookshot(
     );
   }
 
-  const nextJoint =
-    state.lockCount >= state.boneCount ? getNextLockedJointIndex(state) : null;
   const pivot =
     state.lockCount >= state.boneCount
-      ? nextJoint !== null
-        ? getJointPosition(state, nextJoint)
-        : null
+      ? getJointPosition(state, getNextLockedJointIndex(state))
       : getBonePivot(state);
   if (pivot) {
     try {
@@ -531,16 +508,11 @@ export function formatBoneHudText(
     return `[展開 ${state.deployedBones}/${state.boneCount}] ${state.chord.toFixed(1)}m`;
   }
   if (state.lockCount >= state.boneCount) {
-    const nextJoint = getNextLockedJointIndex(state);
-    if (nextJoint === null) {
-      return `[回転完了] ${state.chord.toFixed(1)}m`;
-    }
-    const nextLabel = formatJointLabel(nextJoint);
+    const nextLabel = formatJointLabel(getNextLockedJointIndex(state));
     if (state.rotateStage === 0) {
       return `[固定状態 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
     }
-    const totalStages = getRotateOrder(state.boneCount).length;
-    return `[回転状態 ${state.rotateStage}/${totalStages} 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
+    return `[回転状態 次:${nextLabel}] ${state.chord.toFixed(1)}m`;
   }
   if (state.lockCount <= 1) {
     return `[振り子] ${state.chord.toFixed(1)}m`;
