@@ -77,10 +77,10 @@ export const bambooHookshotConfig: Omit<
       perBlock: 2,
     },
     stressWarning: {
-      minRatio: 0.5,
+      minRatio: 0.7,
       criticalColor: { r: 1.0, g: 0.06, b: 0.06, a: 1.0 },
       maxColorWeight: 0.65,
-      fadeTicks: 4,
+      fadeTicks: 8,
       soundId: "block.bamboo.hit",
       minPitch: 0.65,
       maxPitch: 1.15,

@@ -47,8 +47,8 @@ export const rodHookshotConfig: Omit<RodHookshotDefinition, "calculateImpulse"> 
     wireStyle: ROD_WIRE_STYLE,
     snap: {
       // 約8ブロックの自由落下の速さ（約1.0 blocks/tick）
-      radialSpeedThreshold: 1.0,
-      cooldownTicks: 18,
+      radialSpeedThreshold: 1.2,
+      cooldownTicks: 24,
       breakSoundId: "random.break",
       materialSoundId: "dig.wood",
       fragment: {
@@ -63,7 +63,7 @@ export const rodHookshotConfig: Omit<RodHookshotDefinition, "calculateImpulse"> 
         minRatio: 0.5,
         criticalColor: { r: 1.0, g: 0.06, b: 0.06, a: 1.0 },
         maxColorWeight: 0.65,
-        fadeTicks: 4,
+        fadeTicks: 8,
         soundId: "hit.wood",
         minPitch: 0.7,
         maxPitch: 1.3,

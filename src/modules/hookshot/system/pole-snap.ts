@@ -64,7 +64,7 @@ export interface PoleSnapConfig {
     criticalColor: WireColor;
     /** criticalColor へ寄せる最大割合 (0〜1, 省略時 1.0)。1未満にすると元の色が残る */
     maxColorWeight?: number;
-    /** 元の色へ戻るまでのフェード時間 (ticks, 例: 4 = 0.2秒) */
+    /** 元の色へ戻るまでのフェード時間 (ticks, 例: 8 = 0.4秒) */
     fadeTicks?: number;
     /** 警告開始時に鳴らす効果音ID */
     soundId: string;
@@ -181,6 +181,19 @@ export function tickPoleStress(
   ctx.setActiveState(player, state);
 }
 
+function lerpPoleColor(
+  base: { r: number; g: number; b: number },
+  crit: WireColor,
+  t: number,
+): WireColor {
+  return {
+    r: base.r + (crit.r - base.r) * t,
+    g: base.g + (crit.g - base.g) * t,
+    b: base.b + (crit.b - base.b) * t,
+    a: 1.0,
+  };
+}
+
 /**
  * 記録された負荷率に応じて、元の色（fragment.color）から criticalColor へ補間した色を返します。
  */
@@ -199,14 +212,7 @@ export function getPoleStressColor(
 
   const maxWeight = Math.max(0, Math.min(1, warning.maxColorWeight ?? 1.0));
   const t = Math.max(0, Math.min(1, state.stressRatio)) * maxWeight * fadeScale;
-  const base = config.fragment.color;
-  const crit = warning.criticalColor;
-  return {
-    r: base.r + (crit.r - base.r) * t,
-    g: base.g + (crit.g - base.g) * t,
-    b: base.b + (crit.b - base.b) * t,
-    a: 1.0,
-  };
+  return lerpPoleColor(config.fragment.color, warning.criticalColor, t);
 }
 
 /**
@@ -245,7 +251,14 @@ export function getPoleSnapDetach(
 const fragmentVarsCache = new Map<string, MolangVariableMap>();
 
 function getFragmentVars(config: PoleSnapConfig): MolangVariableMap {
-  const { r, g, b } = config.fragment.color;
+  const warning = config.stressWarning;
+  const { r, g, b } = warning
+    ? lerpPoleColor(
+        config.fragment.color,
+        warning.criticalColor,
+        Math.max(0, Math.min(1, warning.maxColorWeight ?? 1.0)),
+      )
+    : config.fragment.color;
   const key = `${r},${g},${b}`;
   const cached = fragmentVarsCache.get(key);
   if (cached) return cached;
