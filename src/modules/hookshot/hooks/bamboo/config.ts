@@ -20,7 +20,7 @@ export const bambooHookshotConfig: Omit<
   },
   reelMode: "extend",
   minRopeLength: 2.0,
-  maxOverstretchDistance: 5.0,
+  maxOverstretchDistance: 2.5,
   detachOnAnchorBroken: true,
   cooldownCategory: "bamboo_hookshot",
   cooldownBlockedSoundId: "random.break",
@@ -72,6 +72,7 @@ export const bambooHookshotConfig: Omit<
         stretchRadialDecel: 0.08,
         stretchRadialDecelRatio: 0.15,
         stretchRadialToTangentRatio: 0.85,
+        maxOverstretchDistance: 5.0,
       },
     },
     repeat: {
