@@ -1,6 +1,5 @@
 import {
   applyPoleSnap,
-  formatPoleSnapStressText,
   getPoleSnapDetach,
   markPoleSnap,
   recordPoleStress,
@@ -38,8 +37,6 @@ export const rodHookshotDefinition: RodHookshotDefinition = {
     tickPoleStress(player, state, rodHookshotConfig.snap, ctx);
   },
   render: (player, state) => renderPoleWire(player, state, rodHookshotConfig),
-  formatHudText: (player, state, distance) =>
-    `${distance.toFixed(1)}m / ${state.currentLength.toFixed(1)}m | ${formatPoleSnapStressText(player, state, rodHookshotConfig.snap)}`,
   shouldDetach: (_player, state) =>
     getPoleSnapDetach(state, rodHookshotConfig.snap) ?? { detach: false },
   onBeforeDetach: (player, state, _options, ctx) => {

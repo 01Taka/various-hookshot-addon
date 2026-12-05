@@ -2,10 +2,8 @@ import { Vector3Utils } from "@minecraft/math";
 import { Player, system, world } from "@minecraft/server";
 import { getMainhandItem, PlayerStateManager } from "../../lib/addon-utils";
 import {
-  formatPoleSnapStressText,
   getAntiGravityStrength,
   getAntiGravityWarpStatus,
-  getPoleSnapConfig,
   HookshotDefinition,
   HookshotState,
   HookshotSystem,
@@ -13,6 +11,7 @@ import {
   TICKS_PER_SECOND,
 } from "../hookshot";
 import { formatHookshotDistanceText } from "./formatters";
+import { appendPoleStressHud, clearPoleStressHud } from "./pole-stress-hud";
 
 const UI_ACTIVE_KEY = "hookshotUiActive";
 
@@ -44,6 +43,7 @@ export class HookshotHudSystem {
   private static updatePlayerHud(player: Player): void {
     const state = HookshotSystem.getActiveState(player);
     if (!state) {
+      clearPoleStressHud(player);
       // 格納アニメーション中は距離を表示しない
       if (HookshotSystem.isRetracting(player)) {
         this.clearDistanceUiIfActive(player);
@@ -156,16 +156,17 @@ export class HookshotHudSystem {
   ): void {
     if (!HookshotSystem.isStateAnchored(state)) {
       const baseText = `[構え] ${state.currentLength.toFixed(1)}m / ${def.maxDistance.toFixed(1)}m`;
-      const snapConfig = getPoleSnapConfig(def);
-      const text = snapConfig
-        ? `${baseText} | ${formatPoleSnapStressText(player, state, snapConfig)}`
-        : baseText;
-      this.showActionBar(player, text);
+      this.showActionBar(player, appendPoleStressHud(player, def, state, baseText));
       return;
     }
     const distance = Vector3Utils.distance(player.location, state.anchor);
     const speed = Vector3Utils.magnitude(player.getVelocity());
-    const baseText = formatHookshotDistanceText(player, def, state, distance);
+    const baseText = appendPoleStressHud(
+      player,
+      def,
+      state,
+      formatHookshotDistanceText(player, def, state, distance),
+    );
     this.showActionBar(
       player,
       `${baseText} | ${speed.toFixed(2)} b/t (${(speed * TICKS_PER_SECOND).toFixed(1)} m/s)`,

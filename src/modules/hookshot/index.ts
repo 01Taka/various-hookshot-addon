@@ -27,8 +27,8 @@ export {
 } from "./system/air-use";
 export type { InputLockOwner } from "./system/input-lock";
 export {
-  formatPoleSnapStressText,
-  getPoleSnapConfig,
+  getInwardRadialSpeed,
+  type PoleSnapConfig,
 } from "./system/pole-snap";
 
 export * from "./hooks/anti-gravity";
