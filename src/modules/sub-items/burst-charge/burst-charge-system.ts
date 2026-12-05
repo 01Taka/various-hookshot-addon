@@ -38,6 +38,18 @@ export const BURST_CHARGE_UPWARD_IMPULSE = 0.85;
  */
 export class BurstChargeSystem {
   private static isInitialized = false;
+  private static useListeners: Array<
+    (player: Player, count: number, actuallyConsumed: boolean) => void
+  > = [];
+
+  /**
+   * バーストチャージの使用（消費・発動）を監視するリスナーを登録します。
+   */
+  public static registerUseListener(
+    listener: (player: Player, count: number, actuallyConsumed: boolean) => void,
+  ): void {
+    this.useListeners.push(listener);
+  }
 
   /**
    * システムの初期化とイベント購読
@@ -129,6 +141,11 @@ export class BurstChargeSystem {
       BURST_CHARGE_COOLDOWN_CATEGORY,
       BURST_CHARGE_COOLDOWN_TICKS,
     );
+
+    const actuallyConsumed = player.getGameMode() !== GameMode.Creative;
+    for (const listener of this.useListeners) {
+      listener(player, 1, actuallyConsumed);
+    }
 
     this.executeBurst(player, consumeResult.remainingAmount);
   }

@@ -9,7 +9,7 @@ import {
 import { PlayerStateManager } from "../../lib/addon-utils";
 import { HookshotId, HookshotSystem, TICKS_PER_SECOND } from "../hookshot";
 import { HookshotHudSystem } from "../hud";
-import { AeroVestSystem } from "../sub-items";
+import { AeroVestSystem, BurstChargeSystem } from "../sub-items";
 import { CHAT_BODY, CHAT_HEAD, fmt, fmtVec } from "./chat-format";
 
 /** 計測トリガーとなるアイテムID */
@@ -72,6 +72,8 @@ type SpeedMeasureSession =
       usedHookshots: HookshotId[];
       hookDurabilityConsumed: number;
       vestDurabilityConsumed: number;
+      burstChargesConsumed: number;
+      burstChargesTriggered: number;
       totalDamage: number;
       fallDamage: number;
     };
@@ -133,6 +135,9 @@ export function initSpeedMeasure(): void {
   });
   AeroVestSystem.registerDurabilityConsumeListener((player, amount) => {
     recordMeasureDurabilityConsumed(player, "aero_vest", amount);
+  });
+  BurstChargeSystem.registerUseListener((player, count, actuallyConsumed) => {
+    recordMeasureBurstChargeUsed(player, count, actuallyConsumed);
   });
   HookshotHudSystem.registerStatusProvider(getSpeedMeasureHudStatus);
 }
@@ -201,6 +206,19 @@ function recordMeasureDurabilityConsumed(
     session.hookDurabilityConsumed += amount;
   } else {
     session.vestDurabilityConsumed += amount;
+  }
+}
+
+function recordMeasureBurstChargeUsed(
+  player: Player,
+  count: number,
+  actuallyConsumed: boolean,
+): void {
+  const session = getMeasuringSession(player);
+  if (!session) return;
+  session.burstChargesTriggered += count;
+  if (actuallyConsumed) {
+    session.burstChargesConsumed += count;
   }
 }
 
@@ -411,6 +429,8 @@ function beginMeasuring(player: Player, now: number): void {
     usedHookshots: [],
     hookDurabilityConsumed: 0,
     vestDurabilityConsumed: 0,
+    burstChargesConsumed: 0,
+    burstChargesTriggered: 0,
     totalDamage: 0,
     fallDamage: 0,
   };
@@ -523,6 +543,11 @@ function finishMeasurement(
       ? session.usedHookshots.join(" -> ")
       : "なし";
 
+  const burstChargeText =
+    session.burstChargesConsumed === session.burstChargesTriggered
+      ? `${session.burstChargesConsumed}個`
+      : `${session.burstChargesConsumed}個 (発動 ${session.burstChargesTriggered}回)`;
+
   player.sendMessage(`${CHAT_HEAD}[Speed] 計測結果${statusSuffix}`);
   player.sendMessage(
     `${CHAT_BODY}時間: ${fmt(elapsedSeconds, 2)}s (${elapsedTicks}t) | 滞空率: ${fmt(airRate, 1)}% (${fmt(airSeconds, 2)}s) | 低速率: ${fmt(lowSpeedRate, 1)}% (${fmt(lowSpeedSeconds, 2)}s, <=${fmt(LOW_SPEED_THRESHOLD_MPS, 2)} m/s)`,
@@ -538,7 +563,7 @@ function finishMeasurement(
   );
   player.sendMessage(`${CHAT_BODY}20t最高速度: ${peak20tText}`);
   player.sendMessage(
-    `${CHAT_BODY}フック: 発射 ${session.hookShots}回 / 着弾 ${session.hookHits}回 | 消費耐久: ${totalDurability} (フック ${session.hookDurabilityConsumed} / ベスト ${session.vestDurabilityConsumed})`,
+    `${CHAT_BODY}フック: 発射 ${session.hookShots}回 / 着弾 ${session.hookHits}回 | 消費耐久: ${totalDurability} (フック ${session.hookDurabilityConsumed} / ベスト ${session.vestDurabilityConsumed}) | バースト: ${burstChargeText}`,
   );
   player.sendMessage(`${CHAT_BODY}使用フック: ${usedHookshotsText}`);
   player.sendMessage(
