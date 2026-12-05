@@ -65,8 +65,8 @@ export const bambooHookshotConfig: Omit<
     repeatAirHookBonusMultiplier: 0.5,
   },
   snap: {
-    // 底打ち時の近づく速さ。真下に刺した場合、約100ブロックの落下で底打ち時に約2.67になる
-    radialSpeedThreshold: 2.65,
+    // 突入時の実効速度。真下に刺した場合、約3.1以上でしなり切り（maxCompression）時に折れる
+    radialSpeedThreshold: 3.1,
     horizontalWeight: 0.5,
     cooldownTicks: 60,
     breakSoundId: "random.break",

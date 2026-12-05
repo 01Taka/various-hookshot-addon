@@ -93,7 +93,9 @@ interface PoleSnapBrakeData {
 
 /** 折れる判定を持つフックの状態 */
 export interface PoleSnapState {
-  /** 折れる速さを超えていた（shouldDetach で解除する） */
+  /** 突入時に破損閾値を超えており、しなり切ったら折れる予約状態 */
+  willSnap?: boolean;
+  /** 折れることが確定した（shouldDetach で解除する） */
   snapped?: boolean;
   /** 着弾時の負荷率（radialSpeed / radialSpeedThreshold）。警告閾値以上かつ未破損時に記録 */
   stressRatio?: number;
@@ -143,6 +145,23 @@ export function markPoleSnap(
 }
 
 /**
+ * 突入時の速さが閾値以上なら、しなり切ったタイミングで折れるよう予約します（willSnap = true）。
+ */
+export function schedulePoleSnap(
+  player: Player,
+  state: BaseHookshotState & PoleSnapState,
+  config: PoleSnapConfig,
+): boolean {
+  if (
+    getInwardRadialSpeed(player, state.anchor, config.horizontalWeight) >=
+    config.radialSpeedThreshold
+  ) {
+    state.willSnap = true;
+  }
+  return !!state.willSnap;
+}
+
+/**
  * 着弾時の動径方向速度が折れる閾値の stressWarning.minRatio 以上（かつ未破損）なら、
  * 負荷率を記録して警告効果音を鳴らします。
  */
@@ -159,9 +178,10 @@ export function recordPoleStress(
     state.anchor,
     config.horizontalWeight,
   );
-  const ratio = speed / Math.max(EPSILON, config.radialSpeedThreshold);
-  if (ratio < warning.minRatio || ratio >= 1.0) return;
+  const rawRatio = speed / Math.max(EPSILON, config.radialSpeedThreshold);
+  if (rawRatio < warning.minRatio) return;
 
+  const ratio = Math.min(1, rawRatio);
   state.stressRatio = ratio;
   state.stressFadeTicks = warning.fadeTicks;
 

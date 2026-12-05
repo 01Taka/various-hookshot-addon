@@ -1,9 +1,9 @@
 import {
   applyPoleSnap,
   getPoleSnapDetach,
-  markPoleSnap,
   recordPoleStress,
   renderPoleWire,
+  schedulePoleSnap,
   tickPoleStress,
 } from "../../system/pole-snap";
 import { bambooHookshotConfig } from "./config";
@@ -29,16 +29,16 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
       ...bambooHookshotConfig.physics,
     });
   },
-  shouldDetach: (player, state, distance) => {
+  shouldDetach: (_player, state, distance) => {
     const { physics, snap, maxOverstretchDistance } = bambooHookshotConfig;
-    // 底打ち（限界までしなった）時点で、まだ折れる速さでアンカーへ近づいていれば折れる。
-    // それまでのしなりで減速は済んでいるので、折れた後の減速はせず、低速落下だけ付与する。
-    // 底打ちの剛体拘束（calculateImpulse）より前に判定するので、底打ちで止められることはない
+    // 突入時に破損が予約されており（willSnap）、底打ち（限界までしなった）に達した瞬間に折れる。
+    // 途中で着地するなどしてしなり切らなかった場合は折れない。
     if (
+      state.willSnap &&
       physics.maxCompression !== undefined &&
       state.currentLength - distance > physics.maxCompression
     ) {
-      markPoleSnap(player, state, snap);
+      state.snapped = true;
     }
     return (
       getPoleSnapDetach(state, snap) ??
@@ -49,6 +49,7 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
   },
   onAttach: (player, state) => {
     onBambooAttach(player, state);
+    schedulePoleSnap(player, state, bambooHookshotConfig.snap);
     recordPoleStress(player, state, bambooHookshotConfig.snap);
   },
   onTick: (player, state, _reel, ctx) => {
