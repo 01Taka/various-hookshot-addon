@@ -7,6 +7,12 @@ import {
 
 export const BONE_HOOKSHOT_ID = "bone" as const;
 
+/** 回転中に残す残像の 1 点 */
+export interface BoneAfterimage {
+  pos: Vector3;
+  ttl: number;
+}
+
 /** 固定状態中に時間経過で進める回転アニメーション状態 */
 export interface BoneActiveRotation {
   /** 回転する関節インデックス (0: anchor, 1: J1, 2: J2, ...) */
@@ -43,6 +49,8 @@ export interface BoneHookshotState
   rotatedBones: boolean[];
   /** 時間経過で進行中の関節回転（なければ null） */
   activeRotation: BoneActiveRotation | null;
+  /** 回転中の残像ポイント */
+  afterimages: BoneAfterimage[];
   /** 次に Jump を受け付ける Tick */
   nextJumpTick: number;
   /** 次に Shift を受け付ける Tick */

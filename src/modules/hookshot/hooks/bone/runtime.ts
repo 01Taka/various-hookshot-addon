@@ -121,6 +121,7 @@ export function handleBoneCustomShot(
     rotateStage: 0,
     rotatedBones: Array.from({ length: boneCount }, () => false),
     activeRotation: null,
+    afterimages: [],
     nextJumpTick: 0,
     nextShiftTick: 0,
     joints: Array.from({ length: boneCount - 1 }, () => anchor),
@@ -242,14 +243,29 @@ function startLockedRotation(
   ctx.playSound(player, BONE_CONFIG.lockSoundId, soundPitch);
 }
 
+const AFTERIMAGE_TTL_TICKS = 5;
+
 function stepActiveRotation(state: BoneHookshotState): void {
   const rot = state.activeRotation;
   if (!rot) return;
+  for (let i = rot.jointIndex; i < state.joints.length; i++) {
+    state.afterimages.push({ pos: state.joints[i], ttl: AFTERIMAGE_TTL_TICKS });
+  }
+  state.afterimages.push({ pos: state.tip, ttl: AFTERIMAGE_TTL_TICKS });
+
   applyJointRotationStep(state, rot.jointIndex, rot.axis, rot.anglePerTick);
   rot.remainingTicks -= 1;
   if (rot.remainingTicks <= 0) {
     state.activeRotation = null;
   }
+}
+
+function tickAfterimages(state: BoneHookshotState): void {
+  if (state.afterimages.length === 0) return;
+  for (const item of state.afterimages) {
+    item.ttl -= 1;
+  }
+  state.afterimages = state.afterimages.filter((item) => item.ttl > 0);
 }
 
 function releaseToPendulum(
@@ -359,6 +375,7 @@ export function handleBoneTick(
     return false;
   }
 
+  tickAfterimages(state);
   handleLockInput(player, state, ctx);
 
   if (!state.isDeploying) {
@@ -375,24 +392,39 @@ export function handleBoneTick(
 }
 
 const BONE_LOCKED_COLOR: WireColor = { r: 0.94, g: 0.91, b: 0.8, a: 1.0 };
-const BONE_FREE_COLOR: WireColor = { r: 0.48, g: 0.48, b: 0.5, a: 1.0 };
+const BONE_PENDULUM_COLOR: WireColor = { r: 0.56, g: 0.68, b: 0.78, a: 1.0 };
+const BONE_ROTATED_COLOR: WireColor = { r: 0.4, g: 0.4, b: 0.44, a: 1.0 };
+const BONE_CORE_LOCKED_COLOR: WireColor = { r: 0.96, g: 0.86, b: 0.52, a: 1.0 };
+const BONE_CORE_FREE_COLOR: WireColor = { r: 0.62, g: 0.74, b: 0.84, a: 1.0 };
+const BONE_CORE_ACTIVE_COLOR: WireColor = { r: 0.4, g: 0.95, b: 0.75, a: 1.0 };
 const BONE_SHAFT_INSET = 0.5;
 const BONE_KNOB_OFFSET = 0.16;
+const BONE_KNOB_SIZE = 0.21;
+const BONE_CORE_SIZE = 0.14;
+const BONE_CORE_ACTIVE_SIZE = 0.18;
+const BONE_AFTERIMAGE_SIZE = 0.1;
 
-function isBoneGray(state: BoneHookshotState, boneIndex: number): boolean {
-  if (state.isDeploying) return true;
+function getBoneColor(state: BoneHookshotState, boneIndex: number): WireColor {
+  if (state.isDeploying) return BONE_PENDULUM_COLOR;
   if (state.lockCount < state.boneCount) {
-    return boneIndex >= state.lockCount;
+    return boneIndex >= state.lockCount
+      ? BONE_PENDULUM_COLOR
+      : BONE_LOCKED_COLOR;
   }
-  return state.rotatedBones[boneIndex] ?? false;
+  return state.rotatedBones[boneIndex]
+    ? BONE_ROTATED_COLOR
+    : BONE_LOCKED_COLOR;
 }
 
-function createBoneColorMap(color: WireColor): MolangVariableMap {
+function createBoneMolangMap(color: WireColor, size?: number): MolangVariableMap {
   const map = new MolangVariableMap();
   map.setFloat("variable.color_r", color.r);
   map.setFloat("variable.color_g", color.g);
   map.setFloat("variable.color_b", color.b);
   map.setFloat("variable.color_a", color.a);
+  if (size !== undefined) {
+    map.setFloat("variable.wire_size", size);
+  }
   return map;
 }
 
@@ -433,11 +465,11 @@ function drawBoneSegment(
     style: BONE_WIRE_STYLE,
   });
 
-  // 骨の両端に ω 状のこぶ（2粒）を配置する（偶数・奇数本目で 90° 交互回転）
+  // 骨の両端に ω 状のこぶ（2粒・大きめ）を配置する（偶数・奇数本目で 90° 交互回転）
   const basePerp = computeKnobPerpendicular(dir, viewDir);
   const perp = rotateKnobs90 ? Vector3Utils.cross(dir, basePerp) : basePerp;
   const offset = Vector3Utils.scale(perp, BONE_KNOB_OFFSET);
-  const colorMap = createBoneColorMap(color);
+  const knobMap = createBoneMolangMap(color, BONE_KNOB_SIZE);
   const knobPositions = [
     Vector3Utils.add(shaftStart, offset),
     Vector3Utils.subtract(shaftStart, offset),
@@ -446,13 +478,55 @@ function drawBoneSegment(
   ];
   for (const pos of knobPositions) {
     try {
-      dimension.spawnParticle(BONE_WIRE_STYLE.particleId, pos, colorMap);
+      dimension.spawnParticle(BONE_WIRE_STYLE.particleId, pos, knobMap);
+    } catch {}
+  }
+}
+
+function renderJointCores(
+  dimension: Dimension,
+  state: BoneHookshotState,
+  activeJointIndex: number | null,
+): void {
+  const visibleJoints = Math.min(state.joints.length, state.deployedBones - 1);
+  for (let i = 0; i < visibleJoints; i++) {
+    const jointIndex = i + 1;
+    const isActive = jointIndex === activeJointIndex;
+    const color = isActive
+      ? BONE_CORE_ACTIVE_COLOR
+      : jointIndex <= state.lockCount
+        ? BONE_CORE_LOCKED_COLOR
+        : BONE_CORE_FREE_COLOR;
+    const size = isActive ? BONE_CORE_ACTIVE_SIZE : BONE_CORE_SIZE;
+    const map = createBoneMolangMap(color, size);
+    try {
+      dimension.spawnParticle(
+        BONE_WIRE_STYLE.particleId,
+        state.joints[i],
+        map,
+      );
+    } catch {}
+  }
+}
+
+function renderAfterimages(
+  dimension: Dimension,
+  state: BoneHookshotState,
+): void {
+  for (const item of state.afterimages) {
+    const alpha = 0.55 * (item.ttl / AFTERIMAGE_TTL_TICKS);
+    const map = createBoneMolangMap(
+      { r: 0.72, g: 0.9, b: 1.0, a: alpha },
+      BONE_AFTERIMAGE_SIZE,
+    );
+    try {
+      dimension.spawnParticle(BONE_WIRE_STYLE.particleId, item.pos, map);
     } catch {}
   }
 }
 
 /**
- * 骨（A → J1 → J2 (→ J3) → 先端）を描画し、今動いている関節だけをハイライトします。
+ * 骨（A → J1 → J2 (→ J3) → 先端）を描画し、関節コア・残像・ハイライトを表示します。
  */
 export function renderBoneHookshot(
   player: Player,
@@ -474,7 +548,7 @@ export function renderBoneHookshot(
   }
 
   for (let i = 0; i < points.length - 1; i++) {
-    const color = isBoneGray(state, i) ? BONE_FREE_COLOR : BONE_LOCKED_COLOR;
+    const color = getBoneColor(state, i);
     drawBoneSegment(
       player.dimension,
       points[i],
@@ -484,6 +558,13 @@ export function renderBoneHookshot(
       i % 2 === 1,
     );
   }
+
+  const activeJointIndex =
+    state.lockCount >= state.boneCount
+      ? getNextLockedJointIndex(state)
+      : state.lockCount;
+  renderJointCores(player.dimension, state, activeJointIndex);
+  renderAfterimages(player.dimension, state);
 
   const pivot =
     state.lockCount >= state.boneCount
