@@ -68,6 +68,7 @@ export const bambooHookshotConfig: Omit<
       vault: {
         horizontalPushScale: 0.3,
         disableUpwardDecay: true,
+        stretchConversionDistance: 2.5,
         stretchRadialDecel: 0.08,
         stretchRadialDecelRatio: 0.15,
         stretchRadialToTangentRatio: 0.85,
