@@ -37,6 +37,7 @@ function getHeldRatio(
     player,
     state.anchor,
     config.horizontalWeight,
+    config.verticalWeight,
   );
   const currentRatio = speed / Math.max(EPSILON, config.radialSpeedThreshold);
   const tick = system.currentTick;

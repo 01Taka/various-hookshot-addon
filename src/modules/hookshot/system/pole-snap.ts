@@ -32,10 +32,12 @@ export interface PoleSnapConfig {
    */
   radialSpeedThreshold: number;
   /**
-   * 水平方向（真横）で刺したときの実効速度倍率 (0〜1, 省略時 1.0)。
-   * 下向き度合い max(0, -dir.y) に応じて horizontalWeight〜1.0 で線形補間される。
+   * 水平方向（真横）で刺したときの実効速度倍率 (省略時 1.0)。
+   * 下向き度合い max(0, -dir.y) に応じて horizontalWeight〜verticalWeight で線形補間される。
    */
   horizontalWeight?: number;
+  /** 真下（上から落下して刺す向き）のときの実効速度倍率 (省略時 1.0) */
+  verticalWeight?: number;
   /** 折れた後のクールタイム (ticks) */
   cooldownTicks: number;
   /** 折れた時の効果音（アイテムが壊れる音。解除音の代わりに鳴らす） */
@@ -112,16 +114,18 @@ export function getInwardRadialSpeed(
   player: Player,
   anchor: Vector3,
   horizontalWeight = 1.0,
+  verticalWeight = 1.0,
 ): number {
   const toAnchor = Vector3Utils.subtract(anchor, player.location);
   const dist = Vector3Utils.magnitude(toAnchor);
   if (dist < EPSILON) return 0;
   const dir = Vector3Utils.scale(toAnchor, 1 / dist);
   const rawSpeed = Math.max(0, Vector3Utils.dot(player.getVelocity(), dir));
-  if (horizontalWeight >= 1.0) return rawSpeed;
+  if (horizontalWeight === 1.0 && verticalWeight === 1.0) return rawSpeed;
 
   const downFactor = Math.max(0, -dir.y);
-  const weight = horizontalWeight + (1 - horizontalWeight) * downFactor;
+  const weight =
+    horizontalWeight + (verticalWeight - horizontalWeight) * downFactor;
   return rawSpeed * weight;
 }
 
@@ -136,8 +140,12 @@ export function markPoleSnap(
   config: PoleSnapConfig,
 ): boolean {
   if (
-    getInwardRadialSpeed(player, state.anchor, config.horizontalWeight) >=
-    config.radialSpeedThreshold
+    getInwardRadialSpeed(
+      player,
+      state.anchor,
+      config.horizontalWeight,
+      config.verticalWeight,
+    ) >= config.radialSpeedThreshold
   ) {
     state.snapped = true;
   }
@@ -153,8 +161,12 @@ export function schedulePoleSnap(
   config: PoleSnapConfig,
 ): boolean {
   if (
-    getInwardRadialSpeed(player, state.anchor, config.horizontalWeight) >=
-    config.radialSpeedThreshold
+    getInwardRadialSpeed(
+      player,
+      state.anchor,
+      config.horizontalWeight,
+      config.verticalWeight,
+    ) >= config.radialSpeedThreshold
   ) {
     state.willSnap = true;
   }
@@ -177,6 +189,7 @@ export function recordPoleStress(
     player,
     state.anchor,
     config.horizontalWeight,
+    config.verticalWeight,
   );
   const rawRatio = speed / Math.max(EPSILON, config.radialSpeedThreshold);
   if (rawRatio < warning.minRatio) return;

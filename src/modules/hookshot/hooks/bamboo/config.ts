@@ -75,9 +75,10 @@ export const bambooHookshotConfig: Omit<
     dropBackwardRadial: true,
   },
   snap: {
-    // 突入時の実効速度。真下に刺した場合、約3.1以上でしなり切り（maxCompression）時に折れる
+    // 突入時の実効速度。真下（verticalWeight: 1.5）なら約2.07（約45m落下）以上でしなり切り時に折れる
     radialSpeedThreshold: 3.1,
     horizontalWeight: 0.5,
+    verticalWeight: 1.4,
     cooldownTicks: 60,
     breakSoundId: "random.break",
     materialSoundId: "block.bamboo.break",
