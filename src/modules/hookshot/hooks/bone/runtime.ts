@@ -234,7 +234,7 @@ function startLockedRotation(
     state,
     joint,
     player.getViewDirection(),
-    BONE_CONFIG.lockedRotateDistance,
+    BONE_CONFIG.lockedRotateDistances[joint],
     BONE_CONFIG.lockedRotateMaxAngleRad,
     BONE_CONFIG.lockedRotateDurationTicks,
   );

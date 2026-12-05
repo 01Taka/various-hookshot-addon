@@ -49,10 +49,14 @@ export const BONE_CONFIG = {
   minChord: 1.5,
   /** 完全固定 (k=3) 時の位置保持ゲイン */
   holdGain: 0.5,
-  /** 完全固定 (k=3) 時に 1 回の操作で先端を回転移動させる目標弧長 (m) */
-  lockedRotateDistance: 4.5,
-  /** 完全固定 (k=3) 時の 1 回の回転の最大角度 (rad, 90°) */
-  lockedRotateMaxAngleRad: Math.PI / 2,
+  /** 完全固定 (k=3) 時に 1 回の操作で先端を回転移動させる関節ごとの目標弧長 (m) */
+  lockedRotateDistances: {
+    anchor: 4.5,
+    j1: 7.5,
+    j2: 7.5,
+  },
+  /** 完全固定 (k=3) 時の 1 回の回転の最大角度 (rad, 135°) */
+  lockedRotateMaxAngleRad: (135 * Math.PI) / 180,
   /** 完全固定 (k=3) 時の 1 回の回転にかける時間 (ticks) */
   lockedRotateDurationTicks: 6,
   /** 関節固定 (k < 3) 1回あたりのクールタイム (ticks) */
