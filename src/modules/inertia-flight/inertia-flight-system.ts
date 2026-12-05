@@ -1,15 +1,10 @@
-import { Player, system, Vector3, world } from "@minecraft/server";
+import { Player, system, world } from "@minecraft/server";
 import {
   isSneakButtonPressed,
+  motionSystem,
   PlayerDirectionResolver,
   PlayerStateManager,
 } from "../../lib/addon-utils";
-import {
-  calculateVelocityImpulse,
-  MINECRAFT_DRAG,
-  MINECRAFT_GRAVITY,
-} from "../../lib/addon-utils/physics-legacy";
-import { motionSystem } from "../../lib/addon-utils";
 import { MOTION_OWNERS } from "../motion-owners";
 import {
   InertiaFlightOptions,
@@ -33,6 +28,7 @@ export class InertiaFlightSystem {
   private static isInitialized = false;
   private static suppressors: Array<(player: Player) => boolean> = [];
   private static providers: InertiaFlightProvider[] = [];
+  private static pendingTargets = new Map<string, { x: number; z: number }>();
 
   /**
    * 慣性飛行システムを初期化します。
@@ -40,6 +36,19 @@ export class InertiaFlightSystem {
   public static init(): void {
     if (this.isInitialized) return;
     this.isInitialized = true;
+
+    motionSystem.register(MOTION_OWNERS.inertiaFlight, {
+      order: -10,
+      contribute: (player, _snapshot, out) => {
+        const target = this.pendingTargets.get(player.id);
+        if (!target) return;
+        this.pendingTargets.delete(player.id);
+        out.target({
+          axes: "xz",
+          approach: ({ velocity }) => ({ x: target.x, y: velocity.y, z: target.z }),
+        });
+      },
+    });
 
     system.runInterval(() => {
       for (const player of world.getAllPlayers()) {
@@ -178,8 +187,8 @@ export class InertiaFlightSystem {
       state.options = providerResult.options;
     }
 
-    const impulse = this.calculateImpulse(player, state);
-    if (!impulse) {
+    const targetXZ = this.calculateTargetVelocity(player, state);
+    if (!targetXZ) {
       this.stop(player);
       return;
     }
@@ -188,16 +197,16 @@ export class InertiaFlightSystem {
     providerResult.onTickActive?.(player, state.activeFlightTicks);
 
     PlayerStateManager.set(player.id, INERTIA_FLIGHT_STATE_KEY, state);
-    motionSystem.addImpulse(player, MOTION_OWNERS.inertiaFlight, impulse);
+    this.pendingTargets.set(player.id, targetXZ);
   }
 
   /**
-   * 慣性飛行 + Source Engine 風エアストレイフのインパルスを計算します。
+   * 慣性飛行 + Source Engine 風エアストレイフの目標水平速度を計算します。
    */
-  public static calculateImpulse(
+  public static calculateTargetVelocity(
     player: Player,
     state: InertiaFlightState,
-  ): Vector3 | null {
+  ): { x: number; z: number } | null {
     if (!player.isValid) return null;
 
     if (state.lastProcessedTick === system.currentTick) {
@@ -258,16 +267,6 @@ export class InertiaFlightSystem {
       }
     }
 
-    return calculateVelocityImpulse({
-      targetVelocity: {
-        x: nextVx,
-        y: null,
-        z: nextVz,
-      },
-      currentVelocity: currentVel,
-      dragXZ: MINECRAFT_DRAG.air.xz,
-      dragY: MINECRAFT_DRAG.air.y,
-      gravity: MINECRAFT_GRAVITY,
-    });
+    return { x: nextVx, z: nextVz };
   }
 }
