@@ -101,6 +101,14 @@ export function calculateBambooVelocity(
   {
     naturalLength,
     surfaceNormal,
+    compression: compressionConfig,
+    upwardDecay,
+    stretchBrake,
+    firstCompression,
+    stretchConversion,
+  }: BambooPhysicsParams,
+): Vector3 | null {
+  const {
     flexibility,
     baseStiffnessFactor,
     compressionStiffness,
@@ -109,14 +117,7 @@ export function calculateBambooVelocity(
     tangentTransferRatio,
     damping,
     maxAcceleration,
-    upwardDecayThreshold,
-    upwardMinScale,
-    upwardDecayExponent,
-    stretchOutwardRetention,
-    stretchHorizontalRetention,
-    firstVault,
-  }: BambooPhysicsParams,
-): Vector3 | null {
+  } = compressionConfig;
   const { dir: normal, distance: r } = getDirectionAndDistance(
     anchor,
     player.location,
@@ -133,8 +134,8 @@ export function calculateBambooVelocity(
   });
 
   const stretch = r - naturalLength;
-  const vaultHorizScale = firstVault
-    ? Math.max(0, Math.min(1, firstVault.horizontalPushScale))
+  const vaultHorizScale = firstCompression
+    ? Math.max(0, Math.min(1, firstCompression.horizontalPushScale))
     : 1.0;
 
   // 2. 圧縮状態 (r < naturalLength): フックの法則による動径外向き反発（しなり）
@@ -196,12 +197,12 @@ export function calculateBambooVelocity(
       );
     }
 
-    if (!firstVault?.disableUpwardDecay) {
+    if (!firstCompression?.disableUpwardDecay) {
       const upwardDecayFactor = calculateUpwardDecayFactor(
         reboundAccel,
-        upwardDecayThreshold,
-        upwardMinScale,
-        upwardDecayExponent,
+        upwardDecay.threshold,
+        upwardDecay.minScale,
+        upwardDecay.exponent,
       );
       if (upwardDecayFactor < 1.0) {
         reboundAccel = Vector3Utils.scale(reboundAccel, upwardDecayFactor);
@@ -220,31 +221,24 @@ export function calculateBambooVelocity(
   }
 
   // 3. 伸長・限界長状態 (r >= naturalLength):
-  // 初回使用時は stretchConversionDistance 未満を変換範囲とし、それ以降は通常の減衰範囲へフォールスルーして最外ラインで解除する
-  if (
-    firstVault &&
-    (firstVault.stretchConversionDistance === undefined ||
-      stretch < firstVault.stretchConversionDistance) &&
-    (firstVault.stretchRadialDecel !== undefined ||
-      firstVault.stretchRadialDecelRatio !== undefined ||
-      firstVault.stretchRadialToTangentRatio !== undefined)
-  ) {
+  // 変換設定があれば distance 未満を変換範囲とし、それ以降は通常の減衰範囲（stretchBrake）へフォールスルーする
+  if (stretchConversion && stretch < stretchConversion.distance) {
     return calculateStretchDirectionConversion(
       vPred,
       normal,
-      firstVault.stretchRadialDecel ?? 0.0,
-      firstVault.stretchRadialDecelRatio ?? 0.0,
-      firstVault.stretchRadialToTangentRatio ?? 0.0,
+      stretchConversion.radialDecel,
+      stretchConversion.radialDecelRatio,
+      stretchConversion.toTangentRatio,
     );
   }
 
-  // 2回目以降は引き戻しのない失速ブレーキ（下向き加速禁止）
+  // 減衰範囲: 引き戻しのない失速ブレーキ（下向き加速禁止）
   let target = vPred;
   const outwardSpeed = getNormalComponent(target, normal);
   if (outwardSpeed > 0) {
     const clampedOutwardRetention = Math.max(
       0,
-      Math.min(1, stretchOutwardRetention),
+      Math.min(1, stretchBrake.outwardRetention),
     );
     const reducedOutward = outwardSpeed * (1 - clampedOutwardRetention);
     target = Vector3Utils.subtract(
@@ -255,7 +249,7 @@ export function calculateBambooVelocity(
 
   const clampedHorizRetention = Math.max(
     0,
-    Math.min(1, stretchHorizontalRetention),
+    Math.min(1, stretchBrake.horizontalRetention),
   );
   target = {
     x: target.x * clampedHorizRetention,

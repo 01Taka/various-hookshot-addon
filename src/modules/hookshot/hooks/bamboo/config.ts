@@ -20,7 +20,6 @@ export const bambooHookshotConfig: Omit<
   },
   reelMode: "extend",
   minRopeLength: 2.0,
-  maxOverstretchDistance: 2.5,
   detachOnAnchorBroken: true,
   cooldownCategory: "bamboo_hookshot",
   cooldownBlockedSoundId: "random.break",
@@ -45,41 +44,61 @@ export const bambooHookshotConfig: Omit<
   },
   wireStyle: BAMBOO_WIRE_STYLE,
   physics: {
-    flexibility: 1.0,
-    baseStiffnessFactor: 0.14,
-    maxCompression: 5.0,
-    bottomOutBaumgarteFactor: 0.2,
-    tangentTransferRatio: 0.7,
-    damping: 0.02,
-    maxAcceleration: 12,
-    upwardDecayThreshold: 0.5,
-    upwardMinScale: 0.25,
-    upwardDecayExponent: 1.5,
-    stretchOutwardRetention: 0.55,
-    stretchHorizontalRetention: 0.88,
+    // 圧縮時（r < naturalLength）のしなり反発
+    compression: {
+      flexibility: 1.0,
+      baseStiffnessFactor: 0.14,
+      maxCompression: 5.0,
+      bottomOutBaumgarteFactor: 0.2,
+      tangentTransferRatio: 0.7,
+      damping: 0.02,
+      maxAcceleration: 12,
+    },
+    // 上向き反発の減衰
+    upwardDecay: {
+      threshold: 0.5,
+      minScale: 0.25,
+      exponent: 1.5,
+    },
+    // 伸長時（r >= naturalLength）の減速ブレーキ
+    stretchBrake: {
+      outwardRetention: 0.55,
+      horizontalRetention: 0.88,
+    },
   },
   airUse: {
+    // 着地後1回目の使用（棒高跳び）
     first: {
       speedFlexBonus: {
         factorXZ: 16.0,
         factorY: 1.0,
         maxBonus: 12.0,
       },
-      vault: {
+      compression: {
         horizontalPushScale: 0.3,
         disableUpwardDecay: true,
-        stretchConversionDistance: 2.5,
-        stretchRadialDecel: 0.08,
-        stretchRadialDecelRatio: 0.15,
-        stretchRadialToTangentRatio: 0.85,
-        maxOverstretchDistance: 5.0,
+      },
+      stretch: {
+        // 1段目: 0〜2.5 ブロックは動径→接線方向変換、2段目: 2.5〜5.0 は stretchBrake、3段目: 5.0〜 で解除
+        conversion: {
+          distance: 2.5,
+          radialDecel: 0.08,
+          radialDecelRatio: 0.15,
+          toTangentRatio: 0.85,
+        },
+        detachOverstretchDistance: 5.0,
       },
     },
+    // 空中での2回目以降の使用
     repeat: {
       speedFlexBonus: {
         factorXZ: 8.0,
         factorY: 0.5,
         maxBonus: 6.0,
+      },
+      stretch: {
+        // 変換範囲なし（0〜2.5 は stretchBrake、2.5〜 で解除）
+        detachOverstretchDistance: 2.5,
       },
     },
   },

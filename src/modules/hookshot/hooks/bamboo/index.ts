@@ -23,34 +23,35 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
   calculateImpulse: (player, state) => {
     updateBambooTautSound(player, state);
 
+    const profile = state.isFirstVault
+      ? bambooHookshotConfig.airUse.first
+      : bambooHookshotConfig.airUse.repeat;
+
     return calculateBambooHookshot(player, state.anchor, {
       naturalLength: state.currentLength,
       surfaceNormal: state.normal,
-      firstVault: state.isFirstVault
-        ? bambooHookshotConfig.airUse.first.vault
-        : bambooHookshotConfig.airUse.repeat.vault,
+      firstCompression: profile.compression,
+      stretchConversion: profile.stretch.conversion,
       ...bambooHookshotConfig.physics,
     });
   },
   shouldDetach: (_player, state, distance) => {
-    const { physics, snap, maxOverstretchDistance } = bambooHookshotConfig;
+    const { physics, snap, airUse } = bambooHookshotConfig;
+    const maxCompression = physics.compression.maxCompression;
     // 突入時に破損が予約されており（willSnap）、底打ち（限界までしなった）に達した瞬間に折れる。
     // 途中で着地するなどしてしなり切らなかった場合は折れない。
     if (
       state.willSnap &&
-      physics.maxCompression !== undefined &&
-      state.currentLength - distance > physics.maxCompression
+      maxCompression !== undefined &&
+      state.currentLength - distance > maxCompression
     ) {
       state.snapped = true;
     }
-    const effectiveOverstretch =
-      (state.isFirstVault
-        ? bambooHookshotConfig.airUse.first.vault.maxOverstretchDistance
-        : bambooHookshotConfig.airUse.repeat.vault?.maxOverstretchDistance) ??
-      maxOverstretchDistance;
+    const profile = state.isFirstVault ? airUse.first : airUse.repeat;
     return (
       getPoleSnapDetach(state, snap) ??
-      (distance - state.currentLength >= effectiveOverstretch
+      (distance - state.currentLength >=
+      profile.stretch.detachOverstretchDistance
         ? { detach: true }
         : { detach: false })
     );

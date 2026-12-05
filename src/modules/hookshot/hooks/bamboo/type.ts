@@ -12,7 +12,8 @@ import { PoleSnapConfig, PoleSnapState } from "../../system/pole-snap";
 
 export const BAMBOO_HOOKSHOT_ID = "bamboo";
 
-export interface BambooPhysicsConfig {
+/** 圧縮フェーズ（r < naturalLength）の基本物理設定 */
+export interface BambooCompressionConfig {
   flexibility: number;
   baseStiffnessFactor: number;
   compressionStiffness?: number;
@@ -21,35 +22,60 @@ export interface BambooPhysicsConfig {
   tangentTransferRatio: number;
   damping: number;
   maxAcceleration: number;
-  upwardDecayThreshold: number;
-  upwardMinScale: number;
-  upwardDecayExponent: number;
-  stretchOutwardRetention: number;
-  stretchHorizontalRetention: number;
 }
 
-/** 棒高跳び挙動（水平押し出し抑制・伸長側方向変換）の設定 */
-export interface BambooVaultConfig {
+/** 圧縮反発の上向き成分に対する減衰設定 */
+export interface BambooUpwardDecayConfig {
+  threshold: number;
+  minScale: number;
+  exponent: number;
+}
+
+/** 伸長フェーズ（r >= naturalLength）の減速ブレーキ設定 */
+export interface BambooStretchBrakeConfig {
+  outwardRetention: number;
+  horizontalRetention: number;
+}
+
+export interface BambooPhysicsConfig {
+  compression: BambooCompressionConfig;
+  upwardDecay: BambooUpwardDecayConfig;
+  stretchBrake: BambooStretchBrakeConfig;
+}
+
+/** 初回使用時の圧縮フェーズ補正設定 */
+export interface BambooFirstCompressionConfig {
   /** 圧縮・底打ち時の水平押し出し倍率 (0〜1) */
   horizontalPushScale: number;
   /** 上向き成分に対する減衰（upwardDecay）を無効化するか */
   disableUpwardDecay: boolean;
-  /** 伸長側（r >= naturalLength）で方向変換を行う距離の上限 (blocks)。これ以降は通常の減衰範囲へ移行する */
-  stretchConversionDistance?: number;
-  /** 伸長側（r >= naturalLength）で1Tickあたり外向き動径速度から削る固定量 (blocks/tick) */
-  stretchRadialDecel?: number;
-  /** 伸長側で外向き動径速度に比例して追加で削る割合 (例: 0.15 = 15%) */
-  stretchRadialDecelRatio?: number;
-  /** 伸長側で実際に削った動径速度のうち接線方向へ変換する割合 (例: 0.85 = 85%) */
-  stretchRadialToTangentRatio?: number;
-  /** 棒高跳び時の自動解除までの最大超過伸長距離 (blocks)。未指定時は共通の maxOverstretchDistance を使う */
-  maxOverstretchDistance?: number;
+}
+
+/** 伸長フェーズの方向変換（1段目）設定 */
+export interface BambooStretchConversionConfig {
+  /** 方向変換を行う超過伸長距離の上限 (blocks)。これ以降は physics.stretchBrake の減衰範囲へ移行する */
+  distance: number;
+  /** 1Tickあたり外向き動径速度から削る固定量 (blocks/tick) */
+  radialDecel: number;
+  /** 外向き動径速度に比例して追加で削る割合 (例: 0.15 = 15%) */
+  radialDecelRatio: number;
+  /** 実際に削った動径速度のうち接線方向へ変換する割合 (例: 0.85 = 85%) */
+  toTangentRatio: number;
+}
+
+/** 伸長フェーズの3段構成設定（変換範囲 → 減衰範囲 → 解除距離） */
+export interface BambooAirUseStretchConfig {
+  /** 変換範囲（1段目）の設定。未指定時は即座に physics.stretchBrake の減衰範囲になる */
+  conversion?: BambooStretchConversionConfig;
+  /** 自動解除までの最大超過伸長距離 (blocks) */
+  detachOverstretchDistance: number;
 }
 
 export interface BambooPhysicsParams extends BambooPhysicsConfig {
   naturalLength: number;
   surfaceNormal?: Vector3;
-  firstVault?: BambooVaultConfig;
+  firstCompression?: BambooFirstCompressionConfig;
+  stretchConversion?: BambooStretchConversionConfig;
 }
 
 /** 圧縮から伸び切り（ピンと張った状態）への移行を検出するための状態 */
@@ -74,13 +100,14 @@ export interface BambooSpeedFlexBonusConfig {
 /** 使用回数フェーズ（初回 / 連続空中）ごとの挙動設定 */
 export interface BambooAirUseProfile {
   speedFlexBonus: BambooSpeedFlexBonusConfig;
-  vault?: BambooVaultConfig;
+  compression?: BambooFirstCompressionConfig;
+  stretch: BambooAirUseStretchConfig;
 }
 
 /** 着地後の使用回数（初回か連続空中か）に応じた挙動の設定 */
 export interface BambooAirUseConfig {
-  /** 着地後1回目の使用 */
-  first: BambooAirUseProfile & { vault: BambooVaultConfig };
+  /** 着地後1回目の使用（棒高跳び） */
+  first: BambooAirUseProfile & { compression: BambooFirstCompressionConfig };
   /** 着地せずに2回目以降の使用 */
   repeat: BambooAirUseProfile;
 }
@@ -110,7 +137,6 @@ export interface BambooHookshotDefinition
     ReelCapable,
     AirProbingCapable,
     RetractCapable {
-  maxOverstretchDistance: number;
   detachSoundId: string;
   physics: BambooPhysicsConfig;
   airUse: BambooAirUseConfig;
