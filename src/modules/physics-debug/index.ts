@@ -1,4 +1,5 @@
 import { initAgHoverCommand } from "./aghover-command";
+import { initBambooVaultPresetCommand } from "./bamboo-vault-preset-command";
 import { initGravityCommand } from "./gravity-command";
 import { initGravityScanCommand } from "./gravity-scan-command";
 import { initHoldCommand } from "./hold-command";
@@ -34,4 +35,5 @@ export function initPhysicsDebug(): void {
   initMotionModeCommand();
   initZeroGCommand();
   initMotionTestCommand();
+  initBambooVaultPresetCommand();
 }
