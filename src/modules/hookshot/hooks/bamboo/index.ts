@@ -2,6 +2,8 @@ import {
   applyPoleSnap,
   getPoleSnapDetach,
   markPoleSnap,
+  recordPoleStress,
+  renderPoleWire,
 } from "../../system/pole-snap";
 import { bambooHookshotConfig } from "./config";
 import { calculateBambooHookshot } from "./math";
@@ -44,7 +46,11 @@ export const bambooHookshotDefinition: BambooHookshotDefinition = {
         : { detach: false })
     );
   },
-  onAttach: (player, state) => onBambooAttach(player, state),
+  onAttach: (player, state) => {
+    onBambooAttach(player, state);
+    recordPoleStress(player, state, bambooHookshotConfig.snap);
+  },
+  render: (player, state) => renderPoleWire(player, state, bambooHookshotConfig),
   onBeforeDetach: (player, state, _options, ctx) => {
     applyPoleSnap(
       player,

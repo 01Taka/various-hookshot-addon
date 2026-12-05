@@ -30,7 +30,12 @@
         }
       },
       "minecraft:particle_appearance_tinting": {
-        "color": [0.45, 0.82, 0.2, 1.0]
+        "color": [
+          "variable.color_a > 0 ? variable.color_r : 0.45",
+          "variable.color_a > 0 ? variable.color_g : 0.82",
+          "variable.color_a > 0 ? variable.color_b : 0.2",
+          "variable.color_a > 0 ? variable.color_a : 1.0"
+        ]
       }
     }
   }

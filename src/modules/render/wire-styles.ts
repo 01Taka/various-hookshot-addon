@@ -53,6 +53,7 @@ export const ROD_WIRE_STYLE: WireStyle = {
   stepDistance: 0.5,
   shapeMode: "straight",
   anchorParticleId: "various_hookshot_addon:wire_rod",
+  color: { r: 0.58, g: 0.36, b: 0.16, a: 1.0 },
 };
 
 /**
@@ -105,6 +106,7 @@ export const BAMBOO_WIRE_STYLE: WireStyle = {
   shapeMode: "bent",
   anchorParticleId: "various_hookshot_addon:wire_bamboo",
   amplitude: 0.85,
+  color: { r: 0.45, g: 0.82, b: 0.2, a: 1.0 },
 };
 
 /**

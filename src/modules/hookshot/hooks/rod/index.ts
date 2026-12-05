@@ -2,6 +2,8 @@ import {
   applyPoleSnap,
   getPoleSnapDetach,
   markPoleSnap,
+  recordPoleStress,
+  renderPoleWire,
 } from "../../system/pole-snap";
 import { rodHookshotConfig } from "./config";
 import { calculateRodHookshot } from "./math";
@@ -28,7 +30,9 @@ export const rodHookshotDefinition: RodHookshotDefinition = {
   // 動径方向に速すぎる速度で刺すと折れる（即時解除＋クールタイム＋落下ダメージの蓄積リセット）
   onAttach: (player, state) => {
     markPoleSnap(player, state, rodHookshotConfig.snap);
+    recordPoleStress(player, state, rodHookshotConfig.snap);
   },
+  render: (player, state) => renderPoleWire(player, state, rodHookshotConfig),
   shouldDetach: (_player, state) =>
     getPoleSnapDetach(state, rodHookshotConfig.snap) ?? { detach: false },
   onBeforeDetach: (player, state, _options, ctx) => {

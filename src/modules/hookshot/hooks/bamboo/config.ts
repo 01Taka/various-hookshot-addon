@@ -76,6 +76,15 @@ export const bambooHookshotConfig: Omit<
       maxLength: 12,
       perBlock: 2,
     },
+    stressWarning: {
+      minRatio: 0.5,
+      criticalColor: { r: 1.0, g: 0.06, b: 0.06, a: 1.0 },
+      maxColorWeight: 0.65,
+      soundId: "block.bamboo.hit",
+      minPitch: 0.65,
+      maxPitch: 1.15,
+      volume: 1.5,
+    },
   },
   tautSound: {
     soundId: "block.bamboo.hit",

@@ -6,6 +6,7 @@ import {
   resetFallDistance,
 } from "../../../lib/addon-utils";
 import { MOTION_OWNERS } from "../../motion-owners";
+import { HookRenderManager, WireColor, WireStyle } from "../../render";
 import { EPSILON } from "../constants";
 import {
   AnchorPosition,
@@ -55,6 +56,20 @@ export interface PoleSnapConfig {
     ticks: number;
     ratioPerTick: number;
   };
+  /** 閾値の一定割合以上で着弾したときの警告（効果音＋変色）設定 */
+  stressWarning?: {
+    /** 警告・変色を開始する閾値に対する割合 (0〜1, 例: 0.5) */
+    minRatio: number;
+    /** 限界（ratio = 1.0）時の色 */
+    criticalColor: WireColor;
+    /** criticalColor へ寄せる最大割合 (0〜1, 省略時 1.0)。1未満にすると元の色が残る */
+    maxColorWeight?: number;
+    /** 警告開始時に鳴らす効果音ID */
+    soundId: string;
+    minPitch?: number;
+    maxPitch?: number;
+    volume?: number;
+  };
 }
 
 /** 折れた後の減速（余韻エフェクト core.poleSnapBrake）の data */
@@ -73,6 +88,8 @@ interface PoleSnapBrakeData {
 export interface PoleSnapState {
   /** 折れる速さを超えていた（shouldDetach で解除する） */
   snapped?: boolean;
+  /** 着弾時の負荷率（radialSpeed / radialSpeedThreshold）。警告閾値以上かつ未破損時に記録 */
+  stressRatio?: number;
 }
 
 /**
@@ -104,6 +121,80 @@ export function markPoleSnap(
     state.snapped = true;
   }
   return !!state.snapped;
+}
+
+/**
+ * 着弾時の動径方向速度が折れる閾値の stressWarning.minRatio 以上（かつ未破損）なら、
+ * 負荷率を記録して警告効果音を鳴らします。
+ */
+export function recordPoleStress(
+  player: Player,
+  state: BaseHookshotState & PoleSnapState,
+  config: PoleSnapConfig,
+): void {
+  const warning = config.stressWarning;
+  if (!warning || state.snapped) return;
+
+  const speed = getInwardRadialSpeed(player, state.anchor);
+  const ratio = speed / Math.max(EPSILON, config.radialSpeedThreshold);
+  if (ratio < warning.minRatio || ratio >= 1.0) return;
+
+  state.stressRatio = ratio;
+
+  const span = Math.max(EPSILON, 1 - warning.minRatio);
+  const t = Math.max(0, Math.min(1, (ratio - warning.minRatio) / span));
+  const minPitch = warning.minPitch ?? 1.0;
+  const maxPitch = warning.maxPitch ?? minPitch;
+  const pitch = minPitch + (maxPitch - minPitch) * t;
+  try {
+    player.playSound(warning.soundId, {
+      pitch,
+      volume: warning.volume ?? 1.0,
+    });
+  } catch {}
+}
+
+/**
+ * 記録された負荷率に応じて、元の色（fragment.color）から criticalColor へ補間した色を返します。
+ */
+export function getPoleStressColor(
+  state: PoleSnapState,
+  config: PoleSnapConfig,
+): WireColor | undefined {
+  const warning = config.stressWarning;
+  if (!warning || state.stressRatio === undefined) return undefined;
+
+  const maxWeight = Math.max(0, Math.min(1, warning.maxColorWeight ?? 1.0));
+  const t = Math.max(0, Math.min(1, state.stressRatio)) * maxWeight;
+  const base = config.fragment.color;
+  const crit = warning.criticalColor;
+  return {
+    r: base.r + (crit.r - base.r) * t,
+    g: base.g + (crit.g - base.g) * t,
+    b: base.b + (crit.b - base.b) * t,
+    a: 1.0,
+  };
+}
+
+/**
+ * 着弾中のポールを描画します（負荷率に応じた変色に対応）。
+ */
+export function renderPoleWire(
+  player: Player,
+  state: BaseHookshotState & PoleSnapState,
+  config: { id: HookshotId; wireStyle: WireStyle; snap: PoleSnapConfig },
+): void {
+  HookRenderManager.renderHookshot(
+    player,
+    state.anchor,
+    config.id,
+    config.wireStyle,
+    state.currentLength,
+    state.normal,
+    undefined,
+    undefined,
+    getPoleStressColor(state, config.snap),
+  );
 }
 
 /** shouldDetach 用: 折れていれば、格納アニメーションなしで解除する指定を返します。 */
