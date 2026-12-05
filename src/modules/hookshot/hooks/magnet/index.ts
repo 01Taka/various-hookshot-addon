@@ -1,11 +1,15 @@
 import { Vector3 } from "@minecraft/server";
+import { setMotionMode } from "../../../../lib/addon-utils";
 import { magnetHookshotConfig } from "./config";
-import { calculateMagnetHookshot } from "./math";
+import { magnetStickStrategyOf } from "./stick-strategy";
 import { renderMagnetHookshot } from "./runtime-render";
 import { onMagnetShot, onMagnetToggleWhileActive } from "./runtime-shot";
 import {
   formatMagnetHudText,
+  onMagnetDetach,
   onMagnetImpulseApplied,
+  queueMagnetMotion,
+  registerMagnetMotion,
   stepMagnetState,
 } from "./runtime-tick";
 import { MagnetHookshotDefinition } from "./type";
@@ -16,23 +20,29 @@ export * from "./math";
 export { createMagnetState } from "./runtime-shot";
 export { stepMagnetState } from "./runtime-tick";
 export { renderMagnetHookshot } from "./runtime-render";
+export {
+  getMagnetStickStrategyName,
+  setMagnetStickStrategy,
+} from "./stick-strategy";
+export type { MagnetStickStrategy, MagnetStickTickContext } from "./stick-strategy";
+export { magnetStickProbe } from "./stick-probe";
+export type { MagnetStickEvent } from "./stick-probe";
+
+export function initMagnetHookshot(): void {
+  setMotionMode("magnet", "system");
+  registerMagnetMotion();
+}
 
 export const magnetHookshotDefinition: MagnetHookshotDefinition = {
   ...magnetHookshotConfig,
   calculateImpulse: (player, state): Vector3 => {
-    return calculateMagnetHookshot(
-      player,
-      state.anchor,
-      state.activeMode,
-      !!state.isModeEntryTick,
-      !!state.isStuck,
-      state.stuckPhase,
-      state.stuckLocation,
-      state.stuckContactDir,
-      state.attractHoldTicks ?? 0,
-      state.repelHoldTicks ?? 0,
-      magnetHookshotConfig.physics,
-    );
+    if (state.activeMode === "attract" && state.isStuck) {
+      // 計測で差し替えたレガシー方式があれば、そちらを優先する
+      const strategy = magnetStickStrategyOf(player);
+      if (strategy) return strategy.impulse(player);
+    }
+    queueMagnetMotion(player, state, magnetHookshotConfig.physics);
+    return { x: 0, y: 0, z: 0 };
   },
   customShot: (player, ctx) => onMagnetShot(player, ctx),
   onToggleWhileActive: (player, _state, ctx) =>
@@ -50,6 +60,7 @@ export const magnetHookshotDefinition: MagnetHookshotDefinition = {
     }
     ctx.setActiveState(player, state);
   },
+  onDetach: (player) => onMagnetDetach(player),
   onImpulseApplied: (player, state, impulse) =>
     onMagnetImpulseApplied(player, state, impulse),
   render: (player, state) => renderMagnetHookshot(player, state),

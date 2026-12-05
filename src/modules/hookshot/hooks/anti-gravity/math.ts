@@ -1,6 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Vector3 } from "@minecraft/server";
-import { MINECRAFT_DRAG } from "../../../../lib/addon-utils";
+import { MINECRAFT_DRAG } from "../../../../lib/addon-utils/physics-legacy";
 import { EPSILON } from "../../constants";
 import {
   AntiGravityBodyConfig,
@@ -334,6 +334,7 @@ export function getCameraBasis(rotation: { x: number; y: number }): {
   view: Vector3;
   up: Vector3;
   right: Vector3;
+  yawForward: Vector3;
 } {
   const pitch = (rotation.x * Math.PI) / 180;
   const yaw = (rotation.y * Math.PI) / 180;
@@ -343,7 +344,8 @@ export function getCameraBasis(rotation: { x: number; y: number }): {
   const cosYaw = Math.cos(yaw);
   const view = { x: -sinYaw * cosPitch, y: -sinPitch, z: cosYaw * cosPitch };
   const up = { x: -sinYaw * sinPitch, y: cosPitch, z: cosYaw * sinPitch };
-  return { view, up, right: Vector3Utils.cross(view, up) };
+  const yawForward = { x: -sinYaw, y: 0, z: cosYaw };
+  return { view, up, right: Vector3Utils.cross(view, up), yawForward };
 }
 
 /** v から gravityDir の成分を除いたもの（床の面に沿った成分） */
@@ -354,31 +356,33 @@ function projectOntoFloor(v: Vector3, gravityDir: Vector3): Vector3 {
   );
 }
 
+/** 壁の真正面とみなす水平角度の余弦（左右 15°） */
+const WALL_FRONT_DEADZONE_COS = Math.cos((15 * Math.PI) / 180);
+
 /**
- * 自前の移動の「前」の向き F（床の面に沿った単位ベクトル）を返します。決まらなければ null。
- * バニラの「視線の水平成分の向き（yaw）」を、重力の向き N を下とした面に置き換えたもの。
- *   F = cosφ·(視線の面に沿った成分) + sinφ·(画面の上の面に沿った成分)
- *   sinφ = 視線·N（床の面を見下ろす度合い）、cosφ = 視線の面に沿った成分の長さ
- * 下向きの重力では、どの pitch でもバニラの yaw の向きと一致する（真下を見ると画面の上が前）。
- * 壁・天井でも、床の面を正面に見ている（バニラで真下を見ている）ときは画面の上が前になり、
- * 床の面から 45° より離れた向きを見ると視線の向きが前になる（45° で前後が入れ替わる）。
+ * 自前の移動の「前」の向き F（床の面に沿った単位ベクトル）を返します。
+ * - 床・天井（上下の重力）: 視線の pitch に影響されず、常に水平前向き（yawForward）を前とする
+ * - 壁（横向きの重力）:
+ *   - 壁に向かう側で水平向き（yawForward）が正面から左右 15° 以内の縦帯: pitch に関わらず常に上向き（+Y）を前とする
+ *   - それ以外: 視線の壁面への投影を前とする（投影が小さすぎる場合は上向き +Y にフォールバック）
  */
 export function getMoveForward(
   view: Vector3,
-  cameraUp: Vector3,
+  yawForward: Vector3,
   gravityDir: Vector3,
-): Vector3 | null {
+): Vector3 {
+  if (Math.abs(gravityDir.y) > 0.5) {
+    return yawForward;
+  }
+  if (Vector3Utils.dot(yawForward, gravityDir) >= WALL_FRONT_DEADZONE_COS) {
+    return { x: 0, y: 1, z: 0 };
+  }
   const viewOnFloor = projectOntoFloor(view, gravityDir);
-  const upOnFloor = projectOntoFloor(cameraUp, gravityDir);
-  const sinPhi = Vector3Utils.dot(view, gravityDir);
-  const cosPhi = Vector3Utils.magnitude(viewOnFloor);
-  const forward = Vector3Utils.add(
-    Vector3Utils.scale(viewOnFloor, cosPhi),
-    Vector3Utils.scale(upOnFloor, sinPhi),
-  );
-  const length = Vector3Utils.magnitude(forward);
-  if (length < MOVE_FORWARD_EPSILON) return null;
-  return Vector3Utils.scale(forward, 1 / length);
+  const length = Vector3Utils.magnitude(viewOnFloor);
+  if (length >= MOVE_FORWARD_EPSILON) {
+    return Vector3Utils.scale(viewOnFloor, 1 / length);
+  }
+  return { x: 0, y: 1, z: 0 };
 }
 
 /**
@@ -402,16 +406,18 @@ export function getFallbackMoveForward(
 const MOVE_RIGHT_EPSILON = 0.1;
 
 /**
- * 自前の移動の「右」の向き R を返します。床の面に沿って F に垂直な ±(N × F) のうち、画面の右に近いほう。
- * 視点は傾かないので、天井・壁で体の向き（N × F）のままだと、左右が画面と逆になることがある。
- * 画面の右が床の面に刺さる向き（どちらとも決まらない）ときは N × F。
- * 下向きの重力では常に N × F（バニラの右）と一致する。
+ * 自前の移動の「右」の向き R を返します。
+ * - 床・天井（上下の重力）: 床の面に沿って F に垂直な ±(N × F) のうち、画面の右に近いほう
+ * - 壁（横向きの重力）: 画面の右（cameraRight）を壁面に投影した水平方向の平行移動（上下に暴れないようにする）
  */
 export function getMoveRight(
   forward: Vector3,
   gravityDir: Vector3,
   cameraRight: Vector3 | null,
 ): Vector3 {
+  if (Math.abs(gravityDir.y) <= 0.5 && cameraRight) {
+    return projectOntoFloor(cameraRight, gravityDir);
+  }
   const bodyRight = Vector3Utils.cross(gravityDir, forward);
   if (!cameraRight) return bodyRight;
   return Vector3Utils.dot(bodyRight, cameraRight) < -MOVE_RIGHT_EPSILON

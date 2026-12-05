@@ -1,6 +1,11 @@
 import { Vector3Utils } from "@minecraft/math";
 import { MolangVariableMap, Player, Vector3 } from "@minecraft/server";
-import { resetFallDistance } from "../../../lib/addon-utils";
+import {
+  MotionOwner,
+  motionSystem,
+  resetFallDistance,
+} from "../../../lib/addon-utils";
+import { MOTION_OWNERS } from "../../motion-owners";
 import { EPSILON } from "../constants";
 import {
   AnchorPosition,
@@ -60,6 +65,8 @@ interface PoleSnapBrakeData {
   step: number;
   /** 残りの減速回数 */
   remaining: number;
+  /** MotionSystem へインパルスを加える owner（折れたフックのもの） */
+  owner: MotionOwner;
 }
 
 /** 折れる判定を持つフックの状態 */
@@ -144,7 +151,7 @@ export function applyPoleSnap(
   ctx.startCooldown(player, hookshotId, config.cooldownTicks);
   playSoundSafe(player, config.materialSoundId);
   spawnPoleFragments(player, state.anchor, config);
-  startPoleSnapBrake(player, state.anchor, config);
+  startPoleSnapBrake(player, state.anchor, hookshotId, config);
 }
 
 /**
@@ -165,6 +172,7 @@ export function registerPoleSnapBrakeEffect(): void {
 function startPoleSnapBrake(
   player: Player,
   anchor: Vector3,
+  hookshotId: HookshotId,
   config: PoleSnapConfig,
 ): void {
   const { brake } = config;
@@ -179,6 +187,9 @@ function startPoleSnapBrake(
     dir,
     step: inward * brake.ratioPerTick,
     remaining: brake.ticks,
+    owner:
+      (MOTION_OWNERS as Record<string, MotionOwner>)[hookshotId] ??
+      MOTION_OWNERS.hookshot,
   };
   if (data.step <= EPSILON) return;
 
@@ -195,9 +206,11 @@ function stepPoleSnapBrake(player: Player, data: PoleSnapBrakeData): boolean {
   const inward = Math.max(0, Vector3Utils.dot(player.getVelocity(), data.dir));
   const removal = Math.min(data.step, inward);
   if (removal > EPSILON) {
-    try {
-      player.applyImpulse(Vector3Utils.scale(data.dir, -removal));
-    } catch {}
+    motionSystem.addImpulse(
+      player,
+      data.owner,
+      Vector3Utils.scale(data.dir, -removal),
+    );
   }
   data.remaining -= 1;
   if (data.remaining > 0) return true;

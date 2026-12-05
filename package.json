@@ -18,7 +18,7 @@
     "pack": "minecraft-cli pack",
     "pack:bp": "minecraft-cli pack -b",
     "pack:rp": "minecraft-cli pack -r",
-    "all": "minecraft-cli all"
+    "all": "node src/dev/check-direct-impulse.mjs --strict && minecraft-cli all"
   },
   "keywords": [],
   "author": "",

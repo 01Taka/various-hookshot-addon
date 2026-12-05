@@ -1,4 +1,5 @@
 import { type Vector3 } from "@minecraft/server";
+import { MIN_DRAG_FACTOR } from "./physics.constants";
 import type {
   CalculateVelocityImpulseParams,
   LiftPhysicsEnvironment,
@@ -28,8 +29,8 @@ export function calculateVelocityImpulse({
   stiffness = null,
   maxAcceleration,
 }: CalculateVelocityImpulseParams): Vector3 {
-  const finalDragY = Math.max(0.0001, dragY);
-  const finalDragXZ = Math.max(0.0001, dragXZ);
+  const finalDragY = Math.max(MIN_DRAG_FACTOR, dragY);
+  const finalDragXZ = Math.max(MIN_DRAG_FACTOR, dragXZ);
 
   // 物理エンジン適用後に目標速度ピッタリになるよう逆算
   let adjustedTargetX =

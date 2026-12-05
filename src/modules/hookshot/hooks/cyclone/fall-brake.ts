@@ -5,7 +5,8 @@ import {
   system,
   Vector3,
 } from "@minecraft/server";
-import { resetFallDistance } from "../../../../lib/addon-utils";
+import { motionSystem, resetFallDistance } from "../../../../lib/addon-utils";
+import { MOTION_OWNERS } from "../../../motion-owners";
 import { HookshotSystem } from "../../hookshot-system";
 import { AfterEffectEndReason, HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
@@ -181,9 +182,7 @@ function processCycloneFallBrake(
     }
     const decel = decelAt(h);
     if (decel > 0) {
-      try {
-        player.applyImpulse({ x: 0, y: Math.min(decel, -vel.y), z: 0 });
-      } catch {}
+      motionSystem.addImpulse(player, MOTION_OWNERS.cyclone, { x: 0, y: Math.min(decel, -vel.y), z: 0 });
     }
   }
 

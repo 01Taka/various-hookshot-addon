@@ -4,7 +4,7 @@ import {
   calculateVelocityImpulse,
   MINECRAFT_DRAG,
   MINECRAFT_GRAVITY,
-} from "../../../../lib/addon-utils/physics";
+} from "../../../../lib/addon-utils/physics-legacy";
 import { EPSILON } from "../../constants";
 import {
   CycloneHookshotState,

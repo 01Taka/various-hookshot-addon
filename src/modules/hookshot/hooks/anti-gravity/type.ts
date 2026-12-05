@@ -46,8 +46,14 @@ export interface AntiGravityHoverConfig {
   heightMax: number;
   /** Shift を押している間に下がる最小の高さ (blocks) */
   heightMin: number;
-  /** 下げきってからこの tick 数 Shift を押し続けると、すべて解除する */
+  /** 下げきってからすべて解除するまでの合計ホールド時間 (ticks) */
   cancelHoldTicks: number;
+  /** 最低高度到達から最初の解除予告音を鳴らすまでの待ち時間 (ticks) */
+  cancelBeepDelayTicks: number;
+  /** 最低高度で解除前に鳴らす予告音の回数 */
+  cancelBeepCount: number;
+  /** 解除予告音を鳴らす間隔 (ticks) */
+  cancelBeepIntervalTicks: number;
   /** Jump・Shift を押している間・離した後に、1 tick に変わる高さ (blocks) */
   heightStep: number;
   /** 高さのずれを戻す強さ k */
@@ -60,6 +66,10 @@ export interface AntiGravityHoverConfig {
   probeExtra: number;
   /** 移動している向きの少し先から測る距離 (blocks) */
   lookAheadDistance: number;
+  /** 段差付近で床面を切り替えるために必要な水平移動マージン (blocks) */
+  stepMargin: number;
+  /** カウントダウン開始後に Shift を離してから段差を降りない猶予時間 (ticks) */
+  edgeHoldGraceTicks: number;
 }
 
 /** 空中での採掘速度の低下（1/5）を打ち消す採掘速度上昇の効果 */
@@ -92,12 +102,16 @@ export interface AntiGravityMovementConfig {
 export interface AntiGravityWarpConfig {
   /** 重力の向きの速さ v_N がこれ以上でワープする (blocks/tick) */
   speed: number;
+  /** エアロベスト（ファントム含む）装備時のワープしきい値 (blocks/tick) */
+  aeroVestSpeed: number;
   /** v_N がしきい値のこの割合を超えたら、予告の音を鳴らす */
   warnRatio: number;
   /** 速い反発の後、この tick 数の間はワープを判定しない */
   graceTicks: number;
   /** 反発した瞬間の速さがしきい値のこの割合以上なら、graceTicks の間ワープを判定しない */
   graceRatio: number;
+  /** ワープ先が埋まっていたら、後ろ（重力の逆向き）→ 前（重力の向き）へこのブロック数まで空きを探す */
+  searchBlocks: number;
   /** 予告の音（しきい値に近づくほど高く鳴らす） */
   warnSoundId: string;
   warnSoundIntervalTicks: number;
@@ -168,6 +182,10 @@ export interface AntiGravityEffectsConfig {
   hoverBottomSoundId: string;
   /** 弾かれたとき（今受けている体の重力と同じ向きを狙った）の効果音ID */
   bounceSoundId: string;
+  /** 円柱（影響範囲）の外に出たときの効果音ID */
+  fieldExitSoundId: string;
+  /** 円柱外の効果音を連続で鳴らさないためのクールダウン (ticks) */
+  fieldExitSoundCooldownTicks: number;
   /** 体の円・床の面の円の点の数・半径 (blocks)・描画間隔 */
   indicatorDotCount: number;
   indicatorRadius: number;
@@ -202,6 +220,10 @@ export interface AntiGravityActiveField extends AntiGravityFieldPlacement {
   elapsedTicks: number;
   /** この重力場に初めて入ったか（浮く高さを戻す・反発は初回だけ） */
   entered: boolean;
+  /** 前の tick に円柱の中にいたか（外に出た瞬間の効果音判定用） */
+  wasInside?: boolean;
+  /** 円柱外効果音のクールダウン残り (ticks) */
+  exitSoundCooldownTicks?: number;
 }
 
 /** 体の重力（場所によらない。円柱の中では満タンに保たれる） */
@@ -216,12 +238,20 @@ export interface AntiGravityBody {
   wasBraking: boolean;
   /** 浮く高さを下げきってから Shift を押し続けている tick 数（解除の判定） */
   shiftHoldTicks?: number;
+  /** Shift を押していて、通常高度以下のため縁止まりが有効か */
+  sneakingEdgeHold?: boolean;
+  /** カウントダウン後に Shift を離してから段差を降りない残り tick 数 */
+  edgeHoldTicks?: number;
   /** 自前の移動で前の tick に使った「前」の向き（向きが決まらない tick に使う） */
   moveForward?: Vector3;
   /** この tick に測った床の面までの距離 (blocks。面がなければ Infinity)。床の面の円に使う */
   floorDistance?: number;
   /** 体の重力を満タンにした重力場のアンカーの中心（ワープ先の面の位置。撃ち直しても変えない） */
   anchorCenter: Vector3;
+  /** 段差付近でのぶれ防止用に現在採用している床面の軸座標 */
+  stableFloorCoord?: number;
+  /** 段差を検出してから stepMargin 以上移動したかを測る基準位置 */
+  stepSwitchOrigin?: Vector3;
 }
 
 /** 余韻エフェクト antiGravity.field の data */

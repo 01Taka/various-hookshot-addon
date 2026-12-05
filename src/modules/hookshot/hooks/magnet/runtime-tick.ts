@@ -1,30 +1,53 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, system, Vector3 } from "@minecraft/server";
+import {
+  InputPermissionCategory,
+  Player,
+  system,
+  Vector3,
+} from "@minecraft/server";
 import {
   isBlockGone,
   isInputButtonPressed,
   isSneakButtonPressed,
+  MotionOutput,
+  MotionSnapshot,
+  motionSystem,
   resetFallDistance,
 } from "../../../../lib/addon-utils";
+import { MOTION_OWNERS } from "../../../motion-owners";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import {
+  isInputLockedBy,
+  setInputLocked,
+  unlockInput,
+} from "../../system/input-lock";
+import {
   MAGNET_HEAD_STICK_RADIUS,
-  MAGNET_STICK_ALIGN_TIMEOUT_TICKS,
-  MAGNET_STICK_DAMPING_SPEED_THRESHOLD,
-  MAGNET_STICK_LOCK_RADIUS,
+  MAGNET_HOLD_RELEASE_RADIUS,
+  MAGNET_JUMP_LOCK_OWNER,
   MAGNET_STICK_RAY_EXTRA_DISTANCE,
   MAGNET_STICK_SOUND_ID,
   magnetHookshotConfig,
 } from "./config";
+import { contributeMagnetStick, endMagnetStick, startMagnetStick } from "./hold-stick";
+import { copyVector, magnetStickProbe } from "./stick-probe";
+import {
+  beginMagnetStickStrategy,
+  finishMagnetStickStrategy,
+  getMagnetStickStrategyName,
+  magnetStickStrategyOf,
+} from "./stick-strategy";
 import {
   calculateMagnetEffectRatio,
   calculateMagnetFixedStickLocation,
+  contributeMagnetHookshotMotion,
   resolveMagnetContactAxis,
 } from "./math";
 import {
   MagnetForceMode,
   MagnetHookshotDefinition,
   MagnetHookshotState,
+  MagnetPhysicsConfig,
   MagnetSoundPlayer,
 } from "./type";
 
@@ -86,10 +109,28 @@ function canStickAtCurrentPosition(
   return { canStick, contactDir };
 }
 
-function clearMagnetStickState(state: MagnetHookshotState): void {
+/** 計測へ、吸着中の tick を流す */
+function emitStuck(player: Player): void {
+  magnetStickProbe.emit({
+    kind: "stuck",
+    player,
+    location: copyVector(player.location),
+    velocity: copyVector(player.getVelocity()),
+  });
+}
+
+function clearMagnetStickState(
+  player: Player,
+  state: MagnetHookshotState,
+  reason: string,
+): void {
+  pendingStickSamples.delete(player.id);
+  if (state.isStuck) {
+    endMagnetStick(player);
+    finishMagnetStickStrategy(player);
+    if (magnetStickProbe.active) magnetStickProbe.emit({ kind: "end", player, reason });
+  }
   state.isStuck = false;
-  state.stuckPhase = undefined;
-  state.stuckAlignTicks = 0;
   state.stuckLocation = undefined;
   state.stuckContactDir = undefined;
 }
@@ -101,7 +142,7 @@ function updateMagnetStickState(
   playSound: MagnetSoundPlayer,
 ): void {
   if (state.activeMode !== "attract") {
-    clearMagnetStickState(state);
+    clearMagnetStickState(player, state, "release");
     return;
   }
 
@@ -110,52 +151,58 @@ function updateMagnetStickState(
     if (!canStick) return;
 
     state.isStuck = true;
-    state.stuckPhase = "damping";
-    state.stuckAlignTicks = 0;
-    state.stuckLocation = undefined;
     playSound(player, MAGNET_STICK_SOUND_ID, 1.4);
-    return;
-  }
-
-  if (state.stuckPhase === "damping") {
-    const speed = Vector3Utils.magnitude(player.getVelocity());
-    if (speed <= MAGNET_STICK_DAMPING_SPEED_THRESHOLD) {
-      const { dir: contactDir } = resolveMagnetContactAxis(
-        chestPos,
-        state.anchor,
-      );
-      state.stuckPhase = "aligning";
-      state.stuckAlignTicks = 0;
-      state.stuckContactDir = contactDir;
-      state.stuckLocation = calculateMagnetFixedStickLocation(
-        state.anchor,
-        contactDir,
-      );
+    const { dir: contactDir } = resolveMagnetContactAxis(
+      chestPos,
+      state.anchor,
+    );
+    state.stuckContactDir = contactDir;
+    if (magnetStickProbe.active) {
+      magnetStickProbe.emit({
+        kind: "start",
+        player,
+        mode: getMagnetStickStrategyName(),
+        anchor: copyVector(state.anchor),
+        contactDir: copyVector(contactDir),
+        fixedLocation: calculateMagnetFixedStickLocation(state.anchor, contactDir),
+        velocity: copyVector(player.getVelocity()),
+      });
+      emitStuck(player);
     }
+    const strategy = beginMagnetStickStrategy(player);
+    if (strategy) {
+      // 差し替えた方式（計測で比べるためのもの）
+      state.stuckLocation = undefined;
+      strategy.start(player, state.anchor, contactDir);
+      return;
+    }
+    // 点保持（MotionSystem + 浮遊 I）：この tick から contributeMagnetStick に任せる
+    state.stuckLocation = startMagnetStick(player, state.anchor, contactDir, {
+      levitation: true,
+    });
     return;
   }
 
+  if (magnetStickProbe.active) emitStuck(player);
+
+  const strategy = magnetStickStrategyOf(player);
+  if (strategy) {
+    const reason = strategy.tick(player, {
+      chestPos,
+      anchor: state.anchor,
+      canStick: () => canStickAtCurrentPosition(player, state, chestPos).canStick,
+    });
+    if (reason) clearMagnetStickState(player, state, reason);
+    return;
+  }
+
+  // 目標から大きく離れ、くっつく条件も外れたら、通常の吸引へ戻す
   const distToTarget = state.stuckLocation
     ? Vector3Utils.distance(player.location, state.stuckLocation)
     : 0;
-
-  if (state.stuckPhase === "aligning") {
-    state.stuckAlignTicks = (state.stuckAlignTicks ?? 0) + 1;
-    if (
-      distToTarget <= MAGNET_STICK_LOCK_RADIUS ||
-      state.stuckAlignTicks >= MAGNET_STICK_ALIGN_TIMEOUT_TICKS
-    ) {
-      state.stuckPhase = "locked";
-    }
-    return;
-  }
-
-  // locked: 目標位置から 0.2m 超えて離れ かつ 吸着条件を外れた場合は通常吸引へ戻す
-  if (distToTarget > MAGNET_STICK_LOCK_RADIUS) {
+  if (distToTarget > MAGNET_HOLD_RELEASE_RADIUS) {
     const { canStick } = canStickAtCurrentPosition(player, state, chestPos);
-    if (!canStick) {
-      clearMagnetStickState(state);
-    }
+    if (!canStick) clearMagnetStickState(player, state, "away");
   }
 }
 
@@ -173,6 +220,19 @@ export function stepMagnetState(
   }
   if (isBlockGone(player.dimension, state.blockPos)) {
     return false;
+  }
+
+  // 吸着中はジャンプの入力を止めている。止めている間もボタンが押されていると読めるかを記録する
+  // （読めないと吸引が切れて外れる）
+  if (
+    magnetStickProbe.active &&
+    isInputLockedBy(player, MAGNET_JUMP_LOCK_OWNER, InputPermissionCategory.Jump)
+  ) {
+    let buttonPressed = false;
+    try {
+      buttonPressed = isInputButtonPressed(player, "Jump");
+    } catch {}
+    magnetStickProbe.emit({ kind: "jumpLock", player, buttonPressed });
   }
 
   const desiredMode = resolveDesiredMagnetMode(player);
@@ -214,6 +274,14 @@ export function stepMagnetState(
   };
 
   updateMagnetStickState(player, state, chestPos, playSound);
+  // 吸着中はジャンプの入力を止める（床で着地のたびにジャンプして跳ねないように）。
+  // 毎 tick 設定する（死亡などで共通の入力ロックが外したときも、次の tick に止め直す）
+  setInputLocked(
+    player,
+    MAGNET_JUMP_LOCK_OWNER,
+    InputPermissionCategory.Jump,
+    !!state.isStuck,
+  );
 
   if (state.activeMode !== "none") {
     const dist = Vector3Utils.distance(chestPos, state.anchor);
@@ -230,6 +298,101 @@ export function stepMagnetState(
   }
 
   return true;
+}
+
+/**
+ * フック解除時の後片付け（吸着の計測を締めくくる）。
+ */
+export function onMagnetDetach(player: Player): void {
+  pendingMagnetInputs.delete(player.id);
+  pendingStickSamples.delete(player.id);
+  unlockInput(player, MAGNET_JUMP_LOCK_OWNER, InputPermissionCategory.Jump);
+  endMagnetStick(player);
+  finishMagnetStickStrategy(player);
+  if (magnetStickProbe.active) magnetStickProbe.emit({ kind: "end", player, reason: "detach" });
+}
+
+interface PendingMagnetInput {
+  tick: number;
+  state: MagnetHookshotState;
+  config: MagnetPhysicsConfig;
+}
+
+const pendingMagnetInputs = new Map<string, PendingMagnetInput>();
+const pendingStickSamples = new Map<
+  string,
+  { location: Vector3; velocity: Vector3; onGround: boolean; predicted: boolean }
+>();
+
+export function queueMagnetMotion(
+  player: Player,
+  state: MagnetHookshotState,
+  config: MagnetPhysicsConfig,
+): void {
+  pendingMagnetInputs.set(player.id, {
+    tick: system.currentTick,
+    state,
+    config,
+  });
+}
+
+function contributeMagnetMotion(
+  player: Player,
+  snapshot: MotionSnapshot,
+  out: MotionOutput,
+): void {
+  const input = pendingMagnetInputs.get(player.id);
+  if (!input || input.tick !== system.currentTick) return;
+  pendingMagnetInputs.delete(player.id);
+
+  const { state, config } = input;
+  if (state.activeMode === "attract" && state.isStuck) {
+    const sample = contributeMagnetStick(player, snapshot, out);
+    if (sample) pendingStickSamples.set(player.id, sample);
+    return;
+  }
+  contributeMagnetHookshotMotion(
+    player,
+    snapshot,
+    out,
+    state.activeMode,
+    state.anchor,
+    !!state.isModeEntryTick,
+    state.attractHoldTicks ?? 0,
+    state.repelHoldTicks ?? 0,
+    config,
+  );
+}
+
+let motionRegistered = false;
+
+/** マグネットの MotionSystem への登録を行います */
+export function registerMagnetMotion(): void {
+  if (motionRegistered) return;
+  motionRegistered = true;
+  motionSystem.register(MOTION_OWNERS.magnet, {
+    order: 20,
+    contribute: contributeMagnetMotion,
+  });
+  motionSystem.probe.subscribe((sample) => {
+    const pending = pendingStickSamples.get(sample.player.id);
+    if (!pending) return;
+    pendingStickSamples.delete(sample.player.id);
+    if (!magnetStickProbe.active) return;
+    magnetStickProbe.emit({
+      kind: "sample",
+      player: sample.player,
+      location: pending.location,
+      velocity: pending.velocity,
+      onGround: pending.onGround,
+      hold: {
+        impulse: copyVector(sample.result.impulse),
+        predicted: pending.predicted,
+        guarded: false,
+        contact: false,
+      },
+    });
+  });
 }
 
 export function onMagnetImpulseApplied(
@@ -260,11 +423,7 @@ export function formatMagnetHudText(
   const modeText =
     state.activeMode === "attract"
       ? state.isStuck
-        ? state.stuckPhase === "damping"
-          ? "吸着S1:減速(Jump)"
-          : state.stuckPhase === "aligning"
-            ? "吸着S2:面寄せ(Jump)"
-            : "吸着S3:固定(Jump)"
+        ? "吸着:保持(Jump)"
         : "吸引(Jump)"
       : state.activeMode === "repel"
         ? "反発(Shift)"

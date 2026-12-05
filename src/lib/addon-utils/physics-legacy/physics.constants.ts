@@ -24,3 +24,6 @@ export const MINECRAFT_DRAG = {
   /** 抵抗なし */
   none: { y: 1.0, xz: 1.0 },
 } as const;
+
+/** 逆算で 0 で割らないための抗力の下限（calculateVelocityImpulse） */
+export const MIN_DRAG_FACTOR = 0.0001;

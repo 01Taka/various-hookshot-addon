@@ -1,4 +1,4 @@
-import { MINECRAFT_GRAVITY } from "../../../../lib/addon-utils";
+import { MINECRAFT_GRAVITY } from "../../../../lib/addon-utils/physics-legacy";
 import { ANTI_GRAVITY_WIRE_STYLE } from "../../../render";
 import {
   ANTI_GRAVITY_HOOKSHOT_ID,
@@ -22,16 +22,16 @@ export const antiGravityHookshotConfig: Omit<
   shotSoundId: "crossbow.shoot",
   hitSoundId: "place.chain",
   field: {
-    lagTicks: 10,
+    lagTicks: 6,
     // 円柱が最大の半径まで広がる時間。広がりきっても解除はしない（効果時間はない）
     radiusGrowTicks: 120,
     cylinderRadiusMin: 3,
     cylinderRadiusMax: 50,
-    // EaseOut（2乗）。最初は約 0.78m/tick で広がり、終わりに向けて 0 に近づく
-    cylinderRadiusEasePower: 2,
+    // EaseOut（4乗）。最初は約 1.55m/tick で広がり、終わりに向けて 0 に近づく
+    cylinderRadiusEasePower: 4,
     redirectWindowTicks: 20,
     // 今受けている体の重力と同じ向きを狙ったとき、これ以内なら弾かれる（それより外なら別の向きにする）
-    bounceAngleDeg: 15,
+    bounceAngleDeg: 10,
   },
   body: {
     holdTicks: 10,
@@ -41,28 +41,34 @@ export const antiGravityHookshotConfig: Omit<
     dragAcrossGravity: 0.91,
   },
   hover: {
-    height: 2,
-    // Jump を押している間は基準の +2 まで上がり、Shift を押している間は 0.5 まで下がる（離すと基準へ戻る）
+    height: 1.5,
+    // Jump を押している間は基準の +2.5 まで上がり、Shift を押している間は 0.5 まで下がる（離すと基準へ戻る）
     heightMax: 4,
     heightMin: 0.5,
-    // 下げきってからこの間 Shift を押し続けると、すべて解除する
-    cancelHoldTicks: 10,
-    heightStep: 0.1,
+    // 下げきってから 5, 15, 25 tick 目に予告音を鳴らし、35 tick 目（1.75秒）に解除する
+    cancelHoldTicks: 35,
+    cancelBeepDelayTicks: 5,
+    cancelBeepCount: 3,
+    cancelBeepIntervalTicks: 10,
+    heightStep: 0.18,
     spring: 0.05,
     damping: 0.3,
     maxAccel: MINECRAFT_GRAVITY * 2,
     probeExtra: 3,
-    lookAheadDistance: 0.5,
+    lookAheadDistance: 0.6,
+    stepMargin: 0.1,
+    // カウントダウン開始後に Shift を離してから段差を降りない時間
+    edgeHoldGraceTicks: 16,
   },
   mining: {
-    // ゲーム内で調整した値（レベル 4）
-    hasteAmplifier: 3,
-    hasteDurationTicks: 3,
+    // ゲーム内で調整した値（レベル 5）
+    hasteAmplifier: 4,
+    hasteDurationTicks: 5,
   },
   movement: {
     disableVanillaMovement: true,
-    // バニラの空中のダッシュと同じ加速度。空気抵抗 0.91 で、最高速度は約 0.26 blocks/tick
-    accel: 0.026,
+    // ホバー・反重力移動の加速度（空気抵抗 0.91 で、最高速度は約 0.40 blocks/tick）
+    accel: 0.04,
     vanillaGroundFriction: 0.546,
     // ゲーム内で確かめる（左右が逆なら false にする）
     inputXIsLeft: true,
@@ -70,11 +76,15 @@ export const antiGravityHookshotConfig: Omit<
   warp: {
     // 止まった状態から抵抗のない空間を落ちると、約 51 tick・約 76 ブロックでワープする
     speed: 2.5,
+    // エアロベスト装備時はしきい値を上げ、より速い・長い移動を許容する（自然落下終端 3.92 未満）
+    aeroVestSpeed: 3.2,
     // 約 30 tick・約 30 ブロックから予告する
     warnRatio: 0.7,
     // 反発の瞬間の速さがしきい値の 70% 以上なら、そこから 40 tick ワープしない
     graceTicks: 40,
     graceRatio: 0.7,
+    // ワープ先が埋まっていたら、後ろ（重力の逆向き）→ 前（重力の向き）へこのブロック数まで空きを探す
+    searchBlocks: 10,
     warnSoundId: "note.chime",
     warnSoundIntervalTicks: 2,
     warnPitchFrom: 1.0,
@@ -124,6 +134,8 @@ export const antiGravityHookshotConfig: Omit<
     cancelSoundId: "mob.shulker.close",
     hoverBottomSoundId: "random.click",
     bounceSoundId: "item.shield.block",
+    fieldExitSoundId: "beacon.deactivate",
+    fieldExitSoundCooldownTicks: 15,
     indicatorDotCount: 6,
     indicatorRadius: 0.6,
     indicatorIntervalTicks: 1,

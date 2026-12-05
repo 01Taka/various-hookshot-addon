@@ -1,6 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
-import { MINECRAFT_GRAVITY } from "../../../../lib/addon-utils";
+import { MINECRAFT_GRAVITY } from "../../../../lib/addon-utils/physics-legacy";
 import { EPSILON } from "../../constants";
 import {
   convertTargetVelocityToImpulse,

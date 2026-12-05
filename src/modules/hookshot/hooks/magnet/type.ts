@@ -4,8 +4,6 @@ import { BaseHookshotDefinition, BaseHookshotState } from "../../types";
 export const MAGNET_HOOKSHOT_ID = "magnet";
 
 export type MagnetForceMode = "none" | "attract" | "repel";
-export type MagnetStuckPhase = "damping" | "aligning" | "locked";
-
 export interface MagnetPhysicsConfig {
   fullEffectDistance: number;
   zeroEffectDistance: number;
@@ -34,8 +32,7 @@ export interface MagnetHookshotState
   isModeEntryTick?: boolean;
   canAutoDetachOnGround?: boolean;
   isStuck?: boolean;
-  stuckPhase?: MagnetStuckPhase;
-  stuckAlignTicks?: number;
+  /** center の吸着の、今までの固定位置（面に触れる位置。離れたら吸着をやめる判定に使う） */
   stuckLocation?: Vector3;
   stuckContactDir?: Vector3;
   lastActiveSoundTick?: number;

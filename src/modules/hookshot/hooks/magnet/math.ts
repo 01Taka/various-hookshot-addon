@@ -1,24 +1,22 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
 import {
-  calculateVelocityImpulse,
-  MINECRAFT_DRAG,
-  MINECRAFT_GRAVITY,
+  getPlayerStep,
+  MotionOutput,
+  MotionSnapshot,
+  predictPlayerFreeVelocity,
+  resetFallDistance,
 } from "../../../../lib/addon-utils";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
-import { getDirectionAndDistance, predictTickPhysics } from "../../math/physics-utils";
+import { getDirectionAndDistance } from "../../math/physics-utils";
 import {
   MAGNET_ARRIVAL_MIN_SPEED,
   MAGNET_ARRIVAL_STOP_OFFSET,
-  MAGNET_STICK_ALIGN_GAIN,
-  MAGNET_STICK_ALIGN_MAX_SPEED,
-  MAGNET_STICK_LOCK_PRESS_SPEED,
 } from "./config";
 import {
   MagnetContactAxis,
   MagnetForceMode,
   MagnetPhysicsConfig,
-  MagnetStuckPhase,
 } from "./type";
 
 /**
@@ -105,136 +103,90 @@ export function calculateMagnetFixedStickLocation(
 }
 
 /**
- * 距離ゾーン effectRatio(r) に基づき、マグネットフックの毎Tickインパルスを計算します。
- * - attract: 通常は初速→加速の無重力ランプ補間、吸着固定中は3段階 (damping/aligning/locked)
+ * 距離ゾーン effectRatio(r) に基づき、マグネットフックの吸引・反発を MotionSystem に出力します。
+ * - attract: 初速→加速の無重力ランプ補間（吸着中の保持は hold-stick.ts で処理）
  * - repel: 初回バースト (1/r) ＋ 5tick後から持続反発 (1/r²)
  */
-export function calculateMagnetHookshot(
+export function contributeMagnetHookshotMotion(
   player: Player,
-  anchor: Vector3,
+  snapshot: MotionSnapshot,
+  out: MotionOutput,
   mode: MagnetForceMode,
+  anchor: Vector3,
   isEntryTick: boolean,
-  isStuck: boolean,
-  stuckPhase: MagnetStuckPhase | undefined,
-  stuckLocation: Vector3 | undefined,
-  stuckContactDir: Vector3 | undefined,
   attractHoldTicks: number,
   repelHoldTicks: number,
   config: MagnetPhysicsConfig,
-): Vector3 {
-  if (mode === "none") {
-    return { x: 0, y: 0, z: 0 };
-  }
+): void {
+  if (mode === "none") return;
 
   const chestPos: Vector3 = {
-    x: player.location.x,
-    y: player.location.y + PLAYER_CHEST_HEIGHT_OFFSET,
-    z: player.location.z,
+    x: snapshot.position.x,
+    y: snapshot.position.y + PLAYER_CHEST_HEIGHT_OFFSET,
+    z: snapshot.position.z,
   };
 
   const { dir, distance } = getDirectionAndDistance(chestPos, anchor);
   const effectRatio = calculateMagnetEffectRatio(distance, config);
-  if (effectRatio <= EPSILON) {
-    return { x: 0, y: 0, z: 0 };
-  }
+  if (effectRatio <= EPSILON) return;
 
-  const currentVel = player.getVelocity();
-  const dragY = player.isOnGround
-    ? MINECRAFT_DRAG.ground.y
-    : MINECRAFT_DRAG.air.y;
-  const dragXZ = player.isOnGround
-    ? MINECRAFT_DRAG.ground.xz
-    : MINECRAFT_DRAG.air.xz;
-  const predictedVel = predictTickPhysics({
-    velocity: currentVel,
-    dragY,
-    dragXZ,
-  });
-
-  let targetVel: Vector3;
+  const currentVel = snapshot.velocity;
+  const medium = snapshot.medium;
+  const onGround = snapshot.onGround;
+  const predictedVel = predictPlayerFreeVelocity(currentVel, medium, onGround);
+  const gravityDrop = -getPlayerStep(medium, currentVel.y, onGround).vertical.offset;
 
   if (mode === "attract") {
-    if (isStuck) {
-      if (stuckPhase === "aligning" && stuckLocation) {
-        const offset = Vector3Utils.subtract(stuckLocation, player.location);
-        const rawVel = Vector3Utils.scale(offset, MAGNET_STICK_ALIGN_GAIN);
-        const rawSpeed = Vector3Utils.magnitude(rawVel);
-        targetVel =
-          rawSpeed > MAGNET_STICK_ALIGN_MAX_SPEED && rawSpeed > EPSILON
-            ? Vector3Utils.scale(
-                rawVel,
-                MAGNET_STICK_ALIGN_MAX_SPEED / rawSpeed,
-              )
-            : rawVel;
-      } else if (stuckPhase === "locked" && stuckContactDir) {
-        targetVel = Vector3Utils.scale(
-          stuckContactDir,
-          MAGNET_STICK_LOCK_PRESS_SPEED,
+    const rawNextSpeed = isEntryTick
+      ? config.attractInitialSpeed
+      : Math.min(
+          config.attractMaxSpeed,
+          Math.max(Vector3Utils.dot(currentVel, dir), config.attractInitialSpeed) +
+            config.attractAccel,
         );
-      } else {
-        targetVel = { x: 0, y: 0, z: 0 };
-      }
-    } else {
-      const rawNextSpeed = isEntryTick
-        ? config.attractInitialSpeed
-        : Math.min(
-            config.attractMaxSpeed,
-            Math.max(Vector3Utils.dot(currentVel, dir), config.attractInitialSpeed) +
-              config.attractAccel,
-          );
-      // 次の1Tickでアンカーを通り過ぎる場合のみ、ブロック表面手前までに速度をクランプ
-      const maxArrivalSpeed = Math.max(
-        MAGNET_ARRIVAL_MIN_SPEED,
-        distance - MAGNET_ARRIVAL_STOP_OFFSET,
-      );
-      const nextSpeed = Math.min(rawNextSpeed, maxArrivalSpeed);
-      const desiredVel = Vector3Utils.scale(dir, nextSpeed);
-      targetVel = Vector3Utils.lerp(predictedVel, desiredVel, effectRatio);
+    const maxArrivalSpeed = Math.max(
+      MAGNET_ARRIVAL_MIN_SPEED,
+      distance - MAGNET_ARRIVAL_STOP_OFFSET,
+    );
+    const nextSpeed = Math.min(rawNextSpeed, maxArrivalSpeed);
+    const desiredVel = Vector3Utils.scale(dir, nextSpeed);
+    let targetVel = Vector3Utils.lerp(predictedVel, desiredVel, effectRatio);
 
-      // 無重力化率を時間経過で 35% → 100%（20 ticks）へランプアップ
-      const timeProgress = Math.min(
-        1,
-        attractHoldTicks / Math.max(config.attractGravityCancelRampTicks, 1),
-      );
-      const timeFactor =
-        config.attractGravityCancelStart +
-        (1 - config.attractGravityCancelStart) * timeProgress;
-      const gravityCancelRatio = timeFactor * effectRatio;
-      const remainingGravityY =
-        (effectRatio - gravityCancelRatio) * MINECRAFT_GRAVITY * dragY;
-      targetVel = {
-        ...targetVel,
-        y: targetVel.y - remainingGravityY,
-      };
-    }
-  } else {
-    const outDir =
-      distance >= EPSILON ? Vector3Utils.scale(dir, -1) : { x: 0, y: 1, z: 0 };
-    const clampedR = Math.max(distance, Math.max(config.repelRefDistance, EPSILON));
-    const inverseDistScale = config.repelRefDistance / clampedR;
-
-    if (isEntryTick) {
-      const burstFactor = inverseDistScale * effectRatio;
-      targetVel = Vector3Utils.add(
-        predictedVel,
-        Vector3Utils.scale(outDir, config.repelBurstSpeed * burstFactor),
-      );
-    } else if (repelHoldTicks >= config.repelSustainDelayTicks) {
-      const sustainFactor = inverseDistScale * inverseDistScale * effectRatio;
-      targetVel = Vector3Utils.add(
-        predictedVel,
-        Vector3Utils.scale(outDir, config.repelSustainAccel * sustainFactor),
-      );
-    } else {
-      return { x: 0, y: 0, z: 0 };
-    }
+    const timeProgress = Math.min(
+      1,
+      attractHoldTicks / Math.max(config.attractGravityCancelRampTicks, 1),
+    );
+    const timeFactor =
+      config.attractGravityCancelStart +
+      (1 - config.attractGravityCancelStart) * timeProgress;
+    const gravityCancelRatio = timeFactor * effectRatio;
+    const remainingGravityY = (effectRatio - gravityCancelRatio) * gravityDrop;
+    targetVel = {
+      ...targetVel,
+      y: targetVel.y - remainingGravityY,
+    };
+    out.target({
+      axes: "xyz",
+      approach: () => targetVel,
+    });
+    return;
   }
 
-  return calculateVelocityImpulse({
-    targetVelocity: targetVel,
-    currentVelocity: currentVel,
-    dragXZ,
-    dragY,
-    gravity: MINECRAFT_GRAVITY,
-  });
+  const outDir =
+    distance >= EPSILON ? Vector3Utils.scale(dir, -1) : { x: 0, y: 1, z: 0 };
+  const clampedR = Math.max(distance, Math.max(config.repelRefDistance, EPSILON));
+  const inverseDistScale = config.repelRefDistance / clampedR;
+
+  if (isEntryTick) {
+    const burstFactor = inverseDistScale * effectRatio;
+    const delta = Vector3Utils.scale(outDir, config.repelBurstSpeed * burstFactor);
+    out.addVelocity(delta);
+    if (delta.y >= config.repelSlowFallMinImpulseY) {
+      resetFallDistance(player);
+    }
+  } else if (repelHoldTicks >= config.repelSustainDelayTicks) {
+    const sustainFactor = inverseDistScale * inverseDistScale * effectRatio;
+    const delta = Vector3Utils.scale(outDir, config.repelSustainAccel * sustainFactor);
+    out.addVelocity(delta);
+  }
 }

@@ -9,7 +9,7 @@ import {
   initCycloneHookshotTracking,
 } from "./hooks/cyclone";
 import { elasticHookshotDefinition } from "./hooks/elastic";
-import { magnetHookshotDefinition } from "./hooks/magnet";
+import { initMagnetHookshot, magnetHookshotDefinition } from "./hooks/magnet";
 import { redstoneHookshotDefinition } from "./hooks/redstone";
 import { rigidHookshotDefinition } from "./hooks/rigid";
 import { rodHookshotDefinition } from "./hooks/rod";
@@ -25,6 +25,7 @@ export {
   getConsecutiveAttaches,
   hasAirEvent,
 } from "./system/air-use";
+export type { InputLockOwner } from "./system/input-lock";
 
 export * from "./hooks/anti-gravity";
 export * from "./hooks/bamboo";
@@ -45,8 +46,10 @@ export * from "./math/physics-utils";
  * フックショットシステムを標準定義とともに初期化します。
  */
 export function initHookshotSystem(): void {
+  HookshotSystem.init();
   initCycloneHookshotTracking();
   initAntiGravityHookshot();
+  initMagnetHookshot();
   HookshotSystem.register(antiGravityHookshotDefinition);
   HookshotSystem.register(bambooHookshotDefinition);
   HookshotSystem.register(boneHookshotDefinition);
@@ -58,5 +61,4 @@ export function initHookshotSystem(): void {
   HookshotSystem.register(rodHookshotDefinition);
   HookshotSystem.register(springHookshotDefinition);
   HookshotSystem.register(ziplineHookshotDefinition);
-  HookshotSystem.init();
 }
