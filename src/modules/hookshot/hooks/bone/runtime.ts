@@ -308,6 +308,28 @@ function applyShiftCooldown(state: BoneHookshotState, now: number): void {
   state.nextJumpTick = now + BONE_CONFIG.jumpCooldownTicks;
 }
 
+function unlockTipToPendulum(
+  player: Player,
+  state: BoneHookshotState,
+  ctx: HookshotContext,
+): void {
+  const tipJoint = state.boneCount - 1;
+  flushActiveRotation(state);
+  if (!trySetLockCount(state, tipJoint)) {
+    const pivot = getJointPosition(state, tipJoint);
+    state.chord = Math.max(
+      BONE_CONFIG.minChord,
+      Vector3Utils.distance(pivot, state.tip),
+    );
+    state.lockCount = tipJoint;
+  }
+  ctx.playSound(player, BONE_CONFIG.unlockSoundId, 1.15);
+}
+
+function isTipOnlyRotationStage(state: BoneHookshotState): boolean {
+  return state.rotateStage >= state.boneCount - 2;
+}
+
 function handleLockedRotationInput(
   player: Player,
   state: BoneHookshotState,
@@ -317,7 +339,11 @@ function handleLockedRotationInput(
   canShift: boolean,
 ): void {
   if (canShift) {
-    releaseToPendulum(player, state, ctx);
+    if (isTipOnlyRotationStage(state)) {
+      unlockTipToPendulum(player, state, ctx);
+    } else {
+      releaseToPendulum(player, state, ctx);
+    }
     applyShiftCooldown(state, now);
     return;
   }
@@ -364,6 +390,23 @@ function handleLockInput(
   }
 
   if (canJump) {
+    const tipJoint = state.boneCount - 1;
+    // 先端だけの振り子状態から Jump を押したら、固定に戻ると同時に先端を回転させる
+    if (state.lockCount === tipJoint && isTipOnlyRotationStage(state)) {
+      state.lockCount = state.boneCount;
+      state.rotatedBones[tipJoint] = true;
+      state.rotateStage += 1;
+      state.nextJumpTick = now + BONE_CONFIG.jumpCooldownTicks;
+      startLockedRotation(
+        player,
+        state,
+        ctx,
+        tipJoint,
+        1.2 + Math.min(state.rotateStage, state.boneCount) * 0.08,
+      );
+      return;
+    }
+
     const nextLock = state.lockCount + 1;
     if (trySetLockCount(state, nextLock)) {
       state.nextJumpTick = now + BONE_CONFIG.jumpCooldownTicks;
@@ -568,6 +611,12 @@ export function formatBoneHudText(
   }
   if (state.lockCount <= 1) {
     return `[振り子] ${state.chord.toFixed(1)}m`;
+  }
+  if (
+    state.lockCount === state.boneCount - 1 &&
+    isTipOnlyRotationStage(state)
+  ) {
+    return `[先端振り子] ${state.chord.toFixed(1)}m`;
   }
   return `[固定 ${state.lockCount}/${state.boneCount}] ${state.chord.toFixed(1)}m`;
 }
