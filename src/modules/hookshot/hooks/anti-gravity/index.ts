@@ -1,4 +1,3 @@
-import { setMotionMode } from "../../../../lib/addon-utils";
 import { antiGravityHookshotConfig } from "./config";
 import { registerAntiGravityFieldEffect, shootAntiGravity } from "./runtime";
 
@@ -33,6 +32,5 @@ export const antiGravityHookshotDefinition: AntiGravityHookshotDefinition = {
 
 /** 反重力フックショットの余韻エフェクトを登録します（initHookshotSystem から呼ぶ） */
 export function initAntiGravityHookshot(): void {
-  setMotionMode("anti-gravity", "system");
   registerAntiGravityFieldEffect();
 }

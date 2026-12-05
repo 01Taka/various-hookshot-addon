@@ -1,5 +1,4 @@
 import { Vector3 } from "@minecraft/server";
-import { setMotionMode } from "../../../../lib/addon-utils";
 import { magnetHookshotConfig } from "./config";
 import { renderMagnetHookshot } from "./runtime-render";
 import { onMagnetShot, onMagnetToggleWhileActive } from "./runtime-shot";
@@ -23,7 +22,6 @@ export { magnetStickProbe } from "./stick-probe";
 export type { MagnetStickEvent } from "./stick-probe";
 
 export function initMagnetHookshot(): void {
-  setMotionMode("magnet", "system");
   registerMagnetMotion();
 }
 
