@@ -38,8 +38,8 @@ export interface BambooVaultConfig {
   stretchUpwardDecel?: number;
   /** 伸長側で上向き速度 (y > 0) に比例して追加で削る割合 (例: 0.25 = 25%) */
   stretchUpwardDecelRatio?: number;
-  /** 伸長側で実際に削った上向き速度のうち水平方向 (xz) へ変換する割合 (例: 0.85 = 85%) */
-  stretchUpwardToHorizontalRatio?: number;
+  /** 伸長側で実際に削った上向き速度のうち接線方向 (vt) へ変換する割合 (例: 0.85 = 85%) */
+  stretchUpwardToTangentRatio?: number;
 }
 
 export interface BambooPhysicsParams extends BambooPhysicsConfig {

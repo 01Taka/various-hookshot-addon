@@ -55,13 +55,14 @@ export function calculateUpwardDecayFactor(
 
 /**
  * 伸長側（r >= naturalLength）で上向き速度（y > 0）を固定量＋比例量のハイブリッドで削り、
- * その一定割合を水平方向（xz）へ変換した目標速度を計算します。
+ * その一定割合を接線方向（vt）へ変換した目標速度を計算します。
  */
 function calculateStretchDirectionConversion(
   vPred: Vector3,
+  normal: Vector3,
   maxUpwardDecel: number,
   upwardDecelRatio: number,
-  upwardToHorizontalRatio: number,
+  upwardToTangentRatio: number,
 ): Vector3 {
   if (vPred.y <= 0) {
     return vPred;
@@ -72,17 +73,20 @@ function calculateStretchDirectionConversion(
   const upwardDecel = Math.min(vPred.y, rawDecel);
   const nextY = vPred.y - upwardDecel;
 
-  const horizBoost = upwardDecel * Math.max(0, upwardToHorizontalRatio);
-  const horizMag = Math.hypot(vPred.x, vPred.z);
-  if (horizBoost <= EPSILON || horizMag <= EPSILON) {
+  const vn = getNormalComponent(vPred, normal);
+  const vt = Vector3Utils.subtract(vPred, Vector3Utils.scale(normal, vn));
+  const vtMag = Vector3Utils.magnitude(vt);
+  const tangentBoost = upwardDecel * Math.max(0, upwardToTangentRatio);
+
+  if (tangentBoost <= EPSILON || vtMag <= EPSILON) {
     return { x: vPred.x, y: nextY, z: vPred.z };
   }
 
-  const scale = (horizMag + horizBoost) / horizMag;
+  const boostVec = Vector3Utils.scale(vt, tangentBoost / vtMag);
   return {
-    x: vPred.x * scale,
-    y: nextY,
-    z: vPred.z * scale,
+    x: vPred.x + boostVec.x,
+    y: nextY + boostVec.y,
+    z: vPred.z + boostVec.z,
   };
 }
 
@@ -217,17 +221,18 @@ export function calculateBambooVelocity(
   }
 
   // 3. 伸長・限界長状態 (r >= naturalLength):
-  // 初回使用時は減速ではなく上向き速度 (y > 0) の一部を水平方向 (xz) へ変換し、最外ライン（maxOverstretchDistance）で解除する
+  // 初回使用時は減速ではなく上向き速度 (y > 0) の一部を接線方向 (vt) へ変換し、最外ライン（maxOverstretchDistance）で解除する
   if (
     firstVault?.stretchUpwardDecel !== undefined ||
     firstVault?.stretchUpwardDecelRatio !== undefined ||
-    firstVault?.stretchUpwardToHorizontalRatio !== undefined
+    firstVault?.stretchUpwardToTangentRatio !== undefined
   ) {
     return calculateStretchDirectionConversion(
       vPred,
+      normal,
       firstVault.stretchUpwardDecel ?? 0.0,
       firstVault.stretchUpwardDecelRatio ?? 0.0,
-      firstVault.stretchUpwardToHorizontalRatio ?? 0.0,
+      firstVault.stretchUpwardToTangentRatio ?? 0.0,
     );
   }
 
