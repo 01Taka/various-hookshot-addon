@@ -57,15 +57,19 @@ export const bambooHookshotConfig: Omit<
     upwardDecayExponent: 1.5,
     stretchOutwardRetention: 0.55,
     stretchHorizontalRetention: 0.88,
-    firstVaultHorizontalScale: 0.3,
-    firstVaultDisableUpwardDecay: true,
-    firstVaultStretchBaumgarteFactor: 0.15,
   },
-  airChainBonus: {
-    speedFlexBonusFactorXZ: 16.0,
-    speedFlexBonusFactorY: 1.0,
-    maxSpeedFlexBonus: 12.0,
-    repeatAirHookBonusMultiplier: 0.5,
+  airUse: {
+    speedFlexBonus: {
+      factorXZ: 16.0,
+      factorY: 1.0,
+      maxBonus: 12.0,
+      repeatMultiplier: 0.5,
+    },
+    firstVault: {
+      horizontalPushScale: 0.3,
+      disableUpwardDecay: true,
+      stretchBaumgarteFactor: 0.15,
+    },
   },
   snap: {
     // 突入時の実効速度。真下に刺した場合、約3.1以上でしなり切り（maxCompression）時に折れる
