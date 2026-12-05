@@ -36,7 +36,9 @@ export interface BambooVaultConfig {
   disableUpwardDecay: boolean;
   /** 伸長側（r >= naturalLength）で剛体ロッド拘束に使う Baumgarte 係数 */
   stretchBaumgarteFactor?: number;
-  /** 伸長側で抑えた外向き動径速度のうち接線方向へ変換する割合 (0〜1) */
+  /** 伸長側で外向き動径速度の何%を動径方向に残すか (例: 0.5 = 50%) */
+  stretchRadialRetention?: number;
+  /** 伸長側で外向き動径速度の何%を接線方向へ移動するか (例: 0.3 = 30%) */
   stretchRadialToTangentRatio?: number;
 }
 
