@@ -1,7 +1,7 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
 import { MotionOutput, MotionSnapshot } from "../../../../lib/addon-utils";
-import { EPSILON } from "../../constants";
+import { AIR_DRAG_BASE, EPSILON } from "../../constants";
 import { calculatePendulumPumpAcceleration } from "../../math/steering-math";
 import {
   ZiplineHookshotOptions,
@@ -142,6 +142,20 @@ export function contributeZiplineMotion(
   const r = Vector3Utils.magnitude(diff);
   if (r < EPSILON) return;
   const normal = Vector3Utils.scale(diff, 1 / r);
+
+  out.drag(
+    {
+      value: "vanilla",
+      situation: {
+        air: {
+          value: { y: 0.98, xz: AIR_DRAG_BASE },
+          method: "max",
+          worldAxis: true,
+        },
+      },
+    },
+    "active",
+  );
 
   const { physics, steering } = options;
   const isTaut = r >= ropeLength - physics.tautMargin;

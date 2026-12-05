@@ -2,6 +2,7 @@ import { Vector3Utils } from "@minecraft/math";
 import { Vector3 } from "@minecraft/server";
 import { MotionOutput, MotionSnapshot } from "../../../../lib/addon-utils";
 import {
+  AIR_DRAG_BASE,
   EPSILON,
   PROJECTION_FALLBACK_DISTANCE,
 } from "../../constants";
@@ -44,6 +45,20 @@ export function contributeSpringMotion(
 
   const vWork = snapshot.velocity;
   let accelSum: Vector3 = { x: 0, y: 0, z: 0 };
+
+  out.drag(
+    {
+      value: "vanilla",
+      situation: {
+        air: {
+          value: { y: 0.98, xz: AIR_DRAG_BASE },
+          method: "max",
+          worldAxis: true,
+        },
+      },
+    },
+    "active",
+  );
 
   const radialDenominator = Math.max(naturalLength, minRadialDenominator);
   const bendingDenominator = Math.max(naturalLength, minBendingDenominator);

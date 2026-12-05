@@ -1,7 +1,7 @@
 import { Player } from "@minecraft/server";
 import { motionSystem, TemporaryLevitationManager } from "../../../../lib/addon-utils";
 import { MOTION_OWNERS } from "../../../motion-owners";
-import { getAirDrag } from "../../math/physics-utils";
+import { AIR_DRAG_BASE } from "../../constants";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
 import {
   applyPoleSnap,
@@ -40,20 +40,19 @@ export function initRodHookshot(): void {
   motionRegistered = true;
   motionSystem.register(MOTION_OWNERS.rod, {
     order: 0,
-    contribute: (player, snapshot, out) => {
+    contribute: (player, _snapshot, out) => {
       const state = getActiveState(player);
       if (!state || state.hookshotId !== ROD_HOOKSHOT_ID || !isStateAnchored(state)) {
         return;
       }
       if (player.dimension.id !== state.anchor.dimensionId) return;
-      const v = snapshot.velocity;
       out.drag(
         {
           value: "vanilla",
           situation: {
             air: {
-              value: { y: 0.98, xz: getAirDrag(Math.hypot(v.x, v.y, v.z)) },
-              method: "override",
+              value: { y: 0.98, xz: AIR_DRAG_BASE },
+              method: "max",
               worldAxis: true,
             },
           },
