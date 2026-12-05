@@ -1,7 +1,7 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, system } from "@minecraft/server";
-import { isGroundedForHookshot, motionSystem } from "../../../../lib/addon-utils";
-import { MOTION_OWNERS } from "../../../motion-owners";
+import { Player, system, Vector3 } from "@minecraft/server";
+import { isGroundedForHookshot } from "../../../../lib/addon-utils";
+import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { HookRenderManager } from "../../../render";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
@@ -13,6 +13,7 @@ import {
 } from "../../types";
 import { hasAirEvent } from "../../system/air-use";
 import { ELASTIC_CHARGE_COLORS, elasticHookshotConfig } from "./config";
+import { calculateElasticLaunchVelocity } from "./math";
 import { ELASTIC_HOOKSHOT_ID, ElasticHookshotState } from "./type";
 
 /** elastic の解除時射出を空中使用記録に残すときの出来事の名前 */
@@ -26,6 +27,14 @@ export function isElasticAirChainActive(player: Player): boolean {
   return hasAirEvent(HookshotSystem.getAirUse(player), ELASTIC_AIR_LAUNCH_TAG);
 }
 
+const pendingElasticLaunches = new Map<string, Vector3>();
+
+export function takePendingElasticLaunch(playerId: string): Vector3 | null {
+  const v = pendingElasticLaunches.get(playerId) ?? null;
+  if (v) pendingElasticLaunches.delete(playerId);
+  return v;
+}
+
 /**
  * 解除直前に呼ばれ、チャージ中の手動解除（再使用・バーストチャージ。HookshotSystem.isManualRelease）で
  * 十分に伸びていれば射出します。持ち替え・伸ばしすぎによる切断などでは射出しません。
@@ -34,11 +43,6 @@ export function onElasticBeforeDetach(
   player: Player,
   state: ElasticHookshotState,
   options: UnhookOptions & { reason: UnhookReason },
-  calculateImpulse: (player: Player, state: ElasticHookshotState) => {
-    x: number;
-    y: number;
-    z: number;
-  },
   ctx: HookshotContext,
 ): void {
   if (
@@ -53,8 +57,18 @@ export function onElasticBeforeDetach(
       state.isReelingIn = false;
       state.isChargeReleasing = true;
       state.releaseShotPending = true;
-      const impulse = calculateImpulse(player, state);
-      motionSystem.addImpulse(player, MOTION_OWNERS.elastic, impulse);
+      const launchVel = calculateElasticLaunchVelocity(
+        player,
+        player.location,
+        state.anchor,
+        {
+          naturalLength: state.currentLength,
+          extraCharge: state.extraCharge,
+          boostInputChargeControl: AeroVestSystem.isEquipped(player),
+          release: elasticHookshotConfig.release,
+        },
+      );
+      if (launchVel) pendingElasticLaunches.set(player.id, launchVel);
       markElasticAirLaunch(player);
       ctx.playSound(player, elasticHookshotConfig.release.soundId);
     }
