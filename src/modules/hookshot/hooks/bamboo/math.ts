@@ -81,6 +81,7 @@ export function calculateBambooVelocity(
     isFirstVault = false,
     firstVaultHorizontalScale = 1.0,
     firstVaultDisableUpwardDecay = false,
+    firstVaultStretchBaumgarteFactor,
   }: BambooPhysicsParams,
 ): Vector3 | null {
   const { dir: normal, distance: r } = getDirectionAndDistance(
@@ -185,7 +186,19 @@ export function calculateBambooVelocity(
     return Vector3Utils.add(vPred, reboundAccel);
   }
 
-  // 3. 伸長・限界長状態 (r >= naturalLength): 引き戻しのない失速ブレーキ（下向き加速禁止）
+  // 3. 伸長・限界長状態 (r >= naturalLength):
+  // 初回使用時は剛体ロッドと同じく接線速度を維持しつつ円弧上に拘束し、奥へ抜けられるようにする
+  if (isFirstVault && firstVaultStretchBaumgarteFactor !== undefined) {
+    const vn = getNormalComponent(vPred, normal);
+    const vt = Vector3Utils.subtract(vPred, Vector3Utils.scale(normal, vn));
+    const targetRadialSpeed = -stretch * firstVaultStretchBaumgarteFactor;
+    return Vector3Utils.add(
+      vt,
+      Vector3Utils.scale(normal, targetRadialSpeed),
+    );
+  }
+
+  // 2回目以降は引き戻しのない失速ブレーキ（下向き加速禁止）
   let target = vPred;
   const outwardSpeed = getNormalComponent(target, normal);
   if (outwardSpeed > 0) {

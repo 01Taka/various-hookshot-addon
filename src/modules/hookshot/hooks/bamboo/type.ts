@@ -30,6 +30,8 @@ export interface BambooPhysicsConfig {
   firstVaultHorizontalScale?: number;
   /** 初回使用（airUses === 0）時に upwardDecay を無効化するか */
   firstVaultDisableUpwardDecay?: boolean;
+  /** 初回使用（airUses === 0）の伸長側（r >= naturalLength）で剛体ロッド拘束に使う Baumgarte 係数 */
+  firstVaultStretchBaumgarteFactor?: number;
 }
 
 export interface BambooPhysicsParams extends BambooPhysicsConfig {
