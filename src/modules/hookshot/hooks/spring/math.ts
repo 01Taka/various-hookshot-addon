@@ -1,25 +1,17 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, Vector3 } from "@minecraft/server";
+import { Vector3 } from "@minecraft/server";
+import { MotionOutput, MotionSnapshot } from "../../../../lib/addon-utils";
 import {
   EPSILON,
   PROJECTION_FALLBACK_DISTANCE,
 } from "../../constants";
-import {
-  clampOutwardVelocity,
-  convertTargetVelocityToImpulse,
-  getAirDrag,
-  getDirectionAndDistance,
-  getNormalComponent,
-  predictTickPhysics,
-} from "../../math/physics-utils";
-import { SpringPhysicsConfig, SpringRopeParams } from "./type";
+import { getNormalComponent } from "../../math/physics-utils";
+import { SpringRopeParams } from "./type";
 
 /**
- * 完全な双方向バネ（フックの法則）に基づき、
- * 伸びた時は引力、縮んだ時は斥力（反発力）を受ける目標速度を計算します。
+ * 完全な双方向バネ（フックの法則）と曲げ復元力の要求を MotionSystem へ出力します。
  */
-export function calculateSpringVelocity(
-  player: Player,
+export function contributeSpringMotion(
   anchor: Vector3,
   {
     naturalLength,
@@ -39,34 +31,24 @@ export function calculateSpringVelocity(
     horizontalBendingMaxAccel,
     surfacePenetrationMultiplier,
   }: SpringRopeParams,
-): Vector3 | null {
-  const { dir: rawNormal, distance: r } = getDirectionAndDistance(
-    anchor,
-    player.location,
-  );
+  snapshot: MotionSnapshot,
+  out: MotionOutput,
+): void {
+  const diff = Vector3Utils.subtract(snapshot.position, anchor);
+  const r = Vector3Utils.magnitude(diff);
   const referenceAxis = bendingAxis ?? surfaceNormal;
-  // アンカーと足元が重なっている場合（真下撃ち等）は、微小な水平ズレで真横に飛ばないよう基準軸を使用する
   const normal =
     r >= PROJECTION_FALLBACK_DISTANCE
-      ? rawNormal
+      ? Vector3Utils.scale(diff, 1 / r)
       : (referenceAxis ?? { x: 0, y: 1, z: 0 });
 
-  const currentVel = player.getVelocity();
-  const speed = Vector3Utils.magnitude(currentVel);
+  const vWork = snapshot.velocity;
+  let accelSum: Vector3 = { x: 0, y: 0, z: 0 };
 
-  const vPred = predictTickPhysics({
-    velocity: currentVel,
-    dragXZ: getAirDrag(speed),
-  });
-
-  // ヤング率に基づく実効バネ定数（自然長が短いほど硬く、長いほど柔らかい）
   const radialDenominator = Math.max(naturalLength, minRadialDenominator);
   const bendingDenominator = Math.max(naturalLength, minBendingDenominator);
   const effectiveStiffness = stiffness / radialDenominator;
 
-  // --- 双方向のバネ復元力（フックの法則＋ヤング率: a = -C * (r - L0) / L0） ---
-  // stretch > 0 (伸びている): 内向き(-normal)に引く力
-  // stretch < 0 (縮んでいる): 外向き(+normal)に押し出す力
   const stretch = r - naturalLength;
   const clampedStretchAccel = Math.min(
     effectiveStiffness * Math.abs(stretch),
@@ -74,20 +56,15 @@ export function calculateSpringVelocity(
   );
   const springAccel = Math.sign(stretch) * clampedStretchAccel;
 
-  // 動径方向の速度に比例した減衰（外向き・内向きどちらの運動にもブレーキ）
-  const vn = getNormalComponent(vPred, normal);
+  const vn = getNormalComponent(vWork, normal);
   const dampingAccel = vn * damping;
-
-  // 合成された動径加速度（正なら内向き加速、負なら外向き反発加速）
   const totalRadialAccel = springAccel + dampingAccel;
 
-  let target = Vector3Utils.subtract(
-    vPred,
+  accelSum = Vector3Utils.subtract(
+    accelSum,
     Vector3Utils.scale(normal, totalRadialAccel),
   );
 
-  // --- 基準軸へ戻そうとする接線方向の曲げバネ復元力 ---
-  // 動径に直交する接線方向へ角度 θ に応じた回転復元力を加え、90°超〜180°付近でも戻れるようにする
   if (referenceAxis && bendingStiffness > 0) {
     const cosTheta = Math.min(
       Math.max(Vector3Utils.dot(normal, referenceAxis), -1),
@@ -106,10 +83,9 @@ export function calculateSpringVelocity(
       if (tanLen > EPSILON) {
         restoreTangent = Vector3Utils.scale(tanVec, 1 / tanLen);
       } else {
-        // 180°真反対の特異点では、横速度方向または直交軸へ逃がす
         const vPerp = Vector3Utils.subtract(
-          vPred,
-          Vector3Utils.scale(normal, Vector3Utils.dot(vPred, normal)),
+          vWork,
+          Vector3Utils.scale(normal, Vector3Utils.dot(vWork, normal)),
         );
         const vPerpLen = Vector3Utils.magnitude(vPerp);
         if (vPerpLen > EPSILON) {
@@ -136,7 +112,7 @@ export function calculateSpringVelocity(
         bendingStiffness * Math.pow(bendingStrain, bendingPower),
         effectiveBendingCap,
       );
-      const tangentVel = Vector3Utils.dot(vPred, restoreTangent);
+      const tangentVel = Vector3Utils.dot(vWork, restoreTangent);
       const effectiveBendingDamping = Math.min(
         bendingDamping * (tangentVel > 0 ? bendingReturnDampingMultiplier : 1.0),
         0.95,
@@ -144,14 +120,13 @@ export function calculateSpringVelocity(
       const totalTangentAccel =
         clampedBendingAccel - tangentVel * effectiveBendingDamping;
 
-      target = Vector3Utils.add(
-        target,
+      accelSum = Vector3Utils.add(
+        accelSum,
         Vector3Utils.scale(restoreTangent, totalTangentAccel),
       );
     }
 
-    // 着弾面（surfaceNormal）の裏側、または基準軸の後ろ側にめり込んだ場合の反発力
-    const rVec = Vector3Utils.subtract(player.location, anchor);
+    const rVec = Vector3Utils.subtract(snapshot.position, anchor);
     const s = Vector3Utils.dot(rVec, referenceAxis);
     const pushNormal =
       surfaceNormal ?? (s < 0 ? referenceAxis : undefined);
@@ -162,34 +137,22 @@ export function calculateSpringVelocity(
           Math.abs(pushDot) * (effectiveStiffness * surfacePenetrationMultiplier),
           maxAcceleration,
         );
-        target = Vector3Utils.add(
-          target,
+        accelSum = Vector3Utils.add(
+          accelSum,
           Vector3Utils.scale(pushNormal, penetrationPush),
         );
       }
     }
   }
 
-  // --- 限界長を超えたら硬い拘束 ---
-  if (maxLength) {
-    const penetration = Math.max(0, r - maxLength);
-    if (penetration > 0) {
-      target = clampOutwardVelocity(
-        target,
-        normal,
-        -penetration * baumgarteFactor,
-      );
-    }
+  if (accelSum.x !== 0 || accelSum.y !== 0 || accelSum.z !== 0) {
+    out.addAcceleration(accelSum);
   }
 
-  return target;
-}
-
-export function calculateSpringHookshot(
-  player: Player,
-  anchor: Vector3,
-  params: SpringRopeParams,
-): Vector3 {
-  const velocity = calculateSpringVelocity(player, anchor, params);
-  return convertTargetVelocityToImpulse(player, velocity);
+  if (maxLength) {
+    out.constraint({
+      shape: { kind: "sphereInside", center: anchor, radius: maxLength },
+      strength: baumgarteFactor,
+    });
+  }
 }
