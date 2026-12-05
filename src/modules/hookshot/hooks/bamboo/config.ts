@@ -69,7 +69,8 @@ export const bambooHookshotConfig: Omit<
         horizontalPushScale: 0.3,
         disableUpwardDecay: true,
         stretchBaumgarteFactor: 0.15,
-        stretchRadialToTangentRatio: 0.7,
+        stretchRadialRetention: 0.5,
+        stretchRadialToTangentRatio: 0.3,
       },
     },
     repeat: {
