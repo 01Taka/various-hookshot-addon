@@ -34,7 +34,10 @@ import {
   BoneLockCount,
 } from "./type";
 
-const ROTATE_JOINT_ORDER: readonly BoneJointId[] = ["j1", "j2"];
+const ROTATE_JOINT_ORDER: readonly BoneJointId[] = [
+  "j1",
+  ...Array.from({ length: BONE_CONFIG.j2MaxRotations }, () => "j2" as const),
+];
 const ROTATE_STAGE_COUNT = ROTATE_JOINT_ORDER.length;
 
 function getNextLockedJoint(state: BoneHookshotState): BoneJointId | null {
@@ -298,7 +301,8 @@ function handleLockedRotationInput(
   if (!canJump || state.rotateStage >= ROTATE_STAGE_COUNT) return;
 
   const joint = ROTATE_JOINT_ORDER[state.rotateStage];
-  state.rotatedBones[state.rotateStage + 1] = true;
+  const boneIndex = joint === "j1" ? 1 : 2;
+  state.rotatedBones[boneIndex] = true;
   state.rotateStage += 1;
   state.nextJumpTick = now + BONE_CONFIG.jumpCooldownTicks;
   startLockedRotation(

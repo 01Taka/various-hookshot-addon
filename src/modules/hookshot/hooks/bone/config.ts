@@ -59,6 +59,8 @@ export const BONE_CONFIG = {
   lockedRotateMaxAngleRad: (135 * Math.PI) / 180,
   /** 完全固定 (k=3) 時の 1 回の回転にかける時間 (ticks) */
   lockedRotateDurationTicks: 6,
+  /** 先端側の関節 J2 を連続で回転できる回数 */
+  j2MaxRotations: 2,
   /** Jump 入力後のクールタイム (ticks) */
   jumpCooldownTicks: 5,
   /** Shift 入力後のクールタイム (ticks) */
