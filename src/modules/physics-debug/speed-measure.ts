@@ -113,6 +113,31 @@ export function initSpeedMeasure(): void {
     },
     { entityTypes: ["minecraft:player"] },
   );
+
+  world.afterEvents.entityDie.subscribe(
+    (event) => {
+      const entity = event.deadEntity;
+      if (!entity || entity.typeId !== "minecraft:player") return;
+      handlePlayerDeath(entity as Player);
+    },
+    { entityTypes: ["minecraft:player"] },
+  );
+}
+
+function handlePlayerDeath(player: Player): void {
+  const session = PlayerStateManager.get<SpeedMeasureSession | null>(
+    player.id,
+    SESSION_KEY,
+    null,
+  );
+  if (!session) return;
+
+  if (session.phase === "countdown") {
+    cancelMeasurement(player, "死亡したため計測をキャンセルしました。");
+    return;
+  }
+
+  finishMeasurement(player, session, system.currentTick, { died: true });
 }
 
 function getMeasuringSession(
@@ -399,10 +424,22 @@ function finishMeasurement(
   player: Player,
   session: Extract<SpeedMeasureSession, { phase: "measuring" }>,
   now: number,
+  options?: { died?: boolean },
 ): void {
   PlayerStateManager.delete(player.id, SESSION_KEY);
 
-  if (player.dimension.id !== session.dimensionId) {
+  const died = options?.died ?? false;
+
+  let currentDimensionId = session.dimensionId;
+  let endLocation: Vector3 = { ...session.lastLocation };
+  try {
+    currentDimensionId = player.dimension.id;
+    endLocation = { ...player.location };
+  } catch {
+    // 死亡直後などに座標取得できない場合は直前tickの位置を使用
+  }
+
+  if (!died && currentDimensionId !== session.dimensionId) {
     cancelMeasurement(
       player,
       "開始時と異なるディメンションにいるため計測をキャンセルしました。",
@@ -410,7 +447,6 @@ function finishMeasurement(
     return;
   }
 
-  const endLocation = { ...player.location };
   const finalStepDist = Vector3Utils.distance(
     session.lastLocation,
     endLocation,
@@ -438,13 +474,17 @@ function finishMeasurement(
   const maxSpeedMps = maxTickSpeed * TICKS_PER_SECOND;
 
   try {
-    player.onScreenDisplay.setTitle(`§b${fmt(speed3DMps, 2)} m/s`, {
+    const titlePrefix = died ? "§c死亡終了 " : "§b";
+    player.onScreenDisplay.setTitle(`${titlePrefix}${fmt(speed3DMps, 2)} m/s`, {
       subtitle: `§7${fmt(straightDistance, 2)}m / ${fmt(elapsedSeconds, 2)}s`,
       fadeInDuration: 0,
       stayDuration: 40,
       fadeOutDuration: 10,
     });
-    player.playSound("random.orb", { pitch: 1.0, volume: 0.8 });
+    player.playSound(died ? "random.break" : "random.orb", {
+      pitch: 1.0,
+      volume: 0.8,
+    });
   } catch {
     // 切断時などのエラー抑止
   }
@@ -464,8 +504,9 @@ function finishMeasurement(
     session.max20TickSpeed3D !== null && session.max20TickSpeedXZ !== null
       ? `3D ${fmt(session.max20TickSpeed3D, 2)} m/s / 水平 ${fmt(session.max20TickSpeedXZ, 2)} m/s`
       : `- (${PEAK_WINDOW_TICKS}t未満)`;
+  const statusSuffix = died ? " §c(死亡により終了)" : "";
 
-  player.sendMessage(`${CHAT_HEAD}[Speed] 計測結果`);
+  player.sendMessage(`${CHAT_HEAD}[Speed] 計測結果${statusSuffix}`);
   player.sendMessage(
     `${CHAT_BODY}時間: ${fmt(elapsedSeconds, 2)}s (${elapsedTicks}t) | 滞空率: ${fmt(airRate, 1)}% (${fmt(airSeconds, 2)}s) | 低速率: ${fmt(lowSpeedRate, 1)}% (${fmt(lowSpeedSeconds, 2)}s, <=${fmt(LOW_SPEED_THRESHOLD_MPS, 2)} m/s)`,
   );
