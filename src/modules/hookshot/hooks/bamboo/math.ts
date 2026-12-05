@@ -24,7 +24,7 @@ export function calculateBambooBendDirection(
 
 /**
  * 反発ベクトルの上向き度合い（仰角）に応じた減衰倍率を計算します。
- * 斜め前（閾値以下）は 1.0（無減衰）、真上に近づくにつれて upwardMinScale まで滑らかに減衰します。
+ * 斜め前（閾値以下）は 1.0（無減衰）、真上に近づくにつれて minScale まで滑らかに減衰します。
  */
 export function calculateUpwardDecayFactor(
   reboundAccel: Vector3,
@@ -93,7 +93,8 @@ function calculateStretchDirectionConversion(
  * 弾性圧縮ロッドモデル（竹ポール）に基づき、目標速度を計算します。
  * - 圧縮時 (r < naturalLength): フックの法則による動径外向き弾性反発力（ダンピング付き）
  *   外側に伸びる瞬間（vn > 0）、しなり反発エネルギーの一部をパーティクルのしなり解消方向へ分配して打ち出します。
- * - 伸長・限界長 (r >= naturalLength): 手動解除を逃した場合の失速ブレーキ（内向き引き戻し・下向き加速は行わない）
+ * - 伸長・限界長 (r >= naturalLength): 変換設定がある場合は conversion.distance 未満を方向変換し、
+ *   それ以降は失速ブレーキ（stretch.brake、内向き引き戻し・下向き加速は行わない）を適用します。
  */
 export function calculateBambooVelocity(
   player: Player,

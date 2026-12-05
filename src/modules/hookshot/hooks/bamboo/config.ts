@@ -74,6 +74,7 @@ export const bambooHookshotConfig: Omit<
         disableUpwardDecay: true,
       },
       stretch: {
+        // 1段目: 0〜2.0 は conversion、2段目: 2.0〜4.0 は brake、3段目: 4.0〜 で解除
         conversion: {
           distance: 2.0,
           radialDecel: 0.1,
@@ -105,7 +106,7 @@ export const bambooHookshotConfig: Omit<
     },
   },
   snap: {
-    // 突入時の実効速度。真下（verticalWeight: 1.5）なら約2.07（約45m落下）以上でしなり切り時に折れる
+    // 突入時の実効速度。真下（verticalWeight: 1.4）なら約2.21 blocks/tick 以上でしなり切り時に折れる
     radialSpeedThreshold: 3.1,
     horizontalWeight: 0.5,
     verticalWeight: 1.4,
