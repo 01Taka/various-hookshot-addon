@@ -54,43 +54,6 @@ export function calculateUpwardDecayFactor(
 }
 
 /**
- * 伸長側（r >= naturalLength）で剛体ロッドと同じ円弧拘束を適用した目標速度を計算します。
- * 外向き動径速度のうち指定割合を動径方向に残しつつ、指定割合を接線方向へ移動します。
- */
-function calculateRodStretchVelocity(
-  vPred: Vector3,
-  normal: Vector3,
-  stretch: number,
-  baumgarteFactor: number,
-  radialRetention: number = 0.0,
-  radialToTangentRatio: number = 0.0,
-): Vector3 {
-  const vn = getNormalComponent(vPred, normal);
-  let vt = Vector3Utils.subtract(vPred, Vector3Utils.scale(normal, vn));
-
-  const targetRadialSpeed = -stretch * baumgarteFactor;
-  const outward = Math.max(0, vn);
-  const inward = Math.min(0, vn);
-
-  const safeRetention = Math.max(0, radialRetention);
-  const safeTransfer = Math.max(0, radialToTangentRatio);
-
-  const nextRadialSpeed = inward + outward * safeRetention + targetRadialSpeed;
-  const tangentialBoost = outward * safeTransfer;
-  if (tangentialBoost > EPSILON) {
-    const vtMag = Vector3Utils.magnitude(vt);
-    if (vtMag > EPSILON) {
-      vt = Vector3Utils.add(
-        vt,
-        Vector3Utils.scale(vt, tangentialBoost / vtMag),
-      );
-    }
-  }
-
-  return Vector3Utils.add(vt, Vector3Utils.scale(normal, nextRadialSpeed));
-}
-
-/**
  * 弾性圧縮ロッドモデル（竹ポール）に基づき、目標速度を計算します。
  * - 圧縮時 (r < naturalLength): フックの法則による動径外向き弾性反発力（ダンピング付き）
  *   外側に伸びる瞬間（vn > 0）、しなり反発エネルギーの一部をパーティクルのしなり解消方向へ分配して打ち出します。
@@ -220,20 +183,7 @@ export function calculateBambooVelocity(
     return Vector3Utils.add(vPred, reboundAccel);
   }
 
-  // 3. 伸長・限界長状態 (r >= naturalLength):
-  // 初回使用時は剛体ロッドと同じく接線速度を維持しつつ円弧上に拘束し、奥へ抜けられるようにする
-  if (firstVault?.stretchBaumgarteFactor !== undefined) {
-    return calculateRodStretchVelocity(
-      vPred,
-      normal,
-      stretch,
-      firstVault.stretchBaumgarteFactor,
-      firstVault.stretchRadialRetention,
-      firstVault.stretchRadialToTangentRatio,
-    );
-  }
-
-  // 2回目以降は引き戻しのない失速ブレーキ（下向き加速禁止）
+  // 3. 伸長・限界長状態 (r >= naturalLength): 引き戻しのない失速ブレーキ（下向き加速禁止）
   let target = vPred;
   const outwardSpeed = getNormalComponent(target, normal);
   if (outwardSpeed > 0) {
