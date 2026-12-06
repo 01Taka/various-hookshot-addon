@@ -5,6 +5,7 @@
 // 10% の tick は古い読み取り。入力はなし（ダッシュジャンプは待ち時間切れになる）。引数 all で motiontest all と同じ流れ。
 import * as mc from "@minecraft/server";
 import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS, WATER_CONSECUTIVE_GAIN } from "../../core/physics/correction.constants";
+import { predictElytraStepWithImpulse } from "../../core/physics/glide-physics";
 import { getPlayerStep } from "../../core/physics/player-physics";
 import { startTest } from "../../modules/physics-debug/motiontest/harness";
 import { startSuite } from "../../modules/physics-debug/motiontest/suite";
@@ -46,6 +47,8 @@ class FakePlayer {
   isJumping = false;
   isSneaking = false;
   isClimbing = false;
+  isGliding = false;
+  rotation = { x: 0, y: 0 };
   dimension = dimension;
   pos: V = { x: 0.5, y: 70, z: 0.5 };
   vel: V = { x: 0, y: 0, z: 0 };
@@ -61,6 +64,7 @@ class FakePlayer {
   get isInWater() { return typeAt(this.pos.x, this.pos.y + 0.1, this.pos.z) === "minecraft:water" || typeAt(this.pos.x, this.pos.y + 1.5, this.pos.z) === "minecraft:water"; }
   getEffect() { return undefined; }
   getViewDirection() { return { x: 0, y: 0, z: 1 }; }
+  getRotation() { return { ...this.rotation }; }
   sendMessage(m: string) { this.messages.push(m.replace(/§./g, "")); }
   applyImpulse(i: V) { this.pending = { x: this.pending.x + i.x, y: this.pending.y + i.y, z: this.pending.z + i.z }; }
   clearVelocity() { this.vel = { x: 0, y: 0, z: 0 }; this.pending = { x: 0, y: 0, z: 0 }; }
@@ -79,24 +83,29 @@ class FakePlayer {
       this.shown = this.shownPrev;
       return;
     }
-    const medium = { inWater: this.isInWater, slowFalling: false };
-    const { horizontal: h, vertical: v } = getPlayerStep(medium, this.vel.y, this.ground);
-    // 続けて加えたときの損失：縦 0.0032、空中の水平 0.0023（実機の 1-1・2-1）
-    const airH = !medium.inWater && !this.ground;
-    const eff = (a: "x" | "y" | "z") => {
-      const i = this.pending[a];
-      if (i === 0 || this.lastImpulse[a] === 0) return i;
-      const l = medium.inWater && !this.ground ? -WATER_CONSECUTIVE_GAIN : a === "y" ? VERTICAL_CONSECUTIVE_LOSS : airH ? HORIZONTAL_CONSECUTIVE_LOSS : 0;
-      // 縦（水中以外）：前の tick に加えた向きに逆らう（実機の 1-1）
-      if (a === "y" && !(medium.inWater && !this.ground)) return i - Math.sign(this.lastImpulse.y) * l;
-      return i - Math.sign(i) * Math.min(Math.abs(i), l);
-    };
-    const next = {
-      x: h.drag * this.vel.x + h.offset + h.efficiency * eff("x"),
-      y: v.drag * this.vel.y + v.offset + v.efficiency * eff("y"),
-      z: h.drag * this.vel.z + h.offset + h.efficiency * eff("z"),
-    };
-    if (v.minVelocity !== undefined) next.y = Math.max(v.minVelocity, next.y);
+    let next: V;
+    if (this.isGliding && !this.isInWater) {
+      next = predictElytraStepWithImpulse(this.vel, this.pending, this.rotation.x, this.rotation.y);
+    } else {
+      const medium = { inWater: this.isInWater, slowFalling: false };
+      const { horizontal: h, vertical: v } = getPlayerStep(medium, this.vel.y, this.ground);
+      // 続けて加えたときの損失：縦 0.0032、空中の水平 0.0023（実機の 1-1・2-1）
+      const airH = !medium.inWater && !this.ground;
+      const eff = (a: "x" | "y" | "z") => {
+        const i = this.pending[a];
+        if (i === 0 || this.lastImpulse[a] === 0) return i;
+        const l = medium.inWater && !this.ground ? -WATER_CONSECUTIVE_GAIN : a === "y" ? VERTICAL_CONSECUTIVE_LOSS : airH ? HORIZONTAL_CONSECUTIVE_LOSS : 0;
+        // 縦（水中以外）：前の tick に加えた向きに逆らう（実機の 1-1）
+        if (a === "y" && !(medium.inWater && !this.ground)) return i - Math.sign(this.lastImpulse.y) * l;
+        return i - Math.sign(i) * Math.min(Math.abs(i), l);
+      };
+      next = {
+        x: h.drag * this.vel.x + h.offset + h.efficiency * eff("x"),
+        y: v.drag * this.vel.y + v.offset + v.efficiency * eff("y"),
+        z: h.drag * this.vel.z + h.offset + h.efficiency * eff("z"),
+      };
+      if (v.minVelocity !== undefined) next.y = Math.max(v.minVelocity, next.y);
+    }
     this.lastImpulse = this.pending;
     this.pending = { x: 0, y: 0, z: 0 };
     this.ground = false;
