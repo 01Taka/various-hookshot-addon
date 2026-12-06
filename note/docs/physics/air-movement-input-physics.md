@@ -2,7 +2,7 @@
 
 > **対象**：Bedrock Edition（`@minecraft/server` 2.9.0）で無装備時に WASD・ジャンプ・スニーク・ダッシュの移動入力を行った場合の 1 tick 速度更新。
 >
-> **出どころ**：計測コマンド `/various_hookshot_addon:airinput`・`groundinput`・`waterinput`・`waterground`・`swim`・`jump`（[airinput-command.ts](../../src/modules/physics-debug/airinput-command.ts) / [airinput-analysis.ts](../../src/modules/physics-debug/airinput-analysis.ts) / [swim-command.ts](../../src/modules/physics-debug/swim-command.ts) / [jump-command.ts](../../src/modules/physics-debug/jump-command.ts)）による実機計測（2026-12-06 実施、`lag=0..0(>0)`、`dx/v = 1.0000`）。
+> **出どころ**：計測コマンド `/various_hookshot_addon:airinput`・`groundinput`・`waterinput`・`waterground`・`swim`・`jump`（[airinput-command.ts](../../../src/modules/physics-debug/airinput-command.ts) / [airinput-analysis.ts](../../../src/modules/physics-debug/airinput-analysis.ts) / [swim-command.ts](../../../src/modules/physics-debug/swim-command.ts) / [jump-command.ts](../../../src/modules/physics-debug/jump-command.ts)）による実機計測（2026-12-06 実施、`lag=0..0(>0)`、`dx/v = 1.0000`）。
 
 ---
 
@@ -50,7 +50,7 @@ $$\vec{v}'_{xz} = \text{drag} \cdot \vec{v}_{xz} + (\text{base} \times 0.98 \tim
   - 通常：`W/A/D` で `|I| = 0.0196`、`ax, az = 0.9100`。斜め（`WD/SA/SD`）は `I = (±0.0139, ±0.0139)`、`|I| = 0.0196`。
   - ダッシュ：`|I| = 0.0255`（$= 0.0196 \times 1.3 = 0.02548$）、斜め成分 `±0.0180`、`ax, az = 0.9100`。
   - スニーク：`|I| = 0.0059`（$= 0.0196 \times 0.3 = 0.00588$）、斜め成分 `±0.0042`、`ax, az = 0.9100`。
-- **縦方向**：重力 `0.08`・縦抗力 `0.98`（`v'_y = 0.98 · (v_y - 0.08)`）は既存の [player-physics.ts](../../src/core/physics/player-physics.ts) で計測済み。
+- **縦方向**：重力 `0.08`・縦抗力 `0.98`（`v'_y = 0.98 · (v_y - 0.08)`）は既存の [player-physics.ts](../../../src/core/physics/player-physics.ts) で計測済み。
 
 ### 2-2. 地上（`groundinput`, `y=200` 石足場）
 - **実測した組み合わせ**：`W`, `D`, `sprint:W`, `sneak:W`, `sneak:D`（`A`, `S` や斜め入力は未計測だが、空中と同様に対称と予測）。
@@ -81,7 +81,7 @@ $$\vec{v}'_{xz} = \text{drag} \cdot \vec{v}_{xz} + (\text{base} \times 0.98 \tim
 - 水中ではスニークが沈下操作を兼ねるため、水平入力に `0.3` 倍の減衰がかからない。
 
 ### 3-2. 縦方向（`waterinput`, 50m 深さ水槽）
-視線角度（`0° / -60° / +60°`）や WASD 入力によらず、縦抗力は **`0.8000`** でオフセットのみが $\pm 0.0400$ 切り替わる。無入力の `-0.0050` は既存の [player-physics.ts](../../src/core/physics/player-physics.ts) で計測済みの水中重力（浮力差し引き後の沈下項）。
+視線角度（`0° / -60° / +60°`）や WASD 入力によらず、縦抗力は **`0.8000`** でオフセットのみが $\pm 0.0400$ 切り替わる。無入力の `-0.0050` は既存の [player-physics.ts](../../../src/core/physics/player-physics.ts) で計測済みの水中重力（浮力差し引き後の沈下項）。
 
 | 状態 | 更新式（実測） | 終端 `vy`（実測） |
 | :--- | :--- | :--- |

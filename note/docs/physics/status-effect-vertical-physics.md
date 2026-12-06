@@ -2,7 +2,7 @@
 
 > **対象**：Bedrock Edition（`@minecraft/server` 2.9.0）で非滑空時（空中・静水中）に `levitation`（浮遊）および `slow_falling`（低速落下）を付与した場合の縦方向 1 tick 速度更新。
 >
-> **出どころ**：計測コールバック `effectverify`（[effect-verify-command.ts](../../src/modules/physics-debug/effect-verify-command.ts)）による実機計測（2026-12-07 実施）。エリトラ滑空中の挙動は [elytra-gliding-physics.md](elytra-gliding-physics.md) 第 6 節を参照。
+> **出どころ**：計測コールバック `effectverify`（[effect-verify-command.ts](../../../src/modules/physics-debug/effect-verify-command.ts)）による実機計測（2026-12-07 実施）。エリトラ滑空中の挙動は [elytra-gliding-physics.md](elytra-gliding-physics.md) 第 6 節を参照。
 
 ---
 
@@ -27,14 +27,14 @@
 
 ## 2. 空中（非滑空）での低速落下（`slow_falling`）と `vy === 0` 境界
 
-- 既存の [player-physics.ts](../../src/core/physics/player-physics.ts) のとおり、$v_y > 0$（上昇中）は通常空中 $0.98(v_y - 0.08)$、$v_y \le 0$（下降中）は $0.98(v_y - 0.01)$ となる。
+- 既存の [player-physics.ts](../../../src/core/physics/player-physics.ts) のとおり、$v_y > 0$（上昇中）は通常空中 $0.98(v_y - 0.08)$、$v_y \le 0$（下降中）は $0.98(v_y - 0.01)$ となる。
 - **`vy === 0` 境界の実測**：速度を `0` にリセットした直後の 1 tick 落下量を 5 回計測した結果（`v0 = -0.0091, v1 = -0.0167` および再計測でも下降判定）、**`vy === 0` ちょうどは下降扱い（`-0.0098`）** になることを確認した。
 
 ---
 
 ## 3. 空中での浮遊＋低速落下 同時付与
 
-- **結論**：非滑空・空中では **`levitation` が `slow_falling` に完全優先する**（[player-physics.ts](../../src/core/physics/player-physics.ts#L114-L130) の優先順位と一致）。
+- **結論**：非滑空・空中では **`levitation` が `slow_falling` に完全優先する**（[player-physics.ts](../../../src/core/physics/player-physics.ts#L114-L130) の優先順位と一致）。
   $$v_y' = 0.784\,v_y + 0.0098\,L$$
 - **実測根拠**（`air_slow_lev1_dn/up`・`air_slow_lev2_dn` 統合）：
   - `#1 lev_wins`（浮遊優先）：**`rms = 0.0002, max = 0.0003`**

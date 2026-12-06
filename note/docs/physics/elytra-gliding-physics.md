@@ -2,7 +2,7 @@
 
 > **対象**：Bedrock Edition（`@minecraft/server` 2.9.0）でエリトラ滑空中（`player.isGliding === true`）の空気抵抗・終端速度・`applyImpulse` の効き・移動入力の影響を扱う場合。
 >
-> **出どころ**：計測コマンド `/various_hookshot_addon:elytra`・`elytrafit`・`elytrainput`・`elytraverify`（[elytra-command.ts](../../src/modules/physics-debug/elytra-command.ts) / [elytra-analysis.ts](../../src/modules/physics-debug/elytra-analysis.ts) / [elytra-model.ts](../../src/modules/physics-debug/elytra-model.ts) / [elytrainput-command.ts](../../src/modules/physics-debug/elytrainput-command.ts) / [elytra-verify-command.ts](../../src/modules/physics-debug/elytra-verify-command.ts) / [elytra-effect-models.ts](../../src/modules/physics-debug/elytra-effect-models.ts)）による実機計測（2026-12-06〜12-07 実施、上空 `y=5000`、`lag=0..0(>0)` の試行を含む）。
+> **出どころ**：計測コマンド `/various_hookshot_addon:elytra`・`elytrafit`・`elytrainput`・`elytraverify`（[elytra-command.ts](../../../src/modules/physics-debug/elytra-command.ts) / [elytra-analysis.ts](../../../src/modules/physics-debug/elytra-analysis.ts) / [elytra-model.ts](../../../src/modules/physics-debug/elytra-model.ts) / [elytrainput-command.ts](../../../src/modules/physics-debug/elytrainput-command.ts) / [elytra-verify-command.ts](../../../src/modules/physics-debug/elytra-verify-command.ts) / [elytra-effect-models.ts](../../../src/modules/physics-debug/elytra-effect-models.ts)）による実機計測（2026-12-06〜12-07 実施、上空 `y=5000`、`lag=0..0(>0)` の試行を含む）。
 > 値は計測時点の Bedrock のものであり、仕様変更で変わる可能性がある。
 
 ---
@@ -94,7 +94,7 @@
 
 ## 4. 確定した 1 tick 更新式（Java 版と同形、`elytrafit` で残差 `0.000` を確認）
 
-`/various_hookshot_addon:elytrafit`（[elytra-model.ts](../../src/modules/physics-debug/elytra-model.ts) / [elytra-fit-command.ts](../../src/modules/physics-debug/elytra-fit-command.ts)）による検証で、Bedrock 版のエリトラ滑空中（`isGliding === true`）の 1 tick 更新は **Java 版（`LivingEntity.travel`）と同形の式で残差 `0.001` 以下（実測 `0.000`〜`0.0004`）まで一致する** ことが確認できた。
+`/various_hookshot_addon:elytrafit`（[elytra-model.ts](../../../src/modules/physics-debug/elytra-model.ts) / [elytra-fit-command.ts](../../../src/modules/physics-debug/elytra-fit-command.ts)）による検証で、Bedrock 版のエリトラ滑空中（`isGliding === true`）の 1 tick 更新は **Java 版（`LivingEntity.travel`）と同形の式で残差 `0.001` 以下（実測 `0.000`〜`0.0004`）まで一致する** ことが確認できた。
 
 ### 4-1. 1 tick の更新式
 
@@ -129,7 +129,7 @@ tick 開始時（`s0`）の速度 $(v_x, v_y, v_z)$、ピッチ角 $p$（ラジ�
 
 ## 5. 滑空中の移動入力（WASD・ダッシュ・スニーク）の影響
 
-`/various_hookshot_addon:elytrainput`（[elytrainput-command.ts](../../src/modules/physics-debug/elytrainput-command.ts)）により、**`normal / sprint / sneak` × `W / D / S` × `-30° / 0° / +30°`（計 27 パターン）** を計測し、無入力時の更新式 `predictElytraStep` との差分 $\text{diff} = \vec{v}' - \text{pred}$ を確認した。
+`/various_hookshot_addon:elytrainput`（[elytrainput-command.ts](../../../src/modules/physics-debug/elytrainput-command.ts)）により、**`normal / sprint / sneak` × `W / D / S` × `-30° / 0° / +30°`（計 27 パターン）** を計測し、無入力時の更新式 `predictElytraStep` との差分 $\text{diff} = \vec{v}' - \text{pred}$ を確認した。
 
 - **結論**：**滑空中（`isGliding === true`）は、WASD・ダッシュ・スニークのいずれも速度に一切影響しない（$\text{diff} = (0, 0, 0)$）。**
   したがって、**滑空中にプレイヤーが操作できるのは視点の向き（`pitch` / `yaw`）のみ** である（ジャンプ入力は未計測）。
