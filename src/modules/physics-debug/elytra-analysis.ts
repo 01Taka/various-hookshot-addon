@@ -1,0 +1,264 @@
+import type { Vector3 } from "@minecraft/server";
+
+/**
+ * エリトラ滑空中（player.isGliding === true）の空気抵抗・速度変化を解析するモジュール。
+ *
+ * 通常の空中落下（水平 0.91、縦 0.98·(v − 0.08)）と異なり、滑空時は視点のピッチ角
+ * （Minecraft では上向きが負、下向きが正）に応じて揚力・誘導抗力・空気抵抗が変化する。
+ * ここでは連続する有効な滑空 tick の組 (s0, s1) から以下を算出する：
+ * - speedRatio = |v'| / |v|（3D 速さの保持率）
+ * - vhRatio    = vh' / vh（水平速さの保持率）
+ * - dragPar    = 1 + dot(v' - v, v̂) / |v|（速度方向成分の保持率）
+ * - dragNoG    = 1 + dot(v' - v + (0, g, 0), v̂) / |v|（重力 g=0.08 を除いた速度方向の抵抗率）
+ * - aPerp      = |dv - aPar·v̂|（速度に垂直な加速度の大きさ：揚力＋重力の法線成分）
+ */
+
+const MIN_SPEED = 0.05;
+const MIN_HORIZ_SPEED = 0.03;
+const VANILLA_GRAVITY = 0.08;
+
+export interface GlideSample {
+  tick: number;
+  location: Vector3;
+  velocity: Vector3;
+  /** 視点のピッチ角（度）。Minecraft 仕様：上向きが負、下向きが正 */
+  pitch: number;
+  yaw: number;
+  isGliding: boolean;
+  isOnGround: boolean;
+  isInWater: boolean;
+  isFlying: boolean;
+}
+
+export interface GlidePair {
+  tick: number;
+  pitchMid: number;
+  speed0: number;
+  speed1: number;
+  vh0: number;
+  vh1: number;
+  speedRatio: number;
+  vhRatio: number | null;
+  vyDelta: number;
+  dragPar: number;
+  dragNoG: number;
+  aPerp: number;
+}
+
+export interface RangeStats {
+  count: number;
+  mean: number;
+  min: number;
+  max: number;
+}
+
+export interface GlideBucketStats {
+  label: string;
+  count: number;
+  avgPitch: number;
+  avgSpeed: number;
+  speedRatio: RangeStats;
+  vhRatio: RangeStats | null;
+  dragPar: RangeStats;
+  dragNoG: RangeStats;
+  avgVyDelta: number;
+  avgAPerp: number;
+}
+
+export interface GlideReport {
+  totalSamples: number;
+  validPairs: number;
+  stalePairs: number;
+  skippedNonGlide: number;
+  skippedLowSpeed: number;
+  overall: GlideBucketStats | null;
+  buckets: GlideBucketStats[];
+  pairs: GlidePair[];
+}
+
+interface PitchBucketDef {
+  label: string;
+  match: (pitch: number) => boolean;
+}
+
+const PITCH_BUCKETS: PitchBucketDef[] = [
+  { label: "急上昇(<-30°)", match: (p) => p < -30 },
+  { label: "緩上昇(-30~-5°)", match: (p) => p >= -30 && p < -5 },
+  { label: "水平(-5~+5°)", match: (p) => p >= -5 && p <= 5 },
+  { label: "緩降下(+5~+30°)", match: (p) => p > 5 && p <= 30 },
+  { label: "急降下(>+30°)", match: (p) => p > 30 },
+];
+
+function hypot2(x: number, z: number): number {
+  return Math.hypot(x, z);
+}
+
+function hypot3(v: Vector3): number {
+  return Math.hypot(v.x, v.y, v.z);
+}
+
+function dot(a: Vector3, b: Vector3): number {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+function isSameLocation(a: Vector3, b: Vector3): boolean {
+  return a.x === b.x && a.y === b.y && a.z === b.z;
+}
+
+function isValidGlideState(s: GlideSample): boolean {
+  return s.isGliding && !s.isOnGround && !s.isInWater && !s.isFlying;
+}
+
+function summarizeRange(values: number[]): RangeStats | null {
+  if (values.length === 0) return null;
+  let sum = 0;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of values) {
+    sum += v;
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  return {
+    count: values.length,
+    mean: sum / values.length,
+    min,
+    max,
+  };
+}
+
+function summarizeBucket(label: string, pairs: GlidePair[]): GlideBucketStats | null {
+  if (pairs.length === 0) return null;
+  const count = pairs.length;
+  let pitchSum = 0;
+  let speedSum = 0;
+  let vyDeltaSum = 0;
+  let aPerpSum = 0;
+  const speedRatios: number[] = [];
+  const vhRatios: number[] = [];
+  const dragPars: number[] = [];
+  const dragNoGs: number[] = [];
+
+  for (const p of pairs) {
+    pitchSum += p.pitchMid;
+    speedSum += p.speed0;
+    vyDeltaSum += p.vyDelta;
+    aPerpSum += p.aPerp;
+    speedRatios.push(p.speedRatio);
+    if (p.vhRatio !== null) vhRatios.push(p.vhRatio);
+    dragPars.push(p.dragPar);
+    dragNoGs.push(p.dragNoG);
+  }
+
+  return {
+    label,
+    count,
+    avgPitch: pitchSum / count,
+    avgSpeed: speedSum / count,
+    speedRatio: summarizeRange(speedRatios)!,
+    vhRatio: summarizeRange(vhRatios),
+    dragPar: summarizeRange(dragPars)!,
+    dragNoG: summarizeRange(dragNoGs)!,
+    avgVyDelta: vyDeltaSum / count,
+    avgAPerp: aPerpSum / count,
+  };
+}
+
+/**
+ * 記録した滑空サンプル列から、空気抵抗・速度保持率の統計を計算します。
+ */
+export function analyzeGlideSamples(samples: GlideSample[]): GlideReport {
+  const pairs: GlidePair[] = [];
+  let stalePairs = 0;
+  let skippedNonGlide = 0;
+  let skippedLowSpeed = 0;
+
+  for (let i = 0; i + 1 < samples.length; i++) {
+    const s0 = samples[i];
+    const s1 = samples[i + 1];
+
+    if (!isValidGlideState(s0) || !isValidGlideState(s1)) {
+      skippedNonGlide++;
+      continue;
+    }
+    if (s1.tick !== s0.tick + 1) {
+      skippedNonGlide++;
+      continue;
+    }
+
+    const speed0 = hypot3(s0.velocity);
+    if (speed0 < MIN_SPEED) {
+      skippedLowSpeed++;
+      continue;
+    }
+
+    if (isSameLocation(s0.location, s1.location)) {
+      stalePairs++;
+      continue;
+    }
+
+    const speed1 = hypot3(s1.velocity);
+    const vh0 = hypot2(s0.velocity.x, s0.velocity.z);
+    const vh1 = hypot2(s1.velocity.x, s1.velocity.z);
+
+    const vHat: Vector3 = {
+      x: s0.velocity.x / speed0,
+      y: s0.velocity.y / speed0,
+      z: s0.velocity.z / speed0,
+    };
+    const dv: Vector3 = {
+      x: s1.velocity.x - s0.velocity.x,
+      y: s1.velocity.y - s0.velocity.y,
+      z: s1.velocity.z - s0.velocity.z,
+    };
+
+    const aPar = dot(dv, vHat);
+    const perpVec: Vector3 = {
+      x: dv.x - aPar * vHat.x,
+      y: dv.y - aPar * vHat.y,
+      z: dv.z - aPar * vHat.z,
+    };
+    const aPerp = hypot3(perpVec);
+
+    const dvNoG: Vector3 = {
+      x: dv.x,
+      y: dv.y + VANILLA_GRAVITY,
+      z: dv.z,
+    };
+    const aParNoG = dot(dvNoG, vHat);
+
+    pairs.push({
+      tick: s0.tick,
+      pitchMid: (s0.pitch + s1.pitch) * 0.5,
+      speed0,
+      speed1,
+      vh0,
+      vh1,
+      speedRatio: speed1 / speed0,
+      vhRatio: vh0 >= MIN_HORIZ_SPEED ? vh1 / vh0 : null,
+      vyDelta: dv.y,
+      dragPar: 1 + aPar / speed0,
+      dragNoG: 1 + aParNoG / speed0,
+      aPerp,
+    });
+  }
+
+  const overall = summarizeBucket("全体", pairs);
+  const buckets: GlideBucketStats[] = [];
+  for (const def of PITCH_BUCKETS) {
+    const matched = pairs.filter((p) => def.match(p.pitchMid));
+    const stats = summarizeBucket(def.label, matched);
+    if (stats) buckets.push(stats);
+  }
+
+  return {
+    totalSamples: samples.length,
+    validPairs: pairs.length,
+    stalePairs,
+    skippedNonGlide,
+    skippedLowSpeed,
+    overall,
+    buckets,
+    pairs,
+  };
+}
