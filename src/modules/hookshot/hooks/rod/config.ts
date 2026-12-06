@@ -2,11 +2,14 @@ import { ROD_WIRE_STYLE } from "../../../../core/render";
 import { ROD_HOOKSHOT_ID, RodHookshotDefinition } from "./type";
 
 export const ROD_ITEM_ID = "various_hookshot_addon:rod_hookshot";
+export const ROD_TUTORIAL_ITEM_ID =
+  "various_hookshot_addon:rod_hookshot_tutorial";
 
 export const rodHookshotConfig: RodHookshotDefinition = {
   // 基本設定
   id: ROD_HOOKSHOT_ID,
   itemTypeId: ROD_ITEM_ID,
+  extraItemTypeIds: [ROD_TUTORIAL_ITEM_ID],
   maxDistance: 42,
   minRopeLength: 2.0,
   detachOnAnchorBroken: true,

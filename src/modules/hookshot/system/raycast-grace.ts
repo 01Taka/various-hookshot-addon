@@ -65,11 +65,15 @@ export function processPendingRaycast(
   if (!pending) return false;
 
   const def = getDefinition(pending.hookshotId);
-  if (
-    !def ||
-    player.dimension.id !== pending.dimensionId ||
-    hasSwitchedItem(player, def.itemTypeId, pending.slotIndex)
-  ) {
+  if (!def || player.dimension.id !== pending.dimensionId) {
+    clearPendingRaycast(player);
+    return false;
+  }
+
+  const expectedItemTypeIds = def.extraItemTypeIds?.length
+    ? [def.itemTypeId, ...def.extraItemTypeIds]
+    : def.itemTypeId;
+  if (hasSwitchedItem(player, expectedItemTypeIds, pending.slotIndex)) {
     clearPendingRaycast(player);
     return false;
   }
