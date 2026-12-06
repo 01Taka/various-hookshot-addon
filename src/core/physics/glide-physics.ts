@@ -27,6 +27,8 @@ export interface ElytraModelParams {
   climbVerticalGain: number;
   alignFactor: number;
   dragXZ: number;
+  dragX?: number;
+  dragZ?: number;
   dragY: number;
 }
 
@@ -87,9 +89,9 @@ export function predictElytraStep(
   }
 
   return {
-    x: vx * p.dragXZ,
+    x: vx * (p.dragX ?? p.dragXZ),
     y: vy * p.dragY,
-    z: vz * p.dragXZ,
+    z: vz * (p.dragZ ?? p.dragXZ),
   };
 }
 

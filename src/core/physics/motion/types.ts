@@ -32,6 +32,9 @@ export type MotionSituation =
 /** エフェクトが付いているときの振る舞い */
 export type EffectBehavior<Rule> = "apply" | "ignore" | Rule;
 
+/** 滑空中の空力の扱い（"apply": 空力を残して抗力・重力だけ反映 / "cancel": 空力を打ち消して drag·v + offset にする） */
+export type GlidingBehavior = "apply" | "cancel";
+
 export interface EffectSettings<Rule> {
   levitation?: EffectBehavior<Rule>;
   slowFalling?: EffectBehavior<Rule>;
@@ -58,6 +61,8 @@ export interface GravityRule {
   method?: GravityMethod;
   /** true なら常にワールド座標の −Y 固定。false（既定）なら gravityDirection を下とする */
   worldAxis?: boolean;
+  /** 滑空中の空力の扱い（既定: "apply"） */
+  gliding?: GlidingBehavior;
 }
 
 export interface GravitySpec extends GravityRule {
@@ -98,6 +103,8 @@ export interface DragRule {
   method?: DragMethod;
   /** true なら常にワールド軸固定。false（既定）なら gravityDirection を y 軸・垂直面を xz とする */
   worldAxis?: boolean;
+  /** 滑空中の空力の扱い（既定: "apply"。"immovable" は自動で "cancel"） */
+  gliding?: GlidingBehavior;
 }
 
 export interface DragSpec extends DragRule {

@@ -6,6 +6,7 @@ import {
   WATER_CONSECUTIVE_GAIN,
 } from "../correction.constants";
 import { CONSTRAINT_ITERATIONS, MOTION_MAX_IMPULSE } from "../tuning.constants";
+import { predictElytraStep } from "../glide-physics";
 import { getPlayerAxisModels, getPlayerEngineModel, hasVerticalConsecutiveLoss } from "../player-axis-model";
 import { applyConstraints } from "./constraints";
 import { getMotionSituation, resolveDrag, resolveGravity, resolveGravityDirection } from "./resolve";
@@ -106,7 +107,22 @@ export function solveMotion(
 
   const dragVanilla = drag.vanilla.x && drag.vanilla.y && drag.vanilla.z;
   const vanillaPhysics = gravity.vanilla && dragVanilla && gravityDir.vanilla;
-  const base = vanillaPhysics ? engine.freeStep(velocity) : add(mul(drag.drag, velocity), gravity.offset);
+  const useGlideAerodynamics =
+    situation === "gliding" &&
+    medium.gliding !== undefined &&
+    gravityDir.vanilla &&
+    drag.gliding === "apply" &&
+    gravity.gliding === "apply";
+  const base = vanillaPhysics
+    ? engine.freeStep(velocity)
+    : useGlideAerodynamics
+      ? predictElytraStep(velocity, medium.gliding!.pitch, medium.gliding!.yaw, {
+          dragX: drag.drag.x,
+          dragY: drag.drag.y,
+          dragZ: drag.drag.z,
+          gravity: gravity.elytraGravity,
+        })
+      : add(mul(drag.drag, velocity), gravity.offset);
   const additions = add(mul(drag.drag, sum(requests.acceleration)), sum(requests.velocity));
   const raw = sum(requests.raw);
 

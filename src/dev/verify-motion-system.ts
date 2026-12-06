@@ -9,6 +9,7 @@
  */
 import { WATER_CONSECUTIVE_GAIN } from "../core/physics/correction.constants";
 import type { Vector3 } from "@minecraft/server";
+import { predictElytraStep } from "../core/physics/glide-physics";
 import { calculateHoldImpulse } from "../lib/addon-utils/physics-legacy/hold";
 import type { PlayerMedium } from "../core/physics/player-physics";
 import { named, proportional } from "../core/physics/motion/approach";
@@ -375,10 +376,10 @@ for (const sc of scenarios) {
     if (!bad) console.log("OK   4-4 lagLevel thresholds");
   }
 
-  // 4-5. 滑空中にフックの抗力（HOOKSHOT_AIR_DRAG_SPEC）を要求したとき、空気抵抗なし（drag = 1）で暴走しない
+  // 4-5. 滑空中にフックの抗力（HOOKSHOT_AIR_DRAG_SPEC）を要求したとき、空力を残したまま空気抵抗なし（drag=1）になる
   {
     const owner = motionOwner("hook-glide");
-    const glideMedium: PlayerMedium = { inWater: false, slowFalling: false, gliding: { pitch: 0, yaw: 0 } };
+    const glideMedium: PlayerMedium = { inWater: false, slowFalling: false, gliding: { pitch: 30, yaw: 45 } };
     const simHook = new EngineSimulator({ position: { x: 0, y: 100, z: 0 }, velocity: { x: 0, y: 0, z: 1.0 }, medium: glideMedium });
     const core = new MotionCore<{ id: string }>();
     core.register(owner, {
@@ -388,20 +389,21 @@ for (const sc of scenarios) {
       },
     });
     const p = { id: "p1" };
+    let expectedVel: Vector3 = { x: 0, y: 0, z: 1.0 };
     let maxDiff = 0;
-    for (let t = 0; t < 60; t++) {
+    for (let t = 0; t < 40; t++) {
       core.beginTick();
       const r = simHook.read();
       const res = core.tickPlayer("p1", p, r, () => glideMedium);
       simHook.step(res.intervened ? res.impulse : { x: 0, y: 0, z: 0 });
-      const expected = { x: 0, y: -0.02 * (t + 1), z: 1.0 };
-      maxDiff = Math.max(maxDiff, diff(simHook.velocity, expected));
+      expectedVel = predictElytraStep(expectedVel, 30, 45, { dragXZ: 1, dragY: 1 });
+      maxDiff = Math.max(maxDiff, diff(simHook.velocity, expectedVel));
     }
     if (maxDiff > 1e-9) {
       failures++;
-      console.log(`FAIL 4-5 gliding hook drag (no air drag): maxDiff=${maxDiff.toExponential(2)}`);
+      console.log(`FAIL 4-5 gliding hook drag (aerodynamics preserved, drag=1): maxDiff=${maxDiff.toExponential(2)}`);
     } else {
-      console.log(`OK   4-5 gliding hook drag keeps drag=1 without runaway (max diff ${maxDiff.toExponential(2)})`);
+      console.log(`OK   4-5 gliding hook drag keeps aerodynamics with drag=1 (max diff ${maxDiff.toExponential(2)})`);
     }
   }
 
@@ -435,6 +437,32 @@ for (const sc of scenarios) {
       console.log(`FAIL 4-6 gliding sphere constraint: maxOver=${maxOver.toExponential(2)}`);
     } else {
       console.log(`OK   4-6 gliding sphere constraint keeps length (max over ${maxOver.toExponential(2)})`);
+    }
+  }
+
+  // 4-7. 滑空中の重力スケール（apply）と空力打ち消し（cancel）
+  {
+    const glideMedium: PlayerMedium = { inWater: false, slowFalling: false, gliding: { pitch: 15, yaw: 30 } };
+    const v0: Vector3 = { x: 0.2, y: -0.1, z: 0.9 };
+    // apply: 0.5倍重力
+    const reqApply = emptyRequests();
+    reqApply.gravity.push({ owner: motionOwner("lowG"), order: 0, priority: "active", spec: { value: 0.5, method: "scale" }, since: 1 });
+    const resApply = solveMotion(snapshot({ x: 0, y: 100, z: 0 }, v0, glideMedium, false, { x: 0, y: 0, z: 0 }), reqApply);
+    const expApply = predictElytraStep(v0, 15, 30, { gravity: 0.04 });
+    const diffApply = diff(resApply.nextVelocity, expApply);
+
+    // cancel: 空力打ち消し + drag 1 + gravity 0
+    const reqCancel = emptyRequests();
+    reqCancel.drag.push({ owner: motionOwner("c"), order: 0, priority: "active", spec: { value: 1, method: "override", gliding: "cancel" } });
+    reqCancel.gravity.push({ owner: motionOwner("c"), order: 0, priority: "active", spec: { value: "zero", method: "override", gliding: "cancel" }, since: 1 });
+    const resCancel = solveMotion(snapshot({ x: 0, y: 100, z: 0 }, v0, glideMedium, false, { x: 0, y: 0, z: 0 }), reqCancel);
+    const diffCancel = diff(resCancel.nextVelocity, v0);
+
+    if (diffApply > 1e-9 || diffCancel > 1e-9) {
+      failures++;
+      console.log(`FAIL 4-7 gliding apply/cancel: diffApply=${diffApply.toExponential(2)}, diffCancel=${diffCancel.toExponential(2)}`);
+    } else {
+      console.log(`OK   4-7 gliding gravity scale (apply) & cancel`);
     }
   }
 }

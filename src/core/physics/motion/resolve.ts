@@ -1,5 +1,6 @@
 import type { Vector3 } from "@minecraft/server";
 import { DRAG_ALONG_AXIS_MIN_COMPONENT as ALONG, VECTOR_NORMALIZE_EPS } from "../correction.constants";
+import { JAVA_ELYTRA_PARAMS } from "../glide-physics";
 import { getPlayerAxisModels, type PlayerAxisModels } from "../player-axis-model";
 import type { PlayerMedium } from "../player-physics";
 import type {
@@ -10,6 +11,7 @@ import type {
   DragValue,
   EffectBehavior,
   EffectSettings,
+  GlidingBehavior,
   GravityRule,
   GravitySpec,
   MotionOwner,
@@ -225,6 +227,8 @@ export interface ResolvedDrag {
   /** 軸ごとに、エフェクト無視なしのバニラそのままか */
   vanilla: { x: boolean; y: boolean; z: boolean };
   owners: { x: MotionOwner | null; y: MotionOwner | null; z: MotionOwner | null };
+  /** 滑空中の空力を残すか打ち消すか */
+  gliding: GlidingBehavior;
 }
 
 const DEFAULT_DRAG_SPEC: DragSpec = { value: "vanilla" };
@@ -249,6 +253,7 @@ export function resolveDrag(
       drag: d,
       vanilla: { x: v, y: v, z: v },
       owners: { x: null, y: null, z: null },
+      gliding: "apply",
     };
   }
 
@@ -257,6 +262,12 @@ export function resolveDrag(
     drag: { x: -Infinity, y: -Infinity, z: -Infinity },
     vanilla: { x: false, y: false, z: false },
     owners: { x: null, y: null, z: null },
+    gliding: "apply",
+  };
+  const axisGliding: { x: GlidingBehavior; y: GlidingBehavior; z: GlidingBehavior } = {
+    x: "apply",
+    y: "apply",
+    z: "apply",
   };
   for (const r of requests) {
     if (PRIORITY_RANK[r.priority] !== top) continue;
@@ -266,6 +277,7 @@ export function resolveDrag(
     const rule = eff.overrideRule ?? r.spec.situation?.[situation] ?? r.spec;
     const { drag: value, isVanillaValue } = applyDragRule(rule, vanillaDrag, gravityDir);
     const isVanilla = isVanillaValue && !eff.effectsIgnored;
+    const ruleGliding: GlidingBehavior = rule.value === "immovable" || rule.gliding === "cancel" ? "cancel" : "apply";
     for (const axis of ["x", "y", "z"] as const) {
       const d = value[axis];
       // 抵抗が少ないほう（d が大きいほう）。同じなら後から来たもの
@@ -273,8 +285,12 @@ export function resolveDrag(
         result.drag[axis] = d;
         result.vanilla[axis] = isVanilla;
         result.owners[axis] = r.owner;
+        axisGliding[axis] = ruleGliding;
       }
     }
+  }
+  if (axisGliding.x === "cancel" || axisGliding.y === "cancel" || axisGliding.z === "cancel") {
+    result.gliding = "cancel";
   }
   return result;
 }
@@ -287,6 +303,10 @@ export interface ResolvedGravity {
   /** エフェクト無視なしのバニラのままか */
   vanilla: boolean;
   owner: MotionOwner | null;
+  /** 滑空中の空力を残すか打ち消すか */
+  gliding: GlidingBehavior;
+  /** 滑空式（ElytraModelParams.gravity）に渡す基本重力 */
+  elytraGravity: number;
 }
 
 const DEFAULT_GRAVITY_SPEC: GravitySpec = { value: "vanilla" };
@@ -327,21 +347,27 @@ export function resolveGravity(
 
   let mag: number;
   let isVanillaValue = false;
+  let elytraGravity: number;
   if (rule.value === "vanilla") {
     mag = vanillaMag;
+    elytraGravity = JAVA_ELYTRA_PARAMS.gravity;
     isVanillaValue = true;
   } else if (rule.value === "zero") {
     mag = method === "add" ? vanillaMag : 0;
+    elytraGravity = method === "add" ? JAVA_ELYTRA_PARAMS.gravity : 0;
   } else {
     switch (method) {
       case "override":
         mag = rule.value;
+        elytraGravity = rule.value;
         break;
       case "scale":
         mag = vanillaMag * rule.value;
+        elytraGravity = JAVA_ELYTRA_PARAMS.gravity * rule.value;
         break;
       case "add":
         mag = vanillaMag + rule.value;
+        elytraGravity = JAVA_ELYTRA_PARAMS.gravity + rule.value;
         break;
     }
   }
@@ -363,5 +389,7 @@ export function resolveGravity(
     offset,
     vanilla: isVanillaValue && !eff.effectsIgnored && isVanillaDir,
     owner: chosen ? chosen.owner : null,
+    gliding: rule.gliding === "cancel" ? "cancel" : "apply",
+    elytraGravity,
   };
 }
