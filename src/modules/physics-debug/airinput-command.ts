@@ -44,13 +44,13 @@ import { CHAT_BODY, CHAT_HEAD, fmt, sendSeriesDetail } from "./chat-format";
 const COMMAND_NAME = "various_hookshot_addon:airinput";
 const TAG = "AirInput";
 const MEDIUM_ENUM = "various_hookshot_addon:airinput_medium";
-const MEDIUM_VALUES = ["air", "ground", "water"] as const;
+const MEDIUM_VALUES = ["air", "ground", "water", "water_ground"] as const;
 const PATTERN_ENUM = "various_hookshot_addon:airinput_pattern";
 const PATTERN_VALUES = ["all", "none", "W", "A", "S", "D", "WA", "WD", "SA", "SD"] as const;
 type PatternName = (typeof PATTERN_VALUES)[number];
 
 const STANCE_ENUM = "various_hookshot_addon:airinput_stance";
-const STANCE_VALUES = ["normal", "sprint", "sneak", "both", "all"] as const;
+const STANCE_VALUES = ["normal", "sprint", "sneak", "normal_sneak", "both", "all"] as const;
 type StanceArg = (typeof STANCE_VALUES)[number];
 type SingleStance = "normal" | "sprint" | "sneak";
 
@@ -178,16 +178,18 @@ function buildTestStructure(
     };
   }
 
-  if (medium === "water") {
+  if (medium === "water" || medium === "water_ground") {
     const minX = cx - 10;
     const maxX = cx + 3;
     const minZ = cz - 2;
     const maxZ = cz + 12;
+    const floorY = medium === "water" ? STRUCTURE_Y - 5 : STRUCTURE_Y - 1;
+    const floorBlock = medium === "water" ? "minecraft:glass" : "minecraft:stone";
     for (let x = minX; x <= maxX; x++) {
       for (let z = minZ; z <= maxZ; z++) {
-        setTempBlock(dimension, { x, y: STRUCTURE_Y - 1, z }, "minecraft:glass", savedBlocks);
+        setTempBlock(dimension, { x, y: floorY, z }, floorBlock, savedBlocks);
         const isWall = x === minX || x === maxX || z === minZ || z === maxZ;
-        for (let y = STRUCTURE_Y; y <= STRUCTURE_Y + 3; y++) {
+        for (let y = floorY + 1; y <= STRUCTURE_Y + 3; y++) {
           setTempBlock(
             dimension,
             { x, y, z },
@@ -198,7 +200,7 @@ function buildTestStructure(
       }
     }
     return {
-      spawnPoint: { x: cx + 0.5, y: STRUCTURE_Y + 1, z: cz + 0.5 },
+      spawnPoint: { x: cx + 0.5, y: STRUCTURE_Y, z: cz + 0.5 },
       savedBlocks,
     };
   }
@@ -345,7 +347,7 @@ function finishSession(player: Player, session: Session, reason?: string): void 
   if (session.savedBlocks.length > 0) {
     restoreTestStructure(session.origin.dimension, session.savedBlocks);
   }
-  if (session.medium === "water") {
+  if (session.medium === "water" || session.medium === "water_ground") {
     try {
       player.removeEffect("water_breathing");
     } catch {}
@@ -400,7 +402,9 @@ function isPlayerInTargetMedium(player: Player, medium: InputMedium): boolean {
     case "ground":
       return player.isOnGround && !player.isInWater;
     case "water":
-      return player.isInWater;
+      return player.isInWater && !player.isOnGround;
+    case "water_ground":
+      return player.isInWater && player.isOnGround;
   }
 }
 
@@ -513,7 +517,9 @@ function buildTasks(patterns: InputPattern[], stanceArg: StanceArg): RunTask[] {
       ? ["normal", "sprint", "sneak"]
       : stanceArg === "both"
         ? ["sprint", "sneak"]
-        : [stanceArg];
+        : stanceArg === "normal_sneak"
+          ? ["normal", "sneak"]
+          : [stanceArg];
 
   const tasks: RunTask[] = [];
   for (const stance of stances) {
@@ -601,7 +607,7 @@ export function initAirInputCommand(): void {
           const patName: PatternName = (PATTERN_VALUES as readonly string[]).includes(patternParam ?? "")
             ? (patternParam as PatternName)
             : "all";
-          const defaultStance: StanceArg = medium === "air" ? "normal" : "all";
+          const defaultStance: StanceArg = medium === "air" ? "normal" : medium === "ground" ? "all" : "normal_sneak";
           const stanceArg: StanceArg = (STANCE_VALUES as readonly string[]).includes(stanceParam ?? "")
             ? (stanceParam as StanceArg)
             : defaultStance;
@@ -628,7 +634,7 @@ export function initAirInputCommand(): void {
             originState.location,
             medium,
           );
-          if (medium === "water") {
+          if (medium === "water" || medium === "water_ground") {
             try {
               player.addEffect("water_breathing", WATER_BREATHING_TICKS, {
                 amplifier: 0,

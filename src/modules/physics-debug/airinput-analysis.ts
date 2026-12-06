@@ -9,12 +9,13 @@ import { fitLinear1D, isSameLocation, LagSummary, LinearFit1D, RangeStats } from
  * あわせて 1 次近似 v' = a·v + b により、入力中に抗力 a が変化しないかも確認する。
  */
 
-export type InputMedium = "air" | "ground" | "water";
+export type InputMedium = "air" | "ground" | "water" | "water_ground";
 
 export const MEDIUM_HORIZONTAL_DRAG: Record<InputMedium, number> = {
   air: 0.91,
   ground: 0.546,
   water: 0.8,
+  water_ground: 0.8,
 };
 
 const INPUT_DEADZONE = 0.2;
@@ -89,7 +90,9 @@ function isValidMediumState(s: AirInputSample, medium: InputMedium): boolean {
     case "ground":
       return s.isOnGround && !s.isInWater;
     case "water":
-      return s.isInWater;
+      return s.isInWater && !s.isOnGround;
+    case "water_ground":
+      return s.isInWater && s.isOnGround;
   }
 }
 

@@ -15,6 +15,7 @@ import { initMagStickCommand } from "./magstick-command";
 import { initMotionTestCommand } from "./motiontest/motiontest-command";
 import { initPhysicsScanCommand } from "./physics-scan-command";
 import { initSpeedMeasure } from "./speed-measure";
+import { initSwimCommand } from "./swim-command";
 import { initZeroGCommand } from "./zerog-command";
 
 export { computeJitterReport } from "./jitter-stats";
@@ -42,4 +43,5 @@ export function initPhysicsDebug(): void {
   initElytraCommand();
   initElytraFitCommand();
   initAirInputCommand();
+  initSwimCommand();
 }
