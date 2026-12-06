@@ -2,7 +2,7 @@
 
 > **対象**：Bedrock Edition（`@minecraft/server` 2.9.0）で無装備時に WASD・ジャンプ・スニーク・ダッシュの移動入力を行った場合の 1 tick 速度更新。
 >
-> **出どころ**：計測コマンド `/various_hookshot_addon:airinput`・`groundinput`・`waterinput`・`waterground`・`swim`（[airinput-command.ts](../../src/modules/physics-debug/airinput-command.ts) / [airinput-analysis.ts](../../src/modules/physics-debug/airinput-analysis.ts) / [swim-command.ts](../../src/modules/physics-debug/swim-command.ts)）による実機計測（2026-12-06 実施、`lag=0..0(>0)`、`dx/v = 1.0000`）。
+> **出どころ**：計測コマンド `/various_hookshot_addon:airinput`・`groundinput`・`waterinput`・`waterground`・`swim`・`jump`（[airinput-command.ts](../../src/modules/physics-debug/airinput-command.ts) / [airinput-analysis.ts](../../src/modules/physics-debug/airinput-analysis.ts) / [swim-command.ts](../../src/modules/physics-debug/swim-command.ts) / [jump-command.ts](../../src/modules/physics-debug/jump-command.ts)）による実機計測（2026-12-06 実施、`lag=0..0(>0)`、`dx/v = 1.0000`）。
 
 ---
 
@@ -61,8 +61,13 @@ $$\vec{v}'_{xz} = \text{drag} \cdot \vec{v}_{xz} + (\text{base} \times 0.98 \tim
 - **床の滑りやすさへの依存（注意）**：
   - 今回の `drag = 0.546`（$= 0.6 \times 0.91$）および `base = 0.10` は **石（滑りやすさ `0.6`）での実測値** である。
   - 氷・氷塊・青氷・スライムブロックなど滑りやすさが異なるブロックでは `drag` が変わり、`base` も滑りやすさに依存して変わる可能性があるため、**石以外の床での移動入力は未計測**。
-- **地上のジャンプ初速・ダッシュジャンプボーナス（未計測）**：
-  - 地上ジャンプの上向き初速 `vy`、およびダッシュジャンプ時の移動方向への追加水平ボーナス（Java 版では `+0.2` 相当と推測）は、**本計測では未計測**。
+- **地上のジャンプ初速・ダッシュジャンプボーナス（`jump`, `y=200` 石足場）**：
+  - **実測したパターン**：`stand`（静止）、`walk`（歩き `W`）、`sprint_W`、`sprint_WA`、`sprint_WD`（`yaw = 0°` 固定および視線を振りながらの両方で計測、`lagMax = 0`）。スニーク中のジャンプは未計測。
+  - **上向き初速（`vy0`）**：全パターンで **`0.4200`**（`dy0 = 0.4200`）。次の tick は `0.3332`（$= 0.98 \times (0.4200 - 0.08)$）で、空中縦式と誤差 `0.0000` で一致。
+  - **離陸 tick（`t0`）の水平速度更新とダッシュボーナス**：
+    $$\vec{v}_{xz,0} = 0.546\,\vec{v}_{xz,\text{pre}} + I_{\text{gnd}}(\text{yaw}_0) + \begin{cases} 0.2000\,\hat{h}(\text{yaw}_0) & (\text{ダッシュ時}) \\ \vec{0} & (\text{非ダッシュ時}) \end{cases}$$
+    - 離陸 tick の水平減衰・入力加速は空中式（`0.91`）ではなく **地上式（石：`0.546` + `I_gnd`）** を通る（`bGnd` は非定常時も含め `(0.0000, 0.2000)` で一致）。
+    - ダッシュジャンプ時の水平ボーナス **`0.2000`** は、**WASD の移動入力方向（`WA` / `WD` など）ではなく、視線の水平前方向 $\hat{h}(\text{yaw}_0) = (-\sin\text{yaw}_0, \cos\text{yaw}_0)$ にのみ加算**される。
 
 ---
 
