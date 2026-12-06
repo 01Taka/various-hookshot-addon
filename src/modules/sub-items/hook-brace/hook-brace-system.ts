@@ -19,10 +19,7 @@ import {
 import { HookshotSystem } from "../../hookshot/hookshot-system";
 import { ANTI_GRAVITY_FIELD_EFFECT_ID } from "../../hookshot/hooks/anti-gravity/type";
 import { getAfterEffect } from "../../hookshot/system/after-effect";
-import {
-  hasSwitchedItem,
-  matchesExpectedItemType,
-} from "../../hookshot/system/durability";
+import { hasSwitchedItem } from "../../hookshot/system/durability";
 import {
   HookInputAllowance,
   HookInputSource,
@@ -137,11 +134,7 @@ export class HookBraceSystem {
       canManualRelease: (player) => !this.isBraceModeActive(player),
       // 固定モード ON かつ元スロットに元フックがあれば持ち替えても維持する
       keepOnSwitch: (player, state, def) =>
-        this.canKeepHookOnSwitch(
-          player,
-          HookshotSystem.getDefinitionItemTypeIds(def),
-          state.slotIndex,
-        ),
+        this.canKeepHookOnSwitch(player, def.itemTypeId, state.slotIndex),
     });
 
     HookshotSystem.registerDetachListener((player) => {
@@ -159,11 +152,8 @@ export class HookBraceSystem {
 
     registerHookInputFilter("subItem.hookBrace", (player, def, slotIndex) => {
       const isEffectiveHolding =
-        !hasSwitchedItem(
-          player,
-          HookshotSystem.getDefinitionItemTypeIds(def),
-          slotIndex,
-        ) && !this.isBraceModeActive(player);
+        !hasSwitchedItem(player, def.itemTypeId, slotIndex) &&
+        !this.isBraceModeActive(player);
       return this.getInputAllowance(player, def.brace, isEffectiveHolding);
     });
 
@@ -193,13 +183,7 @@ export class HookBraceSystem {
 
       const def = HookshotSystem.getDefinitionById(state.hookshotId);
       if (!def) return;
-      if (
-        hasSwitchedItem(
-          event.player,
-          HookshotSystem.getDefinitionItemTypeIds(def),
-          state.slotIndex,
-        )
-      ) {
+      if (hasSwitchedItem(event.player, def.itemTypeId, state.slotIndex)) {
         return;
       }
       this.enableBraceMode(event.player);
@@ -235,7 +219,7 @@ export class HookBraceSystem {
    */
   public static hasOriginalHookInSlot(
     player: Player,
-    expectedItemTypeId: string | readonly string[],
+    expectedItemTypeId: string,
     slotIndex?: number,
   ): boolean {
     if (!player.isValid || slotIndex === undefined) return false;
@@ -246,7 +230,7 @@ export class HookBraceSystem {
         return false;
       }
       const item = container.getItem(slotIndex);
-      return matchesExpectedItemType(item?.typeId, expectedItemTypeId);
+      return item?.typeId === expectedItemTypeId;
     } catch {
       return false;
     }
@@ -283,7 +267,7 @@ export class HookBraceSystem {
    */
   public static canKeepHookOnSwitch(
     player: Player,
-    expectedItemTypeId: string | readonly string[],
+    expectedItemTypeId: string,
     slotIndex?: number,
   ): boolean {
     if (!this.isBraceModeActive(player)) return false;

@@ -13,6 +13,7 @@ import { initMagnetHookshot, magnetHookshotDefinition } from "./hooks/magnet";
 import { redstoneHookshotDefinition } from "./hooks/redstone";
 import { initRigidHookshot, rigidHookshotDefinition } from "./hooks/rigid";
 import { initRodHookshot, rodHookshotDefinition } from "./hooks/rod";
+import { rodTutorialHookshotDefinition } from "./hooks/rod-tutorial";
 import { initSpringHookshot, springHookshotDefinition } from "./hooks/spring";
 import { initZiplineHookshot, ziplineHookshotDefinition } from "./hooks/zipline";
 import { HookshotSystem } from "./hookshot-system";
@@ -40,6 +41,7 @@ export * from "./hooks/magnet";
 export * from "./hooks/redstone";
 export * from "./hooks/rigid";
 export * from "./hooks/rod";
+export * from "./hooks/rod-tutorial";
 export * from "./hooks/spring";
 export * from "./hooks/zipline";
 
@@ -70,6 +72,7 @@ export function initHookshotSystem(): void {
   HookshotSystem.register(redstoneHookshotDefinition);
   HookshotSystem.register(rigidHookshotDefinition);
   HookshotSystem.register(rodHookshotDefinition);
+  HookshotSystem.register(rodTutorialHookshotDefinition);
   HookshotSystem.register(springHookshotDefinition);
   HookshotSystem.register(ziplineHookshotDefinition);
 }

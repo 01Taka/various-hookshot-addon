@@ -332,8 +332,6 @@ export interface BaseHookshotDefinition<
   id: TId;
   /** 使用するアイテムの typeId */
   itemTypeId: string;
-  /** 同じフックショット定義を共有する追加のアイテム typeId */
-  extraItemTypeIds?: readonly string[];
   /** Raycast の最大射程距離 (blocks) */
   maxDistance: number;
   /** 剛体・限界長拘束における Baumgarte 位置誤差安定化係数 */

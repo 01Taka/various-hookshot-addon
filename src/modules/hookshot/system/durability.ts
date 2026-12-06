@@ -20,29 +20,19 @@ export function registerHookshotDurabilityListener(
   durabilityListeners.push(listener);
 }
 
-export function matchesExpectedItemType(
-  typeId: string | undefined,
-  expectedItemTypeId: string | readonly string[],
-): boolean {
-  if (!typeId) return false;
-  return typeof expectedItemTypeId === "string"
-    ? typeId === expectedItemTypeId
-    : expectedItemTypeId.includes(typeId);
-}
-
 /**
  * アイテムを持ち替えたか（スロット変更、またはメインハンドのアイテムが別物に変化したか）を判定します。
  */
 export function hasSwitchedItem(
   player: Player,
-  expectedItemTypeId: string | readonly string[],
+  expectedItemTypeId: string,
   slotIndex?: number,
 ): boolean {
   if (slotIndex !== undefined && player.selectedSlotIndex !== slotIndex) {
     return true;
   }
   const mainhandItem = getMainhandItem(player);
-  return !matchesExpectedItemType(mainhandItem?.typeId, expectedItemTypeId);
+  return mainhandItem?.typeId !== expectedItemTypeId;
 }
 
 /**
@@ -51,7 +41,7 @@ export function hasSwitchedItem(
  */
 export function consumeHookshotDurability(
   player: Player,
-  expectedItemTypeId: string | readonly string[],
+  expectedItemTypeId: string,
   slotIndex?: number,
 ): void {
   if (!player.isValid) return;
@@ -77,9 +67,7 @@ export function consumeHookshotDurability(
     updateSlot = (nextItem) => container.setItem(slotIndex, nextItem);
   }
 
-  if (!item || !matchesExpectedItemType(item.typeId, expectedItemTypeId)) {
-    return;
-  }
+  if (!item || item.typeId !== expectedItemTypeId) return;
 
   const durability = item.getComponent(ItemComponentTypes.Durability);
   if (!durability) return;

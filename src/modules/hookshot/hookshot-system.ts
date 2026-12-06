@@ -326,18 +326,7 @@ export class HookshotSystem {
       validator(def);
     }
     this.definitionsByItem.set(def.itemTypeId, def);
-    for (const extraItemTypeId of def.extraItemTypeIds ?? []) {
-      this.definitionsByItem.set(extraItemTypeId, def);
-    }
     this.definitionsById.set(def.id, def);
-  }
-
-  public static getDefinitionItemTypeIds(
-    def: Pick<HookshotDefinition, "itemTypeId" | "extraItemTypeIds">,
-  ): readonly string[] {
-    return def.extraItemTypeIds?.length
-      ? [def.itemTypeId, ...def.extraItemTypeIds]
-      : [def.itemTypeId];
   }
 
   /**
@@ -575,11 +564,7 @@ export class HookshotSystem {
         playSoundSafe(player, def.detachSoundId);
       }
       if (def.consumeDurabilityOnDetach !== false) {
-        consumeHookshotDurability(
-          player,
-          this.getDefinitionItemTypeIds(def),
-          state.slotIndex,
-        );
+        consumeHookshotDurability(player, def.itemTypeId, state.slotIndex);
       }
     }
 
@@ -777,11 +762,7 @@ export class HookshotSystem {
       saveActiveState(player, state);
     }
 
-    const isSwitched = hasSwitchedItem(
-      player,
-      this.getDefinitionItemTypeIds(def),
-      state.slotIndex,
-    );
+    const isSwitched = hasSwitchedItem(player, def.itemTypeId, state.slotIndex);
     if (isSwitched && !shouldKeepHookOnSwitch(player, state, def)) {
       this.unhook(player, { reason: "switchItem" });
       // onBeforeDetach で拒否された場合だけ、通常どおり更新を続ける
