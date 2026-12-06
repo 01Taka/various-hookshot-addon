@@ -56,6 +56,8 @@ export interface PlayerMedium {
   surrounding?: PlayerSurrounding;
   /** 足元のブロック。省略なら普通の地面 */
   floor?: PlayerFloor;
+  /** エリトラ滑空中（pitch / yaw は度数法、player.getRotation() と同じ） */
+  gliding?: { pitch: number; yaw: number };
 }
 
 export const MEASURED_PLAYER_VERTICAL = {

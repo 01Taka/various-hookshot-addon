@@ -19,6 +19,7 @@ export type MotionPriority = "ambient" | "active";
 /** シチュエーション（物質による分類。エフェクトは含めない） */
 export type MotionSituation =
   | "air"
+  | "gliding"
   | "ground"
   | "water"
   | "lava"
