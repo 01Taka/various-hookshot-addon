@@ -73,5 +73,33 @@
 
 ---
 
-## 4. 今後の課題（モデル化する場合）
-- 得られた定数・傾向（横 `0.891`、縦 `~0.909`、前後 `~0.99`、および各ピッチ終端・プローブ遷移）を基に、1 tick 更新式（$\cos p, \sin p, v_h, v_y$ の揚力・変換係数）を当てはめて、`detail=true` の全 tick 残差が `0.001` 以下になるかを検証する。
+## 4. 確定した 1 tick 更新式（Java 版と同形、`elytrafit` で残差 `0.000` を確認）
+
+`/various_hookshot_addon:elytrafit`（[elytra-model.ts](../../src/modules/physics-debug/elytra-model.ts) / [elytra-fit-command.ts](../../src/modules/physics-debug/elytra-fit-command.ts)）による検証で、Bedrock 版のエリトラ滑空中（`isGliding === true`）の 1 tick 更新は **Java 版（`LivingEntity.travel`）と同形の式で残差 `0.001` 以下（実測 `0.000`〜`0.0004`）まで一致する** ことが確認できた。
+
+### 4-1. 1 tick の更新式
+
+現在の速度 $(v_x, v_y, v_z)$、ピッチ角 $p$（ラジアン、上向きが負・下向きが正）、水平視線単位ベクトル $(h_x, h_z) = (-\sin\text{yaw}, \cos\text{yaw})$、水平速さ $v_h = \sqrt{v_x^2 + v_z^2}$ に対して：
+
+1. **重力＋基本揚力**：
+   $$v_{y1} = v_y + 0.08 \cdot (-1 + 0.75 \cos^2 p)$$
+2. **降下時の水平変換**（$v_{y1} < 0$ かつ $\cos p > 0$ のとき）：
+   $$d = v_{y1} \cdot (-0.1) \cdot \cos^2 p, \quad v_{y1} \mathrel{+}= d, \quad v_x \mathrel{+}= h_x d, \quad v_z \mathrel{+}= h_z d$$
+3. **上昇時の揚力変換**（$p < 0$ のとき）：
+   $$d = v_h \cdot (-\sin p) \cdot 0.04, \quad v_{y1} \mathrel{+}= 3.2 d, \quad v_x \mathrel{-}= h_x d, \quad v_z \mathrel{-}= h_z d$$
+4. **視線アライン**（$\cos p > 0$ のとき）：
+   $$v_x \mathrel{+}= (h_x v_h - v_x) \cdot 0.1, \quad v_z \mathrel{+}= (h_z v_h - v_z) \cdot 0.1$$
+5. **抗力**：
+   $$v'_x = 0.99 \, v_x, \quad v'_y = 0.98 \, v_{y1}, \quad v'_z = 0.99 \, v_z$$
+
+※ 第 1・2 弾のキック計測で観測された値も、この式から導かれる値と一致している：
+- 横方向の実効抗力 `0.891` $= 0.99 \times (1 - 0.1)$
+- `pitch = 0°` 降下時の縦実効抗力 `~0.882` $= 0.98 \times (1 - 0.1 \cos^2 0°)$、終端 $v_y = \frac{0.882 \cdot (-0.02)}{1 - 0.882} \approx -0.1495$（実測 `-0.149`）
+- `pitch = +30°` 降下時の縦実効抗力 `~0.907` $= 0.98 \times (1 - 0.1 \cos^2 30°)$（実測 `0.909`）
+
+### 4-2. 検証結果と TP 後の過渡ズレの注意点
+
+- `up(-30°)`（直前に `wait_input_clear` 40 tick を経過）は **39/39 tick すべて `<= 0.001`**（`max=0.0004`, `rms=0.0002`, `bias=(0,0,0)`）で合格。
+- 2 番目以降のパターン（TP 後 `settle 3 + apply_v0 1 + post_v0 2 = 6 tick` 後から計測開始）では、**最初の `t0〜t9` のみ `|e| = 0.004〜0.005` のズレ** が見られたが、**`t10〜t38`（TP 後約 16 tick 以降）は `yaw45`・`dive(+60°)` を含め全軸 `ex=0, ey=0, ez=0`（`0.000`）で完全一致**した。
+- **教訓**：TP 直後（約 15 tick 以内）はクライアント／サーバー間の速度・向き同期が安定していないため、厳密なモデル検証を行う際は TP 後の待機時間を長め（16 tick 以上）に取る必要がある。
+
