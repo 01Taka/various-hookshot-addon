@@ -2,7 +2,7 @@
 
 > **対象**：Bedrock Edition（`@minecraft/server` 2.9.0）でエリトラ滑空中（`player.isGliding === true`）の空気抵抗・終端速度・`applyImpulse` の効き・移動入力の影響を扱う場合。
 >
-> **出どころ**：計測コマンド `/various_hookshot_addon:elytra`・`elytrafit`・`elytrainput`（[elytra-command.ts](../../src/modules/physics-debug/elytra-command.ts) / [elytra-analysis.ts](../../src/modules/physics-debug/elytra-analysis.ts) / [elytra-model.ts](../../src/modules/physics-debug/elytra-model.ts) / [elytrainput-command.ts](../../src/modules/physics-debug/elytrainput-command.ts)）による実機計測（2026-12-06 実施、上空 `y=5000`、`lag=0..0(>0)` の試行を含む）。
+> **出どころ**：計測コマンド `/various_hookshot_addon:elytra`・`elytrafit`・`elytrainput`・`elytraverify`（[elytra-command.ts](../../src/modules/physics-debug/elytra-command.ts) / [elytra-analysis.ts](../../src/modules/physics-debug/elytra-analysis.ts) / [elytra-model.ts](../../src/modules/physics-debug/elytra-model.ts) / [elytrainput-command.ts](../../src/modules/physics-debug/elytrainput-command.ts) / [elytra-verify-command.ts](../../src/modules/physics-debug/elytra-verify-command.ts) / [elytra-effect-models.ts](../../src/modules/physics-debug/elytra-effect-models.ts)）による実機計測（2026-12-06〜12-07 実施、上空 `y=5000`、`lag=0..0(>0)` の試行を含む）。
 > 値は計測時点の Bedrock のものであり、仕様変更で変わる可能性がある。
 
 ---
@@ -15,7 +15,7 @@
   - 任意の `yaw` における水平視線単位ベクトルは $(h_x, h_z) = (-\sin\text{yaw}, \cos\text{yaw})$。
   - `pitch` は **上向きが負（`-90°`）、下向きが正（`+90°`）**。
 - **計測条件**：
-  - ステータス効果（移動速度上昇・低速・跳躍力上昇・低速落下・浮遊など）なし。
+  - ステータス効果（移動速度上昇・低速・跳躍力上昇・低速落下・浮遊など）なし（※ 第 1〜5 節の前提。低速落下・浮遊付与時は第 6 節を参照）。
   - アイテム使用中（盾構え・弓引き等）でない。
   - エンチャントなし、チェストスロットの `minecraft:elytra` 以外の防具・装備なし。
 
@@ -137,7 +137,37 @@ tick 開始時（`s0`）の速度 $(v_x, v_y, v_z)$、ピッチ角 $p$（ラジ�
 
 ---
 
-## 6. 本ドキュメントの範囲外（未計測）
+## 6. ステータス効果（低速落下・浮遊）付与時の挙動
+
+### 6-1. 低速落下（`slow_falling`）単体
+- **結論**：第 4 節の 1 tick 更新式における重力定数 `0.08` が、**上昇中（$v_y > 0$）・下降中（$v_y \le 0$）を問わず一律 `0.01` に置き換わる**（揚力係数 `0.75`・降下/上昇変換・抗力 `0.99/0.98` はそのまま）。
+  $$v_{y1} = v_y + 0.01 \cdot (-1 + 0.75 \cos^2 p)$$
+  - 非滑空時と異なり、$v_y > 0$ の上昇区間でも `0.01` が適用される。
+- **実測根拠**：
+  - `elytraverify`（Stage 1）：`slow_desc_only`（$v_y \le 0$ のみ `0.01`）は `rms=0.0176..0.0199` で不一致、`slow_always_001`（常時 `0.01`）が `rms=0.0037..0.0038`。
+  - `elytrafit`（`slow`, `detail=true`, `st=0` 区間）の通常式との残差 `bias (ex, ey, ez)`：
+    - `up(-30°)`: 実測 `(0.0000, +0.0300, 0.0000)`（理論値 `(0.0000, +0.0300, 0.0000)`）
+    - `yaw45(0°)`: 実測 `(+0.0011, +0.0154, -0.0011)`（理論値 `(+0.0012, +0.0154, -0.0012)`）
+    - `dive(+60°)`: 実測 `(0.0000, +0.0544, -0.0013)`（理論値 `(0.0000, +0.0543, -0.0014)`）
+  - `elytra`（`slow`）：`kick_z_fast = 0.9907`、`kick_x_fast = 0.8910`（水平抵抗は通常と不変）。
+
+### 6-2. 浮遊（`levitation` Lv $L$）単体
+- **結論**：通常のエリトラ更新（重力・揚力・降下/上昇変換・視線アライン・抗力）と水平横抵抗（`0.891`）はそのまま維持され、**手順 1（重力適用と同時、降下・上昇変換や `0.98` より前）に浮遊緩和 $(0.05 L - v_y) \cdot 0.2$ が加わる**（`lev_with_gravity` / `lev_pre_gravity` モデル）。
+  $$v_{y1} = 0.8 \, v_y + 0.01 L + 0.08 \cdot (-1 + 0.75 \cos^2 p)$$
+- **実測根拠**：
+  - **横抵抗**：`elytraverify` `lev1_kick_x` で `x'/x = 0.8925 / 0.8940`、`線形 = 0.891`（通常エリトラ `0.891` と一致）。
+  - **演算順序**：`elytraverify`（`lev1` + `lev5` 統合）で `lev_with_gravity` が 1 位（`lev1` 単体では `77/87 = 89%` が誤差 `<= 0.001`, `rms=0.0016`、`lev5` 込みで `rms=0.0026`）。変換後の `lev_post_climb`（`rms=0.0092`）等を大きく引き離した。
+  - **終端 `vy`（`pitch = 0°`）**：`elytra`（`lev1`）の `probe_p0_vy+` / `probe_p0_vy-` ともに `-0.030` へ収束（上式定常解 `-0.0300` と一致）。`elytrafit`（`lev2` `yaw45`）は `bias.y = +0.0177`（上式定常解 `0.0000` に対応）。
+  - ※ `lev1` + `lev5` 統合でも `max = 0.0067`（またはスパイク）がわずかに残っており、高レベル時の微細な端数や条件差までは未確定。
+
+### 6-3. 浮遊＋低速落下 同時付与（`lev1 + slow`：結合式は未確定）
+- 非滑空時は浮遊が低速落下に優先するが、滑空中は単独の優先モデルには一致しない：
+  - `elytraverify` Stage 4：`both_lev_wins`（浮遊優先）は 3 位圏外、`both_slow_wins`（`rms=0.029..0.033`）・`both_combine`（`rms=0.036..0.039`, `max=0.0395`）も `<= 0.001` 一致率 `0〜6%`。
+  - `elytrafit`（`lev1_slow`, `detail=true`）：`yaw45(0°)` で `ex=0, ez=0, ey=+0.0207`（定常 `vy ≈ +0.050` 付近）、`dive(+60°)` で定常 `ey ≈ +0.062`（定常 `vy ≈ 0.000` 付近）。単純合算モデルより `yaw45` 定常 `vy` が高く、正確な結合式は今後の調査対象。
+
+---
+
+## 7. 本ドキュメントの範囲外（未計測）
 - ロケット花火による加速
 - ブロックへの衝突・着地、滑空が終了する条件（接地・着水など）
 - エリトラの耐久値消費
