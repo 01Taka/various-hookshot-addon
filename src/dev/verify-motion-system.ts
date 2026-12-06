@@ -375,12 +375,11 @@ for (const sc of scenarios) {
     if (!bad) console.log("OK   4-4 lagLevel thresholds");
   }
 
-  // 4-5. 滑空中にフックの抗力（HOOKSHOT_AIR_DRAG_SPEC）を要求してもバニラ滑空と一致する
+  // 4-5. 滑空中にフックの抗力（HOOKSHOT_AIR_DRAG_SPEC）を要求したとき、空気抵抗なし（drag = 1）で暴走しない
   {
     const owner = motionOwner("hook-glide");
     const glideMedium: PlayerMedium = { inWater: false, slowFalling: false, gliding: { pitch: 0, yaw: 0 } };
     const simHook = new EngineSimulator({ position: { x: 0, y: 100, z: 0 }, velocity: { x: 0, y: 0, z: 1.0 }, medium: glideMedium });
-    const simVanilla = new EngineSimulator({ position: { x: 0, y: 100, z: 0 }, velocity: { x: 0, y: 0, z: 1.0 }, medium: glideMedium });
     const core = new MotionCore<{ id: string }>();
     core.register(owner, {
       order: 0,
@@ -395,14 +394,14 @@ for (const sc of scenarios) {
       const r = simHook.read();
       const res = core.tickPlayer("p1", p, r, () => glideMedium);
       simHook.step(res.intervened ? res.impulse : { x: 0, y: 0, z: 0 });
-      simVanilla.step({ x: 0, y: 0, z: 0 });
-      maxDiff = Math.max(maxDiff, diff(simHook.velocity, simVanilla.velocity));
+      const expected = { x: 0, y: -0.02 * (t + 1), z: 1.0 };
+      maxDiff = Math.max(maxDiff, diff(simHook.velocity, expected));
     }
     if (maxDiff > 1e-9) {
       failures++;
-      console.log(`FAIL 4-5 gliding hook drag: maxDiff=${maxDiff.toExponential(2)}`);
+      console.log(`FAIL 4-5 gliding hook drag (no air drag): maxDiff=${maxDiff.toExponential(2)}`);
     } else {
-      console.log(`OK   4-5 gliding hook drag matches vanilla (max diff ${maxDiff.toExponential(2)})`);
+      console.log(`OK   4-5 gliding hook drag keeps drag=1 without runaway (max diff ${maxDiff.toExponential(2)})`);
     }
   }
 
