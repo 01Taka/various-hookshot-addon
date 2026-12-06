@@ -376,7 +376,7 @@ for (const sc of scenarios) {
     if (!bad) console.log("OK   4-4 lagLevel thresholds");
   }
 
-  // 4-5. 滑空中にフックの抗力（HOOKSHOT_AIR_DRAG_SPEC）を要求したとき、空力を残したまま空気抵抗なし（drag=1）になる
+  // 4-5. 滑空中にフックの抗力（HOOKSHOT_AIR_DRAG_SPEC）を要求したとき、空力を残したまま指定の抗力になる
   {
     const owner = motionOwner("hook-glide");
     const glideMedium: PlayerMedium = { inWater: false, slowFalling: false, gliding: { pitch: 30, yaw: 45 } };
@@ -388,6 +388,8 @@ for (const sc of scenarios) {
         out.drag(HOOKSHOT_AIR_DRAG_SPEC, "ambient");
       },
     });
+    const glideVal = HOOKSHOT_AIR_DRAG_SPEC.situation?.gliding?.value;
+    const expectedDrag = typeof glideVal === "number" ? { dragXZ: glideVal, dragY: glideVal } : {};
     const p = { id: "p1" };
     let expectedVel: Vector3 = { x: 0, y: 0, z: 1.0 };
     let maxDiff = 0;
@@ -396,14 +398,14 @@ for (const sc of scenarios) {
       const r = simHook.read();
       const res = core.tickPlayer("p1", p, r, () => glideMedium);
       simHook.step(res.intervened ? res.impulse : { x: 0, y: 0, z: 0 });
-      expectedVel = predictElytraStep(expectedVel, 30, 45, { dragXZ: 1, dragY: 1 });
+      expectedVel = predictElytraStep(expectedVel, 30, 45, expectedDrag);
       maxDiff = Math.max(maxDiff, diff(simHook.velocity, expectedVel));
     }
     if (maxDiff > 1e-9) {
       failures++;
-      console.log(`FAIL 4-5 gliding hook drag (aerodynamics preserved, drag=1): maxDiff=${maxDiff.toExponential(2)}`);
+      console.log(`FAIL 4-5 gliding hook drag (aerodynamics preserved): maxDiff=${maxDiff.toExponential(2)}`);
     } else {
-      console.log(`OK   4-5 gliding hook drag keeps aerodynamics with drag=1 (max diff ${maxDiff.toExponential(2)})`);
+      console.log(`OK   4-5 gliding hook drag keeps aerodynamics (max diff ${maxDiff.toExponential(2)})`);
     }
   }
 
