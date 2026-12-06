@@ -12,7 +12,7 @@ import {
 } from "@minecraft/server";
 import { MOTION_OWNERS, motionSystem } from "../../core";
 import { getEquipmentItem } from "../../lib/addon-utils/item/equipment.utils";
-import { CHAT_BODY, CHAT_HEAD, fmt, sendSeriesDetail } from "./chat-format";
+import { CHAT_BODY, CHAT_HEAD, fmt, milli } from "./chat-format";
 import { GlideSample } from "./elytra-analysis";
 import {
   cleanupElytraEffects,
@@ -152,14 +152,18 @@ function restoreOrigin(player: Player, origin: OriginState): void {
   } catch {}
 }
 
+const DETAIL_TICKS_PER_LINE = 5;
+
 function sendResidualDetail(player: Player, label: string, r: ElytraFitReport): void {
   if (r.rows.length === 0) return;
-  sendSeriesDetail(player, TAG, `${label} 残差(x1000, <=1 で0.001以下)`, [
-    { label: "ex   ", values: r.rows.map((x) => x.ex) },
-    { label: "ey   ", values: r.rows.map((x) => x.ey) },
-    { label: "ez   ", values: r.rows.map((x) => x.ez) },
-    { label: "|e|  ", values: r.rows.map((x) => x.eNorm) },
-  ]);
+  player.sendMessage(`${CHAT_HEAD}[${TAG}] detail (x1000) ${label} ex,ey,ez,|e| (<=1 で0.001以下)`);
+  for (let i = 0; i < r.rows.length; i += DETAIL_TICKS_PER_LINE) {
+    const chunk = r.rows
+      .slice(i, i + DETAIL_TICKS_PER_LINE)
+      .map((x) => `${milli(x.ex)},${milli(x.ey)},${milli(x.ez)},${milli(x.eNorm)}`)
+      .join(" / ");
+    player.sendMessage(`${CHAT_BODY}t${r.rows[i].tick} ${chunk}`);
+  }
 }
 
 function reportPattern(player: Player, label: string, samples: GlideSample[], detail: boolean): void {

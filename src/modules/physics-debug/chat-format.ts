@@ -33,7 +33,7 @@ export function fmtParam(n: number): string {
 }
 
 /** 0.001 単位の整数にして短く表示する */
-function milli(n: number): string {
+export function milli(n: number): string {
   return String(Math.round(n * 1000));
 }
 
