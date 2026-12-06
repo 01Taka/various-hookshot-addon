@@ -149,6 +149,29 @@ export function syncElytraEffects(player: Player, state: ElytraEffectState): voi
 }
 
 /**
+ * 計測中に効果レベル・種類を切り替えるための状態を生成し、即座に反映します。
+ * 終了時は元の付与状態（hadBefore）に応じてクリーンアップできるよう元のフラグを引き継ぎます。
+ */
+export function switchElytraEffects(
+  player: Player,
+  baseState: ElytraEffectState,
+  levitationLevel: number,
+  slowFalling: boolean,
+): ElytraEffectState {
+  if (levitationLevel === 0) removeEffectSafe(player, "levitation");
+  if (!slowFalling) removeEffectSafe(player, "slow_falling");
+  const next: ElytraEffectState = {
+    levitationLevel,
+    slowFalling,
+    hadLevitationBefore: baseState.hadLevitationBefore,
+    hadSlowBefore: baseState.hadSlowBefore,
+    explicit: true,
+  };
+  syncElytraEffects(player, next);
+  return next;
+}
+
+/**
  * 計測終了時に、コマンドで一時付与した効果を解除します。
  * (`auto` で既存のものを引き継いだ場合はそのまま残します)
  */
