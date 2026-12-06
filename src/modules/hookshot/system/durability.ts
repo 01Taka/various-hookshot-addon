@@ -20,7 +20,7 @@ export function registerHookshotDurabilityListener(
   durabilityListeners.push(listener);
 }
 
-function matchesExpectedItemType(
+export function matchesExpectedItemType(
   typeId: string | undefined,
   expectedItemTypeId: string | readonly string[],
 ): boolean {

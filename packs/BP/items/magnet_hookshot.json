@@ -28,6 +28,10 @@
             "repair_amount": 192
           }
         ]
+      },
+      "minecraft:cooldown": {
+        "category": "magnet_hookshot",
+        "duration": 0
       }
     }
   }

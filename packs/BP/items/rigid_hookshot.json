@@ -28,6 +28,10 @@
             "repair_amount": 64
           }
         ]
+      },
+      "minecraft:cooldown": {
+        "category": "rigid_hookshot",
+        "duration": 0
       }
     }
   }

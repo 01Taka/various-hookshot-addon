@@ -6,6 +6,9 @@ export const RIGID_ITEM_ID = "various_hookshot_addon:rigid_hookshot";
 export const rigidHookshotConfig: RigidHookshotDefinition = {
   id: RIGID_HOOKSHOT_ID,
   itemTypeId: RIGID_ITEM_ID,
+  cooldownCategory: "rigid_hookshot",
+  // フックブレースで持ち替え中: 持ち替え中は伸縮しない。Shift 長押しで解除
+  brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
   maxDistance: 200,
   reel: {
     mode: "continuous",

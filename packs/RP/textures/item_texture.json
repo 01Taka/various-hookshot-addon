@@ -43,6 +43,9 @@
     },
     "burst_charge": {
       "textures": "textures/items/burst_charge"
+    },
+    "hook_brace": {
+      "textures": "textures/items/hook_brace"
     }
   }
 }

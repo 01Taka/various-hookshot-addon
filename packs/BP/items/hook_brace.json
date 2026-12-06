@@ -1,0 +1,31 @@
+{
+  "format_version": "1.20.80",
+  "minecraft:item": {
+    "description": {
+      "identifier": "various_hookshot_addon:hook_brace",
+      "menu_category": {
+        "category": "equipment"
+      }
+    },
+    "components": {
+      "minecraft:max_stack_size": 1,
+      "minecraft:icon": "hook_brace",
+      "minecraft:allow_off_hand": true,
+      "minecraft:durability": {
+        "max_durability": 648,
+        "damage_chance": {
+          "min": 0,
+          "max": 0
+        }
+      },
+      "minecraft:repairable": {
+        "repair_items": [
+          {
+            "items": ["minecraft:diamond"],
+            "repair_amount": 648
+          }
+        ]
+      }
+    }
+  }
+}

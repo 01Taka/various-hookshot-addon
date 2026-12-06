@@ -165,6 +165,8 @@ export interface RetractEffectData {
   lastTick: number;
   /** 格納開始時点の太さ・密度スコア (0.0〜1.0, 格納中に太さが変化しないように保持) */
   thicknessScore?: number;
+  /** 格納完了予定の tick (クールタイム同期用) */
+  endTick?: number;
 }
 
 /**
@@ -293,6 +295,33 @@ export interface SteeringCapable {
 }
 
 /**
+ * フックブレース（オフハンドのサブアイテム）で、フックショットを持ち替えたまま接続を維持している間の
+ * Shift による解除方法。
+ * - none: Shift では解除しない
+ * - sneakTap: Shift を押した瞬間に解除する
+ * - sneakHold: Shift を一定時間押し続けると解除する
+ * - stagedSneakHold: 2段階の長押し。固定中（isBraceLocked が true）の長押しで
+ *   onBraceUnlock を呼んで固定を外し、一度 Shift を離してから再度長押しすると解除する。
+ *   定義側に braceStage（isLocked / unlock）が必須（register 時に確認する）
+ */
+export type HookBraceReleaseMode =
+  | "none"
+  | "sneakTap"
+  | "sneakHold"
+  | "stagedSneakHold";
+
+/**
+ * フックブレースで持ち替え中の挙動。すべてのフックショットで必須
+ * （新しいフックショットで書き忘れると型エラーになる）。
+ */
+export interface HookBraceBehavior {
+  /** 持ち替え中も、このフックショットの Jump / Shift 入力を受け付けるか */
+  input: { jump: boolean; sneak: boolean };
+  /** 持ち替え中の Shift による解除方法 */
+  release: HookBraceReleaseMode;
+}
+
+/**
  * 全フックショットで共通の最小限定義プロパティ＋ライフサイクルフック
  */
 export interface BaseHookshotDefinition<
@@ -319,7 +348,7 @@ export interface BaseHookshotDefinition<
    * アイテムのクールダウンのカテゴリ（アイテムの minecraft:cooldown と一致させる）。
    * 設定すると、クールダウン中は撃てない（コアの発射と onToggleWhileActive の前に確認する）。
    */
-  cooldownCategory?: string;
+  cooldownCategory: string;
   /** クールダウン中に撃とうとしたときの効果音ID（省略時は何も鳴らさない） */
   cooldownBlockedSoundId?: string;
   /** 解除時に耐久値を消費するかどうか（デフォルト: true） */
@@ -330,6 +359,15 @@ export interface BaseHookshotDefinition<
    * アンカーをブロック表面に置くフック向け。独自に破壊判定するフックや空中に固定するフックでは無効のままにする。
    */
   detachOnAnchorBroken?: boolean;
+  /** フックブレースで持ち替え中の挙動（必須） */
+  brace: HookBraceBehavior;
+  /**
+   * brace.release が "stagedSneakHold" のときに必須。固定状態の判定と、固定を外す処理。
+   */
+  braceStage?: {
+    isLocked: (state: TState) => boolean;
+    unlock: (player: Player, state: TState, ctx: HookshotContext) => void;
+  };
 
   // --- 狙い先（発射と HUD の距離表示で共通） ---
   /**

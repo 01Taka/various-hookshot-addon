@@ -30,9 +30,11 @@
 `Jump` と `Sneak` はどちらもエッジ入力（押しっぱなし不可）で判定され、展開中（`isDeploying`）は無効。
 
 ### 3.1 全関節固定状態（`lockCount >= boneCount`）
-* **プレイヤー固定**: `motionSystem` 上で先端位置 `tip` へ `holdGain` による `proportional` 追従で空中固定する。非接地・非水中でラグレベルが `0` より大きい場合は一時浮遊（`boneLevitation`）を併用する（解除時にクリア）。
+* **プレイヤー固定**: 回転していない間は `motionSystem` 上で先端位置 `tip` へ `holdGain` による `proportional` 追従で空中固定する。回転中は次 tick の先端予測位置 `nextTip` を先読みする `track` 追従（ゲイン `rotateTrackGain`、上限 `rotateTrackMaxSpeed`）で骨に遅れずついていく。非接地・非水中でラグレベルが `0` より大きい場合は一時浮遊（`boneLevitation`）を併用する（解除時にクリア）。
 * **`Jump`（クールダウン `jumpCooldownTicks`）**:
   * `nextRotateJoint` 番目の関節を視線方向へ向けて回転させる（ロドリゲス回転、最大角 `lockedRotateMaxAngleRad`、補間時間 `lockedRotateDurationTicks`）。完了ごとに次の先端側関節へ進む。
+  * **衝突停止**: 回転開始から `rotateBlockGraceTicks` を過ぎた後、プレイヤーと `nextTip` の距離が `rotateBlockMaxGap` 以上、または期待移動量に対する実際の進みの割合が `rotateBlockProgressRatio` 未満の tick が `rotateBlockTicks` 続いたら、回転を打ち切る。この場合も `nextRotateJoint` は次の関節へ進めたままにする。
+  * **終了時の補正**: 回転を終えるとき（全ステップ完了の次 tick・衝突停止・入力による打ち切り）は、回転軸に垂直な面へプレイヤーを投影した角度まで骨を回し戻し（骨の長さは保持）、先端をプレイヤーに最も近い円弧上の点に合わせる。
 * **`Sneak`（Shift）**:
   * 先端のみ段階（`nextRotateJoint >= boneCount - 1`）の場合: 最後の関節だけ解放し**先端振り子**へ移行。
   * それ以外の場合: `resetToWholePendulum` により `lockCount = 1`（J1 支点）の全体振り子へ解放し、`nextRotateJoint` をリセットする（Shift クールダウン `shiftCooldownTicks`、直後の Jump クールダウン `shiftToJumpCooldownTicks`）。

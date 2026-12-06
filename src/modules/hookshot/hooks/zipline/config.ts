@@ -6,6 +6,9 @@ export const ZIPLINE_ITEM_ID = "various_hookshot_addon:zipline_hookshot";
 export const ziplineHookshotConfig: ZiplineHookshotDefinition = {
   id: ZIPLINE_HOOKSHOT_ID,
   itemTypeId: ZIPLINE_ITEM_ID,
+  cooldownCategory: "zipline_hookshot",
+  // フックブレースで持ち替え中: 推進・ブレーキを操作でき、Shift（Jump+Shift含む）長押しで解除する
+  brace: { input: { jump: true, sneak: true }, release: "sneakHold" },
   maxDistance: 300,
   hangingRopeLength: 5.0,
   idleSlackOffset: 0.3,

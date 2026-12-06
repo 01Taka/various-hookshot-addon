@@ -7,8 +7,6 @@ import {
 } from "@minecraft/server";
 import {
   isBlockGone,
-  isInputButtonPressed,
-  isSneakButtonPressed,
 } from "../../../../lib/addon-utils";
 import {
   motionSystem,
@@ -20,6 +18,7 @@ import {
   CYCLONE_BLOCK_OUTLINE_STYLE,
 } from "../../../../core/render";
 import { HookshotSystem } from "../../hookshot-system";
+import { readHookInput } from "../../system/hook-input";
 import { HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import {
@@ -82,17 +81,6 @@ function readStrafeDirection(
     return Vector3Utils.scale(right, Math.sign(strafe));
   } catch {
     return undefined;
-  }
-}
-
-function readInput(player: Player): { jump: boolean; sneak: boolean } {
-  try {
-    return {
-      jump: isInputButtonPressed(player, "Jump") || player.isJumping,
-      sneak: isSneakButtonPressed(player),
-    };
-  } catch {
-    return { jump: false, sneak: false };
   }
 }
 
@@ -263,7 +251,11 @@ export function onCycloneTick(
   // 立ち上げ中は Jump／Shift を受け付けない
   const input =
     state.phase === "swirl"
-      ? readInput(player)
+      ? readHookInput(
+          player,
+          cycloneHookshotConfig,
+          state.slotIndex,
+        )
       : { jump: false, sneak: false };
 
   const event = stepCycloneState(

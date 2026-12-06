@@ -110,6 +110,27 @@ export function instant(target: Vector3): ApproachFn {
   return named("instant", (ctx) => sub(target, ctx.position));
 }
 
+export interface TrackOptions {
+  /** 今の目標との誤差 1 ブロックあたり、何ブロック/tick の速度で詰めるか（省略時 1） */
+  gain?: number;
+  /** 速さの上限（省略時は制限なし） */
+  maxSpeed?: number;
+}
+
+/**
+ * 動く目標を追う：目標の次の tick の移動量（nextTarget − target）を先読みとして足し、
+ * 今の誤差を gain で詰める。v = (nextTarget − target) + gain·(target − 位置)。
+ * gain = 1 なら次の tick にちょうど nextTarget に届く速度になる（遅れなし）。
+ */
+export function track(target: Vector3, nextTarget: Vector3, options: TrackOptions = {}): ApproachFn {
+  const gain = options.gain ?? 1;
+  const feedforward = sub(nextTarget, target);
+  return named("track", (ctx) => {
+    const v = add(feedforward, scale(sub(target, ctx.position), gain));
+    return options.maxSpeed !== undefined ? clampLength(v, options.maxSpeed) : v;
+  });
+}
+
 export interface RampVelocityOptions {
   /** 1 tick に変えられる速度の上限（省略時は制限なし） */
   maxAccel?: number;

@@ -33,6 +33,7 @@ import {
 } from "../../../../core/render";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
+import { refreshMiningHaste as refreshSharedMiningHaste } from "../../system/mining-haste";
 import { antiGravityHoverProbe } from "./hover-probe";
 import { calculatePreciseNormalTarget } from "./hover-target";
 import { HookshotContext } from "../../types";
@@ -1196,14 +1197,12 @@ function contributeAntiGravityMotion(
  * 接地したら付け直しをやめ、効果は自然に切れる（removeEffect は他の採掘速度上昇まで消すので使わない）。
  */
 function refreshMiningHaste(player: Player): void {
-  if (player.isOnGround) return;
   const { mining } = antiGravityHookshotConfig;
-  try {
-    player.addEffect("haste", mining.hasteDurationTicks, {
-      amplifier: mining.hasteAmplifier,
-      showParticles: false,
-    });
-  } catch {}
+  refreshSharedMiningHaste(
+    player,
+    mining.hasteAmplifier,
+    mining.hasteDurationTicks,
+  );
 }
 
 // ---------------------------------------------------------------------------

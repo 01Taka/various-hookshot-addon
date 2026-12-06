@@ -2,6 +2,7 @@ import {
   motionSystem,
   proportional,
   TemporaryLevitationManager,
+  track,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
@@ -12,7 +13,9 @@ import {
   formatBoneHudText,
   handleBoneCustomShot,
   handleBoneTick,
+  isBoneFullyLocked,
   renderBoneHookshot,
+  unlockBoneToPendulum,
 } from "./runtime";
 import { BONE_HOOKSHOT_ID, BoneHookshotDefinition, BoneHookshotState } from "./type";
 
@@ -46,6 +49,15 @@ export function initBoneHookshot(): void {
           },
           strength: boneHookshotConfig.baumgarteFactor,
         });
+      } else if (boneState.activeRotation) {
+        // 回転中：次の tick の先端位置を先読みして追う（遅れなし）
+        out.target({
+          axes: "xyz",
+          approach: track(boneState.tip, boneState.activeRotation.nextTip, {
+            gain: BONE_CONFIG.rotateTrackGain,
+            maxSpeed: BONE_CONFIG.rotateTrackMaxSpeed,
+          }),
+        });
       } else {
         out.target({
           axes: "xyz",
@@ -61,6 +73,11 @@ export function initBoneHookshot(): void {
  */
 export const boneHookshotDefinition: BoneHookshotDefinition = {
   ...boneHookshotConfig,
+  // フックブレース（brace.release: "stagedSneakHold"）の固定判定と固定解除
+  braceStage: {
+    isLocked: (state) => isBoneFullyLocked(state),
+    unlock: (player, state, ctx) => unlockBoneToPendulum(player, state, ctx),
+  },
   canHandleReelInput: () => false,
   customShot: (player, ctx) => handleBoneCustomShot(player, ctx),
   onTick: (player, state, _info, ctx) => {

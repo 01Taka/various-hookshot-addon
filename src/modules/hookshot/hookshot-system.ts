@@ -10,7 +10,6 @@ import {
 import {
   getDirectionVector,
   isItemOnCooldown,
-  startItemCooldownSafe,
 } from "../../lib/addon-utils";
 import {
   motionSystem,
@@ -59,6 +58,20 @@ import {
 } from "./system/air-use";
 import { calculateAnchorPosition, isAnchorSupported } from "./system/anchor";
 import {
+  applyManagedCooldown,
+  cleanupPlayerUsageCooldowns,
+  clearUsageCooldownLocks,
+  syncUsageCooldowns,
+} from "./system/usage-cooldown-sync";
+import {
+  canManualReleaseHookshot,
+  canUseHookshot,
+  getUsableHookshotIds,
+  HookshotUsageRule,
+  registerUsageRule,
+  shouldKeepHookOnSwitch,
+} from "./system/usage-gate";
+import {
   consumeHookshotDurability,
   hasSwitchedItem,
   registerHookshotDurabilityListener,
@@ -81,6 +94,7 @@ import {
 } from "../../core/input-lock";
 import { handleReelInput } from "./system/reel";
 import {
+  getRetractRemainingTicks,
   registerRetractEffect,
   resolveRetractConfig,
   RETRACT_EFFECT_ID,
@@ -95,7 +109,20 @@ import {
   TargetingDefinition,
 } from "./system/targeting";
 
-export type { PendingRaycastState, ShotTarget, TargetingDefinition };
+export type {
+  HookshotUsageRule,
+  PendingRaycastState,
+  ShotTarget,
+  TargetingDefinition,
+};
+
+export type ActiveHookTicker = (
+  player: Player,
+  state: HookshotState,
+  def: HookshotDefinition,
+  isSwitched: boolean,
+  ctx: HookshotContext,
+) => boolean | void;
 
 const LAST_USE_TICK_KEY = "hookshotLastUseTick";
 
@@ -114,6 +141,87 @@ export class HookshotSystem {
   private static shotListeners: Array<
     (player: Player, hookshotId: HookshotId) => void
   > = [];
+  /** 定義登録時に検証を行うバリデータ */
+  private static definitionValidators: Array<
+    (def: HookshotDefinition) => void
+  > = [];
+  /** フック解除時（死亡含む）に呼ばれるリスナー */
+  private static detachListeners: Array<
+    (player: Player, state: HookshotState, reason: UnhookReason) => void
+  > = [];
+  /** アクティブなフックの毎 tick 処理に介入するティッカー */
+  private static activeHookTickers: ActiveHookTicker[] = [];
+
+  /**
+   * フックショットの使用可能状態・解除可否・持ち替え維持ルールを登録します。
+   */
+  public static registerUsageRule(rule: HookshotUsageRule): void {
+    registerUsageRule(rule);
+  }
+
+  /**
+   * 登録済みフックショットの使用可能状態とアイテムクールタイム表示を即時同期します。
+   */
+  public static syncUsageCooldowns(player: Player): void {
+    syncUsageCooldowns(player, this.definitionsById.values());
+  }
+
+  /**
+   * 登録済みフックショット定義の一覧を返します。
+   */
+  public static getRegisteredDefinitions(): Iterable<HookshotDefinition> {
+    return this.definitionsById.values();
+  }
+
+  /**
+   * 登録済みフックショットのうち、現在プレイヤーが使用可能な ID の集合を返します。
+   */
+  public static getUsableHookshotIds(player: Player): ReadonlySet<HookshotId> {
+    return getUsableHookshotIds(player, this.definitionsById.values());
+  }
+
+  /**
+   * 指定フックショットを現在発射・使用できるかを判定します。
+   */
+  public static canUseHookshot(
+    player: Player,
+    def: HookshotDefinition,
+  ): boolean {
+    return canUseHookshot(player, def);
+  }
+
+  /**
+   * フックショット定義の検証関数を登録します（既に登録済みの定義も即座に検証します）。
+   */
+  public static registerDefinitionValidator(
+    validator: (def: HookshotDefinition) => void,
+  ): void {
+    this.definitionValidators.push(validator);
+    for (const def of this.definitionsById.values()) {
+      validator(def);
+    }
+  }
+
+  /**
+   * フック解除時（死亡による強制解除を含む）のリスナーを登録します。
+   */
+  public static registerDetachListener(
+    listener: (
+      player: Player,
+      state: HookshotState,
+      reason: UnhookReason,
+    ) => void,
+  ): void {
+    this.detachListeners.push(listener);
+  }
+
+  /**
+   * アクティブなフックの毎 tick 処理（持ち替え判定直後）に呼ばれるティッカーを登録します。
+   * false を返すとその tick の後続処理を中断します。
+   */
+  public static registerActiveHookTicker(ticker: ActiveHookTicker): void {
+    this.activeHookTickers.push(ticker);
+  }
 
   /**
    * フック発射（クールダウン通過後）を監視するリスナーを登録します。
@@ -156,6 +264,7 @@ export class HookshotSystem {
     this.unhook(player, { reason: "death" });
     endAllAfterEffects(player, "death");
     clearAirUse(player);
+    clearUsageCooldownLocks(player, this.definitionsById.values());
     for (const cleanup of this.deathCleanups) {
       try {
         cleanup(player);
@@ -171,8 +280,8 @@ export class HookshotSystem {
     setActiveState: (player, state) => saveActiveState(player, state),
     clearActiveState: (player) => deleteActiveState(player),
     startCooldown: (player, hookshotId, ticks) => {
-      const category = this.definitionsById.get(hookshotId)?.cooldownCategory;
-      if (category) startItemCooldownSafe(player, category, ticks);
+      const targetDef = this.definitionsById.get(hookshotId);
+      if (targetDef) applyManagedCooldown(player, targetDef, ticks);
     },
   };
 
@@ -213,6 +322,9 @@ export class HookshotSystem {
    * フックショットの定義を登録します。
    */
   public static register(def: HookshotDefinition): void {
+    for (const validator of this.definitionValidators) {
+      validator(def);
+    }
     this.definitionsByItem.set(def.itemTypeId, def);
     for (const extraItemTypeId of def.extraItemTypeIds ?? []) {
       this.definitionsByItem.set(extraItemTypeId, def);
@@ -220,8 +332,8 @@ export class HookshotSystem {
     this.definitionsById.set(def.id, def);
   }
 
-  private static getDefinitionItemTypeIds(
-    def: HookshotDefinition,
+  public static getDefinitionItemTypeIds(
+    def: Pick<HookshotDefinition, "itemTypeId" | "extraItemTypeIds">,
   ): readonly string[] {
     return def.extraItemTypeIds?.length
       ? [def.itemTypeId, ...def.extraItemTypeIds]
@@ -432,6 +544,11 @@ export class HookshotSystem {
 
     const reason = options?.reason ?? "hook";
     if (reason === "death") {
+      for (const listener of this.detachListeners) {
+        try {
+          listener(player, state, "death");
+        } catch {}
+      }
       this.releaseOnDeath(player, state);
       return;
     }
@@ -443,6 +560,11 @@ export class HookshotSystem {
       false
     ) {
       return;
+    }
+    for (const listener of this.detachListeners) {
+      try {
+        listener(player, state, reason);
+      } catch {}
     }
     def?.onDetach?.(player, state, this.context, reason);
 
@@ -476,6 +598,7 @@ export class HookshotSystem {
     }
 
     deleteActiveState(player);
+    this.syncUsageCooldowns(player);
   }
 
   /**
@@ -491,12 +614,14 @@ export class HookshotSystem {
     } catch {}
 
     deleteActiveState(player);
+    this.syncUsageCooldowns(player);
   }
 
   /**
    * フックを発射・接続します。
    */
   public static shot(player: Player, def: HookshotDefinition): boolean {
+    if (!canUseHookshot(player, def)) return false;
     if (this.isBlockedByCooldown(player, def)) return false;
     for (const listener of this.shotListeners) {
       listener(player, def.id);
@@ -520,6 +645,9 @@ export class HookshotSystem {
 
     if (currentState) {
       if (currentState.hookshotId === def.id) {
+        if (!canManualReleaseHookshot(player, currentState, def)) {
+          return;
+        }
         if (def.onToggleWhileActive) {
           if (this.isBlockedByCooldown(player, def)) return;
           if (def.onToggleWhileActive(player, currentState, this.context)) {
@@ -531,7 +659,7 @@ export class HookshotSystem {
       } else {
         this.unhook(player, { reason: "switchHook" });
         // 解除で格納アニメーションなどが始まり、使用が止められていれば撃たない
-        if (isUseBlockedByAfterEffects(player)) return;
+        if (!canUseHookshot(player, def)) return;
         this.shot(player, def);
         return;
       }
@@ -548,7 +676,7 @@ export class HookshotSystem {
 
     const def = this.definitionsByItem.get(itemTypeId);
     if (!def) return;
-    if (isUseBlockedByAfterEffects(player)) return;
+    if (!canUseHookshot(player, def)) return;
 
     const lastTick = PlayerStateManager.get<number | null>(
       player.id,
@@ -580,6 +708,11 @@ export class HookshotSystem {
     this.registerDeathCleanup((player) => InertiaFlightSystem.stop(player));
     registerRetractEffect((id) => this.definitionsById.get(id));
     registerPoleSnapBrakeEffect();
+    registerUsageRule({
+      id: "core.afterEffect",
+      canUse: (player) => !isUseBlockedByAfterEffects(player),
+      getLockDurationTicks: (player) => getRetractRemainingTicks(player),
+    });
 
     world.afterEvents.itemUse.subscribe((event) => {
       this.handleUse(event.source, event.itemStack?.typeId);
@@ -599,13 +732,18 @@ export class HookshotSystem {
       { entityTypes: ["minecraft:player"] },
     );
 
+    world.afterEvents.playerLeave.subscribe((event) => {
+      cleanupPlayerUsageCooldowns(event.playerId);
+    });
+
     system.runInterval(() => {
       for (const player of world.getAllPlayers()) {
-        // 処理順: 空中使用記録 → アクティブなフック → 余韻エフェクト
+        // 処理順: 空中使用記録 → アクティブなフック → 余韻エフェクト → クールタイム同期
         // （アクティブなフックを先にして、新しいフックによる余韻の終了を同じTickに判定する）
         tickAirUse(player, getActiveState(player) !== null);
         this.tickActiveHook(player);
         tickAfterEffects(player, getActiveState(player) !== null);
+        this.syncUsageCooldowns(player);
       }
     });
   }
@@ -639,12 +777,21 @@ export class HookshotSystem {
       saveActiveState(player, state);
     }
 
-    if (
-      hasSwitchedItem(player, this.getDefinitionItemTypeIds(def), state.slotIndex)
-    ) {
+    const isSwitched = hasSwitchedItem(
+      player,
+      this.getDefinitionItemTypeIds(def),
+      state.slotIndex,
+    );
+    if (isSwitched && !shouldKeepHookOnSwitch(player, state, def)) {
       this.unhook(player, { reason: "switchItem" });
       // onBeforeDetach で拒否された場合だけ、通常どおり更新を続ける
       if (!getActiveState(player)) return;
+    }
+
+    for (const ticker of this.activeHookTickers) {
+      if (ticker(player, state, def, isSwitched, this.context) === false) {
+        return;
+      }
     }
 
     const wasReelingIn = !!state.isReelingIn;

@@ -73,6 +73,18 @@ src/modules/hookshot/
 
 定義に `cooldownCategory`（アイテムの `minecraft:cooldown` のカテゴリ）を設定すると、クールダウン中はコアが撃たせません。確認はコアの発射（`shot`。`customShot` を含む）と `onToggleWhileActive` の前に行い、`cooldownBlockedSoundId` があれば鳴らします（redstone の中断ペナルティ）。クールダウンの開始は `ctx.startCooldown(player, hookshotId, ticks)` で行います（anti-gravity のラグ、cyclone の受け止めサイクロン、redstone の中断ペナルティ）。フックショット以外からは `addon-utils` の `isItemOnCooldown`・`startItemCooldownSafe` を使います（burst-charge）。
 
+## フックブレース（持ち替え中の接続維持）
+
+オフハンドにフックブレース（`sub-items/hook-brace`）を持っていると、フックショットを持ち替えても接続を維持します。持ち替え中の挙動は、定義の**必須**項目 `brace` で決めます（書き忘れると型エラーになり、`register` でも確認します）。
+
+| 定義の項目      | 役割                                                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `brace.input`   | 持ち替え中も Jump / Shift を受け付けるか（`{ jump, sneak }`）。反重力の効果中はどちらも無効                                   |
+| `brace.release` | Shift による解除方法。`"none"`（解除しない）・`"sneakTap"`（押した瞬間）・`"sneakHold"`（長押し）・`"stagedSneakHold"`（2段階の長押し） |
+| `braceStage`    | `"stagedSneakHold"` のときに必須。固定状態の判定 `isLocked` と、固定を外す `unlock`（bone）                                   |
+
+フック側で Jump / Shift を読むときは、直接読まずに `HookBraceSystem.readHookInput(player, def, state.slotIndex)` を通します（`def` はフックショットの設定オブジェクト）。直接読むと、持ち替え中や反重力中の入力ルールが効きません（手に持っているときだけ読む、発射時の押下記録などは例外）。
+
 ## 解除と死亡時の後片付け
 
 フックの解除はすべて `HookshotSystem.unhook(player, options)`（フック定義内からは `ctx.unhook`）を通ります。`options.reason` に解除の呼び出しソース（`UnhookReason`）を渡します。他モジュールから解除する場合は、`burstCharge` のように専用の理由を追加します。

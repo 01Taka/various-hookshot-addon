@@ -1,13 +1,10 @@
 import { Vector3Utils } from "@minecraft/math";
 import {
-  isInputButtonPressed,
-  isSneakButtonPressed,
-} from "../../../../lib/addon-utils";
-import {
   motionSystem,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
+import { readHookInput } from "../../system/hook-input";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
 import { ziplineHookshotConfig } from "./config";
 import { contributeZiplineMotion } from "./math";
@@ -52,15 +49,13 @@ export function initZiplineHookshot(): void {
           ? Vector3Utils.scale(railDir, state.railVelocity)
           : { x: 0, y: 0, z: 0 };
 
-      let isPropelling = false;
-      try {
-        isPropelling =
-          isInputButtonPressed(player, "Jump") ||
-          player.isJumping ||
-          isSneakButtonPressed(player);
-      } catch {
-        isPropelling = false;
-      }
+      // 持ち替え中のフックブレースの入力ルール（反重力中は無効など）を runtime-tick と揃える
+      const propelInput = readHookInput(
+        player,
+        ziplineHookshotConfig,
+        state.slotIndex,
+      );
+      const isPropelling = propelInput.jump || propelInput.sneak;
 
       contributeZiplineMotion(
         player,

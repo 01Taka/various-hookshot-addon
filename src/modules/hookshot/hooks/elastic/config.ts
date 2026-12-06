@@ -17,6 +17,9 @@ export const ELASTIC_CHARGE_COLORS: ReadonlyArray<WireColor> = [
 export const elasticHookshotConfig: ElasticHookshotDefinition = {
   id: ELASTIC_HOOKSHOT_ID,
   itemTypeId: ELASTIC_ITEM_ID,
+  cooldownCategory: "elastic_hookshot",
+  // フックブレースで持ち替え中: 持ち替え中も Jump で巻き取れる。Shift で即解除
+  brace: { input: { jump: true, sneak: false }, release: "sneakTap" },
   maxDistance: 250,
   reel: {
     mode: "continuous",

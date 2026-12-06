@@ -16,6 +16,8 @@ export const antiGravityHookshotConfig: AntiGravityHookshotDefinition = {
   cooldownCategory: "anti_gravity_hookshot",
   cooldownTicks: 20,
   itemTypeId: ANTI_GRAVITY_ITEM_ID,
+  // フックブレースで持ち替え中: 持ち替え中は操作しない。Shift 長押しで解除
+  brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
   maxDistance: 300,
   wireStyle: ANTI_GRAVITY_WIRE_STYLE,
   shotSoundId: "crossbow.shoot",

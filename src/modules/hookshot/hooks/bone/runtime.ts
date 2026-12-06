@@ -15,6 +15,7 @@ import { LineRenderer } from "../../../../core/render/line-renderer";
 import { WireColor } from "../../../../core/render/types";
 import { BONE_WIRE_STYLE } from "../../../../core/render/wire-styles";
 import { EPSILON } from "../../constants";
+import { readHookInput } from "../../system/hook-input";
 import { HookshotSystem } from "../../hookshot-system";
 import { HookshotContext } from "../../types";
 import {
@@ -22,6 +23,7 @@ import {
   BONE_COUNT,
   BONE_ITEM_ID,
   BONE_MAX_DISTANCE,
+  boneHookshotConfig,
 } from "./config";
 import {
   applyJointRotationStep,
@@ -29,9 +31,15 @@ import {
   layOutStraightBones,
   planLockedJointRotation,
   rotateFreeBones,
+  rotatePointAroundJoint,
+  signedAngleToPoint,
   trySetLockCount,
 } from "./math";
-import { BONE_HOOKSHOT_ID, BoneHookshotState } from "./type";
+import {
+  BONE_HOOKSHOT_ID,
+  BoneActiveRotation,
+  BoneHookshotState,
+} from "./type";
 
 const AFTERIMAGE_BASE_TTL_TICKS = 7;
 const AFTERIMAGE_FADE_TICKS = 4;
@@ -218,16 +226,77 @@ function updateDeploying(
   return true;
 }
 
-function flushActiveRotation(state: BoneHookshotState): void {
-  const rot = state.activeRotation;
-  if (!rot) return;
-  applyJointRotationStep(
+/**
+ * 回転を終えるとき、骨を回転軸周りに回し戻して（または少し進めて）プレイヤーの位置に合わせます。
+ * 骨の長さ・関節角は保つので、先端はプレイヤーに最も近い円弧上の点に来ます。
+ * 回した範囲（開始位置〜回し終えた位置 + 1 ステップ）の外へは動かしません。
+ */
+function alignRotationToPlayer(
+  state: BoneHookshotState,
+  rot: BoneActiveRotation,
+  playerLocation: Vector3,
+): void {
+  const angle = signedAngleToPoint(
     state,
     rot.jointIndex,
     rot.axis,
-    rot.anglePerTick * rot.remainingTicks,
+    playerLocation,
   );
+  if (angle === null) return;
+  const clamped = Math.max(-rot.appliedAngle, Math.min(rot.anglePerTick, angle));
+  applyJointRotationStep(state, rot.jointIndex, rot.axis, clamped);
+}
+
+/** 回転を終え、骨をプレイヤーの位置に合わせます */
+function finishActiveRotation(
+  state: BoneHookshotState,
+  playerLocation: Vector3,
+): void {
+  const rot = state.activeRotation;
+  if (!rot) return;
+  alignRotationToPlayer(state, rot, playerLocation);
   state.activeRotation = null;
+}
+
+/** 入力で回転を打ち切るとき：残りの回転を適用してから、プレイヤーの位置に合わせる */
+function flushActiveRotation(
+  state: BoneHookshotState,
+  playerLocation: Vector3,
+): void {
+  const rot = state.activeRotation;
+  if (!rot) return;
+  const remainingAngle = rot.anglePerTick * rot.remainingTicks;
+  applyJointRotationStep(state, rot.jointIndex, rot.axis, remainingAngle);
+  rot.appliedAngle += remainingAngle;
+  rot.remainingTicks = 0;
+  finishActiveRotation(state, playerLocation);
+}
+
+/**
+ * 回転中にプレイヤーがブロックなどに阻まれて骨についていけていないかを判定します。
+ * - 先端の予測位置からの距離が rotateBlockMaxGap 以上 → 即停止
+ * - 期待した移動量に対する進みの割合が rotateBlockProgressRatio 未満の tick が
+ *   rotateBlockTicks 続いた → 停止
+ */
+function isRotationBlocked(
+  rot: BoneActiveRotation,
+  playerLocation: Vector3,
+): boolean {
+  if (rot.stepsDone <= BONE_CONFIG.rotateBlockGraceTicks) return false;
+
+  const gap = Vector3Utils.distance(playerLocation, rot.nextTip);
+  if (gap >= BONE_CONFIG.rotateBlockMaxGap) return true;
+
+  const expectedSq = Vector3Utils.dot(rot.expectedStep, rot.expectedStep);
+  if (expectedSq < EPSILON) return false;
+  const actual = Vector3Utils.subtract(playerLocation, rot.lastPlayerPos);
+  const progress = Vector3Utils.dot(actual, rot.expectedStep) / expectedSq;
+  if (progress < BONE_CONFIG.rotateBlockProgressRatio) {
+    rot.lowProgressTicks += 1;
+  } else {
+    rot.lowProgressTicks = 0;
+  }
+  return rot.lowProgressTicks >= BONE_CONFIG.rotateBlockTicks;
 }
 
 function startLockedRotation(
@@ -237,7 +306,7 @@ function startLockedRotation(
   jointIndex: number,
   soundPitch: number,
 ): void {
-  flushActiveRotation(state);
+  flushActiveRotation(state, player.location);
   const plan = planLockedJointRotation(
     state,
     jointIndex,
@@ -247,14 +316,36 @@ function startLockedRotation(
     BONE_CONFIG.lockedRotateDurationTicks,
   );
   if (plan) {
+    plan.lastPlayerPos = player.location;
     state.activeRotation = plan;
   }
   ctx.playSound(player, BONE_CONFIG.lockSoundId, soundPitch);
 }
 
-function stepActiveRotation(state: BoneHookshotState): void {
+/**
+ * 回転を 1 tick 進めます。全ステップを終えた次の tick（プレイヤーが先端に着いた頃）、
+ * またはプレイヤーが阻まれたときに回転を終え、骨をプレイヤーの位置に合わせます。
+ * 阻まれて止めた場合も nextRotateJoint は開始時に進めたまま（次の関節へ）にします。
+ */
+function stepActiveRotation(
+  player: Player,
+  state: BoneHookshotState,
+  ctx: HookshotContext,
+): void {
   const rot = state.activeRotation;
   if (!rot) return;
+  const playerLocation = player.location;
+
+  if (rot.remainingTicks <= 0) {
+    finishActiveRotation(state, playerLocation);
+    return;
+  }
+  if (isRotationBlocked(rot, playerLocation)) {
+    finishActiveRotation(state, playerLocation);
+    ctx.playSound(player, BONE_CONFIG.lockSoundId, 0.7);
+    return;
+  }
+
   const elapsedTicks = Math.max(
     0,
     BONE_CONFIG.lockedRotateDurationTicks - rot.remainingTicks,
@@ -279,10 +370,21 @@ function stepActiveRotation(state: BoneHookshotState): void {
     rot.anglePerTick - halfAngle,
   );
 
+  rot.appliedAngle += rot.anglePerTick;
+  rot.stepsDone += 1;
   rot.remainingTicks -= 1;
-  if (rot.remainingTicks <= 0) {
-    state.activeRotation = null;
-  }
+  rot.lastPlayerPos = playerLocation;
+  rot.nextTip =
+    rot.remainingTicks > 0
+      ? rotatePointAroundJoint(
+          state,
+          rot.jointIndex,
+          rot.axis,
+          rot.anglePerTick,
+          state.tip,
+        )
+      : state.tip;
+  rot.expectedStep = Vector3Utils.subtract(rot.nextTip, state.tip);
 }
 
 function tickAfterimages(state: BoneHookshotState): void {
@@ -300,7 +402,7 @@ function unlockToJoint(
   targetLockCount: number,
   soundPitch: number,
 ): void {
-  flushActiveRotation(state);
+  flushActiveRotation(state, player.location);
   if (!trySetLockCount(state, targetLockCount)) {
     const pivot = getJointPosition(state, targetLockCount);
     state.chord = Math.max(
@@ -310,6 +412,19 @@ function unlockToJoint(
     state.lockCount = targetLockCount;
   }
   ctx.playSound(player, BONE_CONFIG.unlockSoundId, soundPitch);
+}
+
+export function isBoneFullyLocked(state: BoneHookshotState): boolean {
+  return state.lockCount >= state.boneCount;
+}
+
+export function unlockBoneToPendulum(
+  player: Player,
+  state: BoneHookshotState,
+  ctx: HookshotContext,
+): void {
+  resetToWholePendulum(player, state, ctx, system.currentTick);
+  ctx.setActiveState(player, state);
 }
 
 function resetToWholePendulum(
@@ -352,7 +467,11 @@ function handleLockInput(
   state: BoneHookshotState,
   ctx: HookshotContext,
 ): void {
-  const input = readInput(player);
+  const input = readHookInput(
+    player,
+    boneHookshotConfig,
+    state.slotIndex,
+  );
   const jumpEdge = input.jump && !state.jumpConsumed;
   const sneakEdge = input.sneak && !state.sneakConsumed;
   state.jumpConsumed = input.jump;
@@ -415,7 +534,7 @@ export function handleBoneTick(
 
   if (!state.isDeploying) {
     if (state.lockCount >= state.boneCount) {
-      stepActiveRotation(state);
+      stepActiveRotation(player, state, ctx);
     } else {
       rotateFreeBones(state, player.location);
     }

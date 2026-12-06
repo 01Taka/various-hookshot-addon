@@ -12,6 +12,9 @@ export const BONE_COUNT = 3;
 export const boneHookshotConfig: BoneHookshotDefinition = {
   id: BONE_HOOKSHOT_ID,
   itemTypeId: BONE_ITEM_ID,
+  cooldownCategory: "bone_hookshot",
+  // フックブレースで持ち替え中: 持ち替え中も固定・回転を操作できる。Shift 長押しで固定解除→再度長押しで解除
+  brace: { input: { jump: true, sneak: true }, release: "stagedSneakHold" },
   maxDistance: BONE_MAX_DISTANCE,
   baumgarteFactor: 0.2,
   wireStyle: BONE_WIRE_STYLE,
@@ -54,6 +57,18 @@ export const BONE_CONFIG = {
   lockedRotateMaxAngleRad: (135 * Math.PI) / 180,
   /** 固定状態中の 1 回の回転にかける時間 (ticks) */
   lockedRotateDurationTicks: 6,
+  /** 回転中の追従：今の先端との誤差を詰めるゲイン（先読みに足す） */
+  rotateTrackGain: 0.8,
+  /** 回転中の追従：速さの上限 (blocks/tick)。開始 tick は 2 ステップ分を詰めるため余裕を持たせる */
+  rotateTrackMaxSpeed: 3.0,
+  /** 回転開始後、衝突判定をしない tick 数（加速中の誤判定を避ける） */
+  rotateBlockGraceTicks: 1,
+  /** 期待した移動量に対する実際の進みの割合がこれ未満なら「進みが足りない」 */
+  rotateBlockProgressRatio: 0.5,
+  /** 進みが足りない tick がこの数続いたら回転を止める */
+  rotateBlockTicks: 2,
+  /** プレイヤーと先端の予測位置がこれ以上離れたら即座に回転を止める (m) */
+  rotateBlockMaxGap: 1.5,
   /** Jump 入力後のクールタイム (ticks) */
   jumpCooldownTicks: 5,
   /** 全体振り子への Shift リセット後の Shift クールタイム (ticks) */
