@@ -6,8 +6,8 @@ import {
 import { HookshotDefinition, HookshotId } from "../types";
 import { canUseHookshot } from "./usage-gate";
 
-/** 使用不可状態の視覚表示に用いる長いクールタイム (ticks = 1時間) */
-export const USAGE_LOCK_COOLDOWN_TICKS = 72000;
+/** 使用不可状態の視覚表示に用いる長いクールタイム (ticks = startItemCooldown 上限 32767) */
+export const USAGE_LOCK_COOLDOWN_TICKS = 32767;
 const USAGE_LOCK_REFRESH_THRESHOLD_TICKS = 1200;
 
 interface LockedCooldownEntry {

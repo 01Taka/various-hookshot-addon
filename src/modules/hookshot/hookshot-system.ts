@@ -166,6 +166,13 @@ export class HookshotSystem {
   }
 
   /**
+   * 登録済みフックショット定義の一覧を返します。
+   */
+  public static getRegisteredDefinitions(): Iterable<HookshotDefinition> {
+    return this.definitionsById.values();
+  }
+
+  /**
    * 登録済みフックショットのうち、現在プレイヤーが使用可能な ID の集合を返します。
    */
   public static getUsableHookshotIds(player: Player): ReadonlySet<HookshotId> {

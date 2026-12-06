@@ -1,4 +1,5 @@
 import { initGravityCommand } from "./gravity-command";
+import { initHookCdCommand } from "./hookcd-command";
 import { initGravityScanCommand } from "./gravity-scan-command";
 import { initHoldCommand } from "./hold-command";
 import { initHoldScanCommand } from "./hold-scan-command";
@@ -34,4 +35,5 @@ export function initPhysicsDebug(): void {
   initZeroGCommand();
   initMotionTestCommand();
   initSpeedMeasure();
+  initHookCdCommand();
 }
