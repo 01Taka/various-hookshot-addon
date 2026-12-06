@@ -1,6 +1,7 @@
 import {
   motionSystem,
   proportional,
+  TemporaryLevitationManager,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
@@ -19,6 +20,7 @@ export * from "./type";
 export * from "./config";
 export * from "./math";
 
+const boneLevitation = new TemporaryLevitationManager();
 let motionRegistered = false;
 
 export function initBoneHookshot(): void {
@@ -61,7 +63,17 @@ export const boneHookshotDefinition: BoneHookshotDefinition = {
   ...boneHookshotConfig,
   canHandleReelInput: () => false,
   customShot: (player, ctx) => handleBoneCustomShot(player, ctx),
-  onTick: (player, state, _info, ctx) => handleBoneTick(player, state, ctx),
+  onTick: (player, state, _info, ctx) => {
+    if (isStateAnchored(state) && !player.isOnGround && !player.isInWater) {
+      boneLevitation.apply(player, { durationTicks: 1 });
+    } else {
+      boneLevitation.clear(player);
+    }
+    handleBoneTick(player, state, ctx);
+  },
+  onDetach: (player) => {
+    boneLevitation.clear(player);
+  },
   // 設置中に解除しても、展開済みの骨の本数だけ回収する（本数が少ないほど回収が短い）
   getRetractStepCount: (state) => state.deployedBones,
   render: (player, state) => renderBoneHookshot(player, state),
