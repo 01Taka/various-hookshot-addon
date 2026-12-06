@@ -20,10 +20,11 @@ const VANILLA_GRAVITY = 0.08;
 export type AxisName = "x" | "y" | "z";
 
 export interface GlideImpulse {
-  axis: AxisName;
+  /** インパルス方向の単位ベクトル */
+  dir: Vector3;
   amount: number;
-  /** applyImpulse 直後に読み直した対象軸の速度（取得失敗時は null） */
-  vAfter: number | null;
+  /** 表示用ラベル（x, y, z, fwd, upv など） */
+  label?: string;
 }
 
 export interface GlideSample {
@@ -351,9 +352,9 @@ export interface LinearFit1D {
 }
 
 export interface AxisKickReport {
-  axis: AxisName;
+  dir: Vector3;
   lag: LagSummary;
-  /** インパルスなしの tick から求めた対象軸の保持率 v'/v */
+  /** インパルスなしの tick から求めた対象方向成分の保持率 v'/v */
   axisDrag: RangeStats | null;
   /** インパルスなしの tick の 1 次近似 v' = a·v + b */
   linearFit: LinearFit1D | null;
@@ -411,9 +412,9 @@ export function fitLinear1D(xs: number[], ys: number[]): LinearFit1D | null {
 }
 
 /**
- * インパルスを加えた滑空サンプル列から、指定軸の抗力 (v'/v, 1次近似) とインパルスの効きを解析します。
+ * インパルスを加えた滑空サンプル列から、指定方向ベクトル（単位ベクトル）成分の抗力 (v'/v, 1次近似) とインパルスの効きを解析します。
  */
-export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKickReport {
+export function analyzeDirectionalKick(samples: GlideSample[], dir: Vector3): AxisKickReport {
   const suspect = buildSuspectMask(samples);
   const dragRatios: number[] = [];
   const xs: number[] = [];
@@ -428,8 +429,8 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
     if (s1.tick !== s0.tick + 1) continue;
     if (suspect[i] || suspect[i + 1]) continue;
 
-    const v0 = s0.velocity[axis];
-    const v1 = s1.velocity[axis];
+    const v0 = dot(s0.velocity, dir);
+    const v1 = dot(s1.velocity, dir);
     xs.push(v0);
     ys.push(v1);
     if (Math.abs(v0) >= MIN_AXIS_SPEED) {
@@ -449,7 +450,7 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
   for (let i = 0; i + 1 < samples.length; i++) {
     const s0 = samples[i];
     const s1 = samples[i + 1];
-    if (!s0.impulse || s0.impulse.axis !== axis) continue;
+    if (!s0.impulse) continue;
     if (!isValidGlideState(s0) || !isValidGlideState(s1)) continue;
     if (s1.tick !== s0.tick + 1) continue;
 
@@ -461,8 +462,8 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
       continue;
     }
 
-    const v0 = s0.velocity[axis];
-    const v1 = s1.velocity[axis];
+    const v0 = dot(s0.velocity, dir);
+    const v1 = dot(s1.velocity, dir);
     nextRawEffs.push((v1 - v0) / imp.amount);
     if (axisDrag) {
       nextAdjustedEffs.push((v1 - axisDrag.mean * v0) / imp.amount);
@@ -477,14 +478,15 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
           !s1.impulse &&
           !suspect[i + 2]
         ) {
-          next2LinearEffs.push((s2.velocity[axis] - (linearFit.a * v1 + linearFit.b)) / imp.amount);
+          const v2 = dot(s2.velocity, dir);
+          next2LinearEffs.push((v2 - (linearFit.a * v1 + linearFit.b)) / imp.amount);
         }
       }
     }
   }
 
   return {
-    axis,
+    dir,
     lag: summarizeLag(samples),
     axisDrag,
     linearFit,
@@ -522,7 +524,7 @@ export function analyzeContinuousAxis(
   for (let i = 0; i + 1 < samples.length; i++) {
     const s0 = samples[i];
     const s1 = samples[i + 1];
-    if (!s0.impulse || s0.impulse.axis !== axis) continue;
+    if (!s0.impulse) continue;
     if (!isValidGlideState(s0) || !isValidGlideState(s1)) continue;
     if (s1.tick !== s0.tick + 1) continue;
     if (suspect[i] || suspect[i + 1]) continue;
@@ -539,6 +541,70 @@ export function analyzeContinuousAxis(
     linearFit: fitLinear1D(xs, ys),
     endV: lastV,
     count: xs.length,
+  };
+}
+
+export interface ProbeTransitionReport {
+  count: number;
+  lag: LagSummary;
+  startVh: number;
+  endVh: number;
+  startVy: number;
+  endVy: number;
+  avgDvh: number;
+  avgDvy: number;
+  dxVelRatio: RangeStats | null;
+}
+
+/**
+ * 初期 (vh, vy) 振りプローブ用：1 tick あたりの平均 dvh・dvy と始終の速度をまとめます。
+ */
+export function analyzeProbeTransitions(samples: GlideSample[]): ProbeTransitionReport {
+  const suspect = buildSuspectMask(samples);
+  let dvhSum = 0;
+  let dvySum = 0;
+  let count = 0;
+  const dxVelRatios: number[] = [];
+  let firstValid: GlideSample | null = null;
+  let lastValid: GlideSample | null = null;
+
+  for (let i = 0; i + 1 < samples.length; i++) {
+    const s0 = samples[i];
+    const s1 = samples[i + 1];
+    if (!isValidGlideState(s0) || !isValidGlideState(s1)) continue;
+    if (s1.tick !== s0.tick + 1) continue;
+    if (suspect[i] || suspect[i + 1]) continue;
+
+    if (!firstValid) firstValid = s0;
+    lastValid = s1;
+
+    const vh0 = hypot2(s0.velocity.x, s0.velocity.z);
+    const vh1 = hypot2(s1.velocity.x, s1.velocity.z);
+    dvhSum += vh1 - vh0;
+    dvySum += s1.velocity.y - s0.velocity.y;
+    count++;
+
+    const spd1 = hypot3(s1.velocity);
+    if (spd1 >= MIN_SPEED) {
+      const dx = Math.hypot(
+        s1.location.x - s0.location.x,
+        s1.location.y - s0.location.y,
+        s1.location.z - s0.location.z,
+      );
+      dxVelRatios.push(dx / spd1);
+    }
+  }
+
+  return {
+    count,
+    lag: summarizeLag(samples),
+    startVh: firstValid ? hypot2(firstValid.velocity.x, firstValid.velocity.z) : 0,
+    endVh: lastValid ? hypot2(lastValid.velocity.x, lastValid.velocity.z) : 0,
+    startVy: firstValid ? firstValid.velocity.y : 0,
+    endVy: lastValid ? lastValid.velocity.y : 0,
+    avgDvh: count > 0 ? dvhSum / count : 0,
+    avgDvy: count > 0 ? dvySum / count : 0,
+    dxVelRatio: summarizeRange(dxVelRatios),
   };
 }
 

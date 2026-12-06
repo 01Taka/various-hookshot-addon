@@ -14,13 +14,11 @@ import { MOTION_OWNERS, motionSystem } from "../../core";
 import { getEquipmentItem } from "../../lib/addon-utils/item/equipment.utils";
 import { CHAT_BODY, CHAT_HEAD, fmt, fmtParam, sendSeriesDetail } from "./chat-format";
 import {
-  analyzeAxisKick,
-  analyzeContinuousAxis,
+  analyzeDirectionalKick,
   analyzeGlideSamples,
+  analyzeProbeTransitions,
   AxisKickReport,
-  AxisName,
   checkEquilibrium,
-  ContinuousAxisReport,
   countStaleTicks,
   EquilibriumSummary,
   GlideBucketStats,
@@ -28,8 +26,8 @@ import {
   GlideSample,
   isSameLocation,
   LagSummary,
+  ProbeTransitionReport,
   RangeStats,
-  summarizeLag,
 } from "./elytra-analysis";
 
 /**
@@ -66,7 +64,7 @@ const DEFAULT_SCAN_RUNS = 2;
 const MAX_SCAN_RUNS = 5;
 const MAX_STRICT_RETRIES = 10;
 const KICK_PATTERN_TICKS = 42;
-const CONTINUOUS_PATTERN_TICKS = 24;
+const PROBE_PATTERN_TICKS = 25;
 const WAIT_GLIDE_TIMEOUT = 600;
 const AUTO_SETTLE_TICKS = 3;
 const SCAN_SETTLE_TICKS = 3;
@@ -75,8 +73,10 @@ const POST_V0_SETTLE_TICKS = 2;
 const INPUT_CLEAR_WAIT_TICKS = 40;
 const RESISTANCE_TICKS = 100;
 
+type KickFrame = "x" | "y" | "z" | "fwd" | "upv";
+
 interface KickSpec {
-  axis: AxisName;
+  frame: KickFrame;
   amount: number;
 }
 
@@ -85,27 +85,88 @@ interface ScanPattern {
   pitch: number;
   yaw: number;
   initSpeed: number;
+  /** 指定時は視線方向ではなくこの速度ベクトルを初期速度として設定する */
+  initVelocity?: Vector3;
   kick: KickSpec | null;
-  continuous: KickSpec | null;
-  skipPostV0Settle?: boolean;
+  /** 指定時は釣り合いを待たず固定 tick で終了し、dvh/dvy プローブとして出力する */
+  fixedTicks?: number;
+}
+
+function viewDirUnit(pitchDeg: number, yawDeg: number): Vector3 {
+  const pitchRad = (pitchDeg * Math.PI) / 180;
+  const yawRad = (yawDeg * Math.PI) / 180;
+  const cosP = Math.cos(pitchRad);
+  return {
+    x: -Math.sin(yawRad) * cosP,
+    y: -Math.sin(pitchRad),
+    z: Math.cos(yawRad) * cosP,
+  };
+}
+
+function upViewDirUnit(pitchDeg: number, yawDeg: number): Vector3 {
+  return viewDirUnit(pitchDeg - 90, yawDeg);
+}
+
+function resolveKickDir(pattern: ScanPattern, frame: KickFrame): Vector3 {
+  switch (frame) {
+    case "x":
+      return { x: 1, y: 0, z: 0 };
+    case "y":
+      return { x: 0, y: 1, z: 0 };
+    case "z":
+      return { x: 0, y: 0, z: 1 };
+    case "fwd":
+      return viewDirUnit(pattern.pitch, pattern.yaw);
+    case "upv":
+      return upViewDirUnit(pattern.pitch, pattern.yaw);
+  }
 }
 
 const SCAN_PATTERNS: ScanPattern[] = [
-  { label: "level_slow(0°,v=0.4)", pitch: 0, yaw: 0, initSpeed: 0.4, kick: null, continuous: null },
-  { label: "level_fast(0°,v=2.0)", pitch: 0, yaw: 0, initSpeed: 2.0, kick: null, continuous: null },
-  { label: "up(-30°)", pitch: -30, yaw: 0, initSpeed: 1.0, kick: null, continuous: null },
-  { label: "down(+30°)", pitch: 30, yaw: 0, initSpeed: 1.0, kick: null, continuous: null },
-  { label: "dive(+60°)", pitch: 60, yaw: 0, initSpeed: 1.0, kick: null, continuous: null },
-  { label: "clamp(+80°,v=4.0)", pitch: 80, yaw: 0, initSpeed: 4.0, kick: null, continuous: null, skipPostV0Settle: true },
-  { label: "yaw45(0°,y=45°)", pitch: 0, yaw: 45, initSpeed: 1.0, kick: null, continuous: null },
-  { label: "kick_x(0°,左右)", pitch: 0, yaw: 0, initSpeed: 1.0, kick: { axis: "x", amount: 0.4 }, continuous: null },
-  { label: "kick_y(0°,上下)", pitch: 0, yaw: 0, initSpeed: 1.0, kick: { axis: "y", amount: 0.3 }, continuous: null },
-  { label: "kick_z(0°,前後)", pitch: 0, yaw: 0, initSpeed: 1.0, kick: { axis: "z", amount: 0.4 }, continuous: null },
-  { label: "kick_x_p30(+30°,左右)", pitch: 30, yaw: 0, initSpeed: 1.0, kick: { axis: "x", amount: 0.4 }, continuous: null },
-  { label: "kick_y_p30(+30°,上下)", pitch: 30, yaw: 0, initSpeed: 1.0, kick: { axis: "y", amount: 0.3 }, continuous: null },
-  { label: "kick_z_p30(+30°,前後)", pitch: 30, yaw: 0, initSpeed: 1.0, kick: { axis: "z", amount: 0.4 }, continuous: null },
-  { label: "cont_y(連続y+0.02)", pitch: 0, yaw: 0, initSpeed: 1.0, kick: null, continuous: { axis: "y", amount: 0.02 } },
-  { label: "cont_x(連続x+0.02)", pitch: 0, yaw: 0, initSpeed: 1.0, kick: null, continuous: { axis: "x", amount: 0.02 } },
+  { label: "kick_fwd_p30(+30°,進行)", pitch: 30, yaw: 0, initSpeed: 1.0, kick: { frame: "fwd", amount: 0.4 } },
+  { label: "kick_upv_p30(+30°,視線縦)", pitch: 30, yaw: 0, initSpeed: 1.0, kick: { frame: "upv", amount: 0.3 } },
+  { label: "kick_fwd_p60(+60°,進行)", pitch: 60, yaw: 0, initSpeed: 1.0, kick: { frame: "fwd", amount: 0.4 } },
+  { label: "kick_upv_p60(+60°,視線縦)", pitch: 60, yaw: 0, initSpeed: 1.0, kick: { frame: "upv", amount: 0.3 } },
+  { label: "kick_z_slow(0°,v=0.4)", pitch: 0, yaw: 0, initSpeed: 0.4, kick: { frame: "z", amount: 0.2 } },
+  { label: "kick_z_fast(0°,v=2.5)", pitch: 0, yaw: 0, initSpeed: 2.5, kick: { frame: "z", amount: 0.4 } },
+  { label: "kick_y_fast(0°,v=2.5)", pitch: 0, yaw: 0, initSpeed: 2.5, kick: { frame: "y", amount: 0.3 } },
+  { label: "kick_x_fast(0°,v=2.5)", pitch: 0, yaw: 0, initSpeed: 2.5, kick: { frame: "x", amount: 0.4 } },
+  {
+    label: "probe_p0_vy+(0°,vh=1,vy=+0.5)",
+    pitch: 0,
+    yaw: 0,
+    initSpeed: 1.0,
+    initVelocity: { x: 0, y: 0.5, z: 1.0 },
+    kick: null,
+    fixedTicks: PROBE_PATTERN_TICKS,
+  },
+  {
+    label: "probe_p0_vy-(0°,vh=1,vy=-0.5)",
+    pitch: 0,
+    yaw: 0,
+    initSpeed: 1.0,
+    initVelocity: { x: 0, y: -0.5, z: 1.0 },
+    kick: null,
+    fixedTicks: PROBE_PATTERN_TICKS,
+  },
+  {
+    label: "probe_p30_vy0(+30°,vh=1,vy=0)",
+    pitch: 30,
+    yaw: 0,
+    initSpeed: 1.0,
+    initVelocity: { x: 0, y: 0, z: 1.0 },
+    kick: null,
+    fixedTicks: PROBE_PATTERN_TICKS,
+  },
+  {
+    label: "probe_m30_vh2(-30°,vh=2,vy=0)",
+    pitch: -30,
+    yaw: 0,
+    initSpeed: 2.0,
+    initVelocity: { x: 0, y: 0, z: 2.0 },
+    kick: null,
+    fixedTicks: PROBE_PATTERN_TICKS,
+  },
 ];
 
 interface OriginState {
@@ -224,8 +285,8 @@ function formatBucketLine(
   );
 }
 
-function formatKickLine(label: string, r: AxisKickReport): string {
-  const axisLabel = `${r.axis}'/${r.axis}`;
+function formatKickLine(label: string, frame: KickFrame, r: AxisKickReport): string {
+  const axisLabel = `${frame}'/${frame}`;
   const fitStr = r.linearFit
     ? `fit(a=${fmt(r.linearFit.a, 4)},b=${fmt(r.linearFit.b, 4)},rms=${fmt(r.linearFit.rms, 4)})`
     : "fit(-)";
@@ -236,11 +297,13 @@ function formatKickLine(label: string, r: AxisKickReport): string {
   );
 }
 
-function formatContinuousLine(label: string, r: ContinuousAxisReport): string {
-  const fitStr = r.linearFit
-    ? `fit(a=${fmt(r.linearFit.a, 4)},b=${fmt(r.linearFit.b, 4)},rms=${fmt(r.linearFit.rms, 4)})`
-    : "fit(-)";
-  return `${CHAT_BODY}${label} n=${r.count} I=${fmtParam(r.amount)} | ${fitStr} endV=${fmt(r.endV, 4)} ${formatLagTag(r.lag)}`;
+function formatProbeLine(label: string, r: ProbeTransitionReport): string {
+  const dxStr = r.dxVelRatio ? ` dx/v=${fmt(r.dxVelRatio.mean, 4)}` : "";
+  return (
+    `${CHAT_BODY}${label} n=${r.count} | ` +
+    `vh:${fmt(r.startVh, 2)}→${fmt(r.endVh, 3)}(d=${fmt(r.avgDvh, 4)}) ` +
+    `vy:${fmt(r.startVy, 2)}→${fmt(r.endVy, 3)}(d=${fmt(r.avgDvy, 4)})${dxStr} ${formatLagTag(r.lag)}`
+  );
 }
 
 function sendDetail(player: Player, samples: GlideSample[], titleSuffix = ""): void {
@@ -343,16 +406,13 @@ function summarizeCurrentScanPattern(player: Player, session: Session): void {
   const label = `${runPrefix}${pattern.label}`;
 
   let line: string;
-  if (pattern.continuous) {
-    const contReport = analyzeContinuousAxis(
-      session.samples,
-      pattern.continuous.axis,
-      pattern.continuous.amount,
-    );
-    line = formatContinuousLine(label, contReport);
-  } else if (pattern.kick) {
-    const kickReport = analyzeAxisKick(session.samples, pattern.kick.axis);
-    line = formatKickLine(label, kickReport);
+  if (pattern.kick) {
+    const dir = resolveKickDir(pattern, pattern.kick.frame);
+    const kickReport = analyzeDirectionalKick(session.samples, dir);
+    line = formatKickLine(label, pattern.kick.frame, kickReport);
+  } else if (pattern.fixedTicks) {
+    const probeReport = analyzeProbeTransitions(session.samples);
+    line = formatProbeLine(label, probeReport);
   } else {
     const report = analyzeGlideSamples(session.samples);
     const eq = checkEquilibrium(session.samples);
@@ -483,7 +543,7 @@ function finishSession(player: Player, session: Session, reason?: string): void 
 
 function getPatternMaxTicks(session: Session): number {
   const pattern = session.patterns[session.patternIndex];
-  if (pattern?.continuous) return CONTINUOUS_PATTERN_TICKS;
+  if (pattern?.fixedTicks) return pattern.fixedTicks;
   if (pattern?.kick) return KICK_PATTERN_TICKS;
   return session.totalTicks;
 }
@@ -491,15 +551,13 @@ function getPatternMaxTicks(session: Session): number {
 function getKickAmountForTick(session: Session): KickSpec | null {
   if (!isScanLikeMode(session.mode)) return null;
   const pattern = session.patterns[session.patternIndex];
-  if (!pattern) return null;
-  if (pattern.continuous) return pattern.continuous;
-  if (!pattern.kick) return null;
+  if (!pattern?.kick) return null;
 
   if (session.elapsed === 2 || session.elapsed === 22) {
     return pattern.kick;
   }
   if (session.elapsed === 12 || session.elapsed === 32) {
-    return { axis: pattern.kick.axis, amount: -pattern.kick.amount };
+    return { frame: pattern.kick.frame, amount: -pattern.kick.amount };
   }
   return null;
 }
@@ -620,7 +678,9 @@ function stepSession(player: Player, session: Session): void {
     }
     const pattern = session.patterns[session.patternIndex];
     if (pattern) {
-      const v0 = velocityAlongAngles(pattern.pitch, pattern.yaw, pattern.initSpeed);
+      const v0 = pattern.initVelocity
+        ? pattern.initVelocity
+        : velocityAlongAngles(pattern.pitch, pattern.yaw, pattern.initSpeed);
       const cur = player.getVelocity();
       try {
         player.applyImpulse({
@@ -633,7 +693,7 @@ function stepSession(player: Player, session: Session): void {
       }
     }
     session.postV0Ticks = 0;
-    session.phase = pattern?.skipPostV0Settle ? "measure" : "post_v0_settle";
+    session.phase = "post_v0_settle";
     return;
   }
 
@@ -688,19 +748,19 @@ function stepSession(player: Player, session: Session): void {
 
   const kick = getKickAmountForTick(session);
   if (kick) {
+    const pattern = session.patterns[session.patternIndex];
+    const dir = pattern ? resolveKickDir(pattern, kick.frame) : { x: 0, y: 0, z: 1 };
     const imp: Vector3 = {
-      x: kick.axis === "x" ? kick.amount : 0,
-      y: kick.axis === "y" ? kick.amount : 0,
-      z: kick.axis === "z" ? kick.amount : 0,
+      x: dir.x * kick.amount,
+      y: dir.y * kick.amount,
+      z: dir.z * kick.amount,
     };
-    let vAfter: number | null = null;
     try {
       player.applyImpulse(imp);
-      vAfter = player.getVelocity()[kick.axis];
     } catch {
-      vAfter = null;
+      // 適用失敗時もそのまま記録を続ける
     }
-    const recorded: GlideImpulse = { axis: kick.axis, amount: kick.amount, vAfter };
+    const recorded: GlideImpulse = { dir, amount: kick.amount, label: kick.frame };
     sample.impulse = recorded;
   }
 
@@ -710,7 +770,7 @@ function stepSession(player: Player, session: Session): void {
   if (isScanLikeMode(session.mode)) {
     const pattern = session.patterns[session.patternIndex];
     const maxTicks = getPatternMaxTicks(session);
-    if (!pattern?.kick && !pattern?.continuous) {
+    if (!pattern?.kick && !pattern?.fixedTicks) {
       const eq = checkEquilibrium(session.samples);
       if (eq?.reached || session.elapsed >= maxTicks) {
         advanceScanPattern(player, session);
