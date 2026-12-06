@@ -11,7 +11,7 @@ export const CHAT_BODY = "§f";
 export const CHAT_WARN = "§6";
 export const CHAT_ERROR = "§c";
 
-export type DebugLogKind = "head" | "info" | "result" | "warn" | "error" | "detail";
+export type DebugLogKind = "head" | "info" | "status" | "result" | "warn" | "error" | "detail";
 
 export interface DebugLogEntry {
   tag: string;
@@ -24,19 +24,55 @@ export interface DebugLogEntry {
 const KIND_COLOR: Record<DebugLogKind, string> = {
   head: CHAT_HEAD,
   info: CHAT_BODY,
+  status: CHAT_BODY,
   result: CHAT_BODY,
   warn: CHAT_WARN,
   error: CHAT_ERROR,
   detail: CHAT_BODY,
 };
 
+const activeHudText = new Map<string, string>();
+
 /**
- * 物理デバッグ出力の単一窓口。すべての計測ログはこの関数を経由する。
+ * 物理デバッグ出力の単一窓口。
+ * `kind === "status"` はチャットではなくアクションバー HUD を一時上書きして表示する。
  */
 export function emitDebugLog(player: Player, entry: DebugLogEntry): void {
   const color = KIND_COLOR[entry.kind];
   const prefix = entry.bare ? "" : `${CHAT_HEAD}[${entry.tag}] `;
-  player.sendMessage(`${prefix}${color}${entry.text}`);
+  const formatted = `${prefix}${color}${entry.text}`;
+  if (entry.kind === "status") {
+    activeHudText.set(player.id, formatted);
+    try {
+      player.onScreenDisplay.setActionBar(formatted);
+    } catch {
+      // HUD 表示失敗時はチャットにフォールバックしない
+    }
+    return;
+  }
+  player.sendMessage(formatted);
+}
+
+/**
+ * 計測中の HUD テキストがフェードアウトしないよう再描画します。
+ */
+export function refreshDebugHud(player: Player): void {
+  const text = activeHudText.get(player.id);
+  if (!text) return;
+  try {
+    player.onScreenDisplay.setActionBar(text);
+  } catch {}
+}
+
+/**
+ * 計測終了時に一時 HUD 上書きを解除します。
+ */
+export function clearDebugHud(player: Player): void {
+  if (!activeHudText.has(player.id)) return;
+  activeHudText.delete(player.id);
+  try {
+    player.onScreenDisplay.setActionBar("");
+  } catch {}
 }
 
 /** detail 出力で 1 行に並べる tick 数 */

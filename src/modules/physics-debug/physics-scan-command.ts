@@ -998,7 +998,7 @@ export function registerPhysicsScanCallback(): void {
         (session.runs * conditions.reduce((sum, i) => sum + SETTLE_TICKS + measureTicksOf(CONDITIONS[i]), 0)) / 20,
       );
       ctx.log(
-        "head",
+        "status",
         `計測開始, ${chosen}, ${session.runs} runs × ${conditions.length}, ` +
           `air y${session.airY}, water y${session.waterY}, 約 ${seconds} 秒（キーに触らないでください）`,
       );

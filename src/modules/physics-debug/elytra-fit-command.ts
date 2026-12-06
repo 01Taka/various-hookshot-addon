@@ -180,11 +180,11 @@ function stepFit(ctx: DebugCallbackContext, session: Session): void {
         }
         session.phase = "wait_input_clear";
         session.waitTicks = 0;
-        ctx.log("head", `滑空を検知、y=${Math.round(y)} へ TP しました。2 秒後に再 TP して検証を開始します（操作を離してください）`);
+        ctx.log("status", `滑空を検知、y=${Math.round(y)} へ TP しました。2 秒後に再 TP して検証を開始します（操作を離してください）`);
         return;
       }
       session.phase = "measure";
-      if (!session.waitNotified) ctx.log("head", "滑空を検知、記録を開始します");
+      if (!session.waitNotified) ctx.log("status", "滑空を検知、記録を開始します");
       return;
     }
     session.waitTicks++;
@@ -219,7 +219,7 @@ function stepFit(ctx: DebugCallbackContext, session: Session): void {
       }
       session.phase = "settle";
       session.settleTicks = 0;
-      ctx.log("head", "再 TP 完了、残差検証を開始します");
+      ctx.log("status", "再 TP 完了、残差検証を開始します");
     }
     return;
   }
@@ -370,7 +370,7 @@ export function registerElytraFitCallback(): void {
           : wasGliding
             ? `手動滑空を記録開始 (${totalTicks}t)`
             : `滑空開始を待機しています (${totalTicks}t)`;
-      ctx.log("head", `${mode}${effTag}${session.detail ? " detail" : ""}: ${note}`);
+      ctx.log("status", `${mode}${effTag}${session.detail ? " detail" : ""}: ${note}`);
 
       return {
         step: () => stepFit(ctx, session),

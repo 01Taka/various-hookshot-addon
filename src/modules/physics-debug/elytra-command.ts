@@ -338,7 +338,7 @@ function retryStrictPattern(ctx: DebugCallbackContext, session: Session, reason:
   if (!current || session.strictAttempt >= MAX_STRICT_RETRIES) return false;
 
   session.strictAttempt++;
-  ctx.log("info", `strict 即時再計測 (${session.strictAttempt}/${MAX_STRICT_RETRIES}): ${current.label} (${reason})`);
+  ctx.log("status", `strict 即時再計測 (${session.strictAttempt}/${MAX_STRICT_RETRIES}): ${current.label} (${reason})`);
   session.samples = [];
   session.elapsed = 0;
   session.settleTicks = 0;
@@ -374,7 +374,7 @@ function advanceScanPattern(ctx: DebugCallbackContext, session: Session): void {
       return;
     }
     session.patternIndex = 0;
-    ctx.log("head", `周回 ${session.runIndex + 1}/${session.runs} を開始します`);
+    ctx.log("status", `周回 ${session.runIndex + 1}/${session.runs} を開始します`);
   }
 
   const next = session.patterns[session.patternIndex];
@@ -478,7 +478,7 @@ function stepSession(ctx: DebugCallbackContext, session: Session): void {
         }
         session.phase = "wait_input_clear";
         session.waitTicks = 0;
-        ctx.log("head", `滑空を検知、y=${Math.round(tpY)} へ TP しました。2 秒後に再 TP して計測を開始します（操作を離してください）`);
+        ctx.log("status", `滑空を検知、y=${Math.round(tpY)} へ TP しました。2 秒後に再 TP して計測を開始します（操作を離してください）`);
         return;
       }
       if (session.mode === "free") {
@@ -488,7 +488,7 @@ function stepSession(ctx: DebugCallbackContext, session: Session): void {
         session.settleTicks = 0;
       }
       if (!session.waitNotified) {
-        ctx.log("head", "滑空を検知、計測を開始します");
+        ctx.log("status", "滑空を検知、計測を開始します");
       }
       return;
     }
@@ -525,7 +525,7 @@ function stepSession(ctx: DebugCallbackContext, session: Session): void {
       }
       session.phase = "settle";
       session.settleTicks = 0;
-      ctx.log("head", "再 TP 完了、計測を開始します");
+      ctx.log("status", "再 TP 完了、計測を開始します");
     }
     return;
   }
@@ -763,11 +763,11 @@ export function registerElytraCallback(): void {
         const note = wasGliding
           ? `y=${y} で自動スキャン開始（${SCAN_PATTERNS.length} パターン × ${runs} 周、釣り合いまで計測${strictNote}）`
           : `滑空状態になるまで待機します（滑空開始後に y=${y} へ TP して ${SCAN_PATTERNS.length} パターン × ${runs} 周を自動計測${strictNote}）`;
-        ctx.log("head", `${mode}${effTag} (最大${totalTicks}t/pattern, ${runs}周${detail ? ", detail" : ""}): ${note}`);
+        ctx.log("status", `${mode}${effTag} (最大${totalTicks}t/pattern, ${runs}周${detail ? ", detail" : ""}): ${note}`);
       } else {
         const pitchNote = targetPitch !== null ? ` pitch=${fmtParam(targetPitch)}°` : "";
         const waitNote = phase === "measure" ? "滑空中のため即記録開始" : "ジャンプ入力で滑空を開始してください";
-        ctx.log("head", `開始 (${mode}${effTag}${pitchNote}, ${totalTicks}t${detail ? ", detail" : ""}): ${waitNote}`);
+        ctx.log("status", `開始 (${mode}${effTag}${pitchNote}, ${totalTicks}t${detail ? ", detail" : ""}): ${waitNote}`);
       }
 
       return {

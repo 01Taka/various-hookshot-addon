@@ -266,14 +266,14 @@ function startTaskPrompt(ctx: DebugCallbackContext, session: Session): void {
     session.phaseTicks = 0;
     session.reminded = false;
     session.samples = [];
-    ctx.log("head", `(${session.taskIndex + 1}/${session.tasks.length}) 水中中心TP (${task.label}): §a§l【 ${task.prompt} 】§r${CHAT_BODY}にしてください（2秒後に計測開始）`);
+    ctx.log("status", `(${session.taskIndex + 1}/${session.tasks.length}) 水中中心TP (${task.label}): §a§l【 ${task.prompt} 】§r${CHAT_BODY}にしてください（2秒後に計測開始）`);
     return;
   }
   session.phase = "prompt_wait";
   session.phaseTicks = 0;
   session.reminded = false;
   session.samples = [];
-  ctx.log("head", `(${session.taskIndex + 1}/${session.tasks.length}) §a§l【 ${task.prompt} 】§r${CHAT_BODY}にしてください → 2秒後にTPします`);
+  ctx.log("status", `(${session.taskIndex + 1}/${session.tasks.length}) §a§l【 ${task.prompt} 】§r${CHAT_BODY}にしてください → 2秒後にTPします`);
 }
 
 function sendDetail(player: Player, name: string, samples: AirInputSample[], medium: InputMedium): void {
@@ -467,17 +467,17 @@ function stepSession(ctx: DebugCallbackContext, session: Session): void {
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
-      ctx.log("head", `${curTask.label} 記録開始 (${session.totalTicks}t)`);
+      ctx.log("status", `${curTask.label} 記録開始 (${session.totalTicks}t)`);
       return;
     }
 
     session.phaseTicks++;
     if (!session.reminded && session.phaseTicks >= INPUT_REMIND_TICK) {
       session.reminded = true;
-      ctx.log("info", `入力待ち: §a§l【 ${curTask.prompt} 】§r${CHAT_BODY}を押してください`);
+      ctx.log("status", `入力待ち: §a§l【 ${curTask.prompt} 】§r${CHAT_BODY}を押してください`);
     }
     if (session.phaseTicks >= INPUT_WAIT_TIMEOUT) {
-      ctx.log("info", `${curTask.label} 入力一致待ちタイムアウト（そのまま記録します）`);
+      ctx.log("status", `${curTask.label} 入力一致待ちタイムアウト（そのまま記録します）`);
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
@@ -494,7 +494,7 @@ function stepSession(ctx: DebugCallbackContext, session: Session): void {
     if (session.phaseTicks >= 2) {
       session.phase = "measure";
       session.phaseTicks = 0;
-      ctx.log("head", `${curTask.label} 記録開始 (${session.totalTicks}t)`);
+      ctx.log("status", `${curTask.label} 記録開始 (${session.totalTicks}t)`);
     }
     return;
   }
@@ -647,9 +647,9 @@ function createMediumSession(
     completedCount: 0,
     finished: false,
   };
-  ctx.log("head", `開始 (${patName}, ${useWaterPreset ? "preset" : stanceArg}, ${tasks.length}組 × 最大${totalTicks}t${detail ? ", detail" : ""})`);
+  ctx.log("status", `開始 (${patName}, ${useWaterPreset ? "preset" : stanceArg}, ${tasks.length}組 × 最大${totalTicks}t${detail ? ", detail" : ""})`);
   if (medium !== "water") startTaskPrompt(ctx, session);
-  else ctx.log("info", "50m 水槽を生成中...");
+  else ctx.log("status", "50m 水槽を生成中...");
 
   return {
     step: () => stepSession(ctx, session),

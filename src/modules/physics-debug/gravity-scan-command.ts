@@ -253,7 +253,7 @@ export function registerGravityScanCallback(): void {
         finished: false,
       };
       ctx.log(
-        "head",
+        "status",
         `計測開始: ${session.runs} runs, ${session.ticks}t, ` +
           `nudge ${fmtParam(session.nudge)}${session.nudge !== 0 ? " / 0 交互" : ""}, ` +
           `above ${session.above}（めぼしい回だけ表示）`,

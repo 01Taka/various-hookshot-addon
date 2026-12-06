@@ -275,7 +275,7 @@ function startCurrentTask(ctx: DebugCallbackContext, session: Session): boolean 
     cleanupSession(ctx, session, "TP失敗のため中止しました");
     return false;
   }
-  ctx.log("head", `(${session.taskIndex + 1}/${session.queue.length}) ${task.label} 開始`);
+  ctx.log("status", `(${session.taskIndex + 1}/${session.queue.length}) ${task.label} 開始`);
   return true;
 }
 
@@ -335,7 +335,7 @@ function stepVerify(ctx: DebugCallbackContext, session: Session): void {
       }
       session.phase = "wait_input_clear";
       session.waitTicks = 0;
-      ctx.log("head", `滑空を検知、y=${Math.round(y)} へ TP しました。2秒後に検証を開始します（操作を離してください）`);
+      ctx.log("status", `滑空を検知、y=${Math.round(y)} へ TP しました。2秒後に検証を開始します（操作を離してください）`);
       return;
     }
     session.waitTicks++;
@@ -410,7 +410,7 @@ function stepVerify(ctx: DebugCallbackContext, session: Session): void {
 
   if (isStale && session.retryCount < MAX_TASK_RETRIES) {
     session.retryCount++;
-    ctx.log("info", `stale 検知のため即再計測 (${session.retryCount}/${MAX_TASK_RETRIES}): ${task.label}`);
+    ctx.log("status", `stale 検知のため即再計測 (${session.retryCount}/${MAX_TASK_RETRIES}): ${task.label}`);
     if (startCurrentTask(ctx, session)) session.phase = "settle";
     return;
   }
@@ -488,7 +488,7 @@ export function registerElytraVerifyCallback(): void {
         if (!startCurrentTask(ctx, session)) return null;
         session.phase = "settle";
       } else {
-        ctx.log("head", `開始${session.detail ? " (detail)" : ""}: 滑空状態になるまで待機します（滑空開始後に y=5000 へ TP して Stage1 から動的検証を実行）`);
+        ctx.log("status", `開始${session.detail ? " (detail)" : ""}: 滑空状態になるまで待機します（滑空開始後に y=5000 へ TP して Stage1 から動的検証を実行）`);
       }
 
       return {

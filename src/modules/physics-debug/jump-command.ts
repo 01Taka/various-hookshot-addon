@@ -119,7 +119,7 @@ function startPattern(ctx: DebugCallbackContext, session: Session): boolean {
   session.preHistory = [];
   session.samples = [];
   session.takeoffIndex = -1;
-  ctx.log("head", `(${session.patternIndex + 1}/${session.patterns.length}) §a§l【 ${pat.prompt} 】§r${CHAT_BODY}（待機中）`);
+  ctx.log("status", `(${session.patternIndex + 1}/${session.patterns.length}) §a§l【 ${pat.prompt} 】§r${CHAT_BODY}（待機中）`);
   return true;
 }
 
@@ -310,7 +310,7 @@ export function registerJumpCallback(): void {
         finished: false,
       };
 
-      ctx.log("head", `開始 (${patName}, ${patterns.length} パターン${session.detail ? ", detail" : ""})`);
+      ctx.log("status", `開始 (${patName}, ${patterns.length} パターン${session.detail ? ", detail" : ""})`);
       if (!startPattern(ctx, session)) {
         cleanupSession(ctx, session, "TP失敗のため中止しました");
         return null;

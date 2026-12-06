@@ -6,7 +6,7 @@ import {
   system,
   world,
 } from "@minecraft/server";
-import { DebugLogKind, emitDebugLog } from "./chat-format";
+import { clearDebugHud, DebugLogKind, emitDebugLog, refreshDebugHud } from "./chat-format";
 
 /**
  * 物理デバッグ計測コマンド群を「連続実行 (`prun`)」と「単体引数呼び出し (`pcall`)」の
@@ -143,6 +143,7 @@ function stopSession(player: Player, session: RunnerSession, reason?: string): v
   if (session.finished) return;
   session.finished = true;
   activeSessions.delete(player.id);
+  clearDebugHud(player);
   if (session.current) {
     try {
       session.current.cleanup();
@@ -186,7 +187,7 @@ function startNextStep(player: Player, session: RunnerSession): void {
   if (session.mode === "prun" && session.queue.length > 1) {
     emitDebugLog(player, {
       tag: RUNNER_TAG,
-      kind: "head",
+      kind: "status",
       text: `(${session.index + 1}/${session.queue.length}) ${def.name} 開始`,
     });
   }
@@ -359,11 +360,14 @@ export function initDebugRunner(): void {
     );
   });
 
+  let hudTick = 0;
   system.runInterval(() => {
     if (activeSessions.size === 0) return;
+    hudTick = (hudTick + 1) % 10;
     for (const player of world.getAllPlayers()) {
       const session = activeSessions.get(player.id);
       if (session?.current) {
+        if (hudTick === 0) refreshDebugHud(player);
         session.current.step();
       }
     }

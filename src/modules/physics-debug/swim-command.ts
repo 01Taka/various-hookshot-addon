@@ -190,7 +190,7 @@ function startTask(ctx: DebugCallbackContext, session: Session): boolean {
   session.phaseTicks = 0;
   session.reminded = false;
   session.samples = [];
-  ctx.log("head", `(${session.taskIndex + 1}/${session.tasks.length}) 水中TP完了 (${task.label}): §a§l【 ${task.input.prompt} 】§r${CHAT_BODY}を入力してください（2秒後に計測開始）`);
+  ctx.log("status", `(${session.taskIndex + 1}/${session.tasks.length}) 水中TP完了 (${task.label}): §a§l【 ${task.input.prompt} 】§r${CHAT_BODY}を入力してください（2秒後に計測開始）`);
   return true;
 }
 
@@ -425,10 +425,10 @@ function stepSession(ctx: DebugCallbackContext, session: Session): void {
     session.phaseTicks++;
     if (!session.reminded && session.phaseTicks >= INPUT_REMIND_TICK) {
       session.reminded = true;
-      ctx.log("info", `入力待ち: §a§l【 ${curTask.input.prompt} 】`);
+      ctx.log("status", `入力待ち: §a§l【 ${curTask.input.prompt} 】`);
     }
     if (session.phaseTicks >= INPUT_WAIT_TIMEOUT) {
-      ctx.log("info", `${curTask.label} 入力待ちタイムアウト（そのまま記録します）`);
+      ctx.log("status", `${curTask.label} 入力待ちタイムアウト（そのまま記録します）`);
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
@@ -445,7 +445,7 @@ function stepSession(ctx: DebugCallbackContext, session: Session): void {
     if (session.phaseTicks >= 2) {
       session.phase = "measure";
       session.phaseTicks = 0;
-      ctx.log("head", `${curTask.label} 記録開始 (${session.totalTicks}t)`);
+      ctx.log("status", `${curTask.label} 記録開始 (${session.totalTicks}t)`);
     }
     return;
   }
@@ -524,7 +524,7 @@ export function registerSwimCallback(): void {
         samples: [],
         completedCount: 0,
       };
-      ctx.log("head", `開始 (${patName}, ${tasks.length} パターン × ${totalTicks}t${detail ? ", detail" : ""}) 水槽を生成中...`);
+      ctx.log("status", `開始 (${patName}, ${tasks.length} パターン × ${totalTicks}t${detail ? ", detail" : ""}) 水槽を生成中...`);
 
       return {
         step: () => stepSession(ctx, session),

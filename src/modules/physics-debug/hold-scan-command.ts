@@ -392,7 +392,7 @@ export function registerHoldScanCallback(): void {
         plans.reduce((a, p) => a + SETTLE_TICKS + p.def.freeTicks + session.ticks, 0) / 20,
       );
       ctx.log(
-        "head",
+        "status",
         `計測開始: ${roundCount} rounds × ${CASES.map((c) => c.name).join("/")}` +
           ` × ${algos.join("/")} = ${plans.length} runs, ${session.ticks}t, above ${aboveValue}（約 ${seconds} 秒）`,
       );

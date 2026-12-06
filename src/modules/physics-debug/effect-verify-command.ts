@@ -279,7 +279,7 @@ function startTask(ctx: DebugCallbackContext, session: Session): boolean {
   } else {
     session.phase = "settle";
   }
-  ctx.log("head", `(${session.taskIndex + 1}/${session.queue.length}) ${task.label} 開始`);
+  ctx.log("status", `(${session.taskIndex + 1}/${session.queue.length}) ${task.label} 開始`);
   return true;
 }
 
@@ -399,7 +399,7 @@ export function registerEffectVerifyCallback(): void {
         conclusions: [],
         finished: false,
       };
-      ctx.log("head", `開始${session.detail ? " (detail)" : ""}: 空中・水中の浮遊/低速落下を順次自動検証します`);
+      ctx.log("status", `開始${session.detail ? " (detail)" : ""}: 空中・水中の浮遊/低速落下を順次自動検証します`);
       if (!startTask(ctx, session)) return null;
 
       return {

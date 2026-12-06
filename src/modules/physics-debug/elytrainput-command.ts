@@ -256,10 +256,10 @@ function beginTask(ctx: DebugCallbackContext, session: Session, prevTask?: Elytr
 
   if (needsInputPrompt(prevTask, next)) {
     session.phase = "input_grace";
-    ctx.log("head", `(${session.taskIndex + 1}/${ALL_TASKS.length}) §a§l【 ${next.prompt} 】§r${CHAT_BODY}にしてください（2秒後に計測開始）`);
+    ctx.log("status", `(${session.taskIndex + 1}/${ALL_TASKS.length}) §a§l【 ${next.prompt} 】§r${CHAT_BODY}にしてください（2秒後に計測開始）`);
   } else {
     session.phase = "settle";
-    ctx.log("head", `(${session.taskIndex + 1}/${ALL_TASKS.length}) ${next.label} 角度変更`);
+    ctx.log("status", `(${session.taskIndex + 1}/${ALL_TASKS.length}) ${next.label} 角度変更`);
   }
 }
 
@@ -391,10 +391,10 @@ function stepSession(ctx: DebugCallbackContext, session: Session): void {
     session.phaseTicks++;
     if (!session.waitNotified && session.phaseTicks >= 20) {
       session.waitNotified = true;
-      ctx.log("info", `入力待ち: §a§l【 ${task.prompt} 】`);
+      ctx.log("status", `入力待ち: §a§l【 ${task.prompt} 】`);
     }
     if (session.phaseTicks >= INPUT_WAIT_TIMEOUT) {
-      ctx.log("info", `${task.label} 入力待ちタイムアウト（そのまま記録します）`);
+      ctx.log("status", `${task.label} 入力待ちタイムアウト（そのまま記録します）`);
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
@@ -462,11 +462,11 @@ export function registerElytraInputCallback(): void {
         finished: false,
       };
 
-      ctx.log("head", `開始 (${ALL_TASKS.length} パターン × ${totalTicks}t${session.detail ? ", detail" : ""})`);
+      ctx.log("status", `開始 (${ALL_TASKS.length} パターン × ${totalTicks}t${session.detail ? ", detail" : ""})`);
       if (wasGliding) {
         beginTask(ctx, session, undefined);
       } else {
-        ctx.log("info", "滑空状態になるまで待機します（滑空開始後に y=5000 へ TP します）");
+        ctx.log("status", "滑空状態になるまで待機します（滑空開始後に y=5000 へ TP します）");
       }
 
       return {
