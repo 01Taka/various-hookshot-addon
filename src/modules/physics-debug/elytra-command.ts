@@ -116,6 +116,16 @@ function getMeasureY(origin: OriginState): number {
   return Math.max(MEASURE_ALTITUDE, origin.location.y);
 }
 
+function getFallbackAltitudes(origin: OriginState): number[] {
+  const maxY = origin.dimension.heightRange.max;
+  return [
+    getMeasureY(origin),
+    Math.max(2000, origin.location.y),
+    Math.max(maxY + 1000, origin.location.y),
+    Math.max(maxY + 320, origin.location.y),
+  ];
+}
+
 function velocityAlongAngles(pitchDeg: number, yawDeg: number, speed: number): Vector3 {
   const pitchRad = (pitchDeg * Math.PI) / 180;
   const yawRad = (yawDeg * Math.PI) / 180;
@@ -224,23 +234,43 @@ function teleportForPattern(
   pitch: number,
   yaw: number,
   keepVelocity: boolean,
-): void {
-  try {
-    player.teleport(
-      {
-        x: origin.location.x,
-        y: getMeasureY(origin),
-        z: origin.location.z,
-      },
-      {
-        dimension: origin.dimension,
-        rotation: { x: pitch, y: yaw },
-        keepVelocity,
-      },
-    );
-  } catch {
-    // TP 失敗時は現在位置のまま継続
+): number | null {
+  const candidates = getFallbackAltitudes(origin);
+  let lastError: unknown = null;
+
+  for (const targetY of candidates) {
+    try {
+      player.teleport(
+        {
+          x: origin.location.x,
+          y: targetY,
+          z: origin.location.z,
+        },
+        {
+          dimension: origin.dimension,
+          rotation: { x: pitch, y: yaw },
+          keepVelocity,
+          checkForBlocks: false,
+        },
+      );
+      try {
+        player.setRotation({ x: pitch, y: yaw });
+      } catch {
+        // setRotation が失敗しても teleport 側の rotation を使う
+      }
+      if (targetY !== candidates[0]) {
+        player.sendMessage(
+          `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}y=${Math.round(candidates[0])} へのTPに失敗したため y=${Math.round(targetY)} にフォールバックしました (${String(lastError)})`,
+        );
+      }
+      return targetY;
+    } catch (e) {
+      lastError = e;
+    }
   }
+
+  player.sendMessage(`${CHAT_HEAD}[${TAG}] TP失敗: ${String(lastError)}`);
+  return null;
 }
 
 function summarizeCurrentScanPattern(player: Player, session: Session): void {
@@ -282,7 +312,7 @@ function advanceScanPattern(player: Player, session: Session): void {
   session.waitNotified = false;
 
   if (session.origin) {
-    teleportForPattern(player, session.origin, next.pitch, next.yaw, true);
+    teleportForPattern(player, session.origin, next.pitch, next.yaw, false);
   }
   session.phase = "settle";
 }
@@ -557,18 +587,21 @@ export function initElytraCommand(): void {
           const detail = detailParam ?? false;
 
           let savedOrigin: OriginState | null = null;
+          let actualY = MEASURE_ALTITUDE;
           if (mode === "auto" || mode === "scan") {
             const loc = { ...player.location };
             const rot = player.getRotation();
             const dim = player.dimension;
             savedOrigin = { location: loc, rotation: rot, dimension: dim };
 
-            if (mode === "scan") {
-              const first = SCAN_PATTERNS[0];
-              teleportForPattern(player, savedOrigin, first.pitch, first.yaw, wasGliding);
-            } else {
-              teleportForPattern(player, savedOrigin, targetPitch ?? rot.x, rot.y, false);
+            const tpResult =
+              mode === "scan"
+                ? teleportForPattern(player, savedOrigin, SCAN_PATTERNS[0].pitch, SCAN_PATTERNS[0].yaw, false)
+                : teleportForPattern(player, savedOrigin, targetPitch ?? rot.x, rot.y, false);
+            if (tpResult === null) {
+              return;
             }
+            actualY = tpResult;
           }
 
           const phase: Session["phase"] =
@@ -601,7 +634,7 @@ export function initElytraCommand(): void {
           sessions.set(player.id, session);
 
           if (mode === "scan") {
-            const y = savedOrigin ? Math.round(getMeasureY(savedOrigin)) : MEASURE_ALTITUDE;
+            const y = Math.round(actualY);
             const note = wasGliding
               ? `y=${y} で自動スキャン開始（${SCAN_PATTERNS.length} パターン、釣り合いまで計測）`
               : `y=${y} へ TP しました。ジャンプで滑空を開始すると自動スキャンが始まります（${SCAN_PATTERNS.length} パターン）`;
