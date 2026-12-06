@@ -17,6 +17,15 @@ const MIN_SPEED = 0.05;
 const MIN_HORIZ_SPEED = 0.03;
 const VANILLA_GRAVITY = 0.08;
 
+export type AxisName = "x" | "y" | "z";
+
+export interface GlideImpulse {
+  axis: AxisName;
+  amount: number;
+  /** applyImpulse 直後に読み直した対象軸の速度（取得失敗時は null） */
+  vAfter: number | null;
+}
+
 export interface GlideSample {
   tick: number;
   location: Vector3;
@@ -28,6 +37,8 @@ export interface GlideSample {
   isOnGround: boolean;
   isInWater: boolean;
   isFlying: boolean;
+  /** この tick の記録後に加えたインパルス（なければ null / undefined） */
+  impulse?: GlideImpulse | null;
 }
 
 export interface GlidePair {
@@ -181,6 +192,9 @@ export function analyzeGlideSamples(samples: GlideSample[]): GlideReport {
       skippedNonGlide++;
       continue;
     }
+    if (s0.impulse) {
+      continue;
+    }
     if (s1.tick !== s0.tick + 1) {
       skippedNonGlide++;
       continue;
@@ -260,5 +274,84 @@ export function analyzeGlideSamples(samples: GlideSample[]): GlideReport {
     overall,
     buckets,
     pairs,
+  };
+}
+
+const MIN_AXIS_SPEED = 0.02;
+
+export interface AxisKickReport {
+  axis: AxisName;
+  /** インパルスなしの tick から求めた対象軸の保持率 v'/v */
+  axisDrag: RangeStats | null;
+  /** applyImpulse 直後の速度変化 / I */
+  immediateEff: RangeStats | null;
+  /** 次 tick の速度変化 (v' - v) / I（抗力補正なし） */
+  nextRawEff: RangeStats | null;
+  /** 次 tick の (v' - axisDrag·v) / I（抗力補正あり） */
+  nextAdjustedEff: RangeStats | null;
+  kickCount: number;
+  staleKicks: number;
+}
+
+/**
+ * インパルスを加えた滑空サンプル列から、指定軸の抗力 (v'/v) とインパルスの効きを解析します。
+ */
+export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKickReport {
+  const dragRatios: number[] = [];
+
+  for (let i = 0; i + 1 < samples.length; i++) {
+    const s0 = samples[i];
+    const s1 = samples[i + 1];
+    if (s0.impulse) continue;
+    if (!isValidGlideState(s0) || !isValidGlideState(s1)) continue;
+    if (s1.tick !== s0.tick + 1) continue;
+    if (isSameLocation(s0.location, s1.location)) continue;
+
+    const v0 = s0.velocity[axis];
+    if (Math.abs(v0) < MIN_AXIS_SPEED) continue;
+    dragRatios.push(s1.velocity[axis] / v0);
+  }
+
+  const axisDrag = summarizeRange(dragRatios);
+  const immediateEffs: number[] = [];
+  const nextRawEffs: number[] = [];
+  const nextAdjustedEffs: number[] = [];
+  let kickCount = 0;
+  let staleKicks = 0;
+
+  for (let i = 0; i + 1 < samples.length; i++) {
+    const s0 = samples[i];
+    const s1 = samples[i + 1];
+    if (!s0.impulse || s0.impulse.axis !== axis) continue;
+    if (!isValidGlideState(s0) || !isValidGlideState(s1)) continue;
+    if (s1.tick !== s0.tick + 1) continue;
+
+    kickCount++;
+    const imp = s0.impulse;
+    if (imp.vAfter !== null) {
+      immediateEffs.push((imp.vAfter - s0.velocity[axis]) / imp.amount);
+    }
+
+    if (isSameLocation(s0.location, s1.location)) {
+      staleKicks++;
+      continue;
+    }
+
+    const v0 = s0.velocity[axis];
+    const v1 = s1.velocity[axis];
+    nextRawEffs.push((v1 - v0) / imp.amount);
+    if (axisDrag) {
+      nextAdjustedEffs.push((v1 - axisDrag.mean * v0) / imp.amount);
+    }
+  }
+
+  return {
+    axis,
+    axisDrag,
+    immediateEff: summarizeRange(immediateEffs),
+    nextRawEff: summarizeRange(nextRawEffs),
+    nextAdjustedEff: summarizeRange(nextAdjustedEffs),
+    kickCount,
+    staleKicks,
   };
 }
