@@ -1,12 +1,17 @@
 import { ROD_WIRE_STYLE } from "../../../../core/render";
+import { HookshotId } from "../../types";
 import { ROD_HOOKSHOT_ID, RodHookshotDefinition } from "./type";
 
 export const ROD_ITEM_ID = "various_hookshot_addon:rod_hookshot";
 
-export const rodHookshotConfig: RodHookshotDefinition = {
-  // 基本設定
-  id: ROD_HOOKSHOT_ID,
-  itemTypeId: ROD_ITEM_ID,
+export function createRodHookshotConfig<TId extends HookshotId>(
+  id: TId,
+  itemTypeId: string,
+): RodHookshotDefinition<TId> {
+  return {
+    // 基本設定
+    id,
+    itemTypeId,
   // フックブレースで持ち替え中: 持ち替え中は伸縮しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
   maxDistance: 42,
@@ -85,4 +90,8 @@ export const rodHookshotConfig: RodHookshotDefinition = {
       volume: 1.5,
     },
   },
-};
+  };
+}
+
+export const rodHookshotConfig: RodHookshotDefinition =
+  createRodHookshotConfig(ROD_HOOKSHOT_ID, ROD_ITEM_ID);

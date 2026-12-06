@@ -3,6 +3,7 @@ import {
   AirProbingState,
   BaseHookshotDefinition,
   BaseHookshotState,
+  HookshotId,
   ReelCapable,
   RetractCapable,
   StepReelState,
@@ -11,8 +12,9 @@ import { PoleSnapConfig, PoleSnapState } from "../../system/pole-snap";
 
 export const ROD_HOOKSHOT_ID = "rod";
 
-export interface RodHookshotState
-  extends BaseHookshotState<typeof ROD_HOOKSHOT_ID>,
+export interface RodHookshotState<
+  TId extends HookshotId = typeof ROD_HOOKSHOT_ID,
+> extends BaseHookshotState<TId>,
     AirProbingState,
     StepReelState,
     PoleSnapState {}
@@ -28,8 +30,9 @@ export interface RodPhysicsConfig {
   kineticFriction: number;
 }
 
-export interface RodHookshotDefinition
-  extends BaseHookshotDefinition<typeof ROD_HOOKSHOT_ID, RodHookshotState>,
+export interface RodHookshotDefinition<
+  TId extends HookshotId = typeof ROD_HOOKSHOT_ID,
+> extends BaseHookshotDefinition<TId, RodHookshotState<TId>>,
     ReelCapable,
     AirProbingCapable,
     RetractCapable {

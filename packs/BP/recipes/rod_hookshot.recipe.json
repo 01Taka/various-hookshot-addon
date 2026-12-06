@@ -1,23 +1,18 @@
 {
   "format_version": "1.20.80",
-  "minecraft:recipe_shaped": {
+  "minecraft:recipe_shapeless": {
     "description": {
       "identifier": "various_hookshot_addon:rod_hookshot"
     },
     "tags": ["crafting_table"],
-    "pattern": [
-      "  #",
-      " # ",
-      "#  "
-    ],
-    "key": {
-      "#": {
-        "item": "minecraft:stick"
+    "ingredients": [
+      {
+        "item": "various_hookshot_addon:rod_hookshot_tutorial"
       }
-    },
+    ],
     "unlock": [
       {
-        "item": "minecraft:stick"
+        "item": "various_hookshot_addon:rod_hookshot_tutorial"
       }
     ],
     "result": {
