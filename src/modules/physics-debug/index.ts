@@ -1,3 +1,4 @@
+import { initBoneLevCommand } from "./bonelev-command";
 import { initGravityCommand } from "./gravity-command";
 import { initGravityScanCommand } from "./gravity-scan-command";
 import { initHoldCommand } from "./hold-command";
@@ -19,6 +20,7 @@ export type { JitterReport, JitterSample, AxisStats } from "./jitter-stats";
  * 物理制御のデバッグ・計測用コマンドを初期化します。
  */
 export function initPhysicsDebug(): void {
+  initBoneLevCommand();
   initJitterCommand();
   initGravityCommand();
   initGravityScanCommand();
