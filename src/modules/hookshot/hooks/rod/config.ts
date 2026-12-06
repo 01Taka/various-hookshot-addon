@@ -50,8 +50,8 @@ export const rodHookshotConfig: RodHookshotDefinition = {
   },
 
   // 物理挙動
-  baumgarteFactor: 0.15,
   physics: {
+    insideStrength: 0.15,
     outsideStrength: 0.5,
     levitationMaxAngleDeg: 30,
   },

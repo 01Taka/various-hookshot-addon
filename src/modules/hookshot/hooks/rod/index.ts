@@ -56,7 +56,7 @@ export function initRodHookshot(): void {
           center: state.anchor,
           radius: state.currentLength,
         },
-        strength: rodHookshotConfig.baumgarteFactor,
+        strength: rodHookshotConfig.physics.insideStrength,
       });
       out.constraint({
         shape: {
