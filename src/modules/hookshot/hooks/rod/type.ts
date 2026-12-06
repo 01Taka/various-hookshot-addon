@@ -24,8 +24,6 @@ export interface RodPhysicsConfig {
   outsideStrength: number;
   /** 根元（アンカーに対する接線方向）の回転抵抗 (0〜1, 1tickあたりの減衰率) */
   rotationalDamping: number;
-  /** 垂直からこの角度 (deg) 以内にいる間、一時的な浮遊を付与する */
-  levitationMaxAngleDeg: number;
 }
 
 export interface RodHookshotDefinition

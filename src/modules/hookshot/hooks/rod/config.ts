@@ -54,7 +54,6 @@ export const rodHookshotConfig: RodHookshotDefinition = {
     insideStrength: 0.3,
     outsideStrength: 0.3,
     rotationalDamping: 0.03,
-    levitationMaxAngleDeg: 30,
   },
 
   // 高速着弾による破損

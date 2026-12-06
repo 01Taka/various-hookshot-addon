@@ -27,16 +27,7 @@ let motionRegistered = false;
 
 function shouldApplyRodLevitation(player: Player, state: HookshotState): boolean {
   if (!isStateAnchored(state)) return false;
-  if (player.isOnGround || player.isInWater) return false;
-  const dx = player.location.x - state.anchor.x;
-  const dy = player.location.y - state.anchor.y;
-  const dz = player.location.z - state.anchor.z;
-  const dist = Math.hypot(dx, dy, dz);
-  if (dist <= 1e-6) return false;
-  const maxAngleCos = Math.cos(
-    (rodHookshotConfig.physics.levitationMaxAngleDeg * Math.PI) / 180,
-  );
-  return Math.abs(dy) / dist >= maxAngleCos;
+  return !player.isOnGround && !player.isInWater;
 }
 
 export function initRodHookshot(): void {
