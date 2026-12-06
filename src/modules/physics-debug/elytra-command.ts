@@ -10,6 +10,7 @@ import {
   Vector3,
   world,
 } from "@minecraft/server";
+import { motionSystem } from "../../core";
 import { getEquipmentItem } from "../../lib/addon-utils/item/equipment.utils";
 import { CHAT_BODY, CHAT_HEAD, fmt, fmtParam, sendSeriesDetail } from "./chat-format";
 import {
@@ -24,6 +25,7 @@ import {
   GlideBucketStats,
   GlideImpulse,
   GlideSample,
+  LagSummary,
   RangeStats,
 } from "./elytra-analysis";
 
@@ -55,6 +57,8 @@ const MIN_TICKS = 10;
 const MAX_TICKS = 600;
 const DEFAULT_SCAN_MAX_TICKS = 400;
 const MIN_SCAN_MAX_TICKS = 20;
+const DEFAULT_SCAN_RUNS = 2;
+const MAX_SCAN_RUNS = 5;
 const KICK_PATTERN_TICKS = 42;
 const CONTINUOUS_PATTERN_TICKS = 24;
 const WAIT_GLIDE_TIMEOUT = 600;
@@ -110,6 +114,8 @@ interface Session {
   detail: boolean;
   origin: OriginState | null;
   patterns: ScanPattern[];
+  runs: number;
+  runIndex: number;
   patternIndex: number;
   phase: "wait_glide" | "wait_input_clear" | "settle" | "apply_v0" | "post_v0_settle" | "measure";
   pendingInitialTp: boolean;
@@ -187,16 +193,24 @@ function formatEquilibriumSuffix(eq: EquilibriumSummary | null): string {
   return ` | ${tag} spd:${fmt(eq.startSpeed, 2)}→${fmt(eq.endSpeed, 3)}(vh=${fmt(eq.endVh, 3)},vy=${fmt(eq.endVy, 3)})`;
 }
 
+function formatLagTag(lag: LagSummary, stale = 0): string {
+  const stalePart = stale > 0 ? `,st=${stale}` : "";
+  return `lag=${lag.min}..${lag.max}(>${lag.nonZero}${stalePart})`;
+}
+
 function formatBucketLine(
   b: GlideBucketStats,
   prefix?: string,
   eq?: EquilibriumSummary | null,
+  lag?: LagSummary,
+  stale = 0,
 ): string {
   const label = prefix ?? b.label;
+  const lagStr = lag ? ` ${formatLagTag(lag, stale)}` : "";
   return (
     `${CHAT_BODY}${label} n=${b.count} pitch=${b.avgPitch.toFixed(1)}° | ` +
     `|v'|/|v|=${fmtRange(b.speedRatio)} vh'/vh=${fmtRange(b.vhRatio)} ` +
-    `dragNoG=${fmt(b.dragNoG.mean, 4)}${formatEquilibriumSuffix(eq ?? null)}`
+    `dragNoG=${fmt(b.dragNoG.mean, 4)}${formatEquilibriumSuffix(eq ?? null)}${lagStr}`
   );
 }
 
@@ -208,7 +222,7 @@ function formatKickLine(label: string, r: AxisKickReport): string {
   return (
     `${CHAT_BODY}${label} k=${r.kickCount}(stale=${r.staleKicks}) | ` +
     `${axisLabel}=${fmtRange(r.axisDrag)} ${fitStr} | ` +
-    `I効き 次t=${fmtRange(r.nextRawEff, 3)} 線形=${fmtRange(r.nextLinearEff, 3)}`
+    `I効き 次t=${fmtRange(r.nextRawEff, 3)} 線形=${fmtRange(r.nextLinearEff, 3)} ${formatLagTag(r.lag)}`
   );
 }
 
@@ -216,7 +230,7 @@ function formatContinuousLine(label: string, r: ContinuousAxisReport): string {
   const fitStr = r.linearFit
     ? `fit(a=${fmt(r.linearFit.a, 4)},b=${fmt(r.linearFit.b, 4)},rms=${fmt(r.linearFit.rms, 4)})`
     : "fit(-)";
-  return `${CHAT_BODY}${label} n=${r.count} I=${fmtParam(r.amount)} | ${fitStr} endV=${fmt(r.endV, 4)}`;
+  return `${CHAT_BODY}${label} n=${r.count} I=${fmtParam(r.amount)} | ${fitStr} endV=${fmt(r.endV, 4)} ${formatLagTag(r.lag)}`;
 }
 
 function sendDetail(player: Player, samples: GlideSample[], titleSuffix = ""): void {
@@ -314,6 +328,9 @@ function summarizeCurrentScanPattern(player: Player, session: Session): void {
   const pattern = session.patterns[session.patternIndex];
   if (!pattern || session.samples.length === 0) return;
 
+  const runPrefix = session.runs > 1 ? `r${session.runIndex + 1}/${session.runs} ` : "";
+  const label = `${runPrefix}${pattern.label}`;
+
   let line: string;
   if (pattern.continuous) {
     const contReport = analyzeContinuousAxis(
@@ -321,22 +338,22 @@ function summarizeCurrentScanPattern(player: Player, session: Session): void {
       pattern.continuous.axis,
       pattern.continuous.amount,
     );
-    line = formatContinuousLine(pattern.label, contReport);
+    line = formatContinuousLine(label, contReport);
   } else if (pattern.kick) {
     const kickReport = analyzeAxisKick(session.samples, pattern.kick.axis);
-    line = formatKickLine(pattern.label, kickReport);
+    line = formatKickLine(label, kickReport);
   } else {
     const report = analyzeGlideSamples(session.samples);
     const eq = checkEquilibrium(session.samples);
     line = report.overall
-      ? formatBucketLine(report.overall, pattern.label, eq)
-      : `${CHAT_BODY}${pattern.label} 有効ペアなし (n=${report.totalSamples}, stale=${report.stalePairs})`;
+      ? formatBucketLine(report.overall, label, eq, report.lag, report.stalePairs)
+      : `${CHAT_BODY}${label} 有効ペアなし (n=${report.totalSamples}, stale=${report.stalePairs}, ${formatLagTag(report.lag)})`;
   }
 
   session.completedSummaries.push(line);
   player.sendMessage(line);
   if (session.detail) {
-    sendDetail(player, session.samples, ` [${pattern.label}]`);
+    sendDetail(player, session.samples, ` [${label}]`);
   }
 }
 
@@ -344,8 +361,15 @@ function advanceScanPattern(player: Player, session: Session): void {
   summarizeCurrentScanPattern(player, session);
   session.patternIndex++;
   if (session.patternIndex >= session.patterns.length) {
-    finishSession(player, session);
-    return;
+    session.runIndex++;
+    if (session.runIndex >= session.runs) {
+      finishSession(player, session);
+      return;
+    }
+    session.patternIndex = 0;
+    player.sendMessage(
+      `${CHAT_HEAD}[${TAG}] 周回 ${session.runIndex + 1}/${session.runs} を開始します`,
+    );
   }
 
   const next = session.patterns[session.patternIndex];
@@ -371,8 +395,9 @@ function finishSession(player: Player, session: Session, reason?: string): void 
     if (reason && session.samples.length >= 2) {
       summarizeCurrentScanPattern(player, session);
     }
+    const totalExpected = session.patterns.length * session.runs;
     player.sendMessage(
-      `${head}: ${session.completedSummaries.length}/${session.patterns.length} パターン完了`,
+      `${head}: ${session.completedSummaries.length}/${totalExpected} パターン完了 (${session.runs} 周)`,
     );
     player.sendMessage(
       `${CHAT_HEAD}[${TAG}] 参考: 通常空中 vh'/vh=0.9100, vy'=0.9800·(vy−0.08)`,
@@ -384,7 +409,7 @@ function finishSession(player: Player, session: Session, reason?: string): void 
   const eq = checkEquilibrium(session.samples);
   player.sendMessage(
     `${head}: サンプル=${report.totalSamples}t, 有効ペア=${report.validPairs} ` +
-      `(stale=${report.stalePairs}, 非滑空=${report.skippedNonGlide}, 低速=${report.skippedLowSpeed})`,
+      `(stale=${report.stalePairs}, 非滑空=${report.skippedNonGlide}, 低速=${report.skippedLowSpeed}, ${formatLagTag(report.lag)})`,
   );
 
   if (!report.overall) {
@@ -395,7 +420,7 @@ function finishSession(player: Player, session: Session, reason?: string): void 
   player.sendMessage(
     `${CHAT_HEAD}[${TAG}] 参考: 通常空中は vh'/vh=0.9100, vy'=0.9800·(vy−0.08)`,
   );
-  player.sendMessage(formatBucketLine(report.overall, undefined, eq));
+  player.sendMessage(formatBucketLine(report.overall, undefined, eq, report.lag, report.stalePairs));
   for (const bucket of report.buckets) {
     player.sendMessage(formatBucketLine(bucket));
   }
@@ -590,6 +615,7 @@ function stepSession(player: Player, session: Session): void {
     isInWater: player.isInWater,
     isFlying: player.isFlying,
     impulse: null,
+    lagLevel: motionSystem.getLagLevel(player),
   };
 
   const kick = getKickAmountForTick(session);
@@ -650,6 +676,7 @@ export function initElytraCommand(): void {
           { name: "pitch", type: CustomCommandParamType.Float },
           { name: "ticks", type: CustomCommandParamType.Integer },
           { name: "detail", type: CustomCommandParamType.Boolean },
+          { name: "runs", type: CustomCommandParamType.Integer },
         ],
       },
       (
@@ -658,6 +685,7 @@ export function initElytraCommand(): void {
         pitchParam?: number,
         ticksParam?: number,
         detailParam?: boolean,
+        runsParam?: number,
       ) => {
         const player = origin.sourceEntity;
         if (!(player instanceof Player)) {
@@ -698,6 +726,10 @@ export function initElytraCommand(): void {
           const targetPitch =
             pitchParam !== undefined ? Math.min(89, Math.max(-89, pitchParam)) : null;
           const detail = detailParam ?? false;
+          const runs =
+            mode === "scan"
+              ? Math.min(MAX_SCAN_RUNS, Math.max(1, Math.floor(runsParam ?? DEFAULT_SCAN_RUNS)))
+              : 1;
 
           let savedOrigin: OriginState | null = null;
           let actualY = MEASURE_ALTITUDE;
@@ -753,6 +785,8 @@ export function initElytraCommand(): void {
             detail,
             origin: savedOrigin,
             patterns: mode === "scan" ? SCAN_PATTERNS : [],
+            runs,
+            runIndex: 0,
             patternIndex: 0,
             phase,
             pendingInitialTp,
@@ -769,10 +803,10 @@ export function initElytraCommand(): void {
           if (mode === "scan") {
             const y = Math.round(actualY);
             const note = wasGliding
-              ? `y=${y} で自動スキャン開始（${SCAN_PATTERNS.length} パターン、釣り合いまで計測）`
-              : `滑空状態になるまで待機します（滑空開始後に y=${y} へ TP して ${SCAN_PATTERNS.length} パターンを自動計測）`;
+              ? `y=${y} で自動スキャン開始（${SCAN_PATTERNS.length} パターン × ${runs} 周、釣り合いまで計測）`
+              : `滑空状態になるまで待機します（滑空開始後に y=${y} へ TP して ${SCAN_PATTERNS.length} パターン × ${runs} 周を自動計測）`;
             player.sendMessage(
-              `${CHAT_HEAD}[${TAG}] scan (最大${totalTicks}t/pattern${detail ? ", detail" : ""}): ${note}`,
+              `${CHAT_HEAD}[${TAG}] scan (最大${totalTicks}t/pattern, ${runs}周${detail ? ", detail" : ""}): ${note}`,
             );
             return;
           }

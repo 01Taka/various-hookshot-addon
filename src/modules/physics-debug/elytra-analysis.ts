@@ -39,6 +39,15 @@ export interface GlideSample {
   isFlying: boolean;
   /** この tick の記録後に加えたインパルス（なければ null / undefined） */
   impulse?: GlideImpulse | null;
+  /** motionSystem.getLagLevel(player) で取得したラグ段階 (0〜4) */
+  lagLevel?: number;
+}
+
+export interface LagSummary {
+  min: number;
+  max: number;
+  /** lagLevel > 0 だったサンプル数 */
+  nonZero: number;
 }
 
 export interface GlidePair {
@@ -82,6 +91,7 @@ export interface GlideReport {
   stalePairs: number;
   skippedNonGlide: number;
   skippedLowSpeed: number;
+  lag: LagSummary;
   overall: GlideBucketStats | null;
   buckets: GlideBucketStats[];
   pairs: GlidePair[];
@@ -114,6 +124,33 @@ function dot(a: Vector3, b: Vector3): number {
 
 function isSameLocation(a: Vector3, b: Vector3): boolean {
   return a.x === b.x && a.y === b.y && a.z === b.z;
+}
+
+/**
+ * gravity-pairs.ts と同じく、位置更新が届かなかった tick とその前後 1 tick を疑わしい組として除外する。
+ */
+function buildSuspectMask(samples: GlideSample[]): boolean[] {
+  const n = samples.length;
+  const stale = samples.map(
+    (s, k) => k > 0 && isSameLocation(samples[k - 1].location, s.location),
+  );
+  return samples.map(
+    (_, k) => stale[k] || (k > 0 && stale[k - 1]) || (k + 1 < n && stale[k + 1]),
+  );
+}
+
+export function summarizeLag(samples: GlideSample[]): LagSummary {
+  let min = Infinity;
+  let max = -Infinity;
+  let nonZero = 0;
+  for (const s of samples) {
+    if (s.lagLevel === undefined) continue;
+    if (s.lagLevel < min) min = s.lagLevel;
+    if (s.lagLevel > max) max = s.lagLevel;
+    if (s.lagLevel > 0) nonZero++;
+  }
+  if (min === Infinity) return { min: 0, max: 0, nonZero: 0 };
+  return { min, max, nonZero };
 }
 
 function isValidGlideState(s: GlideSample): boolean {
@@ -180,6 +217,7 @@ function summarizeBucket(label: string, pairs: GlidePair[]): GlideBucketStats | 
  */
 export function analyzeGlideSamples(samples: GlideSample[]): GlideReport {
   const pairs: GlidePair[] = [];
+  const suspect = buildSuspectMask(samples);
   let stalePairs = 0;
   let skippedNonGlide = 0;
   let skippedLowSpeed = 0;
@@ -206,7 +244,7 @@ export function analyzeGlideSamples(samples: GlideSample[]): GlideReport {
       continue;
     }
 
-    if (isSameLocation(s0.location, s1.location)) {
+    if (suspect[i] || suspect[i + 1]) {
       stalePairs++;
       continue;
     }
@@ -271,6 +309,7 @@ export function analyzeGlideSamples(samples: GlideSample[]): GlideReport {
     stalePairs,
     skippedNonGlide,
     skippedLowSpeed,
+    lag: summarizeLag(samples),
     overall,
     buckets,
     pairs,
@@ -293,6 +332,7 @@ export interface LinearFit1D {
 
 export interface AxisKickReport {
   axis: AxisName;
+  lag: LagSummary;
   /** インパルスなしの tick から求めた対象軸の保持率 v'/v */
   axisDrag: RangeStats | null;
   /** インパルスなしの tick の 1 次近似 v' = a·v + b */
@@ -354,6 +394,7 @@ export function fitLinear1D(xs: number[], ys: number[]): LinearFit1D | null {
  * インパルスを加えた滑空サンプル列から、指定軸の抗力 (v'/v, 1次近似) とインパルスの効きを解析します。
  */
 export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKickReport {
+  const suspect = buildSuspectMask(samples);
   const dragRatios: number[] = [];
   const xs: number[] = [];
   const ys: number[] = [];
@@ -364,7 +405,7 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
     if (s0.impulse) continue;
     if (!isValidGlideState(s0) || !isValidGlideState(s1)) continue;
     if (s1.tick !== s0.tick + 1) continue;
-    if (isSameLocation(s0.location, s1.location)) continue;
+    if (suspect[i] || suspect[i + 1]) continue;
 
     const v0 = s0.velocity[axis];
     const v1 = s1.velocity[axis];
@@ -397,7 +438,7 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
       immediateEffs.push((imp.vAfter - s0.velocity[axis]) / imp.amount);
     }
 
-    if (isSameLocation(s0.location, s1.location)) {
+    if (suspect[i] || suspect[i + 1]) {
       staleKicks++;
       continue;
     }
@@ -415,6 +456,7 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
 
   return {
     axis,
+    lag: summarizeLag(samples),
     axisDrag,
     linearFit,
     immediateEff: summarizeRange(immediateEffs),
@@ -429,6 +471,7 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
 export interface ContinuousAxisReport {
   axis: AxisName;
   amount: number;
+  lag: LagSummary;
   linearFit: LinearFit1D | null;
   endV: number;
   count: number;
@@ -442,6 +485,7 @@ export function analyzeContinuousAxis(
   axis: AxisName,
   amount: number,
 ): ContinuousAxisReport {
+  const suspect = buildSuspectMask(samples);
   const xs: number[] = [];
   const ys: number[] = [];
   let lastV = 0;
@@ -452,7 +496,7 @@ export function analyzeContinuousAxis(
     if (!s0.impulse || s0.impulse.axis !== axis) continue;
     if (!isValidGlideState(s0) || !isValidGlideState(s1)) continue;
     if (s1.tick !== s0.tick + 1) continue;
-    if (isSameLocation(s0.location, s1.location)) continue;
+    if (suspect[i] || suspect[i + 1]) continue;
 
     xs.push(s0.velocity[axis]);
     ys.push(s1.velocity[axis]);
@@ -462,6 +506,7 @@ export function analyzeContinuousAxis(
   return {
     axis,
     amount,
+    lag: summarizeLag(samples),
     linearFit: fitLinear1D(xs, ys),
     endV: lastV,
     count: xs.length,
