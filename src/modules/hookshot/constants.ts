@@ -39,7 +39,7 @@ export const HOOKSHOT_AIR_DRAG_SPEC: DragSpec = {
       worldAxis: true,
     },
     gliding: {
-      value: 1,
+      value: 0.999,
       method: "override",
       worldAxis: true,
     },
