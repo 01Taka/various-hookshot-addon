@@ -20,6 +20,7 @@ import {
   CYCLONE_BLOCK_OUTLINE_STYLE,
 } from "../../../../core/render";
 import { HookshotSystem } from "../../hookshot-system";
+import { HookBraceSystem } from "../../../sub-items/hook-brace";
 import { HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import {
@@ -263,7 +264,12 @@ export function onCycloneTick(
   // 立ち上げ中は Jump／Shift を受け付けない
   const input =
     state.phase === "swirl"
-      ? readInput(player)
+      ? HookBraceSystem.readHookInput(
+          player,
+          CYCLONE_HOOKSHOT_ID,
+          cycloneHookshotConfig.itemTypeId,
+          state.slotIndex,
+        )
       : { jump: false, sneak: false };
 
   const event = stepCycloneState(

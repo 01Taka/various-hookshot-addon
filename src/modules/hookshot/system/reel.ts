@@ -4,6 +4,7 @@ import {
   isInputButtonPressed,
   isSneakButtonPressed,
 } from "../../../lib/addon-utils";
+import { HookBraceSystem } from "../../sub-items/hook-brace";
 import {
   ContinuousReelState,
   HookshotContext,
@@ -31,15 +32,8 @@ export function handleReelInput(
 ): ReelMode | null {
   if (!player.isValid || !def.reel) return null;
 
-  let jumpPressed = false;
-  let sneakPressed = false;
-  try {
-    jumpPressed =
-      isInputButtonPressed(player, "Jump") || player.isJumping;
-    sneakPressed = isSneakButtonPressed(player);
-  } catch {
-    return null;
-  }
+  const { jump: jumpPressed, sneak: sneakPressed } =
+    HookBraceSystem.readHookInput(player, def.id, def.itemTypeId, state.slotIndex);
 
   let stateDirty = false;
 

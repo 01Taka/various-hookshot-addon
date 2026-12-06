@@ -17,7 +17,9 @@ import {
   resetFallDistance,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
+import { HookBraceSystem } from "../../../sub-items/hook-brace";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
+import { MAGNET_ITEM_ID } from "./config";
 import {
   isInputLockedBy,
   setInputLocked,
@@ -47,15 +49,17 @@ import {
   MagnetSoundPlayer,
 } from "./type";
 
-function resolveDesiredMagnetMode(player: Player): MagnetForceMode {
-  let jumpPressed = false;
-  let sneakPressed = false;
-  try {
-    jumpPressed = isInputButtonPressed(player, "Jump") || player.isJumping;
-    sneakPressed = isSneakButtonPressed(player);
-  } catch {
-    return "none";
-  }
+function resolveDesiredMagnetMode(
+  player: Player,
+  state: MagnetHookshotState,
+): MagnetForceMode {
+  const { jump: jumpPressed, sneak: sneakPressed } =
+    HookBraceSystem.readHookInput(
+      player,
+      state.hookshotId,
+      MAGNET_ITEM_ID,
+      state.slotIndex,
+    );
 
   if (jumpPressed && sneakPressed) return "none";
   if (jumpPressed) return "attract";
@@ -205,14 +209,16 @@ export function stepMagnetState(
     magnetStickProbe.active &&
     isInputLockedBy(player, MAGNET_JUMP_LOCK_OWNER, InputPermissionCategory.Jump)
   ) {
-    let buttonPressed = false;
-    try {
-      buttonPressed = isInputButtonPressed(player, "Jump");
-    } catch {}
+    const buttonPressed = HookBraceSystem.readHookInput(
+      player,
+      state.hookshotId,
+      MAGNET_ITEM_ID,
+      state.slotIndex,
+    ).jump;
     magnetStickProbe.emit({ kind: "jumpLock", player, buttonPressed });
   }
 
-  const desiredMode = resolveDesiredMagnetMode(player);
+  const desiredMode = resolveDesiredMagnetMode(player, state);
   if (desiredMode !== "none") {
     state.canAutoDetachOnGround = true;
   } else if (state.canAutoDetachOnGround && player.isOnGround) {

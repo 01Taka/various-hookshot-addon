@@ -57,6 +57,9 @@ import {
   registerHookshotAttachListener,
   tickAirUse,
 } from "./system/air-use";
+import { HookBraceSystem } from "../sub-items/hook-brace";
+import { isBoneFullyLocked, unlockBoneToPendulum } from "./hooks/bone/runtime";
+import { BoneHookshotState } from "./hooks/bone/type";
 import { calculateAnchorPosition, isAnchorSupported } from "./system/anchor";
 import {
   consumeHookshotDurability,
@@ -421,6 +424,7 @@ export class HookshotSystem {
 
     const reason = options?.reason ?? "hook";
     if (reason === "death") {
+      HookBraceSystem.resetSwitchedRuntime(player);
       this.releaseOnDeath(player, state);
       return;
     }
@@ -433,6 +437,7 @@ export class HookshotSystem {
     ) {
       return;
     }
+    HookBraceSystem.resetSwitchedRuntime(player);
     def?.onDetach?.(player, state, this.context, reason);
 
     if (def && isStateAnchored(state)) {
@@ -625,9 +630,30 @@ export class HookshotSystem {
     }
 
     if (hasSwitchedItem(player, def.itemTypeId, state.slotIndex)) {
-      this.unhook(player, { reason: "switchItem" });
-      // onBeforeDetach で拒否された場合だけ、通常どおり更新を続ける
-      if (!getActiveState(player)) return;
+      if (
+        !HookBraceSystem.canKeepHookOnSwitch(
+          player,
+          def.itemTypeId,
+          state.slotIndex,
+        )
+      ) {
+        this.unhook(player, { reason: "switchItem" });
+        // onBeforeDetach で拒否された場合だけ、通常どおり更新を続ける
+        if (!getActiveState(player)) return;
+      } else {
+        const keep = HookBraceSystem.tickSwitchedControl(
+          player,
+          state,
+          def,
+          (p, opts) => this.unhook(p, opts),
+          (p, s) =>
+            unlockBoneToPendulum(p, s as BoneHookshotState, this.context),
+          (s) => isBoneFullyLocked(s as BoneHookshotState),
+        );
+        if (!keep) return;
+      }
+    } else {
+      HookBraceSystem.resetSwitchedRuntime(player);
     }
 
     const wasReelingIn = !!state.isReelingIn;

@@ -1,0 +1,36 @@
+{
+  "format_version": "1.20.80",
+  "minecraft:recipe_shaped": {
+    "description": {
+      "identifier": "various_hookshot_addon:hook_brace_from_rabbit_hide"
+    },
+    "tags": ["crafting_table"],
+    "pattern": [
+      " RH",
+      "SDR",
+      "RS "
+    ],
+    "key": {
+      "R": {
+        "item": "minecraft:rabbit_hide"
+      },
+      "H": {
+        "item": "minecraft:tripwire_hook"
+      },
+      "D": {
+        "item": "minecraft:diamond"
+      },
+      "S": {
+        "item": "minecraft:stick"
+      }
+    },
+    "unlock": [
+      {
+        "item": "minecraft:diamond"
+      }
+    ],
+    "result": {
+      "item": "various_hookshot_addon:hook_brace"
+    }
+  }
+}
