@@ -1,5 +1,6 @@
 import type { Vector3 } from "@minecraft/server";
 import { VERTICAL_CONSECUTIVE_LOSS } from "./correction.constants";
+import { JAVA_ELYTRA_PARAMS, predictElytraStep, predictElytraStepWithImpulse } from "./glide-physics";
 import { getPlayerStep, PlayerMedium } from "./player-physics";
 
 /**
@@ -57,9 +58,15 @@ function isPlain(medium: PlayerMedium): boolean {
   return !medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !medium.floor;
 }
 
-/** 縦に続けて加えたときの損失（VERTICAL_CONSECUTIVE_LOSS）が起きる媒質か（空中で、低速落下なし。はしごも空中と同じ） */
+/** 縦に続けて加えたときの損失（VERTICAL_CONSECUTIVE_LOSS）が起きる媒質か（空中で、低速落下なし・滑空でない。はしごも空中と同じ） */
 export function hasVerticalConsecutiveLoss(medium: PlayerMedium): boolean {
-  return !medium.inWater && !medium.slowFalling && !(medium.levitation ?? 0) && (!medium.surrounding || medium.surrounding === "ladder");
+  return (
+    !medium.inWater &&
+    !medium.slowFalling &&
+    !(medium.levitation ?? 0) &&
+    !medium.gliding &&
+    (!medium.surrounding || medium.surrounding === "ladder")
+  );
 }
 
 /** 縦の 1 tick のモデル（抗力・重力・インパルスの効き・速度の下限） */
@@ -106,6 +113,18 @@ export function getPlayerAxisModels(
   onGround = false,
   config?: Partial<PlayerAxisModelConfig>,
 ): PlayerAxisModels {
+  if (medium.gliding && !medium.inWater && !medium.surrounding) {
+    const cosP = Math.cos((medium.gliding.pitch * Math.PI) / 180);
+    const yOffset =
+      JAVA_ELYTRA_PARAMS.dragY *
+      JAVA_ELYTRA_PARAMS.gravity *
+      (-1 + JAVA_ELYTRA_PARAMS.liftGravityFactor * cosP * cosP);
+    return {
+      x: { drag: JAVA_ELYTRA_PARAMS.dragXZ, offset: 0, efficiency: 1 },
+      y: { drag: JAVA_ELYTRA_PARAMS.dragY, offset: yOffset, efficiency: 1 },
+      z: { drag: JAVA_ELYTRA_PARAMS.dragXZ, offset: 0, efficiency: 1 },
+    };
+  }
   const c = { ...DEFAULT_PLAYER_AXIS_MODEL_CONFIG, ...config };
   const y = verticalModel(medium, vy, c);
   const h = horizontalModel(medium, onGround, y.drag, c);
@@ -173,4 +192,115 @@ export function predictAxisModelVelocity(
     y: axis(models.y, velocity.y, impulse.y),
     z: axis(models.z, velocity.z, impulse.z),
   };
+}
+
+/**
+ * エンジンの 1 tick モデル（軸ごとのモデルと滑空モデルを共通に扱うインターフェース）。
+ */
+export interface PlayerEngineModel {
+  /** インパルス impulse を加えた次の tick の速度 */
+  predict(v: Vector3, impulse: Vector3): Vector3;
+  /** インパルスなしの次の tick の速度 */
+  freeStep(v: Vector3): Vector3;
+  /** 次の tick の速度を next にするためのインパルスを逆算 */
+  impulseFor(v: Vector3, next: Vector3): Vector3;
+}
+
+/** 軸ごとのモデルを PlayerEngineModel として包みます */
+export function createAxisEngineModel(models: PlayerAxisModels): PlayerEngineModel {
+  return {
+    predict: (v, impulse) => predictAxisModelVelocity(models, v, impulse),
+    freeStep: (v) => predictAxisModelVelocity(models, v, { x: 0, y: 0, z: 0 }),
+    impulseFor: (v, next) => calculateAxisModelImpulse(models, v, next),
+  };
+}
+
+/** 3×3 線形方程式 A·x = b を部分ピボット選択付きガウスの消去法で解きます */
+function solveLinear3x3(a: number[][], b: number[]): Vector3 | null {
+  const m = [
+    [a[0][0], a[0][1], a[0][2], b[0]],
+    [a[1][0], a[1][1], a[1][2], b[1]],
+    [a[2][0], a[2][1], a[2][2], b[2]],
+  ];
+  for (let col = 0; col < 3; col++) {
+    let pivot = col;
+    for (let row = col + 1; row < 3; row++) {
+      if (Math.abs(m[row][col]) > Math.abs(m[pivot][col])) pivot = row;
+    }
+    if (Math.abs(m[pivot][col]) < 1e-12) return null;
+    if (pivot !== col) [m[col], m[pivot]] = [m[pivot], m[col]];
+    const inv = 1 / m[col][col];
+    for (let row = col + 1; row < 3; row++) {
+      const f = m[row][col] * inv;
+      for (let k = col; k < 4; k++) m[row][k] -= f * m[col][k];
+    }
+  }
+  const x = [0, 0, 0];
+  for (let row = 2; row >= 0; row--) {
+    let s = m[row][3];
+    for (let k = row + 1; k < 3; k++) s -= m[row][k] * x[k];
+    x[row] = s / m[row][row];
+  }
+  return { x: x[0], y: x[1], z: x[2] };
+}
+
+const GLIDE_JACOBIAN_EPS = 1e-5;
+const GLIDE_NEWTON_MAX_ITER = 4;
+const GLIDE_NEWTON_TOL_SQ = 1e-22;
+
+/**
+ * 滑空中の PlayerEngineModel を作ります。
+ * 逆算（impulseFor）は 3×3 数値ヤコビアンを使ったニュートン法で解きます。
+ */
+export function createGlidingEngineModel(pitchDeg: number, yawDeg: number): PlayerEngineModel {
+  const predict = (v: Vector3, impulse: Vector3) =>
+    predictElytraStepWithImpulse(v, impulse, pitchDeg, yawDeg);
+  const freeStep = (v: Vector3) => predictElytraStep(v, pitchDeg, yawDeg);
+
+  const impulseFor = (v: Vector3, next: Vector3): Vector3 => {
+    const f0 = freeStep(v);
+    let imp: Vector3 = {
+      x: next.x - f0.x,
+      y: next.y - f0.y,
+      z: next.z - f0.z,
+    };
+    const h = GLIDE_JACOBIAN_EPS;
+    for (let iter = 0; iter < GLIDE_NEWTON_MAX_ITER; iter++) {
+      const g = predict(v, imp);
+      const rx = g.x - next.x;
+      const ry = g.y - next.y;
+      const rz = g.z - next.z;
+      if (rx * rx + ry * ry + rz * rz <= GLIDE_NEWTON_TOL_SQ) break;
+
+      const gx = predict(v, { x: imp.x + h, y: imp.y, z: imp.z });
+      const gy = predict(v, { x: imp.x, y: imp.y + h, z: imp.z });
+      const gz = predict(v, { x: imp.x, y: imp.y, z: imp.z + h });
+      const jac = [
+        [(gx.x - g.x) / h, (gy.x - g.x) / h, (gz.x - g.x) / h],
+        [(gx.y - g.y) / h, (gy.y - g.y) / h, (gz.y - g.y) / h],
+        [(gx.z - g.z) / h, (gy.z - g.z) / h, (gz.z - g.z) / h],
+      ];
+      const delta = solveLinear3x3(jac, [-rx, -ry, -rz]);
+      if (!delta) break;
+      imp = { x: imp.x + delta.x, y: imp.y + delta.y, z: imp.z + delta.z };
+    }
+    return imp;
+  };
+
+  return { predict, freeStep, impulseFor };
+}
+
+/**
+ * プレイヤーの媒質・滑空状態に応じた PlayerEngineModel を返します。
+ */
+export function getPlayerEngineModel(
+  medium: PlayerMedium,
+  vy: number,
+  onGround = false,
+  config?: Partial<PlayerAxisModelConfig>,
+): PlayerEngineModel {
+  if (medium.gliding && !medium.inWater && !medium.surrounding) {
+    return createGlidingEngineModel(medium.gliding.pitch, medium.gliding.yaw);
+  }
+  return createAxisEngineModel(getPlayerAxisModels(medium, vy, onGround, config));
 }
