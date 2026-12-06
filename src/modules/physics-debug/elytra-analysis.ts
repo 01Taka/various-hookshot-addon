@@ -132,7 +132,7 @@ export function isSameLocation(a: Vector3, b: Vector3): boolean {
 /**
  * gravity-pairs.ts と同じく、位置更新が届かなかった tick とその前後 1 tick を疑わしい組として除外する。
  */
-function buildSuspectMask(samples: GlideSample[]): boolean[] {
+export function buildSuspectMask(samples: GlideSample[]): boolean[] {
   const n = samples.length;
   const stale = samples.map(
     (s, k) => k > 0 && isSameLocation(samples[k - 1].location, s.location),
@@ -164,7 +164,7 @@ export function summarizeLag(samples: GlideSample[]): LagSummary {
   return { min, max, nonZero };
 }
 
-function isValidGlideState(s: GlideSample): boolean {
+export function isValidGlideState(s: GlideSample): boolean {
   return s.isGliding && !s.isOnGround && !s.isInWater && !s.isFlying;
 }
 

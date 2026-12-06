@@ -1,4 +1,5 @@
 import { initElytraCommand } from "./elytra-command";
+import { initElytraFitCommand } from "./elytra-fit-command";
 import { initGravityCommand } from "./gravity-command";
 import { initHookCdCommand } from "./hookcd-command";
 import { initGravityScanCommand } from "./gravity-scan-command";
@@ -38,4 +39,5 @@ export function initPhysicsDebug(): void {
   initSpeedMeasure();
   initHookCdCommand();
   initElytraCommand();
+  initElytraFitCommand();
 }
