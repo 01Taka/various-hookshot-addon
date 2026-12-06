@@ -21,9 +21,6 @@ import { ROD_HOOKSHOT_ID, RodHookshotDefinition } from "./type";
 export * from "./type";
 export * from "./config";
 
-const ROD_OUTSIDE_STRENGTH = 0.5;
-const ROD_LEVITATION_MAX_ANGLE_COS = Math.cos(Math.PI / 6);
-
 const rodLevitation = new TemporaryLevitationManager();
 let motionRegistered = false;
 
@@ -35,7 +32,10 @@ function shouldApplyRodLevitation(player: Player, state: HookshotState): boolean
   const dz = player.location.z - state.anchor.z;
   const dist = Math.hypot(dx, dy, dz);
   if (dist <= 1e-6) return false;
-  return Math.abs(dy) / dist >= ROD_LEVITATION_MAX_ANGLE_COS;
+  const maxAngleCos = Math.cos(
+    (rodHookshotConfig.physics.levitationMaxAngleDeg * Math.PI) / 180,
+  );
+  return Math.abs(dy) / dist >= maxAngleCos;
 }
 
 export function initRodHookshot(): void {
@@ -56,7 +56,7 @@ export function initRodHookshot(): void {
           center: state.anchor,
           radius: state.currentLength,
         },
-        strength: rodHookshotConfig.baumgarteFactor ?? 0.15,
+        strength: rodHookshotConfig.baumgarteFactor,
       });
       out.constraint({
         shape: {
@@ -64,7 +64,7 @@ export function initRodHookshot(): void {
           center: state.anchor,
           radius: state.currentLength,
         },
-        strength: ROD_OUTSIDE_STRENGTH,
+        strength: rodHookshotConfig.physics.outsideStrength,
       });
     },
   });

@@ -17,12 +17,21 @@ export interface RodHookshotState
     StepReelState,
     PoleSnapState {}
 
+export interface RodPhysicsConfig {
+  /** 内側に入り込んだ際に球面へ押し戻す拘束の強さ (sphereOutside) */
+  outsideStrength: number;
+  /** 垂直からこの角度 (deg) 以内にいる間、一時的な浮遊を付与する */
+  levitationMaxAngleDeg: number;
+}
+
 export interface RodHookshotDefinition
   extends BaseHookshotDefinition<typeof ROD_HOOKSHOT_ID, RodHookshotState>,
     ReelCapable,
     AirProbingCapable,
     RetractCapable {
+  baumgarteFactor: number;
   cooldownCategory: string;
   /** 高速着弾で折れる設定 */
   snap: PoleSnapConfig;
+  physics: RodPhysicsConfig;
 }

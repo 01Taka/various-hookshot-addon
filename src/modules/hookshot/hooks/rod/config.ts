@@ -3,7 +3,7 @@ import { ROD_HOOKSHOT_ID, RodHookshotDefinition } from "./type";
 
 export const ROD_ITEM_ID = "various_hookshot_addon:rod_hookshot";
 
-export const rodHookshotConfig: Omit<RodHookshotDefinition, "calculateImpulse"> =
+export const rodHookshotConfig: RodHookshotDefinition =
   {
     id: ROD_HOOKSHOT_ID,
     itemTypeId: ROD_ITEM_ID,
@@ -45,6 +45,10 @@ export const rodHookshotConfig: Omit<RodHookshotDefinition, "calculateImpulse"> 
       soundId: "place.wood",
     },
     wireStyle: ROD_WIRE_STYLE,
+    physics: {
+      outsideStrength: 0.5,
+      levitationMaxAngleDeg: 30,
+    },
     snap: {
       // 約8ブロックの自由落下の速さ（約1.0 blocks/tick）
       radialSpeedThreshold: 1.2,
