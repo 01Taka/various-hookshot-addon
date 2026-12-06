@@ -55,6 +55,10 @@ function removeEffectSafe(player: Player, id: string): void {
 function ensureEffect(player: Player, id: string, amplifier: number): void {
   try {
     const cur = player.getEffect(id);
+    // Bedrock の addEffect は高レベル効果を下位レベルで上書きできないため、レベル変更時は一度解除する
+    if (cur && cur.amplifier !== amplifier) {
+      removeEffectSafe(player, id);
+    }
     if (!cur || cur.amplifier !== amplifier || cur.duration < EFFECT_REFRESH_THRESHOLD) {
       player.addEffect(id, EFFECT_DURATION_TICKS, {
         amplifier,
