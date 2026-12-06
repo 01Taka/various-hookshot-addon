@@ -909,9 +909,9 @@ function contributeAntiGravityMotion(
         ? Vector3Utils.scale(physics.gravity, 1 / gLen)
         : VANILLA_GRAVITY_DIR;
     out.gravityDirection(gDir, "active");
-    out.gravity({ value: gLen, method: "override" }, "active");
+    out.gravity({ value: gLen, method: "override", gliding: "cancel" }, "active");
     if (!snapshot.onGround || customMove) {
-      out.drag({ value: physics.drag, method: "override", worldAxis: true }, "active");
+      out.drag({ value: physics.drag, method: "override", worldAxis: true, gliding: "cancel" }, "active");
     }
     const speed = Vector3Utils.magnitude(snapshot.velocity);
     out.target({
@@ -964,9 +964,9 @@ function contributeAntiGravityMotion(
         ? Vector3Utils.scale(physics.gravity, 1 / gLen)
         : VANILLA_GRAVITY_DIR;
     out.gravityDirection(gDir, "active");
-    out.gravity({ value: gLen, method: "override" }, "active");
+    out.gravity({ value: gLen, method: "override", gliding: "cancel" }, "active");
     if (!snapshot.onGround || customMove) {
-      out.drag({ value: physics.drag, method: "override", worldAxis: true }, "active");
+      out.drag({ value: physics.drag, method: "override", worldAxis: true, gliding: "cancel" }, "active");
     }
 
     // Shift を押していて通常高度以下の間、および最初のカウントダウン音後に Shift を離してから edgeHoldGraceTicks の間は段差から落ちないようにする
