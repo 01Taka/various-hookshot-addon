@@ -1,5 +1,8 @@
 # サイクロン／台風フックショット（仮称）設計仕様書
 
+> [!WARNING]
+> **これは古い仕様です。** 最新の実装仕様は [cyclone-hookshot-spec-latest.md](../../specs/cyclone-hookshot-spec-latest.md) を参照してください。
+
 > **旧仕様**: 現在の実装は [cyclone-hookshot-v2-spec.md](cyclone-hookshot-v2-spec.md)（オービット統合版）に置き換わっています。
 
 > ※ [orbit-hookshot-spec.md](../orbit/orbit-hookshot-spec.md)（公転・重力モデル）との比較用として作成した、**上昇気流・台風（竜巻の渦）**ベースの別仕様案です。
