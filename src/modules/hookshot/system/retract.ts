@@ -14,7 +14,11 @@ import {
   RetractEffectData,
 } from "../types";
 import { playSoundSafe } from "./active-state";
-import { registerAfterEffect, startAfterEffect } from "./after-effect";
+import {
+  getAfterEffect,
+  registerAfterEffect,
+  startAfterEffect,
+} from "./after-effect";
 
 /**
  * continuous / step 設定に基づいて長さを1Tick分進め（または縮め）、必要な効果音を再生します。
@@ -86,6 +90,36 @@ export function resolveRetractConfig(
 export const RETRACT_EFFECT_ID = "core.retract";
 
 /**
+ * 開始時の長さと格納設定から、格納完了までの予想 tick 数を算出します。
+ */
+export function estimateRetractDurationTicks(
+  length: number,
+  retract: RetractConfig,
+): number {
+  const remainingLength = Math.max(0, length - RETRACT_END_MIN_DISTANCE);
+  if (retract.mode === "continuous") {
+    if (retract.speed <= 0) return 1;
+    return Math.max(1, Math.ceil(remainingLength / retract.speed));
+  }
+  const stepLen =
+    retract.stepCount && retract.stepCount > 0
+      ? length / retract.stepCount
+      : retract.stepLength;
+  if (stepLen <= 0) return 1;
+  const steps = Math.max(1, Math.ceil(remainingLength / stepLen));
+  return 1 + (steps - 1) * Math.max(1, retract.intervalTicks);
+}
+
+/**
+ * 現在進行中の格納アニメーションの残り予想 tick 数を返します（格納中でなければ undefined）。
+ */
+export function getRetractRemainingTicks(player: Player): number | undefined {
+  const data = getAfterEffect<RetractEffectData>(player, RETRACT_EFFECT_ID);
+  if (!data || data.endTick === undefined) return undefined;
+  return Math.max(1, data.endTick - system.currentTick);
+}
+
+/**
  * 格納アニメーションを余韻エフェクトとして登録します。
  * 格納中はフックショットを撃てない。ディメンション移動・死亡で終わる。
  */
@@ -149,6 +183,8 @@ export function startRetract(
         )
       : undefined;
 
+  const totalTicks = estimateRetractDurationTicks(length, retract);
+
   return startAfterEffect<RetractEffectData>(player, RETRACT_EFFECT_ID, {
     hookshotId: state.hookshotId,
     direction,
@@ -158,6 +194,7 @@ export function startRetract(
         ? length / retract.stepCount
         : undefined,
     thicknessScore,
+    endTick: system.currentTick + totalTicks,
     lastTick:
       retract.mode === "step"
         ? system.currentTick - retract.intervalTicks

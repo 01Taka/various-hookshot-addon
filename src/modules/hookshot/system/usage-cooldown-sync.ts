@@ -4,7 +4,7 @@ import {
   startItemCooldownSafe,
 } from "../../../lib/addon-utils";
 import { HookshotDefinition, HookshotId } from "../types";
-import { canUseHookshot } from "./usage-gate";
+import { canUseHookshot, getHookshotLockDurationTicks } from "./usage-gate";
 
 /** 使用不可状態の視覚表示に用いる長いクールタイム (ticks = startItemCooldown 上限 32767) */
 export const USAGE_LOCK_COOLDOWN_TICKS = 32767;
@@ -12,6 +12,7 @@ const USAGE_LOCK_REFRESH_THRESHOLD_TICKS = 1200;
 
 interface LockedCooldownEntry {
   savedEndTick?: number;
+  isFixedDuration: boolean;
 }
 
 const lockedCooldownsByPlayer = new Map<
@@ -38,6 +39,10 @@ export function syncUsageCooldowns(
     const existing = playerLocks?.get(def.id);
 
     if (!usable) {
+      const lockDuration = getHookshotLockDurationTicks(player, def);
+      const isFixedDuration = lockDuration !== undefined;
+      const targetTicks = lockDuration ?? USAGE_LOCK_COOLDOWN_TICKS;
+
       if (!existing) {
         const remaining = getItemCooldownSafe(player, def.cooldownCategory);
         const savedEndTick = remaining > 0 ? now + remaining : undefined;
@@ -45,23 +50,32 @@ export function syncUsageCooldowns(
           playerLocks = new Map();
           lockedCooldownsByPlayer.set(player.id, playerLocks);
         }
-        playerLocks.set(def.id, { savedEndTick });
+        playerLocks.set(def.id, { savedEndTick, isFixedDuration });
         startItemCooldownSafe(
           player,
           def.cooldownCategory,
-          USAGE_LOCK_COOLDOWN_TICKS,
+          Math.max(remaining, targetTicks),
         );
-      } else {
-        const currentRemaining = getItemCooldownSafe(
-          player,
-          def.cooldownCategory,
-        );
-        if (currentRemaining < USAGE_LOCK_REFRESH_THRESHOLD_TICKS) {
+      } else if (!isFixedDuration) {
+        if (existing.isFixedDuration) {
+          existing.isFixedDuration = false;
           startItemCooldownSafe(
             player,
             def.cooldownCategory,
             USAGE_LOCK_COOLDOWN_TICKS,
           );
+        } else {
+          const currentRemaining = getItemCooldownSafe(
+            player,
+            def.cooldownCategory,
+          );
+          if (currentRemaining < USAGE_LOCK_REFRESH_THRESHOLD_TICKS) {
+            startItemCooldownSafe(
+              player,
+              def.cooldownCategory,
+              USAGE_LOCK_COOLDOWN_TICKS,
+            );
+          }
         }
       }
     } else if (existing) {

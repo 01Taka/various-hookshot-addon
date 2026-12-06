@@ -10,6 +10,14 @@ export interface HookshotUsageRule {
   readonly id: string;
   /** 指定フックショットを発射・使用してよいか（false を返すと使用禁止） */
   canUse?(player: Player, def: HookshotDefinition): boolean;
+  /**
+   * canUse が false を返したときにクールタイム表示へ設定する予想ロック時間 (ticks)。
+   * 省略または undefined を返した場合は無期限ロック扱い（最大クールタイム）になります。
+   */
+  getLockDurationTicks?(
+    player: Player,
+    def: HookshotDefinition,
+  ): number | undefined;
   /** 接続中に同じフックショットを右クリックしたとき手動解除・トグルしてよいか（false で禁止） */
   canManualRelease?(
     player: Player,
@@ -46,6 +54,30 @@ export function canUseHookshot(
     }
   }
   return true;
+}
+
+/**
+ * canUseHookshot が false のとき、クールタイム表示に使う予想ロック時間 (ticks) を返します。
+ * 無期限ロックのルールが1つでも含まれる場合は undefined を返します。
+ */
+export function getHookshotLockDurationTicks(
+  player: Player,
+  def: HookshotDefinition,
+): number | undefined {
+  let maxFiniteTicks: number | undefined;
+  for (const rule of usageRules.values()) {
+    if (rule.canUse && !rule.canUse(player, def)) {
+      const duration = rule.getLockDurationTicks?.(player, def);
+      if (duration === undefined) {
+        return undefined;
+      }
+      maxFiniteTicks =
+        maxFiniteTicks === undefined
+          ? duration
+          : Math.max(maxFiniteTicks, duration);
+    }
+  }
+  return maxFiniteTicks;
 }
 
 /**

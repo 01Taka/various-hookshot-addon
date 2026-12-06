@@ -94,6 +94,7 @@ import {
 } from "../../core/input-lock";
 import { handleReelInput } from "./system/reel";
 import {
+  getRetractRemainingTicks,
   registerRetractEffect,
   resolveRetractConfig,
   RETRACT_EFFECT_ID,
@@ -695,6 +696,7 @@ export class HookshotSystem {
     registerUsageRule({
       id: "core.afterEffect",
       canUse: (player) => !isUseBlockedByAfterEffects(player),
+      getLockDurationTicks: (player) => getRetractRemainingTicks(player),
     });
 
     world.afterEvents.itemUse.subscribe((event) => {

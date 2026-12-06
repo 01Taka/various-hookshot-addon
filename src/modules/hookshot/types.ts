@@ -165,6 +165,8 @@ export interface RetractEffectData {
   lastTick: number;
   /** 格納開始時点の太さ・密度スコア (0.0〜1.0, 格納中に太さが変化しないように保持) */
   thicknessScore?: number;
+  /** 格納完了予定の tick (クールタイム同期用) */
+  endTick?: number;
 }
 
 /**
