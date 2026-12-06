@@ -14,13 +14,22 @@ import { MOTION_OWNERS, motionSystem } from "../../core";
 import { getEquipmentItem } from "../../lib/addon-utils/item/equipment.utils";
 import { CHAT_BODY, CHAT_HEAD, fmt, sendSeriesDetail } from "./chat-format";
 import { GlideSample } from "./elytra-analysis";
+import {
+  cleanupElytraEffects,
+  ELYTRA_EFFECT_ENUM,
+  ElytraEffectState,
+  formatElytraEffectTag,
+  registerElytraEffectEnum,
+  resolveElytraEffectState,
+  syncElytraEffects,
+} from "./elytra-effect";
 import { ElytraFitReport, evaluateElytraModel } from "./elytra-model";
 
 /**
  * Java 版エリトラ更新式（cosPitch, horizSpeed, 0.99/0.98/0.99, 視線アライン 0.1 等）を当てはめ、
  * 毎 tick の残差が 0.001 以下になるかを確認するコマンド。
  *
- *   /various_hookshot_addon:elytrafit [mode] [ticks] [detail]
+ *   /various_hookshot_addon:elytrafit [mode] [ticks] [detail] [effect]
  *
  * - mode:
  *   - scan（既定）: 滑空開始後に y=5000 へ TP（2秒待機後再TP）し、代表 6 パターンで残差を検証する
@@ -74,6 +83,7 @@ interface Session {
   mode: Mode;
   totalTicks: number;
   detail: boolean;
+  effect: ElytraEffectState;
   origin: OriginState | null;
   patternIndex: number;
   phase: "wait_glide" | "wait_input_clear" | "settle" | "apply_v0" | "post_v0_settle" | "measure";
@@ -173,9 +183,11 @@ function reportPattern(player: Player, label: string, samples: GlideSample[], de
 
 function finishSession(player: Player, session: Session, reason?: string): void {
   sessions.delete(player.id);
+  cleanupElytraEffects(player, session.effect);
   if (session.origin) restoreOrigin(player, session.origin);
 
-  const head = reason ? `${CHAT_HEAD}[${TAG}] ${reason}` : `${CHAT_HEAD}[${TAG}] 検証完了`;
+  const effTag = formatElytraEffectTag(session.effect);
+  const head = reason ? `${CHAT_HEAD}[${TAG}] ${reason}` : `${CHAT_HEAD}[${TAG}] 検証完了${effTag}`;
   if (session.mode === "scan") {
     if (reason && session.samples.length >= 2) {
       const cur = FIT_PATTERNS[session.patternIndex];
@@ -222,6 +234,7 @@ function advancePattern(player: Player, session: Session): void {
 }
 
 function stepSession(player: Player, session: Session): void {
+  syncElytraEffects(player, session.effect);
   const gliding = player.isGliding;
 
   if (session.phase === "wait_glide") {
@@ -389,6 +402,7 @@ export function initElytraFitCommand(): void {
 
   system.beforeEvents.startup.subscribe((event) => {
     event.customCommandRegistry.registerEnum(MODE_ENUM, [...MODE_VALUES]);
+    registerElytraEffectEnum(event.customCommandRegistry);
     event.customCommandRegistry.registerCommand(
       {
         name: COMMAND_NAME,
@@ -400,9 +414,10 @@ export function initElytraFitCommand(): void {
           { name: MODE_ENUM, type: CustomCommandParamType.Enum },
           { name: "ticks", type: CustomCommandParamType.Integer },
           { name: "detail", type: CustomCommandParamType.Boolean },
+          { name: ELYTRA_EFFECT_ENUM, type: CustomCommandParamType.Enum },
         ],
       },
-      (origin, modeParam?: string, ticksParam?: number, detailParam?: boolean) => {
+      (origin, modeParam?: string, ticksParam?: number, detailParam?: boolean, effectParam?: string) => {
         const player = origin.sourceEntity;
         if (!(player instanceof Player)) {
           return { status: CustomCommandStatus.Failure, message: "プレイヤーのみ実行できます。" };
@@ -430,6 +445,7 @@ export function initElytraFitCommand(): void {
           const defaultTicks = mode === "scan" ? DEFAULT_SCAN_TICKS : DEFAULT_FREE_TICKS;
           const totalTicks = Math.min(MAX_TICKS, Math.max(MIN_TICKS, Math.floor(ticksParam ?? defaultTicks)));
           const detail = detailParam ?? false;
+          const effect = resolveElytraEffectState(player, effectParam);
           const wasGliding = player.isGliding;
 
           let savedOrigin: OriginState | null = null;
@@ -453,6 +469,7 @@ export function initElytraFitCommand(): void {
             mode,
             totalTicks,
             detail,
+            effect,
             origin: savedOrigin,
             patternIndex: 0,
             phase,
@@ -466,6 +483,7 @@ export function initElytraFitCommand(): void {
           };
           sessions.set(player.id, session);
 
+          const effTag = formatElytraEffectTag(effect);
           const note =
             mode === "scan"
               ? wasGliding
@@ -474,7 +492,7 @@ export function initElytraFitCommand(): void {
               : wasGliding
                 ? `手動滑空を記録開始 (${totalTicks}t)`
                 : `滑空開始を待機しています (${totalTicks}t)`;
-          player.sendMessage(`${CHAT_HEAD}[${TAG}] ${mode}${detail ? " detail" : ""}: ${note}`);
+          player.sendMessage(`${CHAT_HEAD}[${TAG}] ${mode}${effTag}${detail ? " detail" : ""}: ${note}`);
         });
 
         return { status: CustomCommandStatus.Success };

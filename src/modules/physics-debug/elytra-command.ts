@@ -14,6 +14,15 @@ import { MOTION_OWNERS, motionSystem } from "../../core";
 import { getEquipmentItem } from "../../lib/addon-utils/item/equipment.utils";
 import { CHAT_BODY, CHAT_HEAD, fmt, fmtParam, sendSeriesDetail } from "./chat-format";
 import {
+  cleanupElytraEffects,
+  ELYTRA_EFFECT_ENUM,
+  ElytraEffectState,
+  formatElytraEffectTag,
+  registerElytraEffectEnum,
+  resolveElytraEffectState,
+  syncElytraEffects,
+} from "./elytra-effect";
+import {
   analyzeDirectionalKick,
   analyzeGlideSamples,
   analyzeProbeTransitions,
@@ -33,7 +42,7 @@ import {
 /**
  * エリトラ滑空中（player.isGliding === true）の空気抵抗・釣り合い速度・インパルス効きを自動計測するコマンド。
  *
- *   /various_hookshot_addon:elytra [mode] [pitch] [ticks] [detail] [runs]
+ *   /various_hookshot_addon:elytra [mode] [pitch] [ticks] [detail] [runs] [effect]
  *
  * - mode:
  *   - scan（既定）: 上空 5000m に TP し、各方向で向きと初速を設定して速度が釣り合うまで自動計測する
@@ -180,6 +189,7 @@ interface Session {
   targetPitch: number | null;
   totalTicks: number;
   detail: boolean;
+  effect: ElytraEffectState;
   origin: OriginState | null;
   patterns: ScanPattern[];
   runs: number;
@@ -498,9 +508,11 @@ function advanceScanPattern(player: Player, session: Session): void {
 
 function finishSession(player: Player, session: Session, reason?: string): void {
   sessions.delete(player.id);
+  cleanupElytraEffects(player, session.effect);
   if (session.origin) restoreOrigin(player, session.origin);
 
-  const head = reason ? `${CHAT_HEAD}[${TAG}] ${reason}` : `${CHAT_HEAD}[${TAG}] 計測完了`;
+  const effTag = formatElytraEffectTag(session.effect);
+  const head = reason ? `${CHAT_HEAD}[${TAG}] ${reason}` : `${CHAT_HEAD}[${TAG}] 計測完了${effTag}`;
 
   if (isScanLikeMode(session.mode)) {
     if (reason && session.samples.length >= 2) {
@@ -563,6 +575,7 @@ function getKickAmountForTick(session: Session): KickSpec | null {
 }
 
 function stepSession(player: Player, session: Session): void {
+  syncElytraEffects(player, session.effect);
   const gliding = player.isGliding;
 
   if (session.phase === "wait_glide") {
@@ -792,6 +805,7 @@ export function initElytraCommand(): void {
 
   system.beforeEvents.startup.subscribe((event) => {
     event.customCommandRegistry.registerEnum(MODE_ENUM, [...MODE_VALUES]);
+    registerElytraEffectEnum(event.customCommandRegistry);
     event.customCommandRegistry.registerCommand(
       {
         name: COMMAND_NAME,
@@ -805,6 +819,7 @@ export function initElytraCommand(): void {
           { name: "ticks", type: CustomCommandParamType.Integer },
           { name: "detail", type: CustomCommandParamType.Boolean },
           { name: "runs", type: CustomCommandParamType.Integer },
+          { name: ELYTRA_EFFECT_ENUM, type: CustomCommandParamType.Enum },
         ],
       },
       (
@@ -814,6 +829,7 @@ export function initElytraCommand(): void {
         ticksParam?: number,
         detailParam?: boolean,
         runsParam?: number,
+        effectParam?: string,
       ) => {
         const player = origin.sourceEntity;
         if (!(player instanceof Player)) {
@@ -858,6 +874,7 @@ export function initElytraCommand(): void {
           const runs = scanLike
             ? Math.min(MAX_SCAN_RUNS, Math.max(1, Math.floor(runsParam ?? defaultRuns)))
             : 1;
+          const effect = resolveElytraEffectState(player, effectParam);
 
           let savedOrigin: OriginState | null = null;
           let actualY = MEASURE_ALTITUDE;
@@ -907,6 +924,7 @@ export function initElytraCommand(): void {
             targetPitch,
             totalTicks,
             detail,
+            effect,
             origin: savedOrigin,
             patterns: scanLike ? SCAN_PATTERNS : [],
             runs,
@@ -924,6 +942,7 @@ export function initElytraCommand(): void {
           };
           sessions.set(player.id, session);
 
+          const effTag = formatElytraEffectTag(effect);
           if (scanLike) {
             const y = Math.round(actualY);
             const strictNote = mode === "strict" ? "・無ラグまで再計測" : "";
@@ -931,7 +950,7 @@ export function initElytraCommand(): void {
               ? `y=${y} で自動スキャン開始（${SCAN_PATTERNS.length} パターン × ${runs} 周、釣り合いまで計測${strictNote}）`
               : `滑空状態になるまで待機します（滑空開始後に y=${y} へ TP して ${SCAN_PATTERNS.length} パターン × ${runs} 周を自動計測${strictNote}）`;
             player.sendMessage(
-              `${CHAT_HEAD}[${TAG}] ${mode} (最大${totalTicks}t/pattern, ${runs}周${detail ? ", detail" : ""}): ${note}`,
+              `${CHAT_HEAD}[${TAG}] ${mode}${effTag} (最大${totalTicks}t/pattern, ${runs}周${detail ? ", detail" : ""}): ${note}`,
             );
             return;
           }
@@ -942,7 +961,7 @@ export function initElytraCommand(): void {
               ? "滑空中のため即記録開始"
               : "ジャンプ入力で滑空を開始してください";
           player.sendMessage(
-            `${CHAT_HEAD}[${TAG}] 開始 (${mode}${pitchNote}, ${totalTicks}t${detail ? ", detail" : ""}): ${waitNote}`,
+            `${CHAT_HEAD}[${TAG}] 開始 (${mode}${effTag}${pitchNote}, ${totalTicks}t${detail ? ", detail" : ""}): ${waitNote}`,
           );
         });
 
