@@ -279,25 +279,84 @@ export function analyzeGlideSamples(samples: GlideSample[]): GlideReport {
 
 const MIN_AXIS_SPEED = 0.02;
 
+export interface LinearFit1D {
+  count: number;
+  /** v' = a·v + b の傾き a（純粋な抗力） */
+  a: number;
+  /** v' = a·v + b の切片 b（重力＋揚力など定数項） */
+  b: number;
+  /** 残差の二乗平均平方根 */
+  rms: number;
+  /** 最大残差の絶対値 */
+  maxErr: number;
+}
+
 export interface AxisKickReport {
   axis: AxisName;
   /** インパルスなしの tick から求めた対象軸の保持率 v'/v */
   axisDrag: RangeStats | null;
+  /** インパルスなしの tick の 1 次近似 v' = a·v + b */
+  linearFit: LinearFit1D | null;
   /** applyImpulse 直後の速度変化 / I */
   immediateEff: RangeStats | null;
   /** 次 tick の速度変化 (v' - v) / I（抗力補正なし） */
   nextRawEff: RangeStats | null;
-  /** 次 tick の (v' - axisDrag·v) / I（抗力補正あり） */
+  /** 次 tick の (v' - axisDrag·v) / I（単純比の抗力補正） */
   nextAdjustedEff: RangeStats | null;
+  /** 次 tick の (v' - (a·v + b)) / I（1 次近似によるオフセット除去後の効き） */
+  nextLinearEff: RangeStats | null;
   kickCount: number;
   staleKicks: number;
 }
 
+export function fitLinear1D(xs: number[], ys: number[]): LinearFit1D | null {
+  const n = Math.min(xs.length, ys.length);
+  if (n < 3) return null;
+
+  let sx = 0;
+  let sy = 0;
+  for (let i = 0; i < n; i++) {
+    sx += xs[i];
+    sy += ys[i];
+  }
+  const mx = sx / n;
+  const my = sy / n;
+
+  let sxx = 0;
+  let sxy = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = xs[i] - mx;
+    sxx += dx * dx;
+    sxy += dx * (ys[i] - my);
+  }
+  if (sxx < 1e-10) return null;
+
+  const a = sxy / sxx;
+  const b = my - a * mx;
+  let sqErr = 0;
+  let maxErr = 0;
+  for (let i = 0; i < n; i++) {
+    const err = Math.abs(ys[i] - (a * xs[i] + b));
+    sqErr += err * err;
+    if (err > maxErr) maxErr = err;
+  }
+
+  return {
+    count: n,
+    a,
+    b,
+    rms: Math.sqrt(sqErr / n),
+    maxErr,
+  };
+}
+
 /**
- * インパルスを加えた滑空サンプル列から、指定軸の抗力 (v'/v) とインパルスの効きを解析します。
+ * インパルスを加えた滑空サンプル列から、指定軸の抗力 (v'/v, 1次近似) とインパルスの効きを解析します。
  */
 export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKickReport {
   const dragRatios: number[] = [];
+  const xs: number[] = [];
+  const ys: number[] = [];
 
   for (let i = 0; i + 1 < samples.length; i++) {
     const s0 = samples[i];
@@ -308,14 +367,20 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
     if (isSameLocation(s0.location, s1.location)) continue;
 
     const v0 = s0.velocity[axis];
-    if (Math.abs(v0) < MIN_AXIS_SPEED) continue;
-    dragRatios.push(s1.velocity[axis] / v0);
+    const v1 = s1.velocity[axis];
+    xs.push(v0);
+    ys.push(v1);
+    if (Math.abs(v0) >= MIN_AXIS_SPEED) {
+      dragRatios.push(v1 / v0);
+    }
   }
 
   const axisDrag = summarizeRange(dragRatios);
+  const linearFit = fitLinear1D(xs, ys);
   const immediateEffs: number[] = [];
   const nextRawEffs: number[] = [];
   const nextAdjustedEffs: number[] = [];
+  const nextLinearEffs: number[] = [];
   let kickCount = 0;
   let staleKicks = 0;
 
@@ -343,16 +408,63 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
     if (axisDrag) {
       nextAdjustedEffs.push((v1 - axisDrag.mean * v0) / imp.amount);
     }
+    if (linearFit) {
+      nextLinearEffs.push((v1 - (linearFit.a * v0 + linearFit.b)) / imp.amount);
+    }
   }
 
   return {
     axis,
     axisDrag,
+    linearFit,
     immediateEff: summarizeRange(immediateEffs),
     nextRawEff: summarizeRange(nextRawEffs),
     nextAdjustedEff: summarizeRange(nextAdjustedEffs),
+    nextLinearEff: summarizeRange(nextLinearEffs),
     kickCount,
     staleKicks,
+  };
+}
+
+export interface ContinuousAxisReport {
+  axis: AxisName;
+  amount: number;
+  linearFit: LinearFit1D | null;
+  endV: number;
+  count: number;
+}
+
+/**
+ * 毎 tick 連続で一定インパルスを加えたサンプル列から、1 次近似 v' = a·v + b を求めます。
+ */
+export function analyzeContinuousAxis(
+  samples: GlideSample[],
+  axis: AxisName,
+  amount: number,
+): ContinuousAxisReport {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  let lastV = 0;
+
+  for (let i = 0; i + 1 < samples.length; i++) {
+    const s0 = samples[i];
+    const s1 = samples[i + 1];
+    if (!s0.impulse || s0.impulse.axis !== axis) continue;
+    if (!isValidGlideState(s0) || !isValidGlideState(s1)) continue;
+    if (s1.tick !== s0.tick + 1) continue;
+    if (isSameLocation(s0.location, s1.location)) continue;
+
+    xs.push(s0.velocity[axis]);
+    ys.push(s1.velocity[axis]);
+    lastV = s1.velocity[axis];
+  }
+
+  return {
+    axis,
+    amount,
+    linearFit: fitLinear1D(xs, ys),
+    endV: lastV,
+    count: xs.length,
   };
 }
 
