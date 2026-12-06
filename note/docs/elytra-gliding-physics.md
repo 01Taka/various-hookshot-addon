@@ -103,3 +103,13 @@
 - 2 番目以降のパターン（TP 後 `settle 3 + apply_v0 1 + post_v0 2 = 6 tick` 後から計測開始）では、**最初の `t0〜t9` のみ `|e| = 0.004〜0.005` のズレ** が見られたが、**`t10〜t38`（TP 後約 16 tick 以降）は `yaw45`・`dive(+60°)` を含め全軸 `ex=0, ey=0, ez=0`（`0.000`）で完全一致**した。
 - **教訓**：TP 直後（約 15 tick 以内）はクライアント／サーバー間の速度・向き同期が安定していないため、厳密なモデル検証を行う際は TP 後の待機時間を長め（16 tick 以上）に取る必要がある。
 
+---
+
+## 5. 滑空中の移動入力（WASD・ダッシュ・スニーク）の影響
+
+`/various_hookshot_addon:elytrainput`（[elytrainput-command.ts](../../src/modules/physics-debug/elytrainput-command.ts)）により、**`normal / sprint / sneak` × `W / D / S` × `-30° / 0° / +30°`（計 27 パターン）** を計測し、無入力時の更新式 `predictElytraStep` との差分 $\text{diff} = \vec{v}' - \text{pred}$ を確認した。
+
+- **結論**：**滑空中（`isGliding === true`）は、WASD・ダッシュ・スニークのいずれも速度に一切影響しない（$\text{diff} = (0, 0, 0)$）。**
+- **根拠（実測）**：`st=0`（およびクリーン区間）の全パターンで、`diff = (0.0000, 0.0000, 0.0000)`、`|d| = 0.0000`、`max = 0.0003〜0.0005`（`sprint:W` `sp=30`・`sneak:W/D/S` `sn=30` を含む）。
+
+
