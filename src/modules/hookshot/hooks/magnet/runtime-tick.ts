@@ -57,7 +57,7 @@ function resolveDesiredMagnetMode(player: Player): MagnetForceMode {
     return "none";
   }
 
-  if (jumpPressed && sneakPressed) return "none";
+  // Shift+Jump は Jump（吸引）として扱う
   if (jumpPressed) return "attract";
   if (sneakPressed) return "repel";
   return "none";
