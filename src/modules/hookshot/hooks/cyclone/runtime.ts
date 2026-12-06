@@ -18,7 +18,7 @@ import {
   CYCLONE_BLOCK_OUTLINE_STYLE,
 } from "../../../../core/render";
 import { HookshotSystem } from "../../hookshot-system";
-import { HookBraceSystem } from "../../../sub-items/hook-brace";
+import { readHookInput } from "../../system/hook-input";
 import { HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import {
@@ -251,7 +251,7 @@ export function onCycloneTick(
   // 立ち上げ中は Jump／Shift を受け付けない
   const input =
     state.phase === "swirl"
-      ? HookBraceSystem.readHookInput(
+      ? readHookInput(
           player,
           cycloneHookshotConfig,
           state.slotIndex,

@@ -15,7 +15,7 @@ import { LineRenderer } from "../../../../core/render/line-renderer";
 import { WireColor } from "../../../../core/render/types";
 import { BONE_WIRE_STYLE } from "../../../../core/render/wire-styles";
 import { EPSILON } from "../../constants";
-import { HookBraceSystem } from "../../../sub-items/hook-brace";
+import { readHookInput } from "../../system/hook-input";
 import { HookshotSystem } from "../../hookshot-system";
 import { HookshotContext } from "../../types";
 import {
@@ -467,7 +467,7 @@ function handleLockInput(
   state: BoneHookshotState,
   ctx: HookshotContext,
 ): void {
-  const input = HookBraceSystem.readHookInput(
+  const input = readHookInput(
     player,
     boneHookshotConfig,
     state.slotIndex,

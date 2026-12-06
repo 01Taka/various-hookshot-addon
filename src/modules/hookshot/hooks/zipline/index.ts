@@ -4,7 +4,7 @@ import {
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
-import { HookBraceSystem } from "../../../sub-items/hook-brace";
+import { readHookInput } from "../../system/hook-input";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
 import { ziplineHookshotConfig } from "./config";
 import { contributeZiplineMotion } from "./math";
@@ -50,7 +50,7 @@ export function initZiplineHookshot(): void {
           : { x: 0, y: 0, z: 0 };
 
       // 持ち替え中のフックブレースの入力ルール（反重力中は無効など）を runtime-tick と揃える
-      const propelInput = HookBraceSystem.readHookInput(
+      const propelInput = readHookInput(
         player,
         ziplineHookshotConfig,
         state.slotIndex,

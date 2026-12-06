@@ -17,7 +17,7 @@ import {
   resetFallDistance,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
-import { HookBraceSystem } from "../../../sub-items/hook-brace";
+import { readHookInput } from "../../system/hook-input";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import {
   isInputLockedBy,
@@ -52,8 +52,7 @@ function resolveDesiredMagnetMode(
   player: Player,
   state: MagnetHookshotState,
 ): MagnetForceMode {
-  const { jump: jumpPressed, sneak: sneakPressed } =
-    HookBraceSystem.readHookInput(
+  const { jump: jumpPressed, sneak: sneakPressed } = readHookInput(
       player,
       magnetHookshotConfig,
       state.slotIndex,
@@ -207,7 +206,7 @@ export function stepMagnetState(
     magnetStickProbe.active &&
     isInputLockedBy(player, MAGNET_JUMP_LOCK_OWNER, InputPermissionCategory.Jump)
   ) {
-    const buttonPressed = HookBraceSystem.readHookInput(
+    const buttonPressed = readHookInput(
       player,
       magnetHookshotConfig,
       state.slotIndex,

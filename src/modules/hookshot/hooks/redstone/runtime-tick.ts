@@ -8,7 +8,7 @@ import {
   motionSystem,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
-import { HookBraceSystem } from "../../../sub-items/hook-brace";
+import { readHookInput } from "../../system/hook-input";
 import { HookshotContext } from "../../types";
 import {
   computeHeadTargetToFoot,
@@ -255,8 +255,7 @@ export function onRedstoneTick(
     return false;
   }
 
-  const { jump: jumpPressed, sneak: sneakPressed } =
-    HookBraceSystem.readHookInput(
+  const { jump: jumpPressed, sneak: sneakPressed } = readHookInput(
       player,
       def,
       state.slotIndex,
@@ -394,7 +393,7 @@ export function formatRedstoneHudText(
   if (state.conductionMode === "none") {
     return `[導線確定] ${state.totalLength.toFixed(1)}m (テザー ${tetherLen.toFixed(1)}/${def.tetherMaxDistance}m | Shift:通電 / +Jump:加速)`;
   }
-  const isBoosting = HookBraceSystem.readHookInput(
+  const isBoosting = readHookInput(
     player,
     def,
     state.slotIndex,

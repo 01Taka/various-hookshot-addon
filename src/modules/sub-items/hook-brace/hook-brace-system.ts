@@ -1,22 +1,29 @@
 import {
+  EntitySwingSource,
   EquipmentSlot,
   GameMode,
   ItemComponentTypes,
   ItemDurabilityComponent,
   ItemStack,
   Player,
+  world,
 } from "@minecraft/server";
 import {
   getEnchantmentLevel,
   getEquipmentItem,
   getEquippableComponent,
   getItemDurability,
-  isInputButtonPressed,
   isSneakButtonPressed,
 } from "../../../lib/addon-utils";
+import { HookshotSystem } from "../../hookshot/hookshot-system";
 import { ANTI_GRAVITY_FIELD_EFFECT_ID } from "../../hookshot/hooks/anti-gravity/type";
 import { getAfterEffect } from "../../hookshot/system/after-effect";
 import { hasSwitchedItem } from "../../hookshot/system/durability";
+import {
+  HookInputAllowance,
+  HookInputSource,
+  registerHookInputFilter,
+} from "../../hookshot/system/hook-input";
 import { refreshMiningHaste } from "../../hookshot/system/mining-haste";
 import {
   HookBraceBehavior,
@@ -35,16 +42,8 @@ import {
   HOOK_BRACE_SIGNAL_SOUND_ID,
 } from "./config";
 
-/** readHookInput に渡す定義（フックショットの設定オブジェクトをそのまま渡せる） */
-export type HookBraceInputSource = {
-  itemTypeId: string;
-  brace: HookBraceBehavior;
-};
-
-export interface SwitchedInputAllowance {
-  jump: boolean;
-  sneak: boolean;
-}
+export type HookBraceInputSource = HookInputSource;
+export type SwitchedInputAllowance = HookInputAllowance;
 
 interface SwitchedPlayerRuntime {
   holdTicks: number;
@@ -84,6 +83,67 @@ function playSoundSafe(player: Player, soundId: string, pitch = 1.0): void {
  * オフハンド用フック固定サブアイテム（フックブレース）システム
  */
 export class HookBraceSystem {
+  private static isInitialized = false;
+
+  /**
+   * フックブレースシステムを初期化し、HookshotSystem の各種拡張ポイントへ登録します。
+   */
+  public static init(): void {
+    if (this.isInitialized) return;
+    this.isInitialized = true;
+
+    HookshotSystem.registerDefinitionValidator((def) =>
+      this.validateDefinition(def),
+    );
+
+    HookshotSystem.registerUsageRule({
+      id: "subItem.hookBrace",
+      // 固定モード中は同じフックショットでの右クリック解除を無効化する
+      canManualRelease: (player) => !this.isBraceModeActive(player),
+      // 固定モード ON かつ元スロットに元フックがあれば持ち替えても維持する
+      keepOnSwitch: (player, state, def) =>
+        this.canKeepHookOnSwitch(player, def.itemTypeId, state.slotIndex),
+    });
+
+    HookshotSystem.registerDetachListener((player) => {
+      this.resetSwitchedRuntime(player);
+    });
+
+    HookshotSystem.registerActiveHookTicker(
+      (player, state, def, isSwitched, ctx) => {
+        if (!isSwitched && !this.isBraceModeActive(player)) {
+          return true;
+        }
+        return this.tickSwitchedControl(player, state, def, ctx, !isSwitched);
+      },
+    );
+
+    registerHookInputFilter("subItem.hookBrace", (player, def, slotIndex) => {
+      const isEffectiveHolding =
+        !hasSwitchedItem(player, def.itemTypeId, slotIndex) &&
+        !this.isBraceModeActive(player);
+      return this.getInputAllowance(player, def.brace, isEffectiveHolding);
+    });
+
+    world.afterEvents.playerSwingStart.subscribe((event) => {
+      if (
+        event.swingSource !== EntitySwingSource.Attack &&
+        event.swingSource !== EntitySwingSource.Mine &&
+        event.swingSource !== EntitySwingSource.None
+      ) {
+        return;
+      }
+      const state = HookshotSystem.getActiveState(event.player);
+      if (!state) return;
+      const def = HookshotSystem.getDefinitionById(state.hookshotId);
+      if (!def) return;
+      if (hasSwitchedItem(event.player, def.itemTypeId, state.slotIndex)) {
+        return;
+      }
+      this.toggleBraceMode(event.player);
+    });
+  }
+
   /**
    * プレイヤーのオフハンドに有効なフックブレース（残り耐久 > 1、またはクリエイティブ）があるか返します。
    */
@@ -199,37 +259,6 @@ export class HookBraceSystem {
       return { jump: false, sneak: false };
     }
     return { jump: brace.input.jump, sneak: brace.input.sneak };
-  }
-
-  /**
-   * 持ち替え許可ルールを適用したうえで、Jump / Sneak 入力を読み取ります。
-   */
-  public static readHookInput(
-    player: Player,
-    def: HookBraceInputSource,
-    slotIndex?: number,
-  ): { jump: boolean; sneak: boolean } {
-    const isEffectiveHolding =
-      !hasSwitchedItem(player, def.itemTypeId, slotIndex) &&
-      !this.isBraceModeActive(player);
-    const allowance = this.getInputAllowance(
-      player,
-      def.brace,
-      isEffectiveHolding,
-    );
-    if (!allowance.jump && !allowance.sneak) {
-      return { jump: false, sneak: false };
-    }
-    try {
-      return {
-        jump: allowance.jump
-          ? isInputButtonPressed(player, "Jump") || player.isJumping
-          : false,
-        sneak: allowance.sneak ? isSneakButtonPressed(player) : false,
-      };
-    } catch {
-      return { jump: false, sneak: false };
-    }
   }
 
   /**
