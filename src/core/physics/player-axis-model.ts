@@ -1,6 +1,13 @@
 import type { Vector3 } from "@minecraft/server";
 import { VERTICAL_CONSECUTIVE_LOSS } from "./correction.constants";
-import { JAVA_ELYTRA_PARAMS, predictElytraStep, predictElytraStepWithImpulse } from "./glide-physics";
+import {
+  type ElytraModelParams,
+  elytraOverridesForMedium,
+  GLIDE_SLOW_FALLING_GRAVITY,
+  JAVA_ELYTRA_PARAMS,
+  predictElytraStep,
+  predictElytraStepWithImpulse,
+} from "./glide-physics";
 import { getPlayerStep, PlayerMedium } from "./player-physics";
 
 /**
@@ -115,13 +122,16 @@ export function getPlayerAxisModels(
 ): PlayerAxisModels {
   if (medium.gliding && !medium.inWater && !medium.surrounding) {
     const cosP = Math.cos((medium.gliding.pitch * Math.PI) / 180);
+    const effSlow = medium.slowFalling || !!medium.systemSlowFalling;
+    const effLev = Math.max(medium.levitation ?? 0, medium.systemLevitation ?? 0);
+    const baseG = effSlow ? GLIDE_SLOW_FALLING_GRAVITY : JAVA_ELYTRA_PARAMS.gravity;
+    const yDrag = effLev > 0 ? JAVA_ELYTRA_PARAMS.dragY * 0.8 : JAVA_ELYTRA_PARAMS.dragY;
     const yOffset =
       JAVA_ELYTRA_PARAMS.dragY *
-      JAVA_ELYTRA_PARAMS.gravity *
-      (-1 + JAVA_ELYTRA_PARAMS.liftGravityFactor * cosP * cosP);
+      (0.01 * effLev + baseG * (-1 + JAVA_ELYTRA_PARAMS.liftGravityFactor * cosP * cosP));
     return {
       x: { drag: JAVA_ELYTRA_PARAMS.dragXZ, offset: 0, efficiency: 1 },
-      y: { drag: JAVA_ELYTRA_PARAMS.dragY, offset: yOffset, efficiency: 1 },
+      y: { drag: yDrag, offset: yOffset, efficiency: 1 },
       z: { drag: JAVA_ELYTRA_PARAMS.dragXZ, offset: 0, efficiency: 1 },
     };
   }
@@ -252,10 +262,14 @@ const GLIDE_NEWTON_TOL_SQ = 1e-22;
  * 滑空中の PlayerEngineModel を作ります。
  * 逆算（impulseFor）は 3×3 数値ヤコビアンを使ったニュートン法で解きます。
  */
-export function createGlidingEngineModel(pitchDeg: number, yawDeg: number): PlayerEngineModel {
+export function createGlidingEngineModel(
+  pitchDeg: number,
+  yawDeg: number,
+  overrides?: Partial<ElytraModelParams>,
+): PlayerEngineModel {
   const predict = (v: Vector3, impulse: Vector3) =>
-    predictElytraStepWithImpulse(v, impulse, pitchDeg, yawDeg);
-  const freeStep = (v: Vector3) => predictElytraStep(v, pitchDeg, yawDeg);
+    predictElytraStepWithImpulse(v, impulse, pitchDeg, yawDeg, overrides);
+  const freeStep = (v: Vector3) => predictElytraStep(v, pitchDeg, yawDeg, overrides);
 
   const impulseFor = (v: Vector3, next: Vector3): Vector3 => {
     const f0 = freeStep(v);
@@ -300,7 +314,11 @@ export function getPlayerEngineModel(
   config?: Partial<PlayerAxisModelConfig>,
 ): PlayerEngineModel {
   if (medium.gliding && !medium.inWater && !medium.surrounding) {
-    return createGlidingEngineModel(medium.gliding.pitch, medium.gliding.yaw);
+    return createGlidingEngineModel(
+      medium.gliding.pitch,
+      medium.gliding.yaw,
+      elytraOverridesForMedium(medium),
+    );
   }
   return createAxisEngineModel(getPlayerAxisModels(medium, vy, onGround, config));
 }

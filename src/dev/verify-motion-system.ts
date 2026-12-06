@@ -467,6 +467,41 @@ for (const sc of scenarios) {
       console.log(`OK   4-7 gliding gravity scale (apply) & cancel`);
     }
   }
+
+  // 4-8. 滑空中のステータス効果（slow_falling・levitation・同時付与・systemLevitation 無視）
+  {
+    const vUp: Vector3 = { x: 0.2, y: 0.3, z: 0.9 };
+    // slow_falling 単体：vy > 0 でも gravity = 0.01
+    const mSlow: PlayerMedium = { inWater: false, slowFalling: true, gliding: { pitch: -30, yaw: 0 } };
+    const rSlow = solveMotion(snapshot({ x: 0, y: 100, z: 0 }, vUp, mSlow, false, { x: 0, y: 0, z: 0 }), emptyRequests());
+    const dSlow = diff(rSlow.nextVelocity, predictElytraStep(vUp, -30, 0, { gravity: 0.01 }));
+
+    // levitation Lv2 単体：0.8*vy + 0.01*2 + 0.08*(-1 + 0.75*cos^2 p)
+    const mLev: PlayerMedium = { inWater: false, slowFalling: false, levitation: 2, gliding: { pitch: 0, yaw: 45 } };
+    const rLev = solveMotion(snapshot({ x: 0, y: 100, z: 0 }, vUp, mLev, false, { x: 0, y: 0, z: 0 }), emptyRequests());
+    const dLev = diff(rLev.nextVelocity, predictElytraStep(vUp, 0, 45, { levitationLevel: 2 }));
+
+    // levitation Lv1 + slow_falling 同時付与：both_combine
+    const mBoth: PlayerMedium = { inWater: false, slowFalling: true, levitation: 1, gliding: { pitch: 60, yaw: 0 } };
+    const rBoth = solveMotion(snapshot({ x: 0, y: 100, z: 0 }, vUp, mBoth, false, { x: 0, y: 0, z: 0 }), emptyRequests());
+    const dBoth = diff(rBoth.nextVelocity, predictElytraStep(vUp, 60, 0, { gravity: 0.01, levitationLevel: 1 }));
+
+    // systemLevitation は既定で無視され、通常の滑空結果に戻すインパルスが出る
+    const mSys: PlayerMedium = { inWater: false, slowFalling: false, systemLevitation: 1, gliding: { pitch: 0, yaw: 0 } };
+    const simSys = new EngineSimulator({ position: { x: 0, y: 100, z: 0 }, velocity: vUp, medium: mSys });
+    const rSys = solveMotion(snapshot({ x: 0, y: 100, z: 0 }, vUp, mSys, false, { x: 0, y: 0, z: 0 }), emptyRequests());
+    simSys.step(rSys.impulse);
+    const dSys = diff(simSys.velocity, predictElytraStep(vUp, 0, 0));
+
+    if (dSlow > 1e-9 || dLev > 1e-9 || dBoth > 1e-9 || dSys > 1e-9) {
+      failures++;
+      console.log(
+        `FAIL 4-8 gliding status effects: slow=${dSlow.toExponential(2)}, lev=${dLev.toExponential(2)}, both=${dBoth.toExponential(2)}, sys=${dSys.toExponential(2)}`,
+      );
+    } else {
+      console.log(`OK   4-8 gliding status effects (slow_falling, levitation, both_combine, systemLevitation ignore)`);
+    }
+  }
 }
 
 if (failures > 0) {

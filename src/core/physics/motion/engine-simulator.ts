@@ -1,6 +1,6 @@
 import type { Vector3 } from "@minecraft/server";
 import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS, WATER_CONSECUTIVE_GAIN } from "../correction.constants";
-import { predictElytraStepWithImpulse } from "../glide-physics";
+import { elytraOverridesForMedium, predictElytraStepWithImpulse } from "../glide-physics";
 import { getPlayerStep, PlayerMedium } from "../player-physics";
 import type { RawReading } from "./predict";
 import { add } from "./vec";
@@ -73,7 +73,13 @@ export class EngineSimulator {
     this.pending = { x: 0, y: 0, z: 0 };
     let next: Vector3;
     if (this.medium.gliding && !this.medium.inWater && !this.medium.surrounding) {
-      next = predictElytraStepWithImpulse(this.velocity, impulse, this.medium.gliding.pitch, this.medium.gliding.yaw);
+      next = predictElytraStepWithImpulse(
+        this.velocity,
+        impulse,
+        this.medium.gliding.pitch,
+        this.medium.gliding.yaw,
+        elytraOverridesForMedium(this.medium),
+      );
     } else {
       const { horizontal: h, vertical: v } = getPlayerStep(this.medium, this.velocity.y, this.onGround);
       const airH = !this.medium.inWater && !this.medium.surrounding && !(this.medium.levitation ?? 0) && !this.onGround;

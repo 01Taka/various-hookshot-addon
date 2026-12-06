@@ -1,6 +1,6 @@
 import type { Vector3 } from "@minecraft/server";
 import { DRAG_ALONG_AXIS_MIN_COMPONENT as ALONG, VECTOR_NORMALIZE_EPS } from "../correction.constants";
-import { JAVA_ELYTRA_PARAMS } from "../glide-physics";
+import { GLIDE_SLOW_FALLING_GRAVITY, JAVA_ELYTRA_PARAMS } from "../glide-physics";
 import { getPlayerAxisModels, type PlayerAxisModels } from "../player-axis-model";
 import type { PlayerMedium } from "../player-physics";
 import type {
@@ -307,6 +307,8 @@ export interface ResolvedGravity {
   gliding: GlidingBehavior;
   /** 滑空式（ElytraModelParams.gravity）に渡す基本重力 */
   elytraGravity: number;
+  /** 滑空式（ElytraModelParams.levitationLevel）に渡す浮遊レベル */
+  elytraLevitation: number;
 }
 
 const DEFAULT_GRAVITY_SPEC: GravitySpec = { value: "vanilla" };
@@ -347,14 +349,17 @@ export function resolveGravity(
 
   let mag: number;
   let isVanillaValue = false;
+  const effSlow = eff.effectiveMedium.slowFalling || !!eff.effectiveMedium.systemSlowFalling;
+  const effLev = Math.max(eff.effectiveMedium.levitation ?? 0, eff.effectiveMedium.systemLevitation ?? 0);
+  const baseElytraG = effSlow ? GLIDE_SLOW_FALLING_GRAVITY : JAVA_ELYTRA_PARAMS.gravity;
   let elytraGravity: number;
   if (rule.value === "vanilla") {
     mag = vanillaMag;
-    elytraGravity = JAVA_ELYTRA_PARAMS.gravity;
+    elytraGravity = baseElytraG;
     isVanillaValue = true;
   } else if (rule.value === "zero") {
     mag = method === "add" ? vanillaMag : 0;
-    elytraGravity = method === "add" ? JAVA_ELYTRA_PARAMS.gravity : 0;
+    elytraGravity = method === "add" ? baseElytraG : 0;
   } else {
     switch (method) {
       case "override":
@@ -363,11 +368,11 @@ export function resolveGravity(
         break;
       case "scale":
         mag = vanillaMag * rule.value;
-        elytraGravity = JAVA_ELYTRA_PARAMS.gravity * rule.value;
+        elytraGravity = baseElytraG * rule.value;
         break;
       case "add":
         mag = vanillaMag + rule.value;
-        elytraGravity = JAVA_ELYTRA_PARAMS.gravity + rule.value;
+        elytraGravity = baseElytraG + rule.value;
         break;
     }
   }
@@ -391,5 +396,6 @@ export function resolveGravity(
     owner: chosen ? chosen.owner : null,
     gliding: rule.gliding === "cancel" ? "cancel" : "apply",
     elytraGravity,
+    elytraLevitation: effLev,
   };
 }

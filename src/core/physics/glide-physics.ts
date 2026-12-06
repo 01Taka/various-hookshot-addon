@@ -30,6 +30,27 @@ export interface ElytraModelParams {
   dragX?: number;
   dragZ?: number;
   dragY: number;
+  /** 滑空中の浮遊レベル（0 ならなし。手順 1 で 0.8·vy + 0.01·L を適用） */
+  levitationLevel?: number;
+}
+
+/** 滑空中の低速落下時の重力定数（上昇・下降を問わず一律 0.01） */
+export const GLIDE_SLOW_FALLING_GRAVITY = 0.01;
+
+/** PlayerMedium 相当の情報から滑空モデルのパラメータ上書きを作ります */
+export function elytraOverridesForMedium(medium: {
+  slowFalling?: boolean;
+  systemSlowFalling?: boolean;
+  levitation?: number;
+  systemLevitation?: number;
+}): Partial<ElytraModelParams> | undefined {
+  const slow = !!(medium.slowFalling || medium.systemSlowFalling);
+  const lev = Math.max(medium.levitation ?? 0, medium.systemLevitation ?? 0);
+  if (!slow && lev <= 0) return undefined;
+  const out: Partial<ElytraModelParams> = {};
+  if (slow) out.gravity = GLIDE_SLOW_FALLING_GRAVITY;
+  if (lev > 0) out.levitationLevel = lev;
+  return out;
 }
 
 export const JAVA_ELYTRA_PARAMS: ElytraModelParams = {
@@ -66,7 +87,11 @@ export function predictElytraStep(
   const vh = Math.hypot(v.x, v.z);
 
   let vx = v.x;
-  let vy = v.y + p.gravity * (-1 + p.liftGravityFactor * cosP2);
+  let vy = v.y;
+  if ((p.levitationLevel ?? 0) > 0) {
+    vy = 0.8 * vy + 0.01 * p.levitationLevel!;
+  }
+  vy += p.gravity * (-1 + p.liftGravityFactor * cosP2);
   let vz = v.z;
 
   if (vy < 0 && cosP > 0) {

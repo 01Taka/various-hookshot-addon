@@ -121,6 +121,7 @@ export function solveMotion(
           dragY: drag.drag.y,
           dragZ: drag.drag.z,
           gravity: gravity.elytraGravity,
+          levitationLevel: gravity.elytraLevitation,
         })
       : add(mul(drag.drag, velocity), gravity.offset);
   const additions = add(mul(drag.drag, sum(requests.acceleration)), sum(requests.velocity));

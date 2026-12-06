@@ -26,7 +26,7 @@
  */
 
 import type { Vector3 } from "@minecraft/server";
-import { predictElytraStep } from "./glide-physics";
+import { elytraOverridesForMedium, predictElytraStep } from "./glide-physics";
 
 /** 自由落下の 1 tick の更新 v' = drag·v + offset */
 export interface VerticalStep {
@@ -72,8 +72,8 @@ export const MEASURED_PLAYER_VERTICAL = {
   lava: { drag: 0.5, offset: -0.02 },
   /** 浮遊（レベル 1）の空中: 0.98 × (0.8·v + 0.01) */
   levitationAir: { drag: 0.784, offset: 0.0098 },
-  /** 浮遊（レベル 1）の水中（1 次式では表しきれない。約） */
-  levitationWater: { drag: 0.63, offset: 0.01 },
+  /** 浮遊（レベル 1）の水中: 0.8 × (0.8·v + 0.01) = 0.64·v + 0.008（終端 0.01·L / 0.36 に一致） */
+  levitationWater: { drag: 0.64, offset: 0.01 },
   /** 浮遊（レベル 1）の溶岩: 0.5 × 0.8·v + 0.01 */
   levitationLava: { drag: 0.4, offset: 0.01 },
 } as const satisfies Record<string, VerticalStep>;
@@ -213,7 +213,12 @@ export function predictPlayerFreeVelocity(
   onGround: boolean,
 ): Vector3 {
   if (medium.gliding && !medium.inWater && !medium.surrounding) {
-    return predictElytraStep(velocity, medium.gliding.pitch, medium.gliding.yaw);
+    return predictElytraStep(
+      velocity,
+      medium.gliding.pitch,
+      medium.gliding.yaw,
+      elytraOverridesForMedium(medium),
+    );
   }
   const { horizontal: h, vertical: v } = getPlayerStep(medium, velocity.y, onGround);
   const y = v.drag * velocity.y + v.offset;
