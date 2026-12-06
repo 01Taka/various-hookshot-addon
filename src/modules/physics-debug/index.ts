@@ -1,3 +1,4 @@
+import { initAirInputCommand } from "./airinput-command";
 import { initElytraCommand } from "./elytra-command";
 import { initElytraFitCommand } from "./elytra-fit-command";
 import { initGravityCommand } from "./gravity-command";
@@ -40,4 +41,5 @@ export function initPhysicsDebug(): void {
   initHookCdCommand();
   initElytraCommand();
   initElytraFitCommand();
+  initAirInputCommand();
 }
