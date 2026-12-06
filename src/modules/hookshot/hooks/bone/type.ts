@@ -65,4 +65,6 @@ export type BoneHookshotDefinition = BaseHookshotDefinition<
   typeof BONE_HOOKSHOT_ID,
   BoneHookshotState
 > &
-  RetractCapable;
+  RetractCapable & {
+  baumgarteFactor: number;
+};

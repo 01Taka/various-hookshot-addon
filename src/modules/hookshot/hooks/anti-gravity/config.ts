@@ -10,10 +10,7 @@ const VANILLA_GRAVITY = 0.08;
 export const ANTI_GRAVITY_ITEM_ID =
   "various_hookshot_addon:anti_gravity_hookshot";
 
-export const antiGravityHookshotConfig: Omit<
-  AntiGravityHookshotDefinition,
-  "calculateImpulse"
-> = {
+export const antiGravityHookshotConfig: AntiGravityHookshotDefinition = {
   id: ANTI_GRAVITY_HOOKSHOT_ID,
   anchorMode: "blockCenter",
   cooldownCategory: "anti_gravity_hookshot",

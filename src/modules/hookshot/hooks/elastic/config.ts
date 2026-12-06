@@ -14,10 +14,7 @@ export const ELASTIC_CHARGE_COLORS: ReadonlyArray<WireColor> = [
   { r: 1.0, g: 0.06, b: 0.06, a: 1.0 }, // 90m〜: 第6音（断線警告・赤）
 ];
 
-export const elasticHookshotConfig: Omit<
-  ElasticHookshotDefinition,
-  "calculateImpulse"
-> = {
+export const elasticHookshotConfig: ElasticHookshotDefinition = {
   id: ELASTIC_HOOKSHOT_ID,
   itemTypeId: ELASTIC_ITEM_ID,
   maxDistance: 250,

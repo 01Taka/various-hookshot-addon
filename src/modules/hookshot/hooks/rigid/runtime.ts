@@ -376,7 +376,7 @@ export function contributeRigidMotion(
   } else {
     out.constraint({
       shape: { kind: "sphereInside", center: state.anchor, radius: ropeLength },
-      strength: baumgarteFactor ?? 0.18,
+      strength: baumgarteFactor,
       velocityGain: physics.radialCorrectionGain,
     });
   }

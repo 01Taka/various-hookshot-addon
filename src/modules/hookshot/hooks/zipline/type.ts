@@ -102,4 +102,5 @@ export interface ZiplineHookshotDefinition
   railPhysics: ZiplineRailPhysicsConfig;
   physics: RigidPhysicsConfig;
   steering: RigidSteeringConfig;
+  baumgarteFactor: number;
 }

@@ -67,7 +67,7 @@ export function initZiplineHookshot(): void {
         state.anchor,
         state.currentLength,
         {
-          baumgarteFactor: baumgarteFactor ?? 0.42,
+          baumgarteFactor: baumgarteFactor,
           physics,
           steering,
           swingPumpAccel: hasVest

@@ -9,10 +9,7 @@ export const BONE_MAX_DISTANCE = 80;
 /** 基本の骨の本数 */
 export const BONE_COUNT = 3;
 
-export const boneHookshotConfig: Omit<
-  BoneHookshotDefinition,
-  "calculateImpulse"
-> = {
+export const boneHookshotConfig: BoneHookshotDefinition = {
   id: BONE_HOOKSHOT_ID,
   itemTypeId: BONE_ITEM_ID,
   maxDistance: BONE_MAX_DISTANCE,

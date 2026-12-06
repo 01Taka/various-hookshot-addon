@@ -3,10 +3,7 @@ import { BAMBOO_HOOKSHOT_ID, BambooHookshotDefinition } from "./type";
 
 export const BAMBOO_ITEM_ID = "various_hookshot_addon:bamboo_hookshot";
 
-export const bambooHookshotConfig: Omit<
-  BambooHookshotDefinition,
-  "calculateImpulse"
-> = {
+export const bambooHookshotConfig: BambooHookshotDefinition = {
   id: BAMBOO_HOOKSHOT_ID,
   itemTypeId: BAMBOO_ITEM_ID,
   maxDistance: 40,

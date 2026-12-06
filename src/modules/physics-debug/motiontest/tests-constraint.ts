@@ -31,7 +31,7 @@ import { AIR_START, platform, STONE } from "./scenes";
 const X: Vector3 = { x: 1, y: 0, z: 0 };
 const UP: Vector3 = { x: 0, y: 1, z: 0 };
 const ROD_BAUMGARTE = 0.15;
-const RIGID_BAUMGARTE = rigidHookshotConfig.baumgarteFactor ?? 0.15;
+const RIGID_BAUMGARTE = rigidHookshotConfig.baumgarteFactor;
 const RIGID_GAIN = rigidHookshotConfig.physics.radialCorrectionGain;
 
 function meanOf(values: number[]): number {

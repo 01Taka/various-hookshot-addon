@@ -3,7 +3,6 @@ import { CYCLONE_HOOKSHOT_ID, CycloneHookshotDefinition } from "./type";
 
 export const cycloneHookshotConfig: Omit<
   CycloneHookshotDefinition,
-  | "calculateImpulse"
   | "customShot"
   | "onTick"
   | "render"

@@ -3,10 +3,7 @@ import { RIGID_HOOKSHOT_ID, RigidHookshotDefinition } from "./type";
 
 export const RIGID_ITEM_ID = "various_hookshot_addon:rigid_hookshot";
 
-export const rigidHookshotConfig: Omit<
-  RigidHookshotDefinition,
-  "calculateImpulse"
-> = {
+export const rigidHookshotConfig: RigidHookshotDefinition = {
   id: RIGID_HOOKSHOT_ID,
   itemTypeId: RIGID_ITEM_ID,
   maxDistance: 200,

@@ -65,7 +65,7 @@ export function initSpringHookshot(): void {
             minConstraintLength,
             state.currentLength * constraintLengthMultiplier,
           ),
-          baumgarteFactor: springHookshotConfig.baumgarteFactor ?? 0.15,
+          baumgarteFactor: springHookshotConfig.baumgarteFactor,
           surfaceNormal: state.normal,
           bendingAxis,
           ...springParams,

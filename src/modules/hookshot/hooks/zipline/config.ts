@@ -3,10 +3,7 @@ import { ZIPLINE_HOOKSHOT_ID, ZiplineHookshotDefinition } from "./type";
 
 export const ZIPLINE_ITEM_ID = "various_hookshot_addon:zipline_hookshot";
 
-export const ziplineHookshotConfig: Omit<
-  ZiplineHookshotDefinition,
-  "calculateImpulse"
-> = {
+export const ziplineHookshotConfig: ZiplineHookshotDefinition = {
   id: ZIPLINE_HOOKSHOT_ID,
   itemTypeId: ZIPLINE_ITEM_ID,
   maxDistance: 300,

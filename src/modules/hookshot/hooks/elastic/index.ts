@@ -66,7 +66,7 @@ export function initElasticHookshot(): void {
             minConstraintLength,
             state.currentLength * constraintLengthMultiplier,
           ),
-          baumgarteFactor: elasticHookshotConfig.baumgarteFactor ?? 0.15,
+          baumgarteFactor: elasticHookshotConfig.baumgarteFactor,
           isReelingIn: state.isReelingIn,
           isChargeReleasing: state.isChargeReleasing,
           releaseShotPending: state.releaseShotPending,

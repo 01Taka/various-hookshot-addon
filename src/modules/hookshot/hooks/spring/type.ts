@@ -75,6 +75,7 @@ export interface SpringHookshotDefinition
     ReelCapable,
     AirProbingCapable,
     RetractCapable {
+  baumgarteFactor: number;
   matchOutwardExtend: boolean;
   autoExtendToMin: SpringAutoExtendToMinConfig;
   shortenCompressionBrake: SpringShortenCompressionBrakeConfig;

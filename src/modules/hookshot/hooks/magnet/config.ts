@@ -20,10 +20,7 @@ export const MAGNET_CHARGE_PARTICLE_ID = "various_hookshot_addon:magnet_charge";
 export const MAGNET_CHARGE_INTERVAL_TICKS = 4;
 export const MAGNET_STICK_SOUND_ID = "random.click";
 
-export const magnetHookshotConfig: Omit<
-  MagnetHookshotDefinition,
-  "calculateImpulse"
-> = {
+export const magnetHookshotConfig: MagnetHookshotDefinition = {
   id: MAGNET_HOOKSHOT_ID,
   anchorMode: "blockCenter",
   itemTypeId: MAGNET_ITEM_ID,

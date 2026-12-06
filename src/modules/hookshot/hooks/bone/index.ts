@@ -42,7 +42,7 @@ export function initBoneHookshot(): void {
             center: pivot,
             radius: boneState.chord,
           },
-          strength: boneHookshotConfig.baumgarteFactor ?? 0.2,
+          strength: boneHookshotConfig.baumgarteFactor,
         });
       } else {
         out.target({
