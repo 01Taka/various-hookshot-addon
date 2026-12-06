@@ -51,8 +51,9 @@ export const rodHookshotConfig: RodHookshotDefinition = {
 
   // 物理挙動
   physics: {
-    insideStrength: 0.15,
-    outsideStrength: 0.5,
+    insideStrength: 0.3,
+    outsideStrength: 0.3,
+    rotationalDamping: 0.03,
     levitationMaxAngleDeg: 30,
   },
 

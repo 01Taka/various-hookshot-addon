@@ -1,10 +1,11 @@
+import { Vector3Utils } from "@minecraft/math";
 import { Player } from "@minecraft/server";
 import {
   motionSystem,
   TemporaryLevitationManager,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
-import { HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
+import { EPSILON, HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
 import {
   applyPoleSnap,
@@ -43,20 +44,41 @@ export function initRodHookshot(): void {
   motionRegistered = true;
   motionSystem.register(MOTION_OWNERS.rod, {
     order: 0,
-    contribute: (player, _snapshot, out) => {
+    contribute: (player, snapshot, out) => {
       const state = getActiveState(player);
       if (!state || state.hookshotId !== ROD_HOOKSHOT_ID || !isStateAnchored(state)) {
         return;
       }
       if (player.dimension.id !== state.anchor.dimensionId) return;
       out.drag(HOOKSHOT_AIR_DRAG_SPEC, "active");
+
+      const { insideStrength, outsideStrength, rotationalDamping } =
+        rodHookshotConfig.physics;
+      if (rotationalDamping > 0 && !snapshot.onGround) {
+        const diff = Vector3Utils.subtract(snapshot.position, state.anchor);
+        const r = Vector3Utils.magnitude(diff);
+        if (r > EPSILON) {
+          const normal = Vector3Utils.scale(diff, 1 / r);
+          const vn = Vector3Utils.dot(snapshot.velocity, normal);
+          const vTan = Vector3Utils.subtract(
+            snapshot.velocity,
+            Vector3Utils.scale(normal, vn),
+          );
+          if (Vector3Utils.magnitude(vTan) > EPSILON) {
+            out.addVelocity(Vector3Utils.scale(vTan, -rotationalDamping), {
+              whenOnGround: "skip",
+            });
+          }
+        }
+      }
+
       out.constraint({
         shape: {
           kind: "sphereInside",
           center: state.anchor,
           radius: state.currentLength,
         },
-        strength: rodHookshotConfig.physics.insideStrength,
+        strength: insideStrength,
       });
       out.constraint({
         shape: {
@@ -64,7 +86,7 @@ export function initRodHookshot(): void {
           center: state.anchor,
           radius: state.currentLength,
         },
-        strength: rodHookshotConfig.physics.outsideStrength,
+        strength: outsideStrength,
       });
     },
   });
