@@ -21,12 +21,15 @@ import {
   AxisName,
   checkEquilibrium,
   ContinuousAxisReport,
+  countStaleTicks,
   EquilibriumSummary,
   GlideBucketStats,
   GlideImpulse,
   GlideSample,
+  isSameLocation,
   LagSummary,
   RangeStats,
+  summarizeLag,
 } from "./elytra-analysis";
 
 /**
@@ -36,6 +39,7 @@ import {
  *
  * - mode:
  *   - scan（既定）: 上空 5000m に TP し、各方向で向きと初速を設定して速度が釣り合うまで自動計測する
+ *   - strict: scan と同じ内容を、ラグ・stale が完全に 0 の計測が取れるまで各パターンを繰り返す厳密モード
  *   - free: その場で滑空開始を待ち、滑空中の速度変化を毎 tick 記録する
  *   - auto: 上空 5000m に TP して滑空開始（ジャンプ入力）を待ち、単一方向を計測後に戻る
  * - pitch: auto モードで TP するときの初期ピッチ角（度、-89〜+89。省略時は現在の向き。上向きが負、下向きが正）
@@ -48,7 +52,7 @@ import {
 const COMMAND_NAME = "various_hookshot_addon:elytra";
 const TAG = "Elytra";
 const MODE_ENUM = "various_hookshot_addon:elytra_mode";
-const MODE_VALUES = ["scan", "free", "auto"] as const;
+const MODE_VALUES = ["scan", "strict", "free", "auto"] as const;
 type Mode = (typeof MODE_VALUES)[number];
 
 const MEASURE_ALTITUDE = 5000;
@@ -59,6 +63,7 @@ const DEFAULT_SCAN_MAX_TICKS = 400;
 const MIN_SCAN_MAX_TICKS = 20;
 const DEFAULT_SCAN_RUNS = 2;
 const MAX_SCAN_RUNS = 5;
+const MAX_STRICT_RETRIES = 10;
 const KICK_PATTERN_TICKS = 42;
 const CONTINUOUS_PATTERN_TICKS = 24;
 const WAIT_GLIDE_TIMEOUT = 600;
@@ -117,6 +122,7 @@ interface Session {
   runs: number;
   runIndex: number;
   patternIndex: number;
+  strictAttempt: number;
   phase: "wait_glide" | "wait_input_clear" | "settle" | "apply_v0" | "post_v0_settle" | "measure";
   pendingInitialTp: boolean;
   waitTicks: number;
@@ -357,8 +363,49 @@ function summarizeCurrentScanPattern(player: Player, session: Session): void {
   }
 }
 
+function isScanLikeMode(mode: Mode): boolean {
+  return mode === "scan" || mode === "strict";
+}
+
+function retryStrictPattern(player: Player, session: Session, reason: string): boolean {
+  const current = session.patterns[session.patternIndex];
+  if (!current || session.strictAttempt >= MAX_STRICT_RETRIES) return false;
+
+  session.strictAttempt++;
+  player.sendMessage(
+    `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}strict 即時再計測 (${session.strictAttempt}/${MAX_STRICT_RETRIES}): ${current.label} (${reason})`,
+  );
+  session.samples = [];
+  session.elapsed = 0;
+  session.settleTicks = 0;
+  session.postV0Ticks = 0;
+  session.waitTicks = 0;
+  session.waitNotified = false;
+  if (session.origin) {
+    teleportForPattern(player, session.origin, current.pitch, current.yaw, false);
+  }
+  session.phase = "settle";
+  return true;
+}
+
 function advanceScanPattern(player: Player, session: Session): void {
+  const current = session.patterns[session.patternIndex];
+  if (session.mode === "strict" && current && session.samples.length > 0) {
+    const lag = summarizeLag(session.samples);
+    const stale = countStaleTicks(session.samples);
+    const hasLag = lag.max > 0 || lag.nonZero > 0 || stale > 0;
+    if (hasLag && retryStrictPattern(player, session, formatLagTag(lag, stale))) {
+      return;
+    }
+    if (hasLag) {
+      player.sendMessage(
+        `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}strict 上限到達 (${MAX_STRICT_RETRIES}回): ${current.label} を採用します`,
+      );
+    }
+  }
+
   summarizeCurrentScanPattern(player, session);
+  session.strictAttempt = 0;
   session.patternIndex++;
   if (session.patternIndex >= session.patterns.length) {
     session.runIndex++;
@@ -376,6 +423,7 @@ function advanceScanPattern(player: Player, session: Session): void {
   session.samples = [];
   session.elapsed = 0;
   session.settleTicks = 0;
+  session.postV0Ticks = 0;
   session.waitTicks = 0;
   session.waitNotified = false;
 
@@ -391,7 +439,7 @@ function finishSession(player: Player, session: Session, reason?: string): void 
 
   const head = reason ? `${CHAT_HEAD}[${TAG}] ${reason}` : `${CHAT_HEAD}[${TAG}] 計測完了`;
 
-  if (session.mode === "scan") {
+  if (isScanLikeMode(session.mode)) {
     if (reason && session.samples.length >= 2) {
       summarizeCurrentScanPattern(player, session);
     }
@@ -438,7 +486,7 @@ function getPatternMaxTicks(session: Session): number {
 }
 
 function getKickAmountForTick(session: Session): KickSpec | null {
-  if (session.mode !== "scan") return null;
+  if (!isScanLikeMode(session.mode)) return null;
   const pattern = session.patterns[session.patternIndex];
   if (!pattern) return null;
   if (pattern.continuous) return pattern.continuous;
@@ -458,7 +506,7 @@ function stepSession(player: Player, session: Session): void {
 
   if (session.phase === "wait_glide") {
     if (gliding) {
-      if (session.mode === "scan" && session.origin) {
+      if (isScanLikeMode(session.mode) && session.origin) {
         const current = session.patterns[session.patternIndex];
         const tpY = teleportForPattern(
           player,
@@ -531,7 +579,7 @@ function stepSession(player: Player, session: Session): void {
 
   if (session.phase === "settle") {
     if (!gliding) {
-      if (session.mode === "scan") {
+      if (isScanLikeMode(session.mode)) {
         session.phase = "wait_glide";
         session.waitTicks = 0;
         if (!session.waitNotified) {
@@ -547,10 +595,10 @@ function stepSession(player: Player, session: Session): void {
       finishSession(player, session, "接地により計測終了");
       return;
     }
-    const targetSettle = session.mode === "scan" ? SCAN_SETTLE_TICKS : AUTO_SETTLE_TICKS;
+    const targetSettle = isScanLikeMode(session.mode) ? SCAN_SETTLE_TICKS : AUTO_SETTLE_TICKS;
     session.settleTicks++;
     if (session.settleTicks >= targetSettle) {
-      session.phase = session.mode === "scan" ? "apply_v0" : "measure";
+      session.phase = isScanLikeMode(session.mode) ? "apply_v0" : "measure";
     }
     return;
   }
@@ -595,7 +643,7 @@ function stepSession(player: Player, session: Session): void {
 
   // measure phase
   if (!gliding || player.isOnGround) {
-    if (session.mode === "scan" && session.samples.length >= 2) {
+    if (isScanLikeMode(session.mode) && session.samples.length >= 2) {
       advanceScanPattern(player, session);
       return;
     }
@@ -604,9 +652,21 @@ function stepSession(player: Player, session: Session): void {
   }
 
   const rot = player.getRotation();
+  const loc = { ...player.location };
+  const lagLevel = motionSystem.getLagLevel(player);
+  const prevSample = session.samples[session.samples.length - 1];
+  const isStale = prevSample !== undefined && isSameLocation(prevSample.location, loc);
+
+  if (session.mode === "strict" && (lagLevel > 0 || isStale)) {
+    const reason = lagLevel > 0 ? `lag=${lagLevel}@t${session.elapsed}` : `stale@t${session.elapsed}`;
+    if (retryStrictPattern(player, session, reason)) {
+      return;
+    }
+  }
+
   const sample: GlideSample = {
     tick: session.elapsed,
-    location: { ...player.location },
+    location: loc,
     velocity: player.getVelocity(),
     pitch: rot.x,
     yaw: rot.y,
@@ -615,7 +675,7 @@ function stepSession(player: Player, session: Session): void {
     isInWater: player.isInWater,
     isFlying: player.isFlying,
     impulse: null,
-    lagLevel: motionSystem.getLagLevel(player),
+    lagLevel,
   };
 
   const kick = getKickAmountForTick(session);
@@ -639,7 +699,7 @@ function stepSession(player: Player, session: Session): void {
   session.samples.push(sample);
   session.elapsed++;
 
-  if (session.mode === "scan") {
+  if (isScanLikeMode(session.mode)) {
     const pattern = session.patterns[session.patternIndex];
     const maxTicks = getPatternMaxTicks(session);
     if (!pattern?.kick && !pattern?.continuous) {
@@ -716,31 +776,31 @@ export function initElytraCommand(): void {
             ? (modeParam as Mode)
             : "scan";
 
-          const totalTicks =
-            mode === "scan"
-              ? Math.min(
-                  MAX_TICKS,
-                  Math.max(MIN_SCAN_MAX_TICKS, Math.floor(ticksParam ?? DEFAULT_SCAN_MAX_TICKS)),
-                )
-              : Math.min(MAX_TICKS, Math.max(MIN_TICKS, Math.floor(ticksParam ?? DEFAULT_TICKS)));
+          const scanLike = isScanLikeMode(mode);
+          const totalTicks = scanLike
+            ? Math.min(
+                MAX_TICKS,
+                Math.max(MIN_SCAN_MAX_TICKS, Math.floor(ticksParam ?? DEFAULT_SCAN_MAX_TICKS)),
+              )
+            : Math.min(MAX_TICKS, Math.max(MIN_TICKS, Math.floor(ticksParam ?? DEFAULT_TICKS)));
           const targetPitch =
             pitchParam !== undefined ? Math.min(89, Math.max(-89, pitchParam)) : null;
           const detail = detailParam ?? false;
-          const runs =
-            mode === "scan"
-              ? Math.min(MAX_SCAN_RUNS, Math.max(1, Math.floor(runsParam ?? DEFAULT_SCAN_RUNS)))
-              : 1;
+          const defaultRuns = mode === "strict" ? 1 : DEFAULT_SCAN_RUNS;
+          const runs = scanLike
+            ? Math.min(MAX_SCAN_RUNS, Math.max(1, Math.floor(runsParam ?? defaultRuns)))
+            : 1;
 
           let savedOrigin: OriginState | null = null;
           let actualY = MEASURE_ALTITUDE;
           let pendingInitialTp = false;
-          if (mode === "auto" || mode === "scan") {
+          if (mode === "auto" || scanLike) {
             const loc = { ...player.location };
             const rot = player.getRotation();
             const dim = player.dimension;
             savedOrigin = { location: loc, rotation: rot, dimension: dim };
 
-            if (mode === "scan") {
+            if (scanLike) {
               if (wasGliding) {
                 const tpResult = teleportForPattern(
                   player,
@@ -767,16 +827,15 @@ export function initElytraCommand(): void {
             }
           }
 
-          const phase: Session["phase"] =
-            mode === "scan"
-              ? wasGliding
-                ? "settle"
-                : "wait_glide"
-              : mode === "auto"
-                ? "wait_glide"
-                : wasGliding
-                  ? "measure"
-                  : "wait_glide";
+          const phase: Session["phase"] = scanLike
+            ? wasGliding
+              ? "settle"
+              : "wait_glide"
+            : mode === "auto"
+              ? "wait_glide"
+              : wasGliding
+                ? "measure"
+                : "wait_glide";
 
           const session: Session = {
             mode,
@@ -784,10 +843,11 @@ export function initElytraCommand(): void {
             totalTicks,
             detail,
             origin: savedOrigin,
-            patterns: mode === "scan" ? SCAN_PATTERNS : [],
+            patterns: scanLike ? SCAN_PATTERNS : [],
             runs,
             runIndex: 0,
             patternIndex: 0,
+            strictAttempt: 0,
             phase,
             pendingInitialTp,
             waitTicks: 0,
@@ -800,13 +860,14 @@ export function initElytraCommand(): void {
           };
           sessions.set(player.id, session);
 
-          if (mode === "scan") {
+          if (scanLike) {
             const y = Math.round(actualY);
+            const strictNote = mode === "strict" ? "・無ラグまで再計測" : "";
             const note = wasGliding
-              ? `y=${y} で自動スキャン開始（${SCAN_PATTERNS.length} パターン × ${runs} 周、釣り合いまで計測）`
-              : `滑空状態になるまで待機します（滑空開始後に y=${y} へ TP して ${SCAN_PATTERNS.length} パターン × ${runs} 周を自動計測）`;
+              ? `y=${y} で自動スキャン開始（${SCAN_PATTERNS.length} パターン × ${runs} 周、釣り合いまで計測${strictNote}）`
+              : `滑空状態になるまで待機します（滑空開始後に y=${y} へ TP して ${SCAN_PATTERNS.length} パターン × ${runs} 周を自動計測${strictNote}）`;
             player.sendMessage(
-              `${CHAT_HEAD}[${TAG}] scan (最大${totalTicks}t/pattern, ${runs}周${detail ? ", detail" : ""}): ${note}`,
+              `${CHAT_HEAD}[${TAG}] ${mode} (最大${totalTicks}t/pattern, ${runs}周${detail ? ", detail" : ""}): ${note}`,
             );
             return;
           }

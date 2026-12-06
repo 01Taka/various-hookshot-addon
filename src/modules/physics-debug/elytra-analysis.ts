@@ -122,7 +122,7 @@ function dot(a: Vector3, b: Vector3): number {
   return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-function isSameLocation(a: Vector3, b: Vector3): boolean {
+export function isSameLocation(a: Vector3, b: Vector3): boolean {
   return a.x === b.x && a.y === b.y && a.z === b.z;
 }
 
@@ -137,6 +137,14 @@ function buildSuspectMask(samples: GlideSample[]): boolean[] {
   return samples.map(
     (_, k) => stale[k] || (k > 0 && stale[k - 1]) || (k + 1 < n && stale[k + 1]),
   );
+}
+
+export function countStaleTicks(samples: GlideSample[]): number {
+  let n = 0;
+  for (let k = 1; k < samples.length; k++) {
+    if (isSameLocation(samples[k - 1].location, samples[k].location)) n++;
+  }
+  return n;
 }
 
 export function summarizeLag(samples: GlideSample[]): LagSummary {
