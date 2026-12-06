@@ -20,6 +20,18 @@ export interface BoneActiveRotation {
   axis: Vector3;
   anglePerTick: number;
   remainingTicks: number;
+  /** これまでに適用した回転角 (rad) */
+  appliedAngle: number;
+  /** 適用済みのステップ数 */
+  stepsDone: number;
+  /** 次の tick の先端の予測位置（プレイヤーの追従目標。回転し終えたら先端と同じ） */
+  nextTip: Vector3;
+  /** 直近ステップ後に予測した、次の tick の先端の移動量（衝突判定の期待値） */
+  expectedStep: Vector3;
+  /** 直近ステップ時のプレイヤー位置 */
+  lastPlayerPos: Vector3;
+  /** 進みが足りない tick の連続数 */
+  lowProgressTicks: number;
 }
 
 export interface BoneHookshotState

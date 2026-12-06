@@ -2,6 +2,7 @@ import {
   motionSystem,
   proportional,
   TemporaryLevitationManager,
+  track,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
@@ -45,6 +46,15 @@ export function initBoneHookshot(): void {
             radius: boneState.chord,
           },
           strength: boneHookshotConfig.baumgarteFactor,
+        });
+      } else if (boneState.activeRotation) {
+        // 回転中：次の tick の先端位置を先読みして追う（遅れなし）
+        out.target({
+          axes: "xyz",
+          approach: track(boneState.tip, boneState.activeRotation.nextTip, {
+            gain: BONE_CONFIG.rotateTrackGain,
+            maxSpeed: BONE_CONFIG.rotateTrackMaxSpeed,
+          }),
         });
       } else {
         out.target({

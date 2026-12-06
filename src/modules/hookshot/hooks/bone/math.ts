@@ -200,7 +200,67 @@ export function planLockedJointRotation(
     axis: rot.axis,
     anglePerTick: rot.angle / ticks,
     remainingTicks: ticks,
+    appliedAngle: 0,
+    stepsDone: 0,
+    nextTip: state.tip,
+    expectedStep: { x: 0, y: 0, z: 0 },
+    lastPlayerPos: state.tip,
+    lowProgressTicks: 0,
   };
+}
+
+/**
+ * 指定関節を支点に、点 point を軸 axis 周りに angleRad 回転させた位置を返します（状態は変えない）。
+ */
+export function rotatePointAroundJoint(
+  state: BoneHookshotState,
+  jointIndex: number,
+  axis: Vector3,
+  angleRad: number,
+  point: Vector3,
+): Vector3 {
+  const pivot = getJointPosition(state, jointIndex);
+  return Vector3Utils.add(
+    pivot,
+    rotateAroundAxis(
+      Vector3Utils.subtract(point, pivot),
+      axis,
+      Math.cos(angleRad),
+      Math.sin(angleRad),
+    ),
+  );
+}
+
+/**
+ * 回転軸に垂直な面に投影して、先端から target まで軸 axis 周りに回る符号付き角度 (rad) を返します。
+ * どちらかが軸上にあって角度が決まらないときは null。
+ */
+export function signedAngleToPoint(
+  state: BoneHookshotState,
+  jointIndex: number,
+  axis: Vector3,
+  target: Vector3,
+): number | null {
+  const pivot = getJointPosition(state, jointIndex);
+  const project = (p: Vector3): Vector3 => {
+    const v = Vector3Utils.subtract(p, pivot);
+    return Vector3Utils.subtract(
+      v,
+      Vector3Utils.scale(axis, Vector3Utils.dot(v, axis)),
+    );
+  };
+  const u = project(state.tip);
+  const w = project(target);
+  if (
+    Vector3Utils.magnitude(u) < EPSILON ||
+    Vector3Utils.magnitude(w) < EPSILON
+  ) {
+    return null;
+  }
+  return Math.atan2(
+    Vector3Utils.dot(axis, Vector3Utils.cross(u, w)),
+    Vector3Utils.dot(u, w),
+  );
 }
 
 /**
