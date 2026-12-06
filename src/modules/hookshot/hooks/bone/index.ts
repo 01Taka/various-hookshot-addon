@@ -8,7 +8,6 @@ import { HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
 import { BONE_CONFIG, boneHookshotConfig } from "./config";
 import { getBonePivot } from "./math";
-import { boneHookshotSettings } from "./mode";
 import {
   formatBoneHudText,
   handleBoneCustomShot,
@@ -65,24 +64,13 @@ export const boneHookshotDefinition: BoneHookshotDefinition = {
   canHandleReelInput: () => false,
   customShot: (player, ctx) => handleBoneCustomShot(player, ctx),
   onTick: (player, state, _info, ctx) => {
-    const levMode = boneHookshotSettings.levitationMode;
-    const durationTicks =
-      levMode === "off"
-        ? 0
-        : levMode === "1tick"
-          ? 1
-          : levMode === "6tick"
-            ? 6
-            : motionSystem.getLagLevel(player) === 0
-              ? 0
-              : 6;
     if (
-      durationTicks > 0 &&
       isStateAnchored(state) &&
       !player.isOnGround &&
-      !player.isInWater
+      !player.isInWater &&
+      motionSystem.getLagLevel(player) > 0
     ) {
-      boneLevitation.apply(player, { durationTicks });
+      boneLevitation.apply(player, { durationTicks: 6 });
     } else {
       boneLevitation.clear(player);
     }
