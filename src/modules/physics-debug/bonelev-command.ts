@@ -17,10 +17,11 @@ import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
  *
  *   /various_hookshot_addon:bonelev [mode]
  *
- * - mode 省略：off → 1tick → 6tick → off の順に切り替え
+ * - mode 省略：off → 1tick → 6tick → auto → off の順に切り替え
  * - off: 浮遊を付与しない
  * - 1tick: durationTicks = 1 で付与（アイコン非表示）
  * - 6tick: durationTicks = 6 で付与（安定・アイコン表示）
+ * - auto: 安定 (lagLevel=0) なら付与しない、それより大きければ 6tick で付与
  */
 
 const COMMAND_NAME = "various_hookshot_addon:bonelev";
@@ -36,6 +37,8 @@ function describeMode(mode: BoneLevitationMode): string {
       return "1tick (durationTicks: 1 / アイコン非表示)";
     case "6tick":
       return "6tick (durationTicks: 6 / 安定・アイコン表示)";
+    case "auto":
+      return "auto (lagLevel=0 なら付与しない / 1以上なら 6tick)";
   }
 }
 
@@ -51,7 +54,7 @@ export function initBoneLevCommand(): void {
       {
         name: COMMAND_NAME,
         description:
-          "骨フックショットの一時浮遊付与モード (off / 1tick / 6tick) を切り替えます",
+          "骨フックショットの一時浮遊付与モード (off / 1tick / 6tick / auto) を切り替えます",
         permissionLevel: CommandPermissionLevel.Any,
         cheatsRequired: false,
         optionalParameters: [

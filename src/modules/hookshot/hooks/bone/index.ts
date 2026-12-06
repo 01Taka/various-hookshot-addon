@@ -66,15 +66,23 @@ export const boneHookshotDefinition: BoneHookshotDefinition = {
   customShot: (player, ctx) => handleBoneCustomShot(player, ctx),
   onTick: (player, state, _info, ctx) => {
     const levMode = boneHookshotSettings.levitationMode;
+    const durationTicks =
+      levMode === "off"
+        ? 0
+        : levMode === "1tick"
+          ? 1
+          : levMode === "6tick"
+            ? 6
+            : motionSystem.getLagLevel(player) === 0
+              ? 0
+              : 6;
     if (
-      levMode !== "off" &&
+      durationTicks > 0 &&
       isStateAnchored(state) &&
       !player.isOnGround &&
       !player.isInWater
     ) {
-      boneLevitation.apply(player, {
-        durationTicks: levMode === "6tick" ? 6 : 1,
-      });
+      boneLevitation.apply(player, { durationTicks });
     } else {
       boneLevitation.clear(player);
     }

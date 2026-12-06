@@ -5,12 +5,13 @@ export const BONE_LOCK_ROTATE_MODES: readonly BoneLockRotateMode[] = [
   "roundtrip",
 ];
 
-export type BoneLevitationMode = "off" | "1tick" | "6tick";
+export type BoneLevitationMode = "off" | "1tick" | "6tick" | "auto";
 
 export const BONE_LEVITATION_MODES: readonly BoneLevitationMode[] = [
   "off",
   "1tick",
   "6tick",
+  "auto",
 ];
 
 /**
