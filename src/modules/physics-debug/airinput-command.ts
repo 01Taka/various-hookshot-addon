@@ -179,10 +179,10 @@ function buildTestStructure(
   }
 
   if (medium === "water" || medium === "water_ground") {
-    const minX = cx - 10;
-    const maxX = cx + 3;
-    const minZ = cz - 2;
-    const maxZ = cz + 12;
+    const minX = cx - 20;
+    const maxX = cx + 6;
+    const minZ = cz - 4;
+    const maxZ = cz + 25;
     const floorY = medium === "water" ? STRUCTURE_Y - 5 : STRUCTURE_Y - 1;
     const floorBlock = medium === "water" ? "minecraft:glass" : "minecraft:stone";
     for (let x = minX; x <= maxX; x++) {

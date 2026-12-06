@@ -31,8 +31,8 @@ import { fitLinear1D, isSameLocation } from "./elytra-analysis";
 const COMMAND_NAME = "various_hookshot_addon:swim";
 const TAG = "Swim";
 const STRUCTURE_Y = 200;
-const TANK_MIN_Y = STRUCTURE_Y - 15;
-const TANK_MAX_Y = STRUCTURE_Y + 15;
+const TANK_MIN_Y = STRUCTURE_Y - 22;
+const TANK_MAX_Y = STRUCTURE_Y + 22;
 const DEFAULT_TICKS = 30;
 const MIN_TICKS = 10;
 const MAX_TICKS = 100;
@@ -96,8 +96,8 @@ function buildTank(
   const cz = Math.floor(origin.z);
   const minX = cx - 2;
   const maxX = cx + 2;
-  const minZ = cz - 2;
-  const maxZ = cz + 16;
+  const minZ = cz - 3;
+  const maxZ = cz + 32;
   const savedBlocks: SavedBlock[] = [];
 
   for (let x = minX; x <= maxX; x++) {
