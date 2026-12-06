@@ -3,8 +3,8 @@ export const HOOK_BRACE_ITEM_ID = "various_hookshot_addon:hook_brace";
 /** 固定モード維持中の耐久消費間隔 (20 ticks = 1秒) */
 export const HOOK_BRACE_DURABILITY_INTERVAL_TICKS = 20;
 
-/** 固定モードの最大継続時間 (600 ticks = 30秒) */
-export const HOOK_BRACE_MAX_HOLD_TICKS = 600;
+/** 固定モードの最大継続時間 (400 ticks = 20秒) */
+export const HOOK_BRACE_MAX_HOLD_TICKS = 400;
 
 /** 自動解除前の予告音を鳴らす残り時間 (ticks: 3秒前, 2秒前, 1秒前) */
 export const HOOK_BRACE_WARN_REMAINING_TICKS = [60, 40, 20] as const;
