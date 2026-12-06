@@ -24,6 +24,8 @@ export const magnetHookshotConfig: MagnetHookshotDefinition = {
   id: MAGNET_HOOKSHOT_ID,
   anchorMode: "blockCenter",
   itemTypeId: MAGNET_ITEM_ID,
+  // フックブレースで持ち替え中: 持ち替え中も吸引・反発を操作できる。Shift では解除しない
+  brace: { input: { jump: true, sneak: true }, release: "none" },
   maxDistance: 100,
   consumeDurabilityOnDetach: false,
   wireStyle: MAGNET_GUIDE_WIRE_STYLE,

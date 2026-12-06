@@ -6,6 +6,8 @@ export const ZIPLINE_ITEM_ID = "various_hookshot_addon:zipline_hookshot";
 export const ziplineHookshotConfig: ZiplineHookshotDefinition = {
   id: ZIPLINE_HOOKSHOT_ID,
   itemTypeId: ZIPLINE_ITEM_ID,
+  // フックブレースで持ち替え中: 持ち替え中も推進を操作できる。Shift では解除しない
+  brace: { input: { jump: true, sneak: true }, release: "none" },
   maxDistance: 300,
   hangingRopeLength: 5.0,
   idleSlackOffset: 0.3,

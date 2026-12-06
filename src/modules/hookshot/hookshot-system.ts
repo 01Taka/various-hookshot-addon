@@ -58,8 +58,6 @@ import {
   tickAirUse,
 } from "./system/air-use";
 import { HookBraceSystem } from "../sub-items/hook-brace";
-import { isBoneFullyLocked, unlockBoneToPendulum } from "./hooks/bone/runtime";
-import { BoneHookshotState } from "./hooks/bone/type";
 import { calculateAnchorPosition, isAnchorSupported } from "./system/anchor";
 import {
   consumeHookshotDurability,
@@ -216,6 +214,7 @@ export class HookshotSystem {
    * フックショットの定義を登録します。
    */
   public static register(def: HookshotDefinition): void {
+    HookBraceSystem.validateDefinition(def);
     this.definitionsByItem.set(def.itemTypeId, def);
     this.definitionsById.set(def.id, def);
   }
@@ -645,10 +644,7 @@ export class HookshotSystem {
           player,
           state,
           def,
-          (p, opts) => this.unhook(p, opts),
-          (p, s) =>
-            unlockBoneToPendulum(p, s as BoneHookshotState, this.context),
-          (s) => isBoneFullyLocked(s as BoneHookshotState),
+          this.context,
         );
         if (!keep) return;
       }

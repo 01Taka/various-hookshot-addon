@@ -19,7 +19,6 @@ import {
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { HookBraceSystem } from "../../../sub-items/hook-brace";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
-import { MAGNET_ITEM_ID } from "./config";
 import {
   isInputLockedBy,
   setInputLocked,
@@ -56,8 +55,7 @@ function resolveDesiredMagnetMode(
   const { jump: jumpPressed, sneak: sneakPressed } =
     HookBraceSystem.readHookInput(
       player,
-      state.hookshotId,
-      MAGNET_ITEM_ID,
+      magnetHookshotConfig,
       state.slotIndex,
     );
 
@@ -211,8 +209,7 @@ export function stepMagnetState(
   ) {
     const buttonPressed = HookBraceSystem.readHookInput(
       player,
-      state.hookshotId,
-      MAGNET_ITEM_ID,
+      magnetHookshotConfig,
       state.slotIndex,
     ).jump;
     magnetStickProbe.emit({ kind: "jumpLock", player, buttonPressed });

@@ -33,7 +33,7 @@ export function handleReelInput(
   if (!player.isValid || !def.reel) return null;
 
   const { jump: jumpPressed, sneak: sneakPressed } =
-    HookBraceSystem.readHookInput(player, def.id, def.itemTypeId, state.slotIndex);
+    HookBraceSystem.readHookInput(player, def, state.slotIndex);
 
   let stateDirty = false;
 

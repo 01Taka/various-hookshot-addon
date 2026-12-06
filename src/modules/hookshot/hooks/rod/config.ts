@@ -7,6 +7,8 @@ export const rodHookshotConfig: RodHookshotDefinition = {
   // 基本設定
   id: ROD_HOOKSHOT_ID,
   itemTypeId: ROD_ITEM_ID,
+  // フックブレースで持ち替え中: 持ち替え中は伸縮しない。Shift 長押しで解除
+  brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
   maxDistance: 42,
   minRopeLength: 2.0,
   detachOnAnchorBroken: true,

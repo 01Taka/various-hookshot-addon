@@ -13,7 +13,9 @@ import {
   formatBoneHudText,
   handleBoneCustomShot,
   handleBoneTick,
+  isBoneFullyLocked,
   renderBoneHookshot,
+  unlockBoneToPendulum,
 } from "./runtime";
 import { BONE_HOOKSHOT_ID, BoneHookshotDefinition, BoneHookshotState } from "./type";
 
@@ -71,6 +73,11 @@ export function initBoneHookshot(): void {
  */
 export const boneHookshotDefinition: BoneHookshotDefinition = {
   ...boneHookshotConfig,
+  // フックブレース（brace.release: "stagedSneakHold"）の固定判定と固定解除
+  braceStage: {
+    isLocked: (state) => isBoneFullyLocked(state),
+    unlock: (player, state, ctx) => unlockBoneToPendulum(player, state, ctx),
+  },
   canHandleReelInput: () => false,
   customShot: (player, ctx) => handleBoneCustomShot(player, ctx),
   onTick: (player, state, _info, ctx) => {

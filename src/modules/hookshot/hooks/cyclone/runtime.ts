@@ -7,8 +7,6 @@ import {
 } from "@minecraft/server";
 import {
   isBlockGone,
-  isInputButtonPressed,
-  isSneakButtonPressed,
 } from "../../../../lib/addon-utils";
 import {
   motionSystem,
@@ -83,17 +81,6 @@ function readStrafeDirection(
     return Vector3Utils.scale(right, Math.sign(strafe));
   } catch {
     return undefined;
-  }
-}
-
-function readInput(player: Player): { jump: boolean; sneak: boolean } {
-  try {
-    return {
-      jump: isInputButtonPressed(player, "Jump") || player.isJumping,
-      sneak: isSneakButtonPressed(player),
-    };
-  } catch {
-    return { jump: false, sneak: false };
   }
 }
 
@@ -266,8 +253,7 @@ export function onCycloneTick(
     state.phase === "swirl"
       ? HookBraceSystem.readHookInput(
           player,
-          CYCLONE_HOOKSHOT_ID,
-          cycloneHookshotConfig.itemTypeId,
+          cycloneHookshotConfig,
           state.slotIndex,
         )
       : { jump: false, sneak: false };

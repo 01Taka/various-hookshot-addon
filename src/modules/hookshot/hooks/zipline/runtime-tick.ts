@@ -11,7 +11,7 @@ import {
 import { TICKS_PER_SECOND } from "../../constants";
 import { HookshotContext } from "../../types";
 import { HookBraceSystem } from "../../../sub-items/hook-brace";
-import { ZIPLINE_ITEM_ID, ziplineHookshotConfig } from "./config";
+import { ziplineHookshotConfig } from "./config";
 import { stepZiplineRailAnchor } from "./math";
 import { ZiplineHookshotState } from "./type";
 
@@ -73,8 +73,7 @@ export function onZiplineTick(
   const { jump: jumpPressed, sneak: sneakPressed } =
     HookBraceSystem.readHookInput(
       player,
-      def.id,
-      ZIPLINE_ITEM_ID,
+      def,
       state.slotIndex,
     );
 

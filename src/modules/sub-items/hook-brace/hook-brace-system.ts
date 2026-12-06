@@ -14,10 +14,16 @@ import {
   isInputButtonPressed,
   isSneakButtonPressed,
 } from "../../../lib/addon-utils";
+import { ANTI_GRAVITY_FIELD_EFFECT_ID } from "../../hookshot/hooks/anti-gravity/type";
 import { getAfterEffect } from "../../hookshot/system/after-effect";
 import { hasSwitchedItem } from "../../hookshot/system/durability";
 import { refreshMiningHaste } from "../../hookshot/system/mining-haste";
-import { HookshotDefinition, HookshotState, UnhookOptions } from "../../hookshot/types";
+import {
+  HookBraceBehavior,
+  HookshotContext,
+  HookshotDefinition,
+  HookshotState,
+} from "../../hookshot/types";
 import {
   HOOK_BRACE_DURABILITY_INTERVAL_TICKS,
   HOOK_BRACE_HASTE_AMPLIFIER,
@@ -28,7 +34,11 @@ import {
   HOOK_BRACE_SIGNAL_SOUND_ID,
 } from "./config";
 
-const ANTI_GRAVITY_EFFECT_ID = "antiGravity.field";
+/** readHookInput に渡す定義（フックショットの設定オブジェクトをそのまま渡せる） */
+export type HookBraceInputSource = {
+  itemTypeId: string;
+  brace: HookBraceBehavior;
+};
 
 export interface SwitchedInputAllowance {
   jump: boolean;
@@ -38,8 +48,8 @@ export interface SwitchedInputAllowance {
 interface SwitchedPlayerRuntime {
   holdTicks: number;
   shiftHoldTicks: number;
-  /** ボーン案A: 固定中から押し始めた／振り子へ移行した直後の Shift 押しっぱなしをロック */
-  boneReleaseLocked: boolean;
+  /** stagedSneakHold: 固定中から押し始めた／固定を外した直後の Shift 押しっぱなしでの解除をロック */
+  stagedReleaseLocked: boolean;
   /** Shift が一度でも離されたことを確認するための前 tick 状態 */
   prevSneakPressed: boolean;
 }
@@ -52,7 +62,7 @@ function getOrCreateRuntime(playerId: string): SwitchedPlayerRuntime {
     rt = {
       holdTicks: 0,
       shiftHoldTicks: 0,
-      boneReleaseLocked: false,
+      stagedReleaseLocked: false,
       prevSneakPressed: false,
     };
     switchedRuntimeByPlayer.set(playerId, rt);
@@ -137,7 +147,7 @@ export class HookBraceSystem {
       pending?: unknown;
       field?: unknown;
       body?: unknown;
-    }>(player, ANTI_GRAVITY_EFFECT_ID);
+    }>(player, ANTI_GRAVITY_FIELD_EFFECT_ID);
     if (!data) return false;
     return !!(data.body || data.field || data.pending);
   }
@@ -148,7 +158,7 @@ export class HookBraceSystem {
    */
   public static getInputAllowance(
     player: Player,
-    hookshotId: string,
+    brace: HookBraceBehavior,
     isHoldingHookshot: boolean,
   ): SwitchedInputAllowance {
     if (isHoldingHookshot) {
@@ -157,18 +167,7 @@ export class HookBraceSystem {
     if (!this.isEquipped(player) || this.isAntiGravityActive(player)) {
       return { jump: false, sneak: false };
     }
-
-    switch (hookshotId) {
-      case "magnet":
-      case "zipline":
-      case "redstone":
-      case "bone":
-        return { jump: true, sneak: true };
-      case "elastic":
-        return { jump: true, sneak: false };
-      default:
-        return { jump: false, sneak: false };
-    }
+    return { jump: brace.input.jump, sneak: brace.input.sneak };
   }
 
   /**
@@ -176,12 +175,11 @@ export class HookBraceSystem {
    */
   public static readHookInput(
     player: Player,
-    hookshotId: string,
-    expectedItemTypeId: string,
+    def: HookBraceInputSource,
     slotIndex?: number,
   ): { jump: boolean; sneak: boolean } {
-    const isHolding = !hasSwitchedItem(player, expectedItemTypeId, slotIndex);
-    const allowance = this.getInputAllowance(player, hookshotId, isHolding);
+    const isHolding = !hasSwitchedItem(player, def.itemTypeId, slotIndex);
+    const allowance = this.getInputAllowance(player, def.brace, isHolding);
     if (!allowance.jump && !allowance.sneak) {
       return { jump: false, sneak: false };
     }
@@ -212,10 +210,9 @@ export class HookBraceSystem {
     player: Player,
     state: HookshotState,
     def: HookshotDefinition,
-    unhook: (player: Player, options?: UnhookOptions) => void,
-    onBoneUnlockToPendulum?: (player: Player, state: HookshotState) => void,
-    isBoneLocked?: (state: HookshotState) => boolean,
+    ctx: HookshotContext,
   ): boolean {
+    const unhook = ctx.unhook;
     const equippedItem = this.getEquippedItem(player);
     if (!equippedItem) {
       this.resetSwitchedRuntime(player);
@@ -246,7 +243,7 @@ export class HookBraceSystem {
     // 反重力効果中は Shift 解除をすべて抑止（Jump / Shift は反重力の上昇・下降に使う）
     if (this.isAntiGravityActive(player)) {
       rt.shiftHoldTicks = 0;
-      rt.boneReleaseLocked = false;
+      rt.stagedReleaseLocked = false;
       rt.prevSneakPressed = false;
       return true;
     }
@@ -258,61 +255,46 @@ export class HookBraceSystem {
       sneakPressed = false;
     }
 
-    const hookId = def.id;
-
-    // 伸縮ロープ: Shift 即解除
-    if (hookId === "elastic") {
-      if (sneakPressed && !rt.prevSneakPressed && !state.sneakConsumed) {
-        this.resetSwitchedRuntime(player);
-        unhook(player, { reason: "manual" });
-        return false;
-      }
-      rt.prevSneakPressed = sneakPressed;
-      return true;
-    }
-
-    // マグネット・ジップライン・跳弾: Shift 長押し解除なし
-    if (hookId === "magnet" || hookId === "zipline" || hookId === "redstone") {
-      rt.shiftHoldTicks = 0;
-      rt.prevSneakPressed = sneakPressed;
-      return true;
-    }
-
-    // ボーン: 案A 2段階 Shift 長押し（固定中→振り子移行→一度離してから振り子中長押し→解除）
-    if (hookId === "bone") {
-      if (!sneakPressed) {
-        rt.shiftHoldTicks = 0;
-        rt.boneReleaseLocked = false;
-        rt.prevSneakPressed = false;
-        return true;
-      }
-
-      const lockedNow = isBoneLocked ? isBoneLocked(state) : false;
-
-      // 押し始めが固定状態だった場合は、短押しで振り子へ落ちても同押しっぱなしでの解除を防ぐ
-      if (!rt.prevSneakPressed && lockedNow) {
-        rt.boneReleaseLocked = true;
-      }
-      rt.prevSneakPressed = true;
-
-      rt.shiftHoldTicks += 1;
-      if (rt.shiftHoldTicks >= HOOK_BRACE_SHIFT_RELEASE_TICKS) {
-        rt.shiftHoldTicks = 0;
-        if (lockedNow) {
-          onBoneUnlockToPendulum?.(player, state);
-          rt.boneReleaseLocked = true;
-          playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 1.0);
-        } else if (!rt.boneReleaseLocked) {
-          playSoundSafe(player, HOOK_BRACE_RELEASE_SOUND_ID, 1.0);
+    switch (def.brace.release) {
+      case "sneakTap":
+        // Shift を押した瞬間に解除
+        if (sneakPressed && !rt.prevSneakPressed && !state.sneakConsumed) {
           this.resetSwitchedRuntime(player);
           unhook(player, { reason: "manual" });
           return false;
         }
-      }
-      return true;
-    }
+        rt.prevSneakPressed = sneakPressed;
+        return true;
 
-    // その他（rigid, rod, bamboo, spring, cyclone）: 20 tick 長押しで解除
+      case "none":
+        // Shift では解除しない
+        rt.shiftHoldTicks = 0;
+        rt.prevSneakPressed = sneakPressed;
+        return true;
+
+      case "stagedSneakHold":
+        return this.tickStagedSneakHold(player, state, def, ctx, rt, sneakPressed);
+
+      case "sneakHold":
+        return this.tickSneakHold(player, rt, sneakPressed, unhook);
+
+      default: {
+        // 新しい解除方法を追加したら、ここで扱わないと型エラーになる
+        const unknownMode: never = def.brace.release;
+        throw new Error(`Unknown hook brace release mode: ${String(unknownMode)}`);
+      }
+    }
+  }
+
+  /**
+   * Shift を HOOK_BRACE_SHIFT_RELEASE_TICKS 押し続けたら解除します。
+   */
+  private static tickSneakHold(
+    player: Player,
+    rt: SwitchedPlayerRuntime,
+    sneakPressed: boolean,
+    unhook: HookshotContext["unhook"],
+  ): boolean {
     if (!sneakPressed) {
       rt.shiftHoldTicks = 0;
       rt.prevSneakPressed = false;
@@ -327,8 +309,69 @@ export class HookBraceSystem {
       unhook(player, { reason: "manual" });
       return false;
     }
-
     return true;
+  }
+
+  /**
+   * 2段階の Shift 長押し（固定中の長押し→固定を外す→一度離してから再度長押し→解除）。
+   */
+  private static tickStagedSneakHold(
+    player: Player,
+    state: HookshotState,
+    def: HookshotDefinition,
+    ctx: HookshotContext,
+    rt: SwitchedPlayerRuntime,
+    sneakPressed: boolean,
+  ): boolean {
+    if (!sneakPressed) {
+      rt.shiftHoldTicks = 0;
+      rt.stagedReleaseLocked = false;
+      rt.prevSneakPressed = false;
+      return true;
+    }
+
+    const stage = def.braceStage;
+    const lockedNow = stage ? stage.isLocked(state) : false;
+
+    // 押し始めが固定状態だった場合は、短押しで固定が外れても同押しっぱなしでの解除を防ぐ
+    if (!rt.prevSneakPressed && lockedNow) {
+      rt.stagedReleaseLocked = true;
+    }
+    rt.prevSneakPressed = true;
+
+    rt.shiftHoldTicks += 1;
+    if (rt.shiftHoldTicks >= HOOK_BRACE_SHIFT_RELEASE_TICKS) {
+      rt.shiftHoldTicks = 0;
+      if (lockedNow) {
+        stage?.unlock(player, state, ctx);
+        rt.stagedReleaseLocked = true;
+        playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 1.0);
+      } else if (!rt.stagedReleaseLocked) {
+        playSoundSafe(player, HOOK_BRACE_RELEASE_SOUND_ID, 1.0);
+        this.resetSwitchedRuntime(player);
+        ctx.unhook(player, { reason: "manual" });
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * 定義のフックブレース設定に矛盾がないか確認します（HookshotSystem.register から呼ぶ）。
+   * 設定漏れでそのフックショットだけ効かない状態を、起動時のエラーで気付けるようにします。
+   */
+  public static validateDefinition(def: HookshotDefinition): void {
+    const brace = (def as Partial<HookshotDefinition>).brace;
+    if (!brace) {
+      throw new Error(
+        `[HookBrace] hookshot "${def.id}" has no brace setting (input / release).`,
+      );
+    }
+    if (brace.release === "stagedSneakHold" && !def.braceStage) {
+      throw new Error(
+        `[HookBrace] hookshot "${def.id}" uses release "stagedSneakHold" but has no braceStage.`,
+      );
+    }
   }
 
   /**

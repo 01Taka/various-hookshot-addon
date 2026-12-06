@@ -10,7 +10,6 @@ import {
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { HookBraceSystem } from "../../../sub-items/hook-brace";
 import { HookshotContext } from "../../types";
-import { REDSTONE_ITEM_ID } from "./config";
 import {
   computeHeadTargetToFoot,
   getPointAndTangentAtDistance,
@@ -259,8 +258,7 @@ export function onRedstoneTick(
   const { jump: jumpPressed, sneak: sneakPressed } =
     HookBraceSystem.readHookInput(
       player,
-      def.id,
-      REDSTONE_ITEM_ID,
+      def,
       state.slotIndex,
     );
 
@@ -398,8 +396,7 @@ export function formatRedstoneHudText(
   }
   const isBoosting = HookBraceSystem.readHookInput(
     player,
-    def.id,
-    REDSTONE_ITEM_ID,
+    def,
     state.slotIndex,
   ).jump;
   if (!state.tetherCompleted) {

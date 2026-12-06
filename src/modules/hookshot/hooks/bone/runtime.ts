@@ -23,6 +23,7 @@ import {
   BONE_COUNT,
   BONE_ITEM_ID,
   BONE_MAX_DISTANCE,
+  boneHookshotConfig,
 } from "./config";
 import {
   applyJointRotationStep,
@@ -468,8 +469,7 @@ function handleLockInput(
 ): void {
   const input = HookBraceSystem.readHookInput(
     player,
-    BONE_HOOKSHOT_ID,
-    BONE_ITEM_ID,
+    boneHookshotConfig,
     state.slotIndex,
   );
   const jumpEdge = input.jump && !state.jumpConsumed;
