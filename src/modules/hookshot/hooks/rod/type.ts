@@ -22,8 +22,10 @@ export interface RodPhysicsConfig {
   insideStrength: number;
   /** 内側に入り込んだ際に球面へ押し戻す拘束の強さ (sphereOutside) */
   outsideStrength: number;
-  /** 根元（アンカーに対する接線方向）の回転抵抗 (0〜1, 1tickあたりの減衰率) */
-  rotationalDamping: number;
+  /** 静止摩擦のしきい値 (blocks/tick)。重力込みの接線速度がこれ以下なら回転を止める */
+  staticFriction: number;
+  /** 動摩擦 (blocks/tick)。回転中に毎tick差し引く一定の接線減速量 */
+  kineticFriction: number;
 }
 
 export interface RodHookshotDefinition

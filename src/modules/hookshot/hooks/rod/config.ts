@@ -53,7 +53,8 @@ export const rodHookshotConfig: RodHookshotDefinition = {
   physics: {
     insideStrength: 0.3,
     outsideStrength: 0.3,
-    rotationalDamping: 0.03,
+    staticFriction: 0.015,
+    kineticFriction: 0.004,
   },
 
   // 高速着弾による破損

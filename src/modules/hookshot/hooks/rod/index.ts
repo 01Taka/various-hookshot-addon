@@ -1,11 +1,12 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player } from "@minecraft/server";
 import {
+  MEASURED_PLAYER_VERTICAL,
   motionSystem,
   TemporaryLevitationManager,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
-import { EPSILON, HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
+import { EPSILON, HOOKSHOT_AIR_DRAG, HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
 import {
   applyPoleSnap,
@@ -43,22 +44,38 @@ export function initRodHookshot(): void {
       if (player.dimension.id !== state.anchor.dimensionId) return;
       out.drag(HOOKSHOT_AIR_DRAG_SPEC, "active");
 
-      const { insideStrength, outsideStrength, rotationalDamping } =
+      const { insideStrength, outsideStrength, staticFriction, kineticFriction } =
         rodHookshotConfig.physics;
-      if (rotationalDamping > 0 && !snapshot.onGround) {
+      if (!snapshot.onGround && (staticFriction > 0 || kineticFriction > 0)) {
         const diff = Vector3Utils.subtract(snapshot.position, state.anchor);
         const r = Vector3Utils.magnitude(diff);
         if (r > EPSILON) {
           const normal = Vector3Utils.scale(diff, 1 / r);
-          const vn = Vector3Utils.dot(snapshot.velocity, normal);
+          // この tick の空気抵抗・重力を加味した予測速度の接線成分で静止・動摩擦を判定する
+          const vPred = {
+            x: snapshot.velocity.x * HOOKSHOT_AIR_DRAG.xz,
+            y:
+              snapshot.velocity.y * HOOKSHOT_AIR_DRAG.y +
+              MEASURED_PLAYER_VERTICAL.air.offset,
+            z: snapshot.velocity.z * HOOKSHOT_AIR_DRAG.xz,
+          };
+          const vn = Vector3Utils.dot(vPred, normal);
           const vTan = Vector3Utils.subtract(
-            snapshot.velocity,
+            vPred,
             Vector3Utils.scale(normal, vn),
           );
-          if (Vector3Utils.magnitude(vTan) > EPSILON) {
-            out.addVelocity(Vector3Utils.scale(vTan, -rotationalDamping), {
-              whenOnGround: "skip",
-            });
+          const tanSpeed = Vector3Utils.magnitude(vTan);
+          if (tanSpeed > EPSILON) {
+            if (tanSpeed <= staticFriction) {
+              out.addVelocity(Vector3Utils.scale(vTan, -1), {
+                whenOnGround: "skip",
+              });
+            } else if (kineticFriction > 0) {
+              const decel = Math.min(tanSpeed, kineticFriction);
+              out.addVelocity(Vector3Utils.scale(vTan, -decel / tanSpeed), {
+                whenOnGround: "skip",
+              });
+            }
           }
         }
       }
