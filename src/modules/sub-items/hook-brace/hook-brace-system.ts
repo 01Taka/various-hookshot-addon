@@ -38,9 +38,11 @@ import {
   HOOK_BRACE_HASTE_AMPLIFIER,
   HOOK_BRACE_HASTE_DURATION_TICKS,
   HOOK_BRACE_ITEM_ID,
+  HOOK_BRACE_MAX_HOLD_TICKS,
   HOOK_BRACE_RELEASE_SOUND_ID,
   HOOK_BRACE_SHIFT_RELEASE_TICKS,
   HOOK_BRACE_SIGNAL_SOUND_ID,
+  HOOK_BRACE_WARN_REMAINING_TICKS,
 } from "./config";
 
 export type HookBraceInputSource = HookInputSource;
@@ -105,12 +107,16 @@ export class HookBraceSystem {
       id: "subItem.hookBrace",
       // 固定モード中はすべてのフックショットの使用を禁止する（クールタイム表示統一）
       canUse: (player) => !this.isBraceModeActive(player),
-      // Shift 解除カウントダウン中は 20 tick のクールタイム減算表示に切り替える
+      // Shift 解除カウントダウン中は残り解除時間、通常時は 30 秒の残り時間を返す
       getLockDurationTicks: (player) => {
         const rt = switchedRuntimeByPlayer.get(player.id);
-        return rt?.isReleasingCountdown
-          ? HOOK_BRACE_SHIFT_RELEASE_TICKS
-          : undefined;
+        if (rt?.isReleasingCountdown) {
+          return Math.max(
+            1,
+            HOOK_BRACE_SHIFT_RELEASE_TICKS - rt.shiftHoldTicks,
+          );
+        }
+        return Math.max(1, HOOK_BRACE_MAX_HOLD_TICKS - (rt?.holdTicks ?? 0));
       },
       // 固定モード中は同じフックショットでの右クリック解除も無効化する
       canManualRelease: (player) => !this.isBraceModeActive(player),
@@ -320,6 +326,22 @@ export class HookBraceSystem {
 
     const rt = getOrCreateRuntime(player.id);
     rt.holdTicks += 1;
+
+    // 30秒の時間制限: 終了前に予告音を鳴らし、到達したら自動解除する
+    const remainingHoldTicks = HOOK_BRACE_MAX_HOLD_TICKS - rt.holdTicks;
+    if (
+      (HOOK_BRACE_WARN_REMAINING_TICKS as readonly number[]).includes(
+        remainingHoldTicks,
+      )
+    ) {
+      playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 1.5);
+    }
+    if (remainingHoldTicks <= 0) {
+      playSoundSafe(player, HOOK_BRACE_RELEASE_SOUND_ID, 1.0);
+      this.resetSwitchedRuntime(player);
+      unhook(player, { reason: "manual" });
+      return false;
+    }
 
     // 20 tick ごとに耐久消費（残り耐久 1 で停止）
     if (rt.holdTicks % HOOK_BRACE_DURABILITY_INTERVAL_TICKS === 0) {

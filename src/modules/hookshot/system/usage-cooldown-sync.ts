@@ -13,6 +13,7 @@ const USAGE_LOCK_REFRESH_THRESHOLD_TICKS = 1200;
 interface LockedCooldownEntry {
   savedEndTick?: number;
   isFixedDuration: boolean;
+  lastAppliedEndTick?: number;
 }
 
 const lockedCooldownsByPlayer = new Map<
@@ -50,21 +51,35 @@ export function syncUsageCooldowns(
           playerLocks = new Map();
           lockedCooldownsByPlayer.set(player.id, playerLocks);
         }
-        playerLocks.set(def.id, { savedEndTick, isFixedDuration });
-        startItemCooldownSafe(
-          player,
-          def.cooldownCategory,
-          Math.max(remaining, targetTicks),
-        );
+        const appliedTicks = Math.max(remaining, targetTicks);
+        playerLocks.set(def.id, {
+          savedEndTick,
+          isFixedDuration,
+          lastAppliedEndTick: now + appliedTicks,
+        });
+        startItemCooldownSafe(player, def.cooldownCategory, appliedTicks);
       } else if (isFixedDuration) {
-        // 無期限ロックからカウントダウン（Shift長押し等）へ移った瞬間に 1 回だけ残り時間をセットする
-        if (!existing.isFixedDuration) {
+        const desiredEndTick = now + targetTicks;
+        const lastEndTick = existing.lastAppliedEndTick;
+        // 本来の残りクールタイムの方が長い場合を除き、ロック終了予定が大きく変化した時だけ 1 回セットする
+        const hasLongerOriginal =
+          existing.savedEndTick !== undefined &&
+          existing.savedEndTick > desiredEndTick &&
+          existing.isFixedDuration;
+        if (
+          !hasLongerOriginal &&
+          (!existing.isFixedDuration ||
+            lastEndTick === undefined ||
+            Math.abs(desiredEndTick - lastEndTick) > 2)
+        ) {
           existing.isFixedDuration = true;
+          existing.lastAppliedEndTick = desiredEndTick;
           startItemCooldownSafe(player, def.cooldownCategory, targetTicks);
         }
       } else {
         if (existing.isFixedDuration) {
           existing.isFixedDuration = false;
+          existing.lastAppliedEndTick = now + USAGE_LOCK_COOLDOWN_TICKS;
           startItemCooldownSafe(
             player,
             def.cooldownCategory,
@@ -76,6 +91,7 @@ export function syncUsageCooldowns(
             def.cooldownCategory,
           );
           if (currentRemaining < USAGE_LOCK_REFRESH_THRESHOLD_TICKS) {
+            existing.lastAppliedEndTick = now + USAGE_LOCK_COOLDOWN_TICKS;
             startItemCooldownSafe(
               player,
               def.cooldownCategory,
