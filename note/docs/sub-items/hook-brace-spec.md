@@ -82,7 +82,7 @@
 | フックショット | 最新仕様書 | 持ち替え中の Jump / Shift | Shift 長押し解除 | 持ち替え中の特殊仕様 |
 |---|---|---|---|---|
 | **マグネットフック** (`magnet`) | [magnet](../specs/magnet-hookshot-spec-latest.md) | **有効**（Jump=吸引 `attract`、Shift=反発 `repel`） | **なし** | フック持ち中と同じデフォルト操作が有効（特殊な例外処理なし） |
-| **ジップラインフック** (`zipline`) | [zipline](../specs/zipline-hookshot-spec-latest.md) | **有効**（Jump=視線方向へ加速、Shift=逆方向へ加速、同時=ブレーキ） | **なし** | フック持ち中と同じレール操作が可能 |
+| **ジップラインフック** (`zipline`) | [zipline](../specs/zipline-hookshot-spec-latest.md) | **有効**（Jump=視線方向へ加速、Shift=逆方向へ加速、同時=ブレーキ） | **あり** | Shift（Jump+Shift のブレーキ中も含む）の `20 tick` 長押しで解除 |
 | **レッドストーン跳弾フック** (`redstone`) | [redstone](../specs/redstone-hookshot-spec-latest.md) | **有効**（`confirmed` フェーズで Shift=通電開始、Jump併用=高速通電） | **なし** | フック持ち中と同じ通電・テレポート操作が可能 |
 | **ボーンフック** (`bone`) | [bone](../specs/bone-hookshot-spec-latest.md) | **有効**（Jump=関節固定/回転、Shift=振り子解放） | **あり（2段階・案A）** | **全関節固定状態（`lockCount >= boneCount`）**で Shift 長押し → **振り子状態へ移行**。<br>**一度 Shift を離したあと**、**振り子状態（`lockCount < boneCount`）**で改めて Shift 長押し → **解除** |
 | **伸縮ロープフック** (`elastic`) | [elastic](../specs/elastic-hookshot-spec-latest.md) | **Jump のみ有効**（巻き取り・チャージ） | **なし（Shift 即解除）** | Shift を押した時点で解除（チャージ中の解除は `onElasticBeforeDetach` によりリリース射出判定あり） |
