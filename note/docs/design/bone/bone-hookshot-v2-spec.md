@@ -1,5 +1,8 @@
 # 骨のフックショット（Bone Hookshot）設計仕様書 v2
 
+> [!WARNING]
+> **これは古い仕様です。** 最新の実装仕様は [bone-hookshot-spec-latest.md](../../specs/bone-hookshot-spec-latest.md) を参照してください。
+
 > v1（Z字／コの字モード）とは独立した新仕様。v1 の挙動は引き継がない。
 > 【仮】と付いた項目は、議論で方向性のみ決めた暫定値・暫定仕様。
 

@@ -1,5 +1,8 @@
 # 骨のフックショット（Bone Hookshot）設計仕様書
 
+> [!WARNING]
+> **これは古い仕様です。** 最新の実装仕様は [bone-hookshot-spec-latest.md](../../specs/bone-hookshot-spec-latest.md) を参照してください。
+
 ## 1. 基本スペック・アイテム定義
 
 * **アイテムID**: `various_hookshot_addon:bone_hookshot`

@@ -1,0 +1,58 @@
+# 伸縮ロープフックショット（elastic）最新仕様書
+
+> 実装コード（`src/modules/hookshot/hooks/elastic/`）に基づく最新の仕様書です。
+> 調整可能なパラメータ（射程・速度・ばね定数・閾値・時間・SE など）の具体値は記載せず、`config.ts` を参照する形で記述しています。
+
+## 1. 基本仕様・定義
+
+* **位置づけ**: 長射程で引っ張り力を溜め、離した瞬間に**パチンコのように高速射出**するゴム紐フックショット。
+* **識別子**: Hookshot ID `"elastic"`（`ELASTIC_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:elastic_hookshot"`（`ELASTIC_ITEM_ID`）。
+* **射程**: 長射程（`config.ts` の `maxDistance` / `minRopeLength`）。
+* **アンカー・猶予・破壊検知**: ブロック表面（`"surface"`）に刺さり、発射時のレイキャスト猶予（`raycastGraceTicks`）と `detachOnAnchorBroken: true` を持つ。
+* **クールダウン**: なし。
+* **耐久消費**: 解除時に `1` 消費（コア規定）。
+* **ケーパビリティ**: `ReelCapable`, `RaycastGraceCapable`。
+
+## 2. 操作・入力とチャージ
+
+* **使用（右クリック）**: 視線方向へ発射。外れても `raycastGraceTicks` の間は着弾判定が継続する。
+* **巻き取り・チャージ（`reelMode: "shorten"`, `mode: "continuous"`）**:
+  * `adjustReelInput` により、リリース飛行中（`isChargeReleasing`）は `Jump` 入力が無効化され、`Sneak` のみで再チャージを許可する。
+  * 自然長 `currentLength` を短縮し、`minRopeLength` に達した後の余剰短縮分は `state.extraCharge`（追加チャージ）として蓄積する（伸長時は `extraCharge` から先に消費）。
+  * **チャージ速度補正（`modifyElasticReelSpeed`）**: たるみ吸収時は高速化（`slackReelSpeed`）し、さらに距離（`distanceReelSpeed`）に応じて巻き取りが速くなる。空中使用記録に `"elastic.airLaunch"` がある空中連続使用時は `chargeSpeedBoost` によりさらに高速チャージされる。
+* **リリース射出**: チャージ入力を離す、またはチャージ中に手動解除（再使用 / バーストチャージ）するとパチンコ射出が発動する。
+
+## 3. パチンコ射出ステートマシンと空中使用記録
+
+* **有効伸び量**: `stretch = max(0, distance - currentLength) + extraCharge`。
+* **リリース遷移（`onElasticTick` / `onElasticBeforeDetach`）**:
+  * チャージ終了時、`stretch <= release.minStretch` なら射出せず、`currentLength` を範囲内に収めて `extraCharge` をリセットする。
+  * `stretch > release.minStretch` なら射出状態へ移行し、空中使用記録に `"elastic.airLaunch"` を記録して射出 SE を鳴らす。
+* **射出終了条件**: 自然長以下へ到達、最低飛行時間（`minFlightTicks`）経過後の失速（`stallApproachSpeed` 以下が `maxStallTicks` 継続）、着地、または最大飛行時間（`maxReleaseTicks`）経過で終了する。
+
+## 4. 物理・移動仕様
+
+`calculateElasticVelocity`（`math.ts`）により、有効自然長 `naturalLength - extraCharge` を基準に 3 つのモードで動作する。
+
+1. **射出ティック**: アンカー方向に上向きバイアス（`release.upwardBias`）と A/D 横入力による横曲げ（最大 `maxLateralAngleDeg`）を加えた方向へ、伸び量に応じた初速（`minLaunchSpeed`〜`maxLaunchSpeed`）を直接与える。エアロベスト装備時は伸び量が `boostedStretchMultiplier` 倍として扱われる。適用後 `extraCharge` をリセットする。
+2. **射出後の放物線飛行**: ゴムの張力を切り、重力と標準空気抵抗のみの放物線飛行にする。
+3. **チャージ中 / ぶら下がり中**:
+   * チャージ中は `chargeStiffness`・`chargeDamping` と重力相殺サポートが働き、W/S 入力で張力を強弱調整できる（`inputChargeControl`、エアロベストで調整幅拡大）。
+   * ぶら下がり中は距離に応じた緩いゴム張力（`hangElasticity`）が働く。
+
+## 5. 解除条件
+
+* **過伸張破断（`shouldDetach`）**: 有効伸び量が `maxOverstretchDistance` を超えると、破断 SE（`overstretchSoundId`）とともに強制解除する。
+
+## 6. 描画・サウンド・HUD
+
+* **ワイヤー描画（`ELASTIC_WIRE_STYLE` + `renderElasticWire`）**: たるみ表現（`"sag"`）で描画し、伸び量に応じて粒子間隔・サイズが変化する。色は伸びマイルストーンごとに黄橙から深紅へ段階変化し、同時に音程が上がるマイルストーン音（`chargeMilestoneSound`）が鳴る。
+* **HUD（`formatElasticHudText`）**: チャージ中は `[溜め]` プレフィックスを付け、現在距離 / 自然長と伸び量 `(+X.Xm)` を表示する。
+
+## 7. 実装ファイル一覧
+
+* [type.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/elastic/type.ts)
+* [config.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/elastic/config.ts)
+* [math.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/elastic/math.ts)
+* [runtime-tick.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/elastic/runtime-tick.ts)
+* [index.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/elastic/index.ts)

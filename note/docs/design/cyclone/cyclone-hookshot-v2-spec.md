@@ -1,5 +1,8 @@
 # サイクロンフックショット v2（オービット統合版）設計仕様書
 
+> [!WARNING]
+> **これは古い仕様です。** 最新の実装仕様は [cyclone-hookshot-spec-latest.md](../../specs/cyclone-hookshot-spec-latest.md) を参照してください。
+
 > **旧仕様**。現在の実装は [cyclone-hookshot-v3-spec.md](cyclone-hookshot-v3-spec.md)（刺した瞬間に決まる角運動量・速度の閾値による結末の分岐）。
 
 > [orbit-hookshot-spec.md](../orbit/orbit-hookshot-spec.md)（公転）と [cyclone-hookshot-spec.md](cyclone-hookshot-spec.md)（台風）を統合した次期仕様。

@@ -1,5 +1,8 @@
 # サイクロンフックショット v3 設計仕様書
 
+> [!WARNING]
+> **これは古い仕様です。** 最新の実装仕様は [cyclone-hookshot-spec-latest.md](../../specs/cyclone-hookshot-spec-latest.md) を参照してください。
+
 > [cyclone-hookshot-v2-spec.md](cyclone-hookshot-v2-spec.md) を置き換える現在の実装の仕様。
 > 刺した瞬間から回り、`Jump` で絞って昇り、`Shift` で回転速度を保持しながら中心の目まで絞れば大砲になる。
 
