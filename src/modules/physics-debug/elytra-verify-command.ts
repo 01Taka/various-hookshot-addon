@@ -21,6 +21,7 @@ import {
   resolveElytraEffectState,
   switchElytraEffects,
   syncElytraEffects,
+  verifyElytraEffects,
 } from "./elytra-effect";
 import {
   buildCombinedCandidates,
@@ -38,7 +39,8 @@ import {
 const TAG = "ElytraVerify";
 const WAIT_GLIDE_TIMEOUT = 600;
 const INPUT_CLEAR_WAIT_TICKS = 40;
-const SETTLE_TICKS = 3;
+const SETTLE_TICKS = 4;
+const MAX_EFFECT_VERIFY_TICKS = 20;
 const POST_V0_SETTLE_TICKS = 2;
 const MAX_TASK_RETRIES = 2;
 
@@ -367,6 +369,17 @@ function stepVerify(ctx: DebugCallbackContext, session: Session): void {
       return;
     }
     session.settleTicks++;
+    if (!verifyElytraEffects(player, session.effect)) {
+      session.effect = switchElytraEffects(
+        player,
+        session.effect,
+        task.levitationLevel,
+        task.slowFalling,
+      );
+      if (session.settleTicks < MAX_EFFECT_VERIFY_TICKS) return;
+      cleanupSession(ctx, session, `効果切り替えの検証に失敗したため中止しました: ${task.label}`);
+      return;
+    }
     if (session.settleTicks >= SETTLE_TICKS) session.phase = "apply_v0";
     return;
   }

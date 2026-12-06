@@ -153,7 +153,7 @@ export function syncElytraEffects(player: Player, state: ElytraEffectState): voi
 }
 
 /**
- * 計測中に効果レベル・種類を切り替えるための状態を生成し、即座に反映します。
+ * 計測中に効果レベル・種類を切り替えるための状態を生成し、一度既存効果を全解除してから反映します。
  * 終了時は元の付与状態（hadBefore）に応じてクリーンアップできるよう元のフラグを引き継ぎます。
  */
 export function switchElytraEffects(
@@ -162,8 +162,9 @@ export function switchElytraEffects(
   levitationLevel: number,
   slowFalling: boolean,
 ): ElytraEffectState {
-  if (levitationLevel === 0) removeEffectSafe(player, "levitation");
-  if (!slowFalling) removeEffectSafe(player, "slow_falling");
+  // 前タスクの効果が残らないよう必ず両方を一度解除してから再付与する
+  removeEffectSafe(player, "levitation");
+  removeEffectSafe(player, "slow_falling");
   const next: ElytraEffectState = {
     levitationLevel,
     slowFalling,
@@ -173,6 +174,20 @@ export function switchElytraEffects(
   };
   syncElytraEffects(player, next);
   return next;
+}
+
+/**
+ * 現在のプレイヤーに付いている浮遊・低速落下が目標状態と厳密に一致しているか検証します。
+ */
+export function verifyElytraEffects(player: Player, state: ElytraEffectState): boolean {
+  const lev = player.getEffect("levitation");
+  const slow = player.getEffect("slow_falling");
+  const levOk =
+    state.levitationLevel <= 0
+      ? lev === undefined
+      : lev !== undefined && lev.amplifier === state.levitationLevel - 1;
+  const slowOk = state.slowFalling ? slow !== undefined : slow === undefined;
+  return levOk && slowOk;
 }
 
 /**

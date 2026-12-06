@@ -17,6 +17,7 @@ import {
   resolveElytraEffectState,
   switchElytraEffects,
   syncElytraEffects,
+  verifyElytraEffects,
 } from "./elytra-effect";
 
 /**
@@ -27,7 +28,8 @@ const TAG = "EffectVerify";
 const WATER_BASE_Y = 220;
 const TANK_HALF_W = 2;
 const TANK_HEIGHT = 12;
-const SETTLE_TICKS = 3;
+const SETTLE_TICKS = 4;
+const MAX_EFFECT_VERIFY_TICKS = 20;
 const POST_V0_SETTLE_TICKS = 2;
 const VY0_TRIALS = 5;
 
@@ -336,6 +338,17 @@ function stepEffectVerify(ctx: DebugCallbackContext, session: Session): void {
 
   if (session.phase === "settle") {
     session.phaseTicks++;
+    if (!verifyElytraEffects(player, session.effect)) {
+      session.effect = switchElytraEffects(
+        player,
+        session.effect,
+        task.levitationLevel,
+        task.slowFalling,
+      );
+      if (session.phaseTicks < MAX_EFFECT_VERIFY_TICKS) return;
+      cleanupSession(ctx, session, `効果切り替えの検証に失敗したため中止しました: ${task.label}`);
+      return;
+    }
     if (session.phaseTicks >= SETTLE_TICKS) {
       session.phase = task.medium === "air" ? "apply_v0" : "measure";
       session.phaseTicks = 0;

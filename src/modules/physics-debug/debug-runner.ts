@@ -39,6 +39,7 @@ const CALLBACK_ENUM = "various_hookshot_addon:debug_callback";
 const PRUN_CMD = "various_hookshot_addon:prun";
 const PCALL_CMD = "various_hookshot_addon:pcall";
 const RUNNER_TAG = "PRun";
+const INTER_CALLBACK_COOLDOWN_TICKS = 3;
 
 export interface CallbackArgs {
   kv: Record<string, string>;
@@ -79,6 +80,7 @@ interface RunnerSession {
   index: number;
   current: DebugCallbackInstance | null;
   currentTag: string;
+  cooldownTicks: number;
   finished: boolean;
 }
 
@@ -202,8 +204,17 @@ function startNextStep(player: Player, session: RunnerSession): void {
       if (stepEnded || session.finished) return;
       stepEnded = true;
       session.current = null;
+      clearDebugHud(player);
+      try {
+        player.clearVelocity();
+      } catch {}
       session.index++;
-      startNextStep(player, session);
+      if (session.index < session.queue.length) {
+        // コールバック間の独立性を保つため数 tick クールダウンを挟む
+        session.cooldownTicks = INTER_CALLBACK_COOLDOWN_TICKS;
+      } else {
+        startNextStep(player, session);
+      }
     },
     enqueueNext: (name, rawArgs = "") => {
       session.queue.splice(session.index + 1, 0, { name, rawArgs });
@@ -244,6 +255,7 @@ function launchSession(
     index: 0,
     current: null,
     currentTag: RUNNER_TAG,
+    cooldownTicks: 0,
     finished: false,
   };
   activeSessions.set(player.id, session);
@@ -366,7 +378,13 @@ export function initDebugRunner(): void {
     hudTick = (hudTick + 1) % 10;
     for (const player of world.getAllPlayers()) {
       const session = activeSessions.get(player.id);
-      if (session?.current) {
+      if (!session) continue;
+      if (session.cooldownTicks > 0) {
+        session.cooldownTicks--;
+        if (session.cooldownTicks === 0) startNextStep(player, session);
+        continue;
+      }
+      if (session.current) {
         if (hudTick === 0) refreshDebugHud(player);
         session.current.step();
       }
