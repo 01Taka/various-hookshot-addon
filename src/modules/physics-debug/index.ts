@@ -15,6 +15,7 @@ import { initHoldScanCommand } from "./hold-scan-command";
 import { initHoverLagCommand } from "./hoverlag-command";
 import { initHoverStatCommand } from "./hover-stat-command";
 import { initJitterCommand } from "./jitter-command";
+import { initJumpCommand } from "./jump-command";
 import { initLagCommand } from "./lag-command";
 import { initMagSettleCommand } from "./magsettle-command";
 import { initMagStickCommand } from "./magstick-command";
@@ -54,4 +55,5 @@ export function initPhysicsDebug(): void {
   initWaterInputCommand();
   initWaterGroundInputCommand();
   initSwimCommand();
+  initJumpCommand();
 }
