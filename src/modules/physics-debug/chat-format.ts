@@ -8,6 +8,36 @@ import type { Player, Vector3 } from "@minecraft/server";
 
 export const CHAT_HEAD = "§e";
 export const CHAT_BODY = "§f";
+export const CHAT_WARN = "§6";
+export const CHAT_ERROR = "§c";
+
+export type DebugLogKind = "head" | "info" | "result" | "warn" | "error" | "detail";
+
+export interface DebugLogEntry {
+  tag: string;
+  kind: DebugLogKind;
+  text: string;
+  /** true のとき `[Tag] ` プレフィックスを付けず色だけ揃える */
+  bare?: boolean;
+}
+
+const KIND_COLOR: Record<DebugLogKind, string> = {
+  head: CHAT_HEAD,
+  info: CHAT_BODY,
+  result: CHAT_BODY,
+  warn: CHAT_WARN,
+  error: CHAT_ERROR,
+  detail: CHAT_BODY,
+};
+
+/**
+ * 物理デバッグ出力の単一窓口。すべての計測ログはこの関数を経由する。
+ */
+export function emitDebugLog(player: Player, entry: DebugLogEntry): void {
+  const color = KIND_COLOR[entry.kind];
+  const prefix = entry.bare ? "" : `${CHAT_HEAD}[${entry.tag}] `;
+  player.sendMessage(`${prefix}${color}${entry.text}`);
+}
 
 /** detail 出力で 1 行に並べる tick 数 */
 const DETAIL_PER_LINE = 10;
@@ -46,7 +76,7 @@ export function sendVyDyDetail(
   tag: string,
   samples: DetailSample[],
 ): void {
-  player.sendMessage(`${CHAT_HEAD}[${tag}] detail (x1000) vy / dy, g=ground`);
+  emitDebugLog(player, { tag, kind: "head", text: "detail (x1000) vy / dy, g=ground" });
   for (let i = 0; i < samples.length; i += DETAIL_PER_LINE) {
     const chunk = samples.slice(i, i + DETAIL_PER_LINE);
     const vy = chunk
@@ -58,8 +88,8 @@ export function sendVyDyDetail(
         return prev ? milli(s.location.y - prev.location.y) : "-";
       })
       .join(", ");
-    player.sendMessage(`${CHAT_BODY}t${chunk[0].tick} vy ${vy}`);
-    player.sendMessage(`${CHAT_BODY}t${chunk[0].tick} dy ${dy}`);
+    emitDebugLog(player, { tag, kind: "detail", text: `t${chunk[0].tick} vy ${vy}`, bare: true });
+    emitDebugLog(player, { tag, kind: "detail", text: `t${chunk[0].tick} dy ${dy}`, bare: true });
   }
 }
 
@@ -79,7 +109,7 @@ export function sendSeriesDetail(
   title: string,
   series: DetailSeries[],
 ): void {
-  player.sendMessage(`${CHAT_HEAD}[${tag}] detail (x1000) ${title}`);
+  emitDebugLog(player, { tag, kind: "head", text: `detail (x1000) ${title}` });
   const length = Math.max(0, ...series.map((s) => s.values.length));
   for (let i = 0; i < length; i += DETAIL_PER_LINE) {
     for (const s of series) {
@@ -87,7 +117,7 @@ export function sendSeriesDetail(
         .slice(i, i + DETAIL_PER_LINE)
         .map((v) => (typeof v === "number" ? milli(v) : v))
         .join(", ");
-      player.sendMessage(`${CHAT_BODY}t${i} ${s.label} ${row}`);
+      emitDebugLog(player, { tag, kind: "detail", text: `t${i} ${s.label} ${row}`, bare: true });
     }
   }
 }

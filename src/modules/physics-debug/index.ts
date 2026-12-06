@@ -4,6 +4,7 @@ import {
   initWaterGroundInputCommand,
   initWaterInputCommand,
 } from "./airinput-command";
+import { initEffectVerifyCommand } from "./effect-verify-command";
 import { initElytraCommand } from "./elytra-command";
 import { initElytraFitCommand } from "./elytra-fit-command";
 import { initElytraInputCommand } from "./elytrainput-command";
@@ -52,6 +53,7 @@ export function initPhysicsDebug(): void {
   initElytraFitCommand();
   initElytraInputCommand();
   initElytraVerifyCommand();
+  initEffectVerifyCommand();
   initAirInputCommand();
   initGroundInputCommand();
   initWaterInputCommand();
