@@ -257,6 +257,11 @@ export function contributeRigidMotion(
           method: "max",
           worldAxis: true,
         },
+        gliding: {
+          value: 1,
+          method: "override",
+          worldAxis: true,
+        },
       },
     },
     "active",

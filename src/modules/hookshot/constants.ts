@@ -29,13 +29,18 @@ export const AIR_DRAG_BASE = 0.99;
 /** フックショット接続中の標準空中抗力 */
 export const HOOKSHOT_AIR_DRAG = { y: 0.98, xz: AIR_DRAG_BASE } as const;
 
-/** フックショット接続中の標準空中抗力（空中時のみ適用、他環境はバニラ維持） */
+/** フックショット接続中の標準空中抗力（空中時は 0.99/0.98、滑空時は空気抵抗なし、他環境はバニラ維持） */
 export const HOOKSHOT_AIR_DRAG_SPEC: DragSpec = {
   value: "vanilla",
   situation: {
     air: {
       value: HOOKSHOT_AIR_DRAG,
       method: "max",
+      worldAxis: true,
+    },
+    gliding: {
+      value: 1,
+      method: "override",
       worldAxis: true,
     },
   },
