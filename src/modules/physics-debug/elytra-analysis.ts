@@ -355,3 +355,85 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
     staleKicks,
   };
 }
+
+export interface EquilibriumSummary {
+  reached: boolean;
+  ticks: number;
+  /** 計測開始時の 3D 速さ */
+  startSpeed: number;
+  /** 終端（直近区間の平均）水平速さ・縦速度・3D 速さ */
+  endVh: number;
+  endVy: number;
+  endSpeed: number;
+  /** 直近区間の 1 tick あたりの平均速度変化の大きさ */
+  endDelta: number;
+}
+
+const EQ_MIN_SAMPLES = 20;
+const EQ_WINDOW = 10;
+const EQ_STEP_EPS = 0.002;
+const EQ_SPAN_EPS = 0.015;
+
+/**
+ * 滑空サンプル列の末尾で速度が釣り合い（定常状態）に達したかを判定します。
+ */
+export function checkEquilibrium(samples: GlideSample[]): EquilibriumSummary | null {
+  const valid = samples.filter((s) => isValidGlideState(s));
+  if (valid.length < 2) return null;
+
+  const first = valid[0];
+  const startSpeed = hypot3(first.velocity);
+
+  const tailCount = Math.min(EQ_WINDOW, valid.length);
+  const tail = valid.slice(valid.length - tailCount);
+  let vhSum = 0;
+  let vySum = 0;
+  let spdSum = 0;
+  for (const s of tail) {
+    vhSum += hypot2(s.velocity.x, s.velocity.z);
+    vySum += s.velocity.y;
+    spdSum += hypot3(s.velocity);
+  }
+
+  let deltaSum = 0;
+  let maxStepDelta = 0;
+  let stepCount = 0;
+  for (let i = 1; i < tail.length; i++) {
+    const a = tail[i - 1];
+    const b = tail[i];
+    if (isSameLocation(a.location, b.location)) continue;
+    const d = Math.hypot(
+      b.velocity.x - a.velocity.x,
+      b.velocity.y - a.velocity.y,
+      b.velocity.z - a.velocity.z,
+    );
+    deltaSum += d;
+    if (d > maxStepDelta) maxStepDelta = d;
+    stepCount++;
+  }
+
+  const endVh = vhSum / tailCount;
+  const endVy = vySum / tailCount;
+  const endSpeed = spdSum / tailCount;
+  const endDelta = stepCount > 0 ? deltaSum / stepCount : 0;
+
+  let reached = false;
+  if (valid.length >= EQ_MIN_SAMPLES && stepCount >= EQ_WINDOW - 2) {
+    const spanDiff = Math.abs(
+      hypot3(tail[tail.length - 1].velocity) - hypot3(tail[0].velocity),
+    );
+    if (maxStepDelta < EQ_STEP_EPS && spanDiff < EQ_SPAN_EPS) {
+      reached = true;
+    }
+  }
+
+  return {
+    reached,
+    ticks: valid.length,
+    startSpeed,
+    endVh,
+    endVy,
+    endSpeed,
+    endDelta,
+  };
+}

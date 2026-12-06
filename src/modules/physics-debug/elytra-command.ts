@@ -17,6 +17,8 @@ import {
   analyzeGlideSamples,
   AxisKickReport,
   AxisName,
+  checkEquilibrium,
+  EquilibriumSummary,
   GlideBucketStats,
   GlideImpulse,
   GlideSample,
@@ -24,17 +26,16 @@ import {
 } from "./elytra-analysis";
 
 /**
- * エリトラ滑空中（player.isGliding === true）の空気抵抗・速度保持率・インパルス効きを計測するコマンド。
+ * エリトラ滑空中（player.isGliding === true）の空気抵抗・釣り合い速度・インパルス効きを自動計測するコマンド。
  *
  *   /various_hookshot_addon:elytra [mode] [pitch] [ticks] [detail]
  *
  * - mode:
- *   - scan（滑空中に mode 省略時の既定）: 上空へ TP しつつ視線方向（水平・上昇・降下・急降下）と
- *     左右・上下・前後のインパルス応答を自動で連続計測し、最後に元の位置へ戻す
- *   - free（非滑空中に mode 省略時の既定）: その場で滑空開始を待ち、滑空中の速度変化を毎 tick 記録する
- *   - auto: 上空に TP して滑空開始（ジャンプ入力）を待ち、単一パターンを計測後に元の位置へ戻す
+ *   - scan（既定）: 上空 5000m に TP し、各方向で向きと初速を設定して速度が釣り合うまで自動計測する
+ *   - free: その場で滑空開始を待ち、滑空中の速度変化を毎 tick 記録する
+ *   - auto: 上空 5000m に TP して滑空開始（ジャンプ入力）を待ち、単一方向を計測後に戻る
  * - pitch: auto モードで TP するときの初期ピッチ角（度、-89〜+89。省略時は現在の向き。上向きが負、下向きが正）
- * - ticks: 計測 tick 数（free/auto は省略時 80・10〜400、scan は 1 パターンあたり省略時 22・16〜100）
+ * - ticks: 1 パターンあたりの最大計測 tick 数（scan は省略時 200・20〜400、free/auto は省略時 80・10〜400）
  * - detail: true で tick ごとの詳細系列（x1000）をチャットに出す
  *
  * 計測中にもう一度実行すると、その時点で打ち切って結果を表示します（scan/auto は元の位置に戻します）。
@@ -46,16 +47,16 @@ const MODE_ENUM = "various_hookshot_addon:elytra_mode";
 const MODE_VALUES = ["scan", "free", "auto"] as const;
 type Mode = (typeof MODE_VALUES)[number];
 
+const MEASURE_ALTITUDE = 5000;
 const DEFAULT_TICKS = 80;
 const MIN_TICKS = 10;
 const MAX_TICKS = 400;
-const DEFAULT_SCAN_TICKS = 22;
-const MIN_SCAN_TICKS = 16;
-const MAX_SCAN_TICKS = 100;
-const WAIT_GLIDE_TIMEOUT = 200;
+const DEFAULT_SCAN_MAX_TICKS = 200;
+const MIN_SCAN_MAX_TICKS = 20;
+const KICK_PATTERN_TICKS = 26;
+const WAIT_GLIDE_TIMEOUT = 600;
 const AUTO_SETTLE_TICKS = 3;
-const SCAN_SETTLE_TICKS = 4;
-const AUTO_ABOVE_MAX = 200;
+const SCAN_SETTLE_TICKS = 3;
 const RESISTANCE_TICKS = 100;
 
 interface KickSpec {
@@ -67,17 +68,18 @@ interface ScanPattern {
   label: string;
   pitch: number;
   yaw: number;
+  initSpeed: number;
   kick: KickSpec | null;
 }
 
 const SCAN_PATTERNS: ScanPattern[] = [
-  { label: "level(0°)", pitch: 0, yaw: 0, kick: null },
-  { label: "up(-30°)", pitch: -30, yaw: 0, kick: null },
-  { label: "down(+30°)", pitch: 30, yaw: 0, kick: null },
-  { label: "dive(+60°)", pitch: 60, yaw: 0, kick: null },
-  { label: "kick_x(左右)", pitch: 0, yaw: 0, kick: { axis: "x", amount: 0.4 } },
-  { label: "kick_y(上下)", pitch: 0, yaw: 0, kick: { axis: "y", amount: 0.3 } },
-  { label: "kick_z(前後)", pitch: 0, yaw: 0, kick: { axis: "z", amount: 0.4 } },
+  { label: "level(0°)", pitch: 0, yaw: 0, initSpeed: 1.0, kick: null },
+  { label: "up(-30°)", pitch: -30, yaw: 0, initSpeed: 1.0, kick: null },
+  { label: "down(+30°)", pitch: 30, yaw: 0, initSpeed: 1.0, kick: null },
+  { label: "dive(+60°)", pitch: 60, yaw: 0, initSpeed: 1.0, kick: null },
+  { label: "kick_x(左右)", pitch: 0, yaw: 0, initSpeed: 1.0, kick: { axis: "x", amount: 0.4 } },
+  { label: "kick_y(上下)", pitch: 0, yaw: 0, initSpeed: 1.0, kick: { axis: "y", amount: 0.3 } },
+  { label: "kick_z(前後)", pitch: 0, yaw: 0, initSpeed: 1.0, kick: { axis: "z", amount: 0.4 } },
 ];
 
 interface OriginState {
@@ -94,7 +96,7 @@ interface Session {
   origin: OriginState | null;
   patterns: ScanPattern[];
   patternIndex: number;
-  phase: "wait_glide" | "settle" | "measure";
+  phase: "wait_glide" | "settle" | "apply_v0" | "measure";
   waitTicks: number;
   waitNotified: boolean;
   settleTicks: number;
@@ -108,6 +110,21 @@ let initialized = false;
 
 function hasElytraEquipped(player: Player): boolean {
   return getEquipmentItem(player, EquipmentSlot.Chest)?.typeId === "minecraft:elytra";
+}
+
+function getMeasureY(origin: OriginState): number {
+  return Math.max(MEASURE_ALTITUDE, origin.location.y);
+}
+
+function velocityAlongAngles(pitchDeg: number, yawDeg: number, speed: number): Vector3 {
+  const pitchRad = (pitchDeg * Math.PI) / 180;
+  const yawRad = (yawDeg * Math.PI) / 180;
+  const cosP = Math.cos(pitchRad);
+  return {
+    x: -Math.sin(yawRad) * cosP * speed,
+    y: -Math.sin(pitchRad) * speed,
+    z: Math.cos(yawRad) * cosP * speed,
+  };
 }
 
 function restoreOrigin(player: Player, origin: OriginState): void {
@@ -132,12 +149,22 @@ function fmtRange(r: RangeStats | null, digits = 4): string {
   return `${fmt(r.mean, digits)}(${fmt(r.min, 3)}..${fmt(r.max, 3)})`;
 }
 
-function formatBucketLine(b: GlideBucketStats, prefix?: string): string {
+function formatEquilibriumSuffix(eq: EquilibriumSummary | null): string {
+  if (!eq) return "";
+  const tag = eq.reached ? `釣り合い@t${eq.ticks}` : `上限t${eq.ticks}`;
+  return ` | ${tag} spd:${fmt(eq.startSpeed, 2)}→${fmt(eq.endSpeed, 3)}(vh=${fmt(eq.endVh, 3)},vy=${fmt(eq.endVy, 3)})`;
+}
+
+function formatBucketLine(
+  b: GlideBucketStats,
+  prefix?: string,
+  eq?: EquilibriumSummary | null,
+): string {
   const label = prefix ?? b.label;
   return (
-    `${CHAT_BODY}${label} n=${b.count} pitch=${b.avgPitch.toFixed(1)}° spd=${fmt(b.avgSpeed, 3)} | ` +
+    `${CHAT_BODY}${label} n=${b.count} pitch=${b.avgPitch.toFixed(1)}° | ` +
     `|v'|/|v|=${fmtRange(b.speedRatio)} vh'/vh=${fmtRange(b.vhRatio)} ` +
-    `dragNoG=${fmt(b.dragNoG.mean, 4)} dvy=${fmt(b.avgVyDelta, 4)} a⊥=${fmt(b.avgAPerp, 4)}`
+    `dragNoG=${fmt(b.dragNoG.mean, 4)}${formatEquilibriumSuffix(eq ?? null)}`
   );
 }
 
@@ -202,7 +229,7 @@ function teleportForPattern(
     player.teleport(
       {
         x: origin.location.x,
-        y: origin.dimension.heightRange.max + AUTO_ABOVE_MAX,
+        y: getMeasureY(origin),
         z: origin.location.z,
       },
       {
@@ -226,8 +253,9 @@ function summarizeCurrentScanPattern(player: Player, session: Session): void {
     line = formatKickLine(pattern.label, kickReport);
   } else {
     const report = analyzeGlideSamples(session.samples);
+    const eq = checkEquilibrium(session.samples);
     line = report.overall
-      ? formatBucketLine(report.overall, pattern.label)
+      ? formatBucketLine(report.overall, pattern.label, eq)
       : `${CHAT_BODY}${pattern.label} 有効ペアなし (n=${report.totalSamples}, stale=${report.stalePairs})`;
   }
 
@@ -279,6 +307,7 @@ function finishSession(player: Player, session: Session, reason?: string): void 
   }
 
   const report = analyzeGlideSamples(session.samples);
+  const eq = checkEquilibrium(session.samples);
   player.sendMessage(
     `${head}: サンプル=${report.totalSamples}t, 有効ペア=${report.validPairs} ` +
       `(stale=${report.stalePairs}, 非滑空=${report.skippedNonGlide}, 低速=${report.skippedLowSpeed})`,
@@ -292,7 +321,7 @@ function finishSession(player: Player, session: Session, reason?: string): void 
   player.sendMessage(
     `${CHAT_HEAD}[${TAG}] 参考: 通常空中は vh'/vh=0.9100, vy'=0.9800·(vy−0.08)`,
   );
-  player.sendMessage(formatBucketLine(report.overall));
+  player.sendMessage(formatBucketLine(report.overall, undefined, eq));
   for (const bucket of report.buckets) {
     player.sendMessage(formatBucketLine(bucket));
   }
@@ -302,17 +331,21 @@ function finishSession(player: Player, session: Session, reason?: string): void 
   }
 }
 
+function getPatternMaxTicks(session: Session): number {
+  const pattern = session.patterns[session.patternIndex];
+  if (pattern?.kick) return KICK_PATTERN_TICKS;
+  return session.totalTicks;
+}
+
 function getKickAmountForTick(session: Session): KickSpec | null {
   if (session.mode !== "scan") return null;
   const pattern = session.patterns[session.patternIndex];
   if (!pattern?.kick) return null;
 
-  const firstKickTick = 2;
-  const secondKickTick = Math.max(8, Math.floor(session.totalTicks / 2));
-  if (session.elapsed === firstKickTick) {
+  if (session.elapsed === 2) {
     return pattern.kick;
   }
-  if (session.elapsed === secondKickTick) {
+  if (session.elapsed === 14) {
     return { axis: pattern.kick.axis, amount: -pattern.kick.amount };
   }
   return null;
@@ -363,8 +396,32 @@ function stepSession(player: Player, session: Session): void {
     const targetSettle = session.mode === "scan" ? SCAN_SETTLE_TICKS : AUTO_SETTLE_TICKS;
     session.settleTicks++;
     if (session.settleTicks >= targetSettle) {
-      session.phase = "measure";
+      session.phase = session.mode === "scan" ? "apply_v0" : "measure";
     }
+    return;
+  }
+
+  if (session.phase === "apply_v0") {
+    if (!gliding || player.isOnGround) {
+      session.phase = "wait_glide";
+      session.waitTicks = 0;
+      return;
+    }
+    const pattern = session.patterns[session.patternIndex];
+    if (pattern) {
+      const v0 = velocityAlongAngles(pattern.pitch, pattern.yaw, pattern.initSpeed);
+      const cur = player.getVelocity();
+      try {
+        player.applyImpulse({
+          x: v0.x - cur.x,
+          y: v0.y - cur.y,
+          z: v0.z - cur.z,
+        });
+      } catch {
+        // インパルス適用失敗時はそのまま計測する
+      }
+    }
+    session.phase = "measure";
     return;
   }
 
@@ -413,12 +470,19 @@ function stepSession(player: Player, session: Session): void {
   session.samples.push(sample);
   session.elapsed++;
 
-  if (session.elapsed >= session.totalTicks) {
-    if (session.mode === "scan") {
+  if (session.mode === "scan") {
+    const pattern = session.patterns[session.patternIndex];
+    const maxTicks = getPatternMaxTicks(session);
+    if (!pattern?.kick) {
+      const eq = checkEquilibrium(session.samples);
+      if (eq?.reached || session.elapsed >= maxTicks) {
+        advanceScanPattern(player, session);
+      }
+    } else if (session.elapsed >= maxTicks) {
       advanceScanPattern(player, session);
-    } else {
-      finishSession(player, session);
     }
+  } else if (session.elapsed >= session.totalTicks) {
+    finishSession(player, session);
   }
 }
 
@@ -435,7 +499,7 @@ export function initElytraCommand(): void {
       {
         name: COMMAND_NAME,
         description:
-          "エリトラ滑空中（isGliding）の空気抵抗・方向別抵抗・インパルス効きを自動計測します（再実行で打ち切り）",
+          "上空5000mへTPし、エリトラ滑空中の各方向の抵抗・釣り合い速度・インパルス効きを計測します（再実行で打ち切り）",
         permissionLevel: CommandPermissionLevel.Any,
         cheatsRequired: false,
         optionalParameters: [
@@ -479,13 +543,14 @@ export function initElytraCommand(): void {
           const wasGliding = player.isGliding;
           const mode: Mode = (MODE_VALUES as readonly string[]).includes(modeParam ?? "")
             ? (modeParam as Mode)
-            : wasGliding
-              ? "scan"
-              : "free";
+            : "scan";
 
           const totalTicks =
             mode === "scan"
-              ? Math.min(MAX_SCAN_TICKS, Math.max(MIN_SCAN_TICKS, Math.floor(ticksParam ?? DEFAULT_SCAN_TICKS)))
+              ? Math.min(
+                  MAX_TICKS,
+                  Math.max(MIN_SCAN_MAX_TICKS, Math.floor(ticksParam ?? DEFAULT_SCAN_MAX_TICKS)),
+                )
               : Math.min(MAX_TICKS, Math.max(MIN_TICKS, Math.floor(ticksParam ?? DEFAULT_TICKS)));
           const targetPitch =
             pitchParam !== undefined ? Math.min(89, Math.max(-89, pitchParam)) : null;
@@ -536,11 +601,12 @@ export function initElytraCommand(): void {
           sessions.set(player.id, session);
 
           if (mode === "scan") {
+            const y = savedOrigin ? Math.round(getMeasureY(savedOrigin)) : MEASURE_ALTITUDE;
             const note = wasGliding
-              ? "自動スキャン開始（7 パターン）"
-              : "上空へ TP しました。ジャンプで滑空を開始すると自動スキャンが始まります（7 パターン）";
+              ? `y=${y} で自動スキャン開始（${SCAN_PATTERNS.length} パターン、釣り合いまで計測）`
+              : `y=${y} へ TP しました。ジャンプで滑空を開始すると自動スキャンが始まります（${SCAN_PATTERNS.length} パターン）`;
             player.sendMessage(
-              `${CHAT_HEAD}[${TAG}] scan (${totalTicks}t/pattern${detail ? ", detail" : ""}): ${note}`,
+              `${CHAT_HEAD}[${TAG}] scan (最大${totalTicks}t/pattern${detail ? ", detail" : ""}): ${note}`,
             );
             return;
           }
