@@ -6,6 +6,7 @@ import {
   ItemDurabilityComponent,
   ItemStack,
   Player,
+  system,
   world,
 } from "@minecraft/server";
 import {
@@ -49,6 +50,8 @@ interface SwitchedPlayerRuntime {
   holdTicks: number;
   airborneTicks: number;
   shiftHoldTicks: number;
+  /** Shift 長押しによる解除カウントダウン中か（クールタイム減算表示用） */
+  isReleasingCountdown: boolean;
   /** stagedSneakHold: 固定中から押し始めた／固定を外した直後の Shift 押しっぱなしでの解除をロック */
   stagedReleaseLocked: boolean;
   /** Shift が一度でも離されたことを確認するための前 tick 状態 */
@@ -56,6 +59,7 @@ interface SwitchedPlayerRuntime {
 }
 
 const braceLockedPlayers = new Set<string>();
+const braceLockStartTickByPlayer = new Map<string, number>();
 const switchedRuntimeByPlayer = new Map<string, SwitchedPlayerRuntime>();
 
 function getOrCreateRuntime(playerId: string): SwitchedPlayerRuntime {
@@ -65,6 +69,7 @@ function getOrCreateRuntime(playerId: string): SwitchedPlayerRuntime {
       holdTicks: 0,
       airborneTicks: 0,
       shiftHoldTicks: 0,
+      isReleasingCountdown: false,
       stagedReleaseLocked: false,
       prevSneakPressed: false,
     };
@@ -98,14 +103,16 @@ export class HookBraceSystem {
 
     HookshotSystem.registerUsageRule({
       id: "subItem.hookBrace",
-      // 固定モード中は、現在接続中のフックショット以外の使用を禁止する
-      canUse: (player, def) => {
-        if (!this.isBraceModeActive(player)) return true;
-        const state = HookshotSystem.getActiveState(player);
-        if (!state) return true;
-        return def.id === state.hookshotId;
+      // 固定モード中はすべてのフックショットの使用を禁止する（クールタイム表示統一）
+      canUse: (player) => !this.isBraceModeActive(player),
+      // Shift 解除カウントダウン中は 20 tick のクールタイム減算表示に切り替える
+      getLockDurationTicks: (player) => {
+        const rt = switchedRuntimeByPlayer.get(player.id);
+        return rt?.isReleasingCountdown
+          ? HOOK_BRACE_SHIFT_RELEASE_TICKS
+          : undefined;
       },
-      // 固定モード中は同じフックショットでの右クリック解除を無効化する
+      // 固定モード中は同じフックショットでの右クリック解除も無効化する
       canManualRelease: (player) => !this.isBraceModeActive(player),
       // 固定モード ON かつ元スロットに元フックがあれば持ち替えても維持する
       keepOnSwitch: (player, state, def) =>
@@ -142,12 +149,26 @@ export class HookBraceSystem {
       }
       const state = HookshotSystem.getActiveState(event.player);
       if (!state) return;
+
+      // 固定モード中に任意のフックショットで左クリックしたら接続を解除する
+      if (this.isBraceModeActive(event.player)) {
+        const startTick =
+          braceLockStartTickByPlayer.get(event.player.id) ?? -1;
+        if (system.currentTick <= startTick) return;
+        const heldId = event.heldItemStack?.typeId;
+        if (heldId && HookshotSystem.isHookshotItem(heldId)) {
+          playSoundSafe(event.player, HOOK_BRACE_RELEASE_SOUND_ID, 1.0);
+          HookshotSystem.unhook(event.player, { reason: "manual" });
+        }
+        return;
+      }
+
       const def = HookshotSystem.getDefinitionById(state.hookshotId);
       if (!def) return;
       if (hasSwitchedItem(event.player, def.itemTypeId, state.slotIndex)) {
         return;
       }
-      this.toggleBraceMode(event.player);
+      this.enableBraceMode(event.player);
     });
   }
 
@@ -206,21 +227,16 @@ export class HookBraceSystem {
   }
 
   /**
-   * フックショットを持った状態での左クリックにより固定モードを ON/OFF します。
+   * フックショットを持った状態での左クリックにより固定モードを ON にします。
    */
-  public static toggleBraceMode(player: Player): boolean {
+  public static enableBraceMode(player: Player): boolean {
     if (!this.isEquipped(player)) {
-      braceLockedPlayers.delete(player.id);
-      HookshotSystem.syncUsageCooldowns(player);
-      return false;
-    }
-    if (braceLockedPlayers.has(player.id)) {
       this.resetSwitchedRuntime(player);
-      playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 0.8);
       HookshotSystem.syncUsageCooldowns(player);
       return false;
     }
     braceLockedPlayers.add(player.id);
+    braceLockStartTickByPlayer.set(player.id, system.currentTick);
     switchedRuntimeByPlayer.delete(player.id);
     playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 1.25);
     HookshotSystem.syncUsageCooldowns(player);
@@ -276,6 +292,7 @@ export class HookBraceSystem {
    */
   public static resetSwitchedRuntime(player: Player): void {
     braceLockedPlayers.delete(player.id);
+    braceLockStartTickByPlayer.delete(player.id);
     switchedRuntimeByPlayer.delete(player.id);
   }
 
@@ -334,6 +351,7 @@ export class HookBraceSystem {
     // 反重力効果中は Shift 解除をすべて抑止（Jump / Shift は反重力の上昇・下降に使う）
     if (this.isAntiGravityActive(player)) {
       rt.shiftHoldTicks = 0;
+      rt.isReleasingCountdown = false;
       rt.stagedReleaseLocked = false;
       rt.prevSneakPressed = false;
       return true;
@@ -360,6 +378,7 @@ export class HookBraceSystem {
       case "none":
         // Shift では解除しない
         rt.shiftHoldTicks = 0;
+        rt.isReleasingCountdown = false;
         rt.prevSneakPressed = sneakPressed;
         return true;
 
@@ -388,11 +407,13 @@ export class HookBraceSystem {
   ): boolean {
     if (!sneakPressed) {
       rt.shiftHoldTicks = 0;
+      rt.isReleasingCountdown = false;
       rt.prevSneakPressed = false;
       return true;
     }
 
     rt.prevSneakPressed = true;
+    rt.isReleasingCountdown = true;
     rt.shiftHoldTicks += 1;
     if (rt.shiftHoldTicks >= HOOK_BRACE_SHIFT_RELEASE_TICKS) {
       playSoundSafe(player, HOOK_BRACE_RELEASE_SOUND_ID, 1.0);
@@ -416,6 +437,7 @@ export class HookBraceSystem {
   ): boolean {
     if (!sneakPressed) {
       rt.shiftHoldTicks = 0;
+      rt.isReleasingCountdown = false;
       rt.stagedReleaseLocked = false;
       rt.prevSneakPressed = false;
       return true;
@@ -429,6 +451,7 @@ export class HookBraceSystem {
       rt.stagedReleaseLocked = true;
     }
     rt.prevSneakPressed = true;
+    rt.isReleasingCountdown = !lockedNow && !rt.stagedReleaseLocked;
 
     rt.shiftHoldTicks += 1;
     if (rt.shiftHoldTicks >= HOOK_BRACE_SHIFT_RELEASE_TICKS) {

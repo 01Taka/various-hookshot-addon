@@ -56,7 +56,13 @@ export function syncUsageCooldowns(
           def.cooldownCategory,
           Math.max(remaining, targetTicks),
         );
-      } else if (!isFixedDuration) {
+      } else if (isFixedDuration) {
+        // 無期限ロックからカウントダウン（Shift長押し等）へ移った瞬間に 1 回だけ残り時間をセットする
+        if (!existing.isFixedDuration) {
+          existing.isFixedDuration = true;
+          startItemCooldownSafe(player, def.cooldownCategory, targetTicks);
+        }
+      } else {
         if (existing.isFixedDuration) {
           existing.isFixedDuration = false;
           startItemCooldownSafe(
