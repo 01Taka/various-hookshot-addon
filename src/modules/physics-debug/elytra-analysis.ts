@@ -92,6 +92,8 @@ export interface GlideReport {
   skippedNonGlide: number;
   skippedLowSpeed: number;
   lag: LagSummary;
+  /** 移動量 |loc' - loc| と 速度 |v'| の比（getVelocity() の信頼性確認用） */
+  dxVelRatio: RangeStats | null;
   overall: GlideBucketStats | null;
   buckets: GlideBucketStats[];
   pairs: GlidePair[];
@@ -225,6 +227,7 @@ function summarizeBucket(label: string, pairs: GlidePair[]): GlideBucketStats | 
  */
 export function analyzeGlideSamples(samples: GlideSample[]): GlideReport {
   const pairs: GlidePair[] = [];
+  const dxVelRatios: number[] = [];
   const suspect = buildSuspectMask(samples);
   let stalePairs = 0;
   let skippedNonGlide = 0;
@@ -258,6 +261,14 @@ export function analyzeGlideSamples(samples: GlideSample[]): GlideReport {
     }
 
     const speed1 = hypot3(s1.velocity);
+    if (speed1 >= MIN_SPEED) {
+      const dx = Math.hypot(
+        s1.location.x - s0.location.x,
+        s1.location.y - s0.location.y,
+        s1.location.z - s0.location.z,
+      );
+      dxVelRatios.push(dx / speed1);
+    }
     const vh0 = hypot2(s0.velocity.x, s0.velocity.z);
     const vh1 = hypot2(s1.velocity.x, s1.velocity.z);
 
@@ -318,6 +329,7 @@ export function analyzeGlideSamples(samples: GlideSample[]): GlideReport {
     skippedNonGlide,
     skippedLowSpeed,
     lag: summarizeLag(samples),
+    dxVelRatio: summarizeRange(dxVelRatios),
     overall,
     buckets,
     pairs,
@@ -345,14 +357,14 @@ export interface AxisKickReport {
   axisDrag: RangeStats | null;
   /** インパルスなしの tick の 1 次近似 v' = a·v + b */
   linearFit: LinearFit1D | null;
-  /** applyImpulse 直後の速度変化 / I */
-  immediateEff: RangeStats | null;
   /** 次 tick の速度変化 (v' - v) / I（抗力補正なし） */
   nextRawEff: RangeStats | null;
   /** 次 tick の (v' - axisDrag·v) / I（単純比の抗力補正） */
   nextAdjustedEff: RangeStats | null;
   /** 次 tick の (v' - (a·v + b)) / I（1 次近似によるオフセット除去後の効き） */
   nextLinearEff: RangeStats | null;
+  /** キック 2 tick 後の残差 (v2 - (a·v1 + b)) / I（2 tick 遅れの有無確認用） */
+  next2LinearEff: RangeStats | null;
   kickCount: number;
   staleKicks: number;
 }
@@ -410,7 +422,8 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
   for (let i = 0; i + 1 < samples.length; i++) {
     const s0 = samples[i];
     const s1 = samples[i + 1];
-    if (s0.impulse) continue;
+    // キック直後の tick だけでなく、2 tick 遅れの影響を避けるためキック翌 tick の組も除外する
+    if (s0.impulse || (i > 0 && samples[i - 1].impulse)) continue;
     if (!isValidGlideState(s0) || !isValidGlideState(s1)) continue;
     if (s1.tick !== s0.tick + 1) continue;
     if (suspect[i] || suspect[i + 1]) continue;
@@ -426,10 +439,10 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
 
   const axisDrag = summarizeRange(dragRatios);
   const linearFit = fitLinear1D(xs, ys);
-  const immediateEffs: number[] = [];
   const nextRawEffs: number[] = [];
   const nextAdjustedEffs: number[] = [];
   const nextLinearEffs: number[] = [];
+  const next2LinearEffs: number[] = [];
   let kickCount = 0;
   let staleKicks = 0;
 
@@ -442,9 +455,6 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
 
     kickCount++;
     const imp = s0.impulse;
-    if (imp.vAfter !== null) {
-      immediateEffs.push((imp.vAfter - s0.velocity[axis]) / imp.amount);
-    }
 
     if (suspect[i] || suspect[i + 1]) {
       staleKicks++;
@@ -459,6 +469,17 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
     }
     if (linearFit) {
       nextLinearEffs.push((v1 - (linearFit.a * v0 + linearFit.b)) / imp.amount);
+      if (i + 2 < samples.length) {
+        const s2 = samples[i + 2];
+        if (
+          isValidGlideState(s2) &&
+          s2.tick === s1.tick + 1 &&
+          !s1.impulse &&
+          !suspect[i + 2]
+        ) {
+          next2LinearEffs.push((s2.velocity[axis] - (linearFit.a * v1 + linearFit.b)) / imp.amount);
+        }
+      }
     }
   }
 
@@ -467,10 +488,10 @@ export function analyzeAxisKick(samples: GlideSample[], axis: AxisName): AxisKic
     lag: summarizeLag(samples),
     axisDrag,
     linearFit,
-    immediateEff: summarizeRange(immediateEffs),
     nextRawEff: summarizeRange(nextRawEffs),
     nextAdjustedEff: summarizeRange(nextAdjustedEffs),
     nextLinearEff: summarizeRange(nextLinearEffs),
+    next2LinearEff: summarizeRange(next2LinearEffs),
     kickCount,
     staleKicks,
   };
@@ -534,27 +555,24 @@ export interface EquilibriumSummary {
   endDelta: number;
 }
 
-const EQ_MIN_SAMPLES = 20;
+const EQ_MIN_SAMPLES = 30;
 const EQ_WINDOW = 10;
 const EQ_STEP_EPS = 0.002;
 const EQ_SPAN_EPS = 0.015;
 
-/**
- * 滑空サンプル列の末尾で速度が釣り合い（定常状態）に達したかを判定します。
- */
-export function checkEquilibrium(samples: GlideSample[]): EquilibriumSummary | null {
-  const valid = samples.filter((s) => isValidGlideState(s));
-  if (valid.length < 2) return null;
+interface WindowMetrics {
+  meanVh: number;
+  meanVy: number;
+  meanSpeed: number;
+  meanDelta: number;
+  stable: boolean;
+}
 
-  const first = valid[0];
-  const startSpeed = hypot3(first.velocity);
-
-  const tailCount = Math.min(EQ_WINDOW, valid.length);
-  const tail = valid.slice(valid.length - tailCount);
+function evaluateWindow(windowSamples: GlideSample[]): WindowMetrics {
   let vhSum = 0;
   let vySum = 0;
   let spdSum = 0;
-  for (const s of tail) {
+  for (const s of windowSamples) {
     vhSum += hypot2(s.velocity.x, s.velocity.z);
     vySum += s.velocity.y;
     spdSum += hypot3(s.velocity);
@@ -563,9 +581,9 @@ export function checkEquilibrium(samples: GlideSample[]): EquilibriumSummary | n
   let deltaSum = 0;
   let maxStepDelta = 0;
   let stepCount = 0;
-  for (let i = 1; i < tail.length; i++) {
-    const a = tail[i - 1];
-    const b = tail[i];
+  for (let i = 1; i < windowSamples.length; i++) {
+    const a = windowSamples[i - 1];
+    const b = windowSamples[i];
     if (isSameLocation(a.location, b.location)) continue;
     const d = Math.hypot(
       b.velocity.x - a.velocity.x,
@@ -577,23 +595,49 @@ export function checkEquilibrium(samples: GlideSample[]): EquilibriumSummary | n
     stepCount++;
   }
 
-  const endVh = vhSum / tailCount;
-  const endVy = vySum / tailCount;
-  const endSpeed = spdSum / tailCount;
-  const endDelta = stepCount > 0 ? deltaSum / stepCount : 0;
+  const n = windowSamples.length;
+  const firstV = windowSamples[0].velocity;
+  const lastV = windowSamples[n - 1].velocity;
+  const spanSpeed = Math.abs(hypot3(lastV) - hypot3(firstV));
+  const spanVh = Math.abs(hypot2(lastV.x, lastV.z) - hypot2(firstV.x, firstV.z));
+  const spanVy = Math.abs(lastV.y - firstV.y);
+
+  const stable =
+    stepCount >= EQ_WINDOW - 2 &&
+    maxStepDelta < EQ_STEP_EPS &&
+    spanSpeed < EQ_SPAN_EPS &&
+    spanVh < EQ_SPAN_EPS &&
+    spanVy < EQ_SPAN_EPS;
+
+  return {
+    meanVh: vhSum / n,
+    meanVy: vySum / n,
+    meanSpeed: spdSum / n,
+    meanDelta: stepCount > 0 ? deltaSum / stepCount : 0,
+    stable,
+  };
+}
+
+/**
+ * 滑空サンプル列の末尾で、連続する 2 つの 10-tick 窓がともに安定かつ平均差が小さい場合に釣り合いと判定します。
+ */
+export function checkEquilibrium(samples: GlideSample[]): EquilibriumSummary | null {
+  const valid = samples.filter((s) => isValidGlideState(s));
+  if (valid.length < 2) return null;
+
+  const startSpeed = hypot3(valid[0].velocity);
+  const tail = evaluateWindow(valid.slice(Math.max(0, valid.length - EQ_WINDOW)));
 
   let reached = false;
-  if (valid.length >= EQ_MIN_SAMPLES && stepCount >= EQ_WINDOW - 2) {
-    const firstTail = tail[0].velocity;
-    const lastTail = tail[tail.length - 1].velocity;
-    const spanSpeed = Math.abs(hypot3(lastTail) - hypot3(firstTail));
-    const spanVh = Math.abs(hypot2(lastTail.x, lastTail.z) - hypot2(firstTail.x, firstTail.z));
-    const spanVy = Math.abs(lastTail.y - firstTail.y);
+  if (valid.length >= EQ_MIN_SAMPLES && tail.stable) {
+    const prevTail = evaluateWindow(
+      valid.slice(valid.length - EQ_WINDOW * 2, valid.length - EQ_WINDOW),
+    );
     if (
-      maxStepDelta < EQ_STEP_EPS &&
-      spanSpeed < EQ_SPAN_EPS &&
-      spanVh < EQ_SPAN_EPS &&
-      spanVy < EQ_SPAN_EPS
+      prevTail.stable &&
+      Math.abs(tail.meanSpeed - prevTail.meanSpeed) < EQ_SPAN_EPS &&
+      Math.abs(tail.meanVh - prevTail.meanVh) < EQ_SPAN_EPS &&
+      Math.abs(tail.meanVy - prevTail.meanVy) < EQ_SPAN_EPS
     ) {
       reached = true;
     }
@@ -603,9 +647,9 @@ export function checkEquilibrium(samples: GlideSample[]): EquilibriumSummary | n
     reached,
     ticks: valid.length,
     startSpeed,
-    endVh,
-    endVy,
-    endSpeed,
-    endDelta,
+    endVh: tail.meanVh,
+    endVy: tail.meanVy,
+    endSpeed: tail.meanSpeed,
+    endDelta: tail.meanDelta,
   };
 }

@@ -10,7 +10,7 @@ import {
   Vector3,
   world,
 } from "@minecraft/server";
-import { motionSystem } from "../../core";
+import { MOTION_OWNERS, motionSystem } from "../../core";
 import { getEquipmentItem } from "../../lib/addon-utils/item/equipment.utils";
 import { CHAT_BODY, CHAT_HEAD, fmt, fmtParam, sendSeriesDetail } from "./chat-format";
 import {
@@ -35,18 +35,19 @@ import {
 /**
  * エリトラ滑空中（player.isGliding === true）の空気抵抗・釣り合い速度・インパルス効きを自動計測するコマンド。
  *
- *   /various_hookshot_addon:elytra [mode] [pitch] [ticks] [detail]
+ *   /various_hookshot_addon:elytra [mode] [pitch] [ticks] [detail] [runs]
  *
  * - mode:
  *   - scan（既定）: 上空 5000m に TP し、各方向で向きと初速を設定して速度が釣り合うまで自動計測する
- *   - strict: scan と同じ内容を、ラグ・stale が完全に 0 の計測が取れるまで各パターンを繰り返す厳密モード
+ *   - strict: scan と同じ内容を、settle で lagLevel=0 を待ってから計測し、計測区間に stale（古い読み取り）が出たら即座にやり直す厳密モード
  *   - free: その場で滑空開始を待ち、滑空中の速度変化を毎 tick 記録する
  *   - auto: 上空 5000m に TP して滑空開始（ジャンプ入力）を待ち、単一方向を計測後に戻る
  * - pitch: auto モードで TP するときの初期ピッチ角（度、-89〜+89。省略時は現在の向き。上向きが負、下向きが正）
- * - ticks: 1 パターンあたりの最大計測 tick 数（scan は省略時 200・20〜400、free/auto は省略時 80・10〜400）
+ * - ticks: 1 パターンあたりの最大計測 tick 数（scan/strict は省略時 400・20〜600、free/auto は省略時 80・10〜600）
  * - detail: true で tick ごとの詳細系列（x1000）をチャットに出す
+ * - runs: scan/strict の周回数（scan 既定 2・strict 既定 1、1〜5）
  *
- * 計測中にもう一度実行すると、その時点で打ち切って結果を表示します（scan/auto は元の位置に戻します）。
+ * 計測中にもう一度実行すると、その時点で打ち切って結果を表示します（scan/strict/auto は元の位置に戻します）。
  */
 
 const COMMAND_NAME = "various_hookshot_addon:elytra";
@@ -69,6 +70,7 @@ const CONTINUOUS_PATTERN_TICKS = 24;
 const WAIT_GLIDE_TIMEOUT = 600;
 const AUTO_SETTLE_TICKS = 3;
 const SCAN_SETTLE_TICKS = 3;
+const MAX_STRICT_LAG_WAIT_TICKS = 80;
 const POST_V0_SETTLE_TICKS = 2;
 const INPUT_CLEAR_WAIT_TICKS = 40;
 const RESISTANCE_TICKS = 100;
@@ -124,7 +126,6 @@ interface Session {
   patternIndex: number;
   strictAttempt: number;
   phase: "wait_glide" | "wait_input_clear" | "settle" | "apply_v0" | "post_v0_settle" | "measure";
-  pendingInitialTp: boolean;
   waitTicks: number;
   waitNotified: boolean;
   settleTicks: number;
@@ -173,6 +174,7 @@ function restoreOrigin(player: Player, origin: OriginState): void {
       rotation: origin.rotation,
       keepVelocity: false,
     });
+    motionSystem.teleported(player, MOTION_OWNERS.inertiaFlight);
     try {
       player.clearVelocity();
     } catch {
@@ -210,13 +212,15 @@ function formatBucketLine(
   eq?: EquilibriumSummary | null,
   lag?: LagSummary,
   stale = 0,
+  dxVelRatio?: RangeStats | null,
 ): string {
   const label = prefix ?? b.label;
   const lagStr = lag ? ` ${formatLagTag(lag, stale)}` : "";
+  const dxStr = dxVelRatio ? ` dx/v=${fmt(dxVelRatio.mean, 4)}` : "";
   return (
     `${CHAT_BODY}${label} n=${b.count} pitch=${b.avgPitch.toFixed(1)}° | ` +
     `|v'|/|v|=${fmtRange(b.speedRatio)} vh'/vh=${fmtRange(b.vhRatio)} ` +
-    `dragNoG=${fmt(b.dragNoG.mean, 4)}${formatEquilibriumSuffix(eq ?? null)}${lagStr}`
+    `dragNoG=${fmt(b.dragNoG.mean, 4)}${dxStr}${formatEquilibriumSuffix(eq ?? null)}${lagStr}`
   );
 }
 
@@ -228,7 +232,7 @@ function formatKickLine(label: string, r: AxisKickReport): string {
   return (
     `${CHAT_BODY}${label} k=${r.kickCount}(stale=${r.staleKicks}) | ` +
     `${axisLabel}=${fmtRange(r.axisDrag)} ${fitStr} | ` +
-    `I効き 次t=${fmtRange(r.nextRawEff, 3)} 線形=${fmtRange(r.nextLinearEff, 3)} ${formatLagTag(r.lag)}`
+    `I効き 次t=${fmtRange(r.nextRawEff, 3)} 線形=${fmtRange(r.nextLinearEff, 3)} t2=${fmtRange(r.next2LinearEff, 3)} ${formatLagTag(r.lag)}`
   );
 }
 
@@ -305,6 +309,7 @@ function teleportForPattern(
           checkForBlocks: false,
         },
       );
+      motionSystem.teleported(player, MOTION_OWNERS.inertiaFlight);
       try {
         player.clearVelocity();
       } catch {
@@ -352,7 +357,7 @@ function summarizeCurrentScanPattern(player: Player, session: Session): void {
     const report = analyzeGlideSamples(session.samples);
     const eq = checkEquilibrium(session.samples);
     line = report.overall
-      ? formatBucketLine(report.overall, label, eq, report.lag, report.stalePairs)
+      ? formatBucketLine(report.overall, label, eq, report.lag, report.stalePairs, report.dxVelRatio)
       : `${CHAT_BODY}${label} 有効ペアなし (n=${report.totalSamples}, stale=${report.stalePairs}, ${formatLagTag(report.lag)})`;
   }
 
@@ -391,13 +396,11 @@ function retryStrictPattern(player: Player, session: Session, reason: string): b
 function advanceScanPattern(player: Player, session: Session): void {
   const current = session.patterns[session.patternIndex];
   if (session.mode === "strict" && current && session.samples.length > 0) {
-    const lag = summarizeLag(session.samples);
     const stale = countStaleTicks(session.samples);
-    const hasLag = lag.max > 0 || lag.nonZero > 0 || stale > 0;
-    if (hasLag && retryStrictPattern(player, session, formatLagTag(lag, stale))) {
+    if (stale > 0 && retryStrictPattern(player, session, `stale=${stale}`)) {
       return;
     }
-    if (hasLag) {
+    if (stale > 0) {
       player.sendMessage(
         `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}strict 上限到達 (${MAX_STRICT_RETRIES}回): ${current.label} を採用します`,
       );
@@ -515,7 +518,6 @@ function stepSession(player: Player, session: Session): void {
           current ? current.yaw : player.getRotation().y,
           false,
         );
-        session.pendingInitialTp = false;
         if (tpY === null) {
           finishSession(player, session, "TP失敗のため中止しました");
           return;
@@ -598,6 +600,13 @@ function stepSession(player: Player, session: Session): void {
     const targetSettle = isScanLikeMode(session.mode) ? SCAN_SETTLE_TICKS : AUTO_SETTLE_TICKS;
     session.settleTicks++;
     if (session.settleTicks >= targetSettle) {
+      if (
+        session.mode === "strict" &&
+        motionSystem.getLagLevel(player) > 0 &&
+        session.settleTicks < MAX_STRICT_LAG_WAIT_TICKS
+      ) {
+        return;
+      }
       session.phase = isScanLikeMode(session.mode) ? "apply_v0" : "measure";
     }
     return;
@@ -657,9 +666,8 @@ function stepSession(player: Player, session: Session): void {
   const prevSample = session.samples[session.samples.length - 1];
   const isStale = prevSample !== undefined && isSameLocation(prevSample.location, loc);
 
-  if (session.mode === "strict" && (lagLevel > 0 || isStale)) {
-    const reason = lagLevel > 0 ? `lag=${lagLevel}@t${session.elapsed}` : `stale@t${session.elapsed}`;
-    if (retryStrictPattern(player, session, reason)) {
+  if (session.mode === "strict" && isStale) {
+    if (retryStrictPattern(player, session, `stale@t${session.elapsed}`)) {
       return;
     }
   }
@@ -793,7 +801,6 @@ export function initElytraCommand(): void {
 
           let savedOrigin: OriginState | null = null;
           let actualY = MEASURE_ALTITUDE;
-          let pendingInitialTp = false;
           if (mode === "auto" || scanLike) {
             const loc = { ...player.location };
             const rot = player.getRotation();
@@ -811,8 +818,6 @@ export function initElytraCommand(): void {
                 );
                 if (tpResult === null) return;
                 actualY = tpResult;
-              } else {
-                pendingInitialTp = true;
               }
             } else {
               const tpResult = teleportForPattern(
@@ -849,7 +854,6 @@ export function initElytraCommand(): void {
             patternIndex: 0,
             strictAttempt: 0,
             phase,
-            pendingInitialTp,
             waitTicks: 0,
             waitNotified: false,
             settleTicks: 0,
