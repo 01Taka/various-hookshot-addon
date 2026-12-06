@@ -1,4 +1,9 @@
-import { initAirInputCommand } from "./airinput-command";
+import {
+  initAirInputCommand,
+  initGroundInputCommand,
+  initWaterGroundInputCommand,
+  initWaterInputCommand,
+} from "./airinput-command";
 import { initElytraCommand } from "./elytra-command";
 import { initElytraFitCommand } from "./elytra-fit-command";
 import { initGravityCommand } from "./gravity-command";
@@ -43,5 +48,8 @@ export function initPhysicsDebug(): void {
   initElytraCommand();
   initElytraFitCommand();
   initAirInputCommand();
+  initGroundInputCommand();
+  initWaterInputCommand();
+  initWaterGroundInputCommand();
   initSwimCommand();
 }

@@ -11,40 +11,66 @@ import {
   world,
 } from "@minecraft/server";
 import { MOTION_OWNERS, motionSystem } from "../../core";
-import { matchesExpectedInput } from "./airinput-analysis";
+import { ExpectedInputSign, matchesExpectedInput } from "./airinput-analysis";
 import { CHAT_BODY, CHAT_HEAD, fmt, sendSeriesDetail } from "./chat-format";
 import { fitLinear1D, isSameLocation } from "./elytra-analysis";
 
 /**
- * 水中泳ぎ（ダッシュ＋W）で視線ピッチ角を変えたときの速度・インパルスを計測するコマンド。
+ * 水中泳ぎ（ダッシュ泳ぎ）で視線ピッチ角や移動入力（W, WA, WD, A, D）を変えたときの速度・インパルスを計測するコマンド。
  *
- *   /various_hookshot_addon:swim [ticks] [detail]
+ *   /various_hookshot_addon:swim [pattern] [ticks] [detail]
  *
- * - ticks: 1 ピッチ角あたりの記録 tick 数（省略時 30、10〜100）
- * - detail: true で tick ごとの vy, vz, spd（x1000 単位）をチャットに出す
+ * - pattern:
+ *   - all（既定）: W（pitch -60°〜+60°）と WA・WD・A・D（pitch 0°）の 9 パターンを順に計測
+ *   - W / WA / WD / A / D: 指定の 1 入力のみ計測（W は 5 ピッチ角、他は pitch 0°）
+ * - ticks: 1 パターンあたりの記録 tick 数（省略時 30、10〜100）
+ * - detail: true で tick ごとの vx, vy, vz, spd（x1000 単位）をチャットに出す
  *
- * y=185〜215 のガラス水槽を自動生成し、pitch = -60°, -30°, 0°, +30°, +60°（yaw=0°）で
- * ダッシュ＋W を押し続けたときの終端速度・(v' - 0.8·v)・1次近似を計測します。
- * 計測中にもう一度実行すると打ち切って元の位置・ブロックへ戻します。
+ * y=178〜222 のガラス水槽を自動生成し、毎回まず水中に TP してから 2 秒の入力猶予を取り、
+ * 指定入力を確認して記録を開始します。再実行で打ち切って元の位置・ブロックへ戻します。
  */
 
 const COMMAND_NAME = "various_hookshot_addon:swim";
 const TAG = "Swim";
+const PATTERN_ENUM = "various_hookshot_addon:swim_pattern";
+const PATTERN_VALUES = ["all", "W", "WA", "WD", "A", "D"] as const;
+type SwimPatternName = (typeof PATTERN_VALUES)[number];
+
 const STRUCTURE_Y = 200;
 const TANK_MIN_Y = STRUCTURE_Y - 22;
 const TANK_MAX_Y = STRUCTURE_Y + 22;
 const DEFAULT_TICKS = 30;
 const MIN_TICKS = 10;
 const MAX_TICKS = 100;
-const PROMPT_WAIT_TICKS = 40;
-const SETTLE_TICKS = 16;
+const WATER_GRACE_TICKS = 40;
 const INPUT_WAIT_TIMEOUT = 100;
 const INPUT_REMIND_TICK = 20;
 const WATER_DRAG = 0.8;
 const WATER_BREATHING_TICKS = 20000;
 const RESISTANCE_TICKS = 100;
 
-const PITCH_ANGLES = [-60, -30, 0, 30, 60] as const;
+interface SwimInputDef {
+  name: Exclude<SwimPatternName, "all">;
+  prompt: string;
+  expected: ExpectedInputSign;
+  requireSwim: boolean;
+}
+
+const SWIM_INPUTS: SwimInputDef[] = [
+  { name: "W", prompt: "ダッシュ＋W（前泳ぎ）", expected: { x: 0, y: 1 }, requireSwim: true },
+  { name: "WA", prompt: "ダッシュ＋W+A（左前泳ぎ）", expected: { x: 1, y: 1 }, requireSwim: true },
+  { name: "WD", prompt: "ダッシュ＋W+D（右前泳ぎ）", expected: { x: -1, y: 1 }, requireSwim: true },
+  { name: "A", prompt: "A（泳ぎ維持／左）", expected: { x: 1, y: 0 }, requireSwim: false },
+  { name: "D", prompt: "D（泳ぎ維持／右）", expected: { x: -1, y: 0 }, requireSwim: false },
+];
+
+const W_PITCHES = [-60, -30, 0, 30, 60] as const;
+
+interface SwimTask {
+  input: SwimInputDef;
+  pitch: number;
+  label: string;
+}
 
 interface SavedBlock {
   location: Vector3;
@@ -61,7 +87,7 @@ interface SwimSample {
   isSprinting: boolean;
   isFlying: boolean;
   isGliding: boolean;
-  inputY: number;
+  input: Vector2;
   lagLevel: number;
 }
 
@@ -72,13 +98,14 @@ interface OriginState {
 }
 
 interface Session {
-  pitchIndex: number;
+  tasks: SwimTask[];
+  taskIndex: number;
   totalTicks: number;
   detail: boolean;
   origin: OriginState;
   spawnPoint: Vector3;
   savedBlocks: SavedBlock[];
-  phase: "prompt_wait" | "settle" | "wait_input" | "measure";
+  phase: "grace" | "wait_input" | "measure";
   phaseTicks: number;
   reminded: boolean;
   samples: SwimSample[];
@@ -88,16 +115,32 @@ interface Session {
 const sessions = new Map<string, Session>();
 let initialized = false;
 
+function buildTasks(patName: SwimPatternName): SwimTask[] {
+  const tasks: SwimTask[] = [];
+  const selected = patName === "all" ? SWIM_INPUTS : SWIM_INPUTS.filter((i) => i.name === patName);
+  for (const input of selected) {
+    const pitches = input.name === "W" ? W_PITCHES : ([0] as const);
+    for (const pitch of pitches) {
+      tasks.push({
+        input,
+        pitch,
+        label: `${input.name}@${pitch}°`,
+      });
+    }
+  }
+  return tasks;
+}
+
 function buildTank(
   dimension: Dimension,
   origin: Vector3,
 ): { spawnPoint: Vector3; savedBlocks: SavedBlock[] } {
   const cx = Math.floor(origin.x);
   const cz = Math.floor(origin.z);
-  const minX = cx - 2;
-  const maxX = cx + 2;
+  const minX = cx - 10;
+  const maxX = cx + 10;
   const minZ = cz - 3;
-  const maxZ = cz + 32;
+  const maxZ = cz + 28;
   const savedBlocks: SavedBlock[] = [];
 
   for (let x = minX; x <= maxX; x++) {
@@ -169,38 +212,52 @@ function restoreOrigin(player: Player, origin: OriginState): void {
   } catch {}
 }
 
-function sendPrompt(player: Player, session: Session): void {
-  const pitch = PITCH_ANGLES[session.pitchIndex];
-  if (pitch === undefined) return;
+function startTask(player: Player, session: Session): boolean {
+  const task = session.tasks[session.taskIndex];
+  if (!task) return false;
+  if (!teleportToTank(player, session.origin, session.spawnPoint, task.pitch)) {
+    return false;
+  }
+  session.phase = "grace";
+  session.phaseTicks = 0;
+  session.reminded = false;
+  session.samples = [];
   player.sendMessage(
-    `${CHAT_HEAD}[${TAG}] (${session.pitchIndex + 1}/${PITCH_ANGLES.length}) ` +
-      `pitch=${pitch}° で 【 ダッシュ＋W 】を押し続けてください → 2秒後にTPします`,
+    `${CHAT_HEAD}[${TAG}] (${session.taskIndex + 1}/${session.tasks.length}) ` +
+      `水中TP完了 (${task.label}): 【 ${task.input.prompt} 】を入力してください（2秒後に計測開始）`,
   );
+  return true;
 }
 
-function reportPitch(player: Player, pitchTarget: number, samples: SwimSample[], detail: boolean): void {
+function reportTask(player: Player, task: SwimTask, samples: SwimSample[], detail: boolean): void {
   const n = samples.length;
   const stale = samples.map((s, k) => k > 0 && isSameLocation(samples[k - 1].location, s.location));
   const suspect = samples.map(
     (_, k) => stale[k] || (k > 0 && stale[k - 1]) || (k + 1 < n && stale[k + 1]),
   );
 
+  const xs0: number[] = [];
+  const xs1: number[] = [];
   const ys0: number[] = [];
   const ys1: number[] = [];
   const zs0: number[] = [];
   const zs1: number[] = [];
+  let ixSum = 0;
   let iySum = 0;
   let izSum = 0;
   let iNormSum = 0;
   let dxSum = 0;
   let dxCount = 0;
   let stalePairs = 0;
+  let mismatchPairs = 0;
   let swimTicks = 0;
   let spTicks = 0;
   let lagMin = Infinity;
   let lagMax = -Infinity;
   let lagNonZero = 0;
   let pitchSum = 0;
+  let inXSum = 0;
+  let inYSum = 0;
 
   for (const s of samples) {
     if (s.isSwimming) swimTicks++;
@@ -219,15 +276,30 @@ function reportPitch(player: Player, pitchTarget: number, samples: SwimSample[],
       stalePairs++;
       continue;
     }
+    if (
+      !matchesExpectedInput(s0.input, task.input.expected) ||
+      !matchesExpectedInput(s1.input, task.input.expected)
+    ) {
+      mismatchPairs++;
+      continue;
+    }
+
+    xs0.push(s0.velocity.x);
+    xs1.push(s1.velocity.x);
     ys0.push(s0.velocity.y);
     ys1.push(s1.velocity.y);
     zs0.push(s0.velocity.z);
     zs1.push(s1.velocity.z);
+    const ix = s1.velocity.x - WATER_DRAG * s0.velocity.x;
     const iy = s1.velocity.y - WATER_DRAG * s0.velocity.y;
     const iz = s1.velocity.z - WATER_DRAG * s0.velocity.z;
+    ixSum += ix;
     iySum += iy;
     izSum += iz;
-    iNormSum += Math.hypot(iy, iz);
+    iNormSum += Math.hypot(ix, iy, iz);
+    inXSum += s0.input.x;
+    inYSum += s0.input.y;
+
     const spd1 = Math.hypot(s1.velocity.x, s1.velocity.y, s1.velocity.z);
     if (spd1 >= 0.02) {
       const dx = Math.hypot(
@@ -240,12 +312,13 @@ function reportPitch(player: Player, pitchTarget: number, samples: SwimSample[],
     }
   }
 
-  const count = ys0.length;
+  const count = xs0.length;
   if (count === 0) {
-    player.sendMessage(`${CHAT_BODY}pitch=${pitchTarget}° 有効ペアなし (stale=${stalePairs})`);
+    player.sendMessage(`${CHAT_BODY}${task.label} 有効ペアなし (stale=${stalePairs}, mis=${mismatchPairs})`);
     return;
   }
 
+  const fitX = fitLinear1D(xs0, xs1);
   const fitY = fitLinear1D(ys0, ys1);
   const fitZ = fitLinear1D(zs0, zs1);
   const last = samples[n - 1].velocity;
@@ -253,20 +326,22 @@ function reportPitch(player: Player, pitchTarget: number, samples: SwimSample[],
   const endSpd = Math.hypot(last.x, last.y, last.z);
   const meanPitch = pitchSum / n;
 
+  const fitXStr = fitX ? `ax=${fmt(fitX.a, 4)},bx=${fmt(fitX.b, 4)}` : "ax=-";
   const fitYStr = fitY ? `ay=${fmt(fitY.a, 4)},by=${fmt(fitY.b, 4)}` : "ay=-";
   const fitZStr = fitZ ? `az=${fmt(fitZ.a, 4)},bz=${fmt(fitZ.b, 4)}` : "az=-";
   const dxStr = dxCount > 0 ? ` dx/v=${fmt(dxSum / dxCount, 4)}` : "";
-  const lagStr = `lag=${lagMin === Infinity ? 0 : lagMin}..${lagMax === -Infinity ? 0 : lagMax}(>${lagNonZero},st=${stalePairs})`;
+  const lagStr = `lag=${lagMin === Infinity ? 0 : lagMin}..${lagMax === -Infinity ? 0 : lagMax}(>${lagNonZero},st=${stalePairs},mis=${mismatchPairs})`;
 
   player.sendMessage(
-    `${CHAT_BODY}pitch=${meanPitch.toFixed(1)}° n=${count} | ` +
-      `end=(vh:${fmt(endVh, 3)},vy:${fmt(last.y, 3)},spd:${fmt(endSpd, 3)}) | ` +
-      `I0.8=(y:${fmt(iySum / count, 4)},z:${fmt(izSum / count, 4)},|I|:${fmt(iNormSum / count, 4)}) | ` +
-      `${fitYStr} ${fitZStr}${dxStr} sw=${swimTicks} sp=${spTicks} ${lagStr}`,
+    `${CHAT_BODY}${task.label}(${meanPitch.toFixed(1)}°) n=${count} in=(${fmt(inXSum / count, 2)},${fmt(inYSum / count, 2)}) | ` +
+      `end=(vx:${fmt(last.x, 3)},vy:${fmt(last.y, 3)},vz:${fmt(last.z, 3)},vh:${fmt(endVh, 3)},spd:${fmt(endSpd, 3)}) | ` +
+      `I0.8=(${fmt(ixSum / count, 4)},${fmt(iySum / count, 4)},${fmt(izSum / count, 4)}) |I|:${fmt(iNormSum / count, 4)} | ` +
+      `${fitXStr} ${fitYStr} ${fitZStr}${dxStr} sw=${swimTicks} sp=${spTicks} ${lagStr}`,
   );
 
   if (detail) {
-    sendSeriesDetail(player, TAG, `pitch=${pitchTarget}° vy, vz, spd (x1000)`, [
+    sendSeriesDetail(player, TAG, `${task.label} vx, vy, vz, spd (x1000)`, [
+      { label: "vx ", values: samples.map((s) => s.velocity.x) },
       { label: "vy ", values: samples.map((s) => s.velocity.y) },
       { label: "vz ", values: samples.map((s) => s.velocity.z) },
       { label: "spd", values: samples.map((s) => Math.hypot(s.velocity.x, s.velocity.y, s.velocity.z)) },
@@ -284,62 +359,47 @@ function finishSession(player: Player, session: Session, reason?: string): void 
 
   const head = reason ? `${CHAT_HEAD}[${TAG}] ${reason}` : `${CHAT_HEAD}[${TAG}] 計測完了`;
   if (reason && session.samples.length >= 2) {
-    const pitch = PITCH_ANGLES[session.pitchIndex];
-    if (pitch !== undefined) {
-      reportPitch(player, pitch, session.samples, session.detail);
+    const task = session.tasks[session.taskIndex];
+    if (task) {
+      reportTask(player, task, session.samples, session.detail);
       session.completedCount++;
     }
   }
-  player.sendMessage(`${head}: ${session.completedCount}/${PITCH_ANGLES.length} パターン完了`);
+  player.sendMessage(`${head}: ${session.completedCount}/${session.tasks.length} パターン完了`);
 }
 
-function advancePitch(player: Player, session: Session): void {
-  const pitch = PITCH_ANGLES[session.pitchIndex];
-  if (pitch !== undefined && session.samples.length >= 2) {
-    reportPitch(player, pitch, session.samples, session.detail);
+function advanceTask(player: Player, session: Session): void {
+  const cur = session.tasks[session.taskIndex];
+  if (cur && session.samples.length >= 2) {
+    reportTask(player, cur, session.samples, session.detail);
     session.completedCount++;
   }
 
-  session.pitchIndex++;
-  if (session.pitchIndex >= PITCH_ANGLES.length) {
+  session.taskIndex++;
+  if (session.taskIndex >= session.tasks.length) {
     finishSession(player, session);
     return;
   }
 
-  session.phase = "prompt_wait";
-  session.phaseTicks = 0;
-  session.reminded = false;
-  session.samples = [];
-  sendPrompt(player, session);
+  if (!startTask(player, session)) {
+    finishSession(player, session, "TP失敗のため中止しました");
+  }
 }
 
 function stepSession(player: Player, session: Session): void {
-  const targetPitch = PITCH_ANGLES[session.pitchIndex];
-  if (targetPitch === undefined) {
+  const curTask = session.tasks[session.taskIndex];
+  if (!curTask) {
     finishSession(player, session);
     return;
   }
 
-  if (session.phase === "prompt_wait") {
-    session.phaseTicks++;
-    if (session.phaseTicks >= PROMPT_WAIT_TICKS) {
-      if (!teleportToTank(player, session.origin, session.spawnPoint, targetPitch)) {
-        finishSession(player, session, "TP失敗のため中止しました");
-        return;
-      }
-      session.phase = "settle";
-      session.phaseTicks = 0;
-    }
-    return;
-  }
-
-  if (session.phase === "settle") {
+  if (session.phase === "grace") {
     if (player.isFlying || player.isGliding) {
       finishSession(player, session, "飛行または滑空状態のため中断しました");
       return;
     }
     session.phaseTicks++;
-    if (session.phaseTicks >= SETTLE_TICKS) {
+    if (session.phaseTicks >= WATER_GRACE_TICKS) {
       session.phase = "wait_input";
       session.phaseTicks = 0;
       session.reminded = false;
@@ -353,26 +413,23 @@ function stepSession(player: Player, session: Session): void {
       return;
     }
     const mv = player.inputInfo.getMovementVector();
-    if (
-      player.isInWater &&
-      matchesExpectedInput(mv, { x: 0, y: 1 }) &&
-      (player.isSwimming || player.isSprinting)
-    ) {
+    const swimOk = !curTask.input.requireSwim || player.isSwimming || player.isSprinting;
+    if (player.isInWater && matchesExpectedInput(mv, curTask.input.expected) && swimOk) {
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
-      player.sendMessage(`${CHAT_HEAD}[${TAG}] pitch=${targetPitch}° 記録開始 (${session.totalTicks}t)`);
+      player.sendMessage(`${CHAT_HEAD}[${TAG}] ${curTask.label} 記録開始 (${session.totalTicks}t)`);
       return;
     }
 
     session.phaseTicks++;
     if (!session.reminded && session.phaseTicks >= INPUT_REMIND_TICK) {
       session.reminded = true;
-      player.sendMessage(`${CHAT_HEAD}[${TAG}] ${CHAT_BODY}入力待ち: ダッシュ＋W を押し続けてください`);
+      player.sendMessage(`${CHAT_HEAD}[${TAG}] ${CHAT_BODY}入力待ち: 【 ${curTask.input.prompt} 】`);
     }
     if (session.phaseTicks >= INPUT_WAIT_TIMEOUT) {
       player.sendMessage(
-        `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}pitch=${targetPitch}° 入力待ちタイムアウト（そのまま記録します）`,
+        `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}${curTask.label} 入力待ちタイムアウト（そのまま記録します）`,
       );
       session.phase = "measure";
       session.phaseTicks = 0;
@@ -384,7 +441,7 @@ function stepSession(player: Player, session: Session): void {
   // measure phase
   if (!player.isInWater || player.isFlying || player.isGliding) {
     if (session.samples.length >= 2) {
-      advancePitch(player, session);
+      advanceTask(player, session);
     } else {
       finishSession(player, session, "水中から外れたため中断しました");
     }
@@ -401,37 +458,39 @@ function stepSession(player: Player, session: Session): void {
     isSprinting: player.isSprinting,
     isFlying: player.isFlying,
     isGliding: player.isGliding,
-    inputY: player.inputInfo.getMovementVector().y,
+    input: player.inputInfo.getMovementVector(),
     lagLevel: motionSystem.getLagLevel(player),
   });
 
   session.phaseTicks++;
   if (session.phaseTicks >= session.totalTicks) {
-    advancePitch(player, session);
+    advanceTask(player, session);
   }
 }
 
 /**
- * 水中泳ぎ（ダッシュ＋W）の視線角度別計測コマンドを登録します。
+ * 水中泳ぎ（ダッシュ泳ぎ）の視線角度・入力別計測コマンドを登録します。
  */
 export function initSwimCommand(): void {
   if (initialized) return;
   initialized = true;
 
   system.beforeEvents.startup.subscribe((event) => {
+    event.customCommandRegistry.registerEnum(PATTERN_ENUM, [...PATTERN_VALUES]);
     event.customCommandRegistry.registerCommand(
       {
         name: COMMAND_NAME,
         description:
-          "水中泳ぎ（ダッシュ＋W）で視線ピッチ角別の速度・インパルスを計測します（再実行で打ち切り）",
+          "水中泳ぎで視線ピッチ角・移動入力（W, WA, WD, A, D）別の速度・インパルスを計測します（再実行で打ち切り）",
         permissionLevel: CommandPermissionLevel.Any,
         cheatsRequired: false,
         optionalParameters: [
+          { name: PATTERN_ENUM, type: CustomCommandParamType.Enum },
           { name: "ticks", type: CustomCommandParamType.Integer },
           { name: "detail", type: CustomCommandParamType.Boolean },
         ],
       },
-      (origin, ticksParam?: number, detailParam?: boolean) => {
+      (origin, patternParam?: string, ticksParam?: number, detailParam?: boolean) => {
         const player = origin.sourceEntity;
         if (!(player instanceof Player)) {
           return { status: CustomCommandStatus.Failure, message: "プレイヤーのみ実行できます。" };
@@ -453,6 +512,10 @@ export function initSwimCommand(): void {
             return;
           }
 
+          const patName: SwimPatternName = (PATTERN_VALUES as readonly string[]).includes(patternParam ?? "")
+            ? (patternParam as SwimPatternName)
+            : "all";
+          const tasks = buildTasks(patName);
           const totalTicks = Math.min(
             MAX_TICKS,
             Math.max(MIN_TICKS, Math.floor(ticksParam ?? DEFAULT_TICKS)),
@@ -473,13 +536,14 @@ export function initSwimCommand(): void {
           } catch {}
 
           const session: Session = {
-            pitchIndex: 0,
+            tasks,
+            taskIndex: 0,
             totalTicks,
             detail,
             origin: originState,
             spawnPoint,
             savedBlocks,
-            phase: "prompt_wait",
+            phase: "grace",
             phaseTicks: 0,
             reminded: false,
             samples: [],
@@ -487,9 +551,11 @@ export function initSwimCommand(): void {
           };
           sessions.set(player.id, session);
           player.sendMessage(
-            `${CHAT_HEAD}[${TAG}] 開始 (${PITCH_ANGLES.length} ピッチ × ${totalTicks}t${detail ? ", detail" : ""})`,
+            `${CHAT_HEAD}[${TAG}] 開始 (${patName}, ${tasks.length} パターン × ${totalTicks}t${detail ? ", detail" : ""})`,
           );
-          sendPrompt(player, session);
+          if (!startTask(player, session)) {
+            finishSession(player, session, "TP失敗のため中止しました");
+          }
         });
 
         return { status: CustomCommandStatus.Success };

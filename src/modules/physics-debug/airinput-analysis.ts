@@ -47,13 +47,17 @@ export interface AirInputReport {
   mismatchPairs: number;
   lag: LagSummary;
   inputMean: Vector2;
-  /** v' - 0.91·v の統計 */
+  /** v' - drag·v の統計 */
   ix: RangeStats | null;
+  iy: RangeStats | null;
   iz: RangeStats | null;
   iNorm: RangeStats | null;
   /** 1 次近似 v' = a·v + b */
   fitX: LinearFit1D | null;
+  fitY: LinearFit1D | null;
   fitZ: LinearFit1D | null;
+  /** 計測末尾の速度 */
+  endVel: Vector3;
   /** 水平移動量 |d_xz| / |v'_xz| */
   dxVelRatio: RangeStats | null;
   sprintTicks: number;
@@ -127,10 +131,13 @@ export function analyzeAirInputSamples(
     lagMin === Infinity ? { min: 0, max: 0, nonZero: 0 } : { min: lagMin, max: lagMax, nonZero: lagNonZero };
 
   const ixs: number[] = [];
+  const iys: number[] = [];
   const izs: number[] = [];
   const iNorms: number[] = [];
   const xs0: number[] = [];
   const xs1: number[] = [];
+  const ys0: number[] = [];
+  const ys1: number[] = [];
   const zs0: number[] = [];
   const zs1: number[] = [];
   const dxRatios: number[] = [];
@@ -154,13 +161,17 @@ export function analyzeAirInputSamples(
     }
 
     const ix = s1.velocity.x - expectedDrag * s0.velocity.x;
+    const iy = s1.velocity.y - expectedDrag * s0.velocity.y;
     const iz = s1.velocity.z - expectedDrag * s0.velocity.z;
     ixs.push(ix);
+    iys.push(iy);
     izs.push(iz);
     iNorms.push(Math.hypot(ix, iz));
 
     xs0.push(s0.velocity.x);
     xs1.push(s1.velocity.x);
+    ys0.push(s0.velocity.y);
+    ys1.push(s1.velocity.y);
     zs0.push(s0.velocity.z);
     zs1.push(s1.velocity.z);
 
@@ -175,6 +186,7 @@ export function analyzeAirInputSamples(
   }
 
   const count = ixs.length;
+  const lastVel = n > 0 ? samples[n - 1].velocity : { x: 0, y: 0, z: 0 };
   return {
     count,
     stalePairs,
@@ -185,12 +197,52 @@ export function analyzeAirInputSamples(
       y: count > 0 ? inYSum / count : 0,
     },
     ix: summarize(ixs),
+    iy: summarize(iys),
     iz: summarize(izs),
     iNorm: summarize(iNorms),
     fitX: fitLinear1D(xs0, xs1),
+    fitY: fitLinear1D(ys0, ys1),
     fitZ: fitLinear1D(zs0, zs1),
+    endVel: lastVel,
     dxVelRatio: summarize(dxRatios),
     sprintTicks,
     sneakTicks,
   };
+}
+
+/**
+ * 速度が釣り合った（定常状態に達した）かを判定します（最低 20 tick 以降、直近 10 tick の変化が 0.001 未満）。
+ */
+export function hasAirInputReachedEquilibrium(samples: AirInputSample[]): boolean {
+  if (samples.length < 20) return false;
+  const tail = samples.slice(samples.length - 10);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  let validSteps = 0;
+
+  for (let i = 0; i < tail.length; i++) {
+    const v = tail[i].velocity;
+    if (v.x < minX) minX = v.x;
+    if (v.x > maxX) maxX = v.x;
+    if (v.y < minY) minY = v.y;
+    if (v.y > maxY) maxY = v.y;
+    if (v.z < minZ) minZ = v.z;
+    if (v.z > maxZ) maxZ = v.z;
+    if (i > 0 && !isSameLocation(tail[i - 1].location, tail[i].location)) {
+      const prev = tail[i - 1].velocity;
+      const dv = Math.hypot(v.x - prev.x, v.y - prev.y, v.z - prev.z);
+      if (dv >= 0.001) return false;
+      validSteps++;
+    }
+  }
+  return (
+    validSteps >= 8 &&
+    maxX - minX < 0.004 &&
+    maxY - minY < 0.004 &&
+    maxZ - minZ < 0.004
+  );
 }

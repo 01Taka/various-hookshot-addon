@@ -19,6 +19,7 @@ import {
   AirInputSample,
   analyzeAirInputSamples,
   ExpectedInputSign,
+  hasAirInputReachedEquilibrium,
   InputMedium,
   matchesExpectedInput,
   MEDIUM_HORIZONTAL_DRAG,
@@ -26,37 +27,37 @@ import {
 import { CHAT_BODY, CHAT_HEAD, fmt, sendSeriesDetail } from "./chat-format";
 
 /**
- * 自由落下中に WASD の移動入力が水平速度へ与えるインパルスを自動計測するコマンド。
+ * 媒質別の移動入力（WASD・ジャンプ・スニーク・ダッシュ）インパルス計測コマンド群。
  *
- *   /various_hookshot_addon:airinput [pattern] [ticks] [detail]
- *
- * - pattern:
- *   - all（既定）: 無入力 + W/A/S/D + 斜め WA/WD/SA/SD の 9 パターンを順に計測する
- *   - none / W / A / S / D / WA / WD / SA / SD: 指定の 1 パターンのみ計測する
- * - ticks: 1 パターンあたりの計測 tick 数（省略時 30、10〜200）
- * - detail: true で tick ごとの vx, vz, ix, iz（x1000 単位）をチャットに出す
- *
- * 各パターンで「押してほしいキー」をチャットに表示し、2 秒後に y=5000 (yaw=0°, pitch=0°) へ TP、
- * 16 tick の安定待ちのあと、指定キー入力を検知して 30 tick 記録します。
- * 計測中にもう一度実行すると打ち切って元の位置に戻します。
+ * - /various_hookshot_addon:airinput [pattern] [stance] [ticks] [detail]     … 空中（y=5000 自由落下）
+ * - /various_hookshot_addon:groundinput [pattern] [stance] [ticks] [detail]  … 地上（y=200 石足場）
+ * - /various_hookshot_addon:waterinput [ticks] [detail]                      … 水中非接地（50m 水槽、無入力/ジャンプ/スニーク/視線/WASD、釣り合いまで）
+ * - /various_hookshot_addon:waterground [pattern] [stance] [ticks] [detail]  … 水中接地（y=200 水槽底面）
  */
 
-const COMMAND_NAME = "various_hookshot_addon:airinput";
-const TAG = "AirInput";
-const MEDIUM_ENUM = "various_hookshot_addon:airinput_medium";
-const MEDIUM_VALUES = ["air", "ground", "water", "water_ground"] as const;
-const PATTERN_ENUM = "various_hookshot_addon:airinput_pattern";
+const TAG_MAP: Record<InputMedium, string> = {
+  air: "AirInput",
+  ground: "GroundInput",
+  water: "WaterInput",
+  water_ground: "WaterGround",
+};
+const PATTERN_ENUM = "various_hookshot_addon:moveinput_pattern";
 const PATTERN_VALUES = ["all", "none", "W", "A", "S", "D", "WA", "WD", "SA", "SD"] as const;
 type PatternName = (typeof PATTERN_VALUES)[number];
 
-const STANCE_ENUM = "various_hookshot_addon:airinput_stance";
-const STANCE_VALUES = ["normal", "sprint", "sneak", "normal_sneak", "both", "all"] as const;
+const STANCE_ENUM = "various_hookshot_addon:moveinput_stance";
+const STANCE_VALUES = ["normal", "sprint", "sneak", "jump", "normal_sneak", "both", "all"] as const;
 type StanceArg = (typeof STANCE_VALUES)[number];
-type SingleStance = "normal" | "sprint" | "sneak";
+type SingleStance = "normal" | "sprint" | "sneak" | "jump";
 
 const MEASURE_ALTITUDE = 5000;
 const STRUCTURE_Y = 200;
+const WATER_HALF_XZ = 10;
+const WATER_MIN_Y = STRUCTURE_Y - 25;
+const WATER_MAX_Y = STRUCTURE_Y + 25;
+const WATER_BUILD_LAYERS_PER_TICK = 10;
 const DEFAULT_TICKS = 30;
+const DEFAULT_WATER_TICKS = 150;
 const MIN_TICKS = 10;
 const MAX_TICKS = 200;
 const PROMPT_WAIT_TICKS = 40;
@@ -75,6 +76,7 @@ interface InputPattern {
 interface RunTask {
   pattern: InputPattern;
   stance: SingleStance;
+  pitch: number;
   label: string;
   prompt: string;
 }
@@ -111,7 +113,8 @@ interface Session {
   origin: OriginState;
   spawnPoint: Vector3;
   savedBlocks: SavedBlock[];
-  phase: "prompt_wait" | "settle" | "wait_input" | "measure";
+  buildNextY: number;
+  phase: "building" | "prompt_wait" | "settle" | "wait_input" | "measure";
   phaseTicks: number;
   reminded: boolean;
   samples: AirInputSample[];
@@ -119,7 +122,13 @@ interface Session {
 }
 
 const sessions = new Map<string, Session>();
-let initialized = false;
+const registeredMedia = new Set<InputMedium>();
+let enumsRegistered = false;
+let intervalStarted = false;
+
+function tagOf(medium: InputMedium): string {
+  return TAG_MAP[medium];
+}
 
 function hasAnyArmorEquipped(player: Player): boolean {
   const slots = [EquipmentSlot.Head, EquipmentSlot.Chest, EquipmentSlot.Legs, EquipmentSlot.Feet];
@@ -178,16 +187,23 @@ function buildTestStructure(
     };
   }
 
-  if (medium === "water" || medium === "water_ground") {
+  if (medium === "water") {
+    // 50m 深さの水槽は building フェーズで分割生成するため、ここでは中心座標だけ返す
+    return {
+      spawnPoint: { x: cx + 0.5, y: STRUCTURE_Y, z: cz + 0.5 },
+      savedBlocks,
+    };
+  }
+
+  if (medium === "water_ground") {
     const minX = cx - 20;
     const maxX = cx + 6;
     const minZ = cz - 4;
     const maxZ = cz + 25;
-    const floorY = medium === "water" ? STRUCTURE_Y - 15 : STRUCTURE_Y - 1;
-    const floorBlock = medium === "water" ? "minecraft:glass" : "minecraft:stone";
+    const floorY = STRUCTURE_Y - 1;
     for (let x = minX; x <= maxX; x++) {
       for (let z = minZ; z <= maxZ; z++) {
-        setTempBlock(dimension, { x, y: floorY, z }, floorBlock, savedBlocks);
+        setTempBlock(dimension, { x, y: floorY, z }, "minecraft:stone", savedBlocks);
         const isWall = x === minX || x === maxX || z === minZ || z === maxZ;
         for (let y = floorY + 1; y <= STRUCTURE_Y + 3; y++) {
           setTempBlock(
@@ -208,6 +224,36 @@ function buildTestStructure(
   return { spawnPoint: origin, savedBlocks };
 }
 
+function buildWaterTankSlice(
+  dimension: Dimension,
+  origin: Vector3,
+  yStart: number,
+  yEnd: number,
+  savedBlocks: SavedBlock[],
+): void {
+  const cx = Math.floor(origin.x);
+  const cz = Math.floor(origin.z);
+  const minX = cx - WATER_HALF_XZ;
+  const maxX = cx + WATER_HALF_XZ;
+  const minZ = cz - WATER_HALF_XZ;
+  const maxZ = cz + WATER_HALF_XZ;
+
+  for (let y = yStart; y <= yEnd; y++) {
+    const isCap = y === WATER_MIN_Y || y === WATER_MAX_Y;
+    for (let x = minX; x <= maxX; x++) {
+      for (let z = minZ; z <= maxZ; z++) {
+        const isWall = x === minX || x === maxX || z === minZ || z === maxZ;
+        setTempBlock(
+          dimension,
+          { x, y, z },
+          isWall || isCap ? "minecraft:glass" : "minecraft:water",
+          savedBlocks,
+        );
+      }
+    }
+  }
+}
+
 function restoreTestStructure(dimension: Dimension, savedBlocks: SavedBlock[]): void {
   for (let i = savedBlocks.length - 1; i >= 0; i--) {
     const entry = savedBlocks[i];
@@ -223,12 +269,13 @@ function teleportForMedium(
   origin: OriginState,
   spawnPoint: Vector3,
   medium: InputMedium,
+  pitch = 0,
 ): number | null {
   if (medium !== "air") {
     try {
       player.teleport(spawnPoint, {
         dimension: origin.dimension,
-        rotation: { x: 0, y: 0 },
+        rotation: { x: pitch, y: 0 },
         keepVelocity: false,
         checkForBlocks: false,
       });
@@ -237,11 +284,11 @@ function teleportForMedium(
         player.clearVelocity();
       } catch {}
       try {
-        player.setRotation({ x: 0, y: 0 });
+        player.setRotation({ x: pitch, y: 0 });
       } catch {}
       return spawnPoint.y;
     } catch (e) {
-      player.sendMessage(`${CHAT_HEAD}[${TAG}] TP失敗: ${String(e)}`);
+      player.sendMessage(`${CHAT_HEAD}[${tagOf(medium)}] TP失敗: ${String(e)}`);
       return null;
     }
   }
@@ -265,7 +312,7 @@ function teleportForMedium(
       lastError = e;
     }
   }
-  player.sendMessage(`${CHAT_HEAD}[${TAG}] TP失敗: ${String(lastError)}`);
+  player.sendMessage(`${CHAT_HEAD}[${tagOf(medium)}] TP失敗: ${String(lastError)}`);
   return null;
 }
 
@@ -284,11 +331,32 @@ function restoreOrigin(player: Player, origin: OriginState): void {
   } catch {}
 }
 
-function sendPrompt(player: Player, session: Session): void {
+function startTaskPrompt(player: Player, session: Session): void {
   const task = session.tasks[session.taskIndex];
   if (!task) return;
+  const tag = tagOf(session.medium);
+  if (session.medium === "water") {
+    const y = teleportForMedium(player, session.origin, session.spawnPoint, session.medium, task.pitch);
+    if (y === null) {
+      finishSession(player, session, "TP失敗のため中止しました");
+      return;
+    }
+    session.phase = "prompt_wait";
+    session.phaseTicks = 0;
+    session.reminded = false;
+    session.samples = [];
+    player.sendMessage(
+      `${CHAT_HEAD}[${tag}] (${session.taskIndex + 1}/${session.tasks.length}) ` +
+        `水中中心TP (${task.label}): 【 ${task.prompt} 】にしてください（2秒後に計測開始）`,
+    );
+    return;
+  }
+  session.phase = "prompt_wait";
+  session.phaseTicks = 0;
+  session.reminded = false;
+  session.samples = [];
   player.sendMessage(
-    `${CHAT_HEAD}[${TAG}] (${session.taskIndex + 1}/${session.tasks.length}) ` +
+    `${CHAT_HEAD}[${tag}] (${session.taskIndex + 1}/${session.tasks.length}) ` +
       `【 ${task.prompt} 】にしてください → 2秒後にTPします`,
   );
 }
@@ -315,7 +383,7 @@ function sendDetail(player: Player, name: string, samples: AirInputSample[], med
     }
   }
 
-  sendSeriesDetail(player, TAG, `${name} vx, vz, ix, iz (x1000)`, [
+  sendSeriesDetail(player, tagOf(medium), `${name} vx, vz, ix, iz (x1000)`, [
     { label: "vx", values: vxVals },
     { label: "vz", values: vzVals },
     { label: "ix", values: ixVals },
@@ -323,7 +391,7 @@ function sendDetail(player: Player, name: string, samples: AirInputSample[], med
   ]);
 }
 
-function formatReportLine(task: RunTask, r: AirInputReport): string {
+function formatReportLine(task: RunTask, r: AirInputReport, medium: InputMedium): string {
   if (r.count === 0) {
     return `${CHAT_BODY}${task.label} 有効ペアなし (stale=${r.stalePairs}, mismatch=${r.mismatchPairs})`;
   }
@@ -334,9 +402,13 @@ function formatReportLine(task: RunTask, r: AirInputReport): string {
   const fitZ = r.fitZ ? `az=${fmt(r.fitZ.a, 4)},bz=${fmt(r.fitZ.b, 4)}` : "az=-";
   const dxStr = r.dxVelRatio ? ` dx/v=${fmt(r.dxVelRatio.mean, 4)}` : "";
   const stanceStr = ` sp=${r.sprintTicks} sn=${r.sneakTicks}`;
+  const vertStr =
+    medium === "water"
+      ? ` | vy=${fmt(r.endVel.y, 4)} iy=${r.iy ? fmt(r.iy.mean, 4) : "-"} ${r.fitY ? `ay=${fmt(r.fitY.a, 4)},by=${fmt(r.fitY.b, 4)}` : "ay=-"}`
+      : "";
   return (
     `${CHAT_BODY}${task.label} n=${r.count} in=(${fmt(r.inputMean.x, 2)},${fmt(r.inputMean.y, 2)}) | ` +
-    `I=(${ix},${iz}) |I|=${iNorm} | ${fitX} ${fitZ}${dxStr}${stanceStr} ` +
+    `I=(${ix},${iz}) |I|=${iNorm} | ${fitX} ${fitZ}${vertStr}${dxStr}${stanceStr} ` +
     `lag=${r.lag.min}..${r.lag.max}(>${r.lag.nonZero},st=${r.stalePairs},mis=${r.mismatchPairs})`
   );
 }
@@ -353,12 +425,13 @@ function finishSession(player: Player, session: Session, reason?: string): void 
     } catch {}
   }
 
-  const head = reason ? `${CHAT_HEAD}[${TAG}] ${reason}` : `${CHAT_HEAD}[${TAG}] 計測完了`;
+  const tag = tagOf(session.medium);
+  const head = reason ? `${CHAT_HEAD}[${tag}] ${reason}` : `${CHAT_HEAD}[${tag}] 計測完了`;
   if (reason && session.samples.length >= 2) {
     const cur = session.tasks[session.taskIndex];
     if (cur) {
       const report = analyzeAirInputSamples(session.samples, cur.pattern.expected, session.medium);
-      player.sendMessage(formatReportLine(cur, report));
+      player.sendMessage(formatReportLine(cur, report, session.medium));
       if (session.detail) sendDetail(player, cur.label, session.samples, session.medium);
       session.completedCount++;
     }
@@ -370,7 +443,7 @@ function advancePattern(player: Player, session: Session): void {
   const cur = session.tasks[session.taskIndex];
   if (cur && session.samples.length >= 2) {
     const report = analyzeAirInputSamples(session.samples, cur.pattern.expected, session.medium);
-    player.sendMessage(formatReportLine(cur, report));
+    player.sendMessage(formatReportLine(cur, report, session.medium));
     if (session.detail) sendDetail(player, cur.label, session.samples, session.medium);
     session.completedCount++;
   }
@@ -381,16 +454,13 @@ function advancePattern(player: Player, session: Session): void {
     return;
   }
 
-  session.phase = "prompt_wait";
-  session.phaseTicks = 0;
-  session.reminded = false;
-  session.samples = [];
-  sendPrompt(player, session);
+  startTaskPrompt(player, session);
 }
 
 function matchesTaskStance(player: Player, task: RunTask): boolean {
   if (task.stance === "sprint") return player.isSprinting;
   if (task.stance === "sneak") return player.isSneaking || isInputButtonPressed(player, "Sneak");
+  if (task.stance === "jump") return isInputButtonPressed(player, "Jump") || player.isJumping;
   return true;
 }
 
@@ -415,10 +485,39 @@ function stepSession(player: Player, session: Session): void {
     return;
   }
 
+  if (session.phase === "building") {
+    const yEnd = Math.min(WATER_MAX_Y, session.buildNextY + WATER_BUILD_LAYERS_PER_TICK - 1);
+    buildWaterTankSlice(
+      session.origin.dimension,
+      session.origin.location,
+      session.buildNextY,
+      yEnd,
+      session.savedBlocks,
+    );
+    session.buildNextY = yEnd + 1;
+    if (session.buildNextY > WATER_MAX_Y) {
+      startTaskPrompt(player, session);
+    }
+    return;
+  }
+
   if (session.phase === "prompt_wait") {
     session.phaseTicks++;
     if (session.phaseTicks >= PROMPT_WAIT_TICKS) {
-      const y = teleportForMedium(player, session.origin, session.spawnPoint, session.medium);
+      if (session.medium === "water") {
+        // 水中スタートなので 2 秒猶予のあとそのまま入力確認へ進む
+        session.phase = "wait_input";
+        session.phaseTicks = 0;
+        session.reminded = false;
+        return;
+      }
+      const y = teleportForMedium(
+        player,
+        session.origin,
+        session.spawnPoint,
+        session.medium,
+        curTask.pitch,
+      );
       if (y === null) {
         finishSession(player, session, "TP失敗のため中止しました");
         return;
@@ -449,6 +548,7 @@ function stepSession(player: Player, session: Session): void {
       return;
     }
     const mv = player.inputInfo.getMovementVector();
+    const tag = tagOf(session.medium);
     if (
       isPlayerInTargetMedium(player, session.medium) &&
       matchesExpectedInput(mv, curTask.pattern.expected) &&
@@ -457,7 +557,7 @@ function stepSession(player: Player, session: Session): void {
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
-      player.sendMessage(`${CHAT_HEAD}[${TAG}] ${curTask.label} 記録開始 (${session.totalTicks}t)`);
+      player.sendMessage(`${CHAT_HEAD}[${tag}] ${curTask.label} 記録開始 (${session.totalTicks}t)`);
       return;
     }
 
@@ -465,12 +565,12 @@ function stepSession(player: Player, session: Session): void {
     if (!session.reminded && session.phaseTicks >= INPUT_REMIND_TICK) {
       session.reminded = true;
       player.sendMessage(
-        `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}入力待ち: 【 ${curTask.prompt} 】を押してください`,
+        `${CHAT_HEAD}[${tag}] ${CHAT_BODY}入力待ち: 【 ${curTask.prompt} 】を押してください`,
       );
     }
     if (session.phaseTicks >= INPUT_WAIT_TIMEOUT) {
       player.sendMessage(
-        `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}${curTask.label} 入力一致待ちタイムアウト（そのまま記録します）`,
+        `${CHAT_HEAD}[${tag}] ${CHAT_BODY}${curTask.label} 入力一致待ちタイムアウト（そのまま記録します）`,
       );
       session.phase = "measure";
       session.phaseTicks = 0;
@@ -504,12 +604,34 @@ function stepSession(player: Player, session: Session): void {
   });
 
   session.phaseTicks++;
+  if (session.medium === "water" && hasAirInputReachedEquilibrium(session.samples)) {
+    advancePattern(player, session);
+    return;
+  }
   if (session.phaseTicks >= session.totalTicks) {
     advancePattern(player, session);
   }
 }
 
 const SPRINT_PATTERNS = new Set<InputPattern["name"]>(["W", "WA", "WD"]);
+
+function buildWaterDefaultTasks(): RunTask[] {
+  const byName = (name: InputPattern["name"]) => INPUT_PATTERNS.find((p) => p.name === name)!;
+  const none = byName("none");
+  return [
+    { pattern: none, stance: "normal", pitch: 0, label: "none@0°", prompt: none.prompt },
+    { pattern: none, stance: "jump", pitch: 0, label: "jump@0°", prompt: "ジャンプ（上昇）押し続け" },
+    { pattern: none, stance: "jump", pitch: -60, label: "jump@-60°", prompt: "ジャンプ（上昇）押し続け" },
+    { pattern: none, stance: "jump", pitch: 60, label: "jump@+60°", prompt: "ジャンプ（上昇）押し続け" },
+    { pattern: none, stance: "sneak", pitch: 0, label: "sneak:none@0°", prompt: "スニーク（沈下）のみ押し続け" },
+    { pattern: none, stance: "sneak", pitch: -60, label: "sneak:none@-60°", prompt: "スニーク（沈下）のみ押し続け" },
+    { pattern: none, stance: "sneak", pitch: 60, label: "sneak:none@+60°", prompt: "スニーク（沈下）のみ押し続け" },
+    { pattern: byName("W"), stance: "sneak", pitch: 0, label: "sneak:W@0°", prompt: "スニーク＋W" },
+    { pattern: byName("A"), stance: "sneak", pitch: 0, label: "sneak:A@0°", prompt: "スニーク＋A" },
+    { pattern: byName("S"), stance: "sneak", pitch: 0, label: "sneak:S@0°", prompt: "スニーク＋S" },
+    { pattern: byName("D"), stance: "sneak", pitch: 0, label: "sneak:D@0°", prompt: "スニーク＋D" },
+  ];
+}
 
 function buildTasks(patterns: InputPattern[], stanceArg: StanceArg): RunTask[] {
   const stances: SingleStance[] =
@@ -527,10 +649,17 @@ function buildTasks(patterns: InputPattern[], stanceArg: StanceArg): RunTask[] {
       if (stance === "sprint" && !SPRINT_PATTERNS.has(pattern.name)) continue;
       const prefix = stance === "normal" ? "" : `${stance}:`;
       const promptPrefix =
-        stance === "sprint" ? "ダッシュしながら " : stance === "sneak" ? "スニークしながら " : "";
+        stance === "sprint"
+          ? "ダッシュしながら "
+          : stance === "sneak"
+            ? "スニークしながら "
+            : stance === "jump"
+              ? "ジャンプしながら "
+              : "";
       tasks.push({
         pattern,
         stance,
+        pitch: 0,
         label: `${prefix}${pattern.name}`,
         prompt: `${promptPrefix}${pattern.prompt}`,
       });
@@ -539,146 +668,102 @@ function buildTasks(patterns: InputPattern[], stanceArg: StanceArg): RunTask[] {
   return tasks;
 }
 
-/**
- * 空中での移動入力（WASD）インパルス計測コマンドを登録します。
- */
-export function initAirInputCommand(): void {
-  if (initialized) return;
-  initialized = true;
+function startMediumSession(
+  player: Player,
+  medium: InputMedium,
+  patternParam?: string,
+  stanceParam?: string,
+  ticksParam?: number,
+  detailParam?: boolean,
+): void {
+  if (!player.isValid) return;
 
-  system.beforeEvents.startup.subscribe((event) => {
-    event.customCommandRegistry.registerEnum(MEDIUM_ENUM, [...MEDIUM_VALUES]);
-    event.customCommandRegistry.registerEnum(PATTERN_ENUM, [...PATTERN_VALUES]);
-    event.customCommandRegistry.registerEnum(STANCE_ENUM, [...STANCE_VALUES]);
-    event.customCommandRegistry.registerCommand(
-      {
-        name: COMMAND_NAME,
-        description:
-          "空中・地上・水中でのWASD移動入力による水平インパルスを自動計測します（再実行で打ち切り）",
-        permissionLevel: CommandPermissionLevel.Any,
-        cheatsRequired: false,
-        optionalParameters: [
-          { name: MEDIUM_ENUM, type: CustomCommandParamType.Enum },
-          { name: PATTERN_ENUM, type: CustomCommandParamType.Enum },
-          { name: STANCE_ENUM, type: CustomCommandParamType.Enum },
-          { name: "ticks", type: CustomCommandParamType.Integer },
-          { name: "detail", type: CustomCommandParamType.Boolean },
-        ],
-      },
-      (
-        origin,
-        mediumParam?: string,
-        patternParam?: string,
-        stanceParam?: string,
-        ticksParam?: number,
-        detailParam?: boolean,
-      ) => {
-        const player = origin.sourceEntity;
-        if (!(player instanceof Player)) {
-          return { status: CustomCommandStatus.Failure, message: "プレイヤーのみ実行できます。" };
-        }
+  const tag = tagOf(medium);
+  const running = sessions.get(player.id);
+  if (running) {
+    finishSession(player, running, "計測を打ち切りました");
+    return;
+  }
 
-        system.run(() => {
-          if (!player.isValid) return;
-
-          const running = sessions.get(player.id);
-          if (running) {
-            finishSession(player, running, "計測を打ち切りました");
-            return;
-          }
-
-          if (player.isFlying) {
-            player.sendMessage(
-              `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}クリエイティブ飛行を解除してから実行してください`,
-            );
-            return;
-          }
-
-          if (hasAnyArmorEquipped(player)) {
-            player.sendMessage(
-              `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}注意: 装備が付いています（無装備計測を推奨）`,
-            );
-          }
-
-          const medium: InputMedium = (MEDIUM_VALUES as readonly string[]).includes(mediumParam ?? "")
-            ? (mediumParam as InputMedium)
-            : "air";
-
-          const patName: PatternName = (PATTERN_VALUES as readonly string[]).includes(patternParam ?? "")
-            ? (patternParam as PatternName)
-            : "all";
-          const defaultStance: StanceArg = medium === "air" ? "normal" : medium === "ground" ? "all" : "normal_sneak";
-          const stanceArg: StanceArg = (STANCE_VALUES as readonly string[]).includes(stanceParam ?? "")
-            ? (stanceParam as StanceArg)
-            : defaultStance;
-          const patterns =
-            patName !== "all"
-              ? INPUT_PATTERNS.filter((p) => p.name === patName)
-              : medium === "air"
-                ? INPUT_PATTERNS
-                : medium === "water"
-                  ? INPUT_PATTERNS.filter(
-                      (p) =>
-                        p.name === "none" ||
-                        p.name === "W" ||
-                        p.name === "A" ||
-                        p.name === "S" ||
-                        p.name === "D",
-                    )
-                  : INPUT_PATTERNS.filter((p) => p.name === "W" || p.name === "D");
-          const tasks = buildTasks(patterns, stanceArg);
-          const totalTicks = Math.min(
-            MAX_TICKS,
-            Math.max(MIN_TICKS, Math.floor(ticksParam ?? DEFAULT_TICKS)),
-          );
-          const detail = detailParam ?? false;
-
-          const originState: OriginState = {
-            location: { ...player.location },
-            rotation: player.getRotation(),
-            dimension: player.dimension,
-          };
-          const { spawnPoint, savedBlocks } = buildTestStructure(
-            player.dimension,
-            originState.location,
-            medium,
-          );
-          if (medium === "water" || medium === "water_ground") {
-            try {
-              player.addEffect("water_breathing", WATER_BREATHING_TICKS, {
-                amplifier: 0,
-                showParticles: false,
-              });
-            } catch {}
-          }
-
-          const session: Session = {
-            medium,
-            tasks,
-            taskIndex: 0,
-            totalTicks,
-            detail,
-            origin: originState,
-            spawnPoint,
-            savedBlocks,
-            phase: "prompt_wait",
-            phaseTicks: 0,
-            reminded: false,
-            samples: [],
-            completedCount: 0,
-          };
-          sessions.set(player.id, session);
-          player.sendMessage(
-            `${CHAT_HEAD}[${TAG}] 開始 (${medium}, ${patName}, ${stanceArg}, ${tasks.length}組 × ${totalTicks}t${detail ? ", detail" : ""})`,
-          );
-          sendPrompt(player, session);
-        });
-
-        return { status: CustomCommandStatus.Success };
-      },
+  if (player.isFlying) {
+    player.sendMessage(
+      `${CHAT_HEAD}[${tag}] ${CHAT_BODY}クリエイティブ飛行を解除してから実行してください`,
     );
-  });
+    return;
+  }
 
+  if (hasAnyArmorEquipped(player)) {
+    player.sendMessage(
+      `${CHAT_HEAD}[${tag}] ${CHAT_BODY}注意: 装備が付いています（無装備計測を推奨）`,
+    );
+  }
+
+  const patName: PatternName = (PATTERN_VALUES as readonly string[]).includes(patternParam ?? "")
+    ? (patternParam as PatternName)
+    : "all";
+  const defaultStance: StanceArg =
+    medium === "air" ? "normal" : medium === "ground" ? "all" : "normal_sneak";
+  const stanceArg: StanceArg = (STANCE_VALUES as readonly string[]).includes(stanceParam ?? "")
+    ? (stanceParam as StanceArg)
+    : defaultStance;
+  const patterns =
+    patName !== "all"
+      ? INPUT_PATTERNS.filter((p) => p.name === patName)
+      : medium === "air"
+        ? INPUT_PATTERNS
+        : INPUT_PATTERNS.filter((p) => p.name === "W" || p.name === "D");
+
+  const useWaterPreset = medium === "water" && patName === "all" && stanceParam === undefined;
+  const tasks = useWaterPreset ? buildWaterDefaultTasks() : buildTasks(patterns, stanceArg);
+  const defaultTicks = medium === "water" ? DEFAULT_WATER_TICKS : DEFAULT_TICKS;
+  const totalTicks = Math.min(MAX_TICKS, Math.max(MIN_TICKS, Math.floor(ticksParam ?? defaultTicks)));
+  const detail = detailParam ?? false;
+
+  const originState: OriginState = {
+    location: { ...player.location },
+    rotation: player.getRotation(),
+    dimension: player.dimension,
+  };
+  const { spawnPoint, savedBlocks } = buildTestStructure(player.dimension, originState.location, medium);
+  if (medium === "water" || medium === "water_ground") {
+    try {
+      player.addEffect("water_breathing", WATER_BREATHING_TICKS, {
+        amplifier: 0,
+        showParticles: false,
+      });
+    } catch {}
+  }
+
+  const session: Session = {
+    medium,
+    tasks,
+    taskIndex: 0,
+    totalTicks,
+    detail,
+    origin: originState,
+    spawnPoint,
+    savedBlocks,
+    buildNextY: WATER_MIN_Y,
+    phase: medium === "water" ? "building" : "prompt_wait",
+    phaseTicks: 0,
+    reminded: false,
+    samples: [],
+    completedCount: 0,
+  };
+  sessions.set(player.id, session);
+  player.sendMessage(
+    `${CHAT_HEAD}[${tag}] 開始 (${patName}, ${useWaterPreset ? "preset" : stanceArg}, ${tasks.length}組 × 最大${totalTicks}t${detail ? ", detail" : ""})`,
+  );
+  if (medium !== "water") {
+    startTaskPrompt(player, session);
+  } else {
+    player.sendMessage(`${CHAT_HEAD}[${tag}] ${CHAT_BODY}50m 水槽を生成中...`);
+  }
+}
+
+function ensureInterval(): void {
+  if (intervalStarted) return;
+  intervalStarted = true;
   system.runInterval(() => {
     if (sessions.size === 0) return;
     for (const player of world.getAllPlayers()) {
@@ -689,4 +774,119 @@ export function initAirInputCommand(): void {
       if (!world.getEntity(id)) sessions.delete(id);
     }
   }, 1);
+}
+
+function registerStandardMoveCommand(
+  medium: InputMedium,
+  name: string,
+  description: string,
+): void {
+  if (registeredMedia.has(medium)) return;
+  registeredMedia.add(medium);
+
+  system.beforeEvents.startup.subscribe((event) => {
+    if (!enumsRegistered) {
+      enumsRegistered = true;
+      event.customCommandRegistry.registerEnum(PATTERN_ENUM, [...PATTERN_VALUES]);
+      event.customCommandRegistry.registerEnum(STANCE_ENUM, [...STANCE_VALUES]);
+    }
+    event.customCommandRegistry.registerCommand(
+      {
+        name,
+        description,
+        permissionLevel: CommandPermissionLevel.Any,
+        cheatsRequired: false,
+        optionalParameters: [
+          { name: PATTERN_ENUM, type: CustomCommandParamType.Enum },
+          { name: STANCE_ENUM, type: CustomCommandParamType.Enum },
+          { name: "ticks", type: CustomCommandParamType.Integer },
+          { name: "detail", type: CustomCommandParamType.Boolean },
+        ],
+      },
+      (
+        origin,
+        patternParam?: string,
+        stanceParam?: string,
+        ticksParam?: number,
+        detailParam?: boolean,
+      ) => {
+        const player = origin.sourceEntity;
+        if (!(player instanceof Player)) {
+          return { status: CustomCommandStatus.Failure, message: "プレイヤーのみ実行できます。" };
+        }
+        system.run(() =>
+          startMediumSession(player, medium, patternParam, stanceParam, ticksParam, detailParam),
+        );
+        return { status: CustomCommandStatus.Success };
+      },
+    );
+  });
+
+  ensureInterval();
+}
+
+/** 空中での移動入力インパルス計測コマンド（/various_hookshot_addon:airinput）を登録します。 */
+export function initAirInputCommand(): void {
+  registerStandardMoveCommand(
+    "air",
+    "various_hookshot_addon:airinput",
+    "自由落下中（y=5000）のWASD移動入力インパルスを計測します（再実行で打ち切り）",
+  );
+}
+
+/** 地上での移動入力インパルス計測コマンド（/various_hookshot_addon:groundinput）を登録します。 */
+export function initGroundInputCommand(): void {
+  registerStandardMoveCommand(
+    "ground",
+    "various_hookshot_addon:groundinput",
+    "地上（y=200石足場）でのWASD移動入力インパルスを計測します（再実行で打ち切り）",
+  );
+}
+
+/** 水中接地での移動入力インパルス計測コマンド（/various_hookshot_addon:waterground）を登録します。 */
+export function initWaterGroundInputCommand(): void {
+  registerStandardMoveCommand(
+    "water_ground",
+    "various_hookshot_addon:waterground",
+    "水中接地（y=200水槽底面）での移動入力インパルスを計測します（再実行で打ち切り）",
+  );
+}
+
+/** 水中非接地での移動入力・沈下/上昇計測コマンド（/various_hookshot_addon:waterinput）を登録します。 */
+export function initWaterInputCommand(): void {
+  if (registeredMedia.has("water")) return;
+  registeredMedia.add("water");
+
+  system.beforeEvents.startup.subscribe((event) => {
+    if (!enumsRegistered) {
+      enumsRegistered = true;
+      event.customCommandRegistry.registerEnum(PATTERN_ENUM, [...PATTERN_VALUES]);
+      event.customCommandRegistry.registerEnum(STANCE_ENUM, [...STANCE_VALUES]);
+    }
+    event.customCommandRegistry.registerCommand(
+      {
+        name: "various_hookshot_addon:waterinput",
+        description:
+          "水中非接地（50m水槽）で無入力・ジャンプ・スニーク・視線・WASDを釣り合いまで計測します（再実行で打ち切り）",
+        permissionLevel: CommandPermissionLevel.Any,
+        cheatsRequired: false,
+        optionalParameters: [
+          { name: "ticks", type: CustomCommandParamType.Integer },
+          { name: "detail", type: CustomCommandParamType.Boolean },
+        ],
+      },
+      (origin, ticksParam?: number, detailParam?: boolean) => {
+        const player = origin.sourceEntity;
+        if (!(player instanceof Player)) {
+          return { status: CustomCommandStatus.Failure, message: "プレイヤーのみ実行できます。" };
+        }
+        system.run(() =>
+          startMediumSession(player, "water", "all", undefined, ticksParam, detailParam),
+        );
+        return { status: CustomCommandStatus.Success };
+      },
+    );
+  });
+
+  ensureInterval();
 }
