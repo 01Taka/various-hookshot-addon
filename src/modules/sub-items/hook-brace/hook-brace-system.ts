@@ -26,6 +26,7 @@ import {
 } from "../../hookshot/types";
 import {
   HOOK_BRACE_DURABILITY_INTERVAL_TICKS,
+  HOOK_BRACE_HASTE_AIRBORNE_DELAY_TICKS,
   HOOK_BRACE_HASTE_AMPLIFIER,
   HOOK_BRACE_HASTE_DURATION_TICKS,
   HOOK_BRACE_ITEM_ID,
@@ -47,6 +48,7 @@ export interface SwitchedInputAllowance {
 
 interface SwitchedPlayerRuntime {
   holdTicks: number;
+  airborneTicks: number;
   shiftHoldTicks: number;
   /** stagedSneakHold: 固定中から押し始めた／固定を外した直後の Shift 押しっぱなしでの解除をロック */
   stagedReleaseLocked: boolean;
@@ -54,6 +56,7 @@ interface SwitchedPlayerRuntime {
   prevSneakPressed: boolean;
 }
 
+const braceLockedPlayers = new Set<string>();
 const switchedRuntimeByPlayer = new Map<string, SwitchedPlayerRuntime>();
 
 function getOrCreateRuntime(playerId: string): SwitchedPlayerRuntime {
@@ -61,6 +64,7 @@ function getOrCreateRuntime(playerId: string): SwitchedPlayerRuntime {
   if (!rt) {
     rt = {
       holdTicks: 0,
+      airborneTicks: 0,
       shiftHoldTicks: 0,
       stagedReleaseLocked: false,
       prevSneakPressed: false,
@@ -127,15 +131,42 @@ export class HookBraceSystem {
   }
 
   /**
+   * 固定モードが現在有効（ON かつ有効なフックブレース装備中）かを返します。
+   */
+  public static isBraceModeActive(player: Player): boolean {
+    if (!braceLockedPlayers.has(player.id)) return false;
+    return this.isEquipped(player);
+  }
+
+  /**
+   * フックショットを持った状態での左クリックにより固定モードを ON/OFF します。
+   */
+  public static toggleBraceMode(player: Player): boolean {
+    if (!this.isEquipped(player)) {
+      braceLockedPlayers.delete(player.id);
+      return false;
+    }
+    if (braceLockedPlayers.has(player.id)) {
+      this.resetSwitchedRuntime(player);
+      playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 0.8);
+      return false;
+    }
+    braceLockedPlayers.add(player.id);
+    switchedRuntimeByPlayer.delete(player.id);
+    playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 1.25);
+    return true;
+  }
+
+  /**
    * 持ち替え時にフック接続を維持できるかを判定します。
-   * 別のフックショットを手に持っているだけでも維持します（発射時に切り替え）。
+   * 固定モードが ON かつオフハンドにブレースがあり、元スロットに元フックがあれば維持します。
    */
   public static canKeepHookOnSwitch(
     player: Player,
     expectedItemTypeId: string,
     slotIndex?: number,
   ): boolean {
-    if (!this.isEquipped(player)) return false;
+    if (!this.isBraceModeActive(player)) return false;
     return this.hasOriginalHookInSlot(player, expectedItemTypeId, slotIndex);
   }
 
@@ -178,8 +209,14 @@ export class HookBraceSystem {
     def: HookBraceInputSource,
     slotIndex?: number,
   ): { jump: boolean; sneak: boolean } {
-    const isHolding = !hasSwitchedItem(player, def.itemTypeId, slotIndex);
-    const allowance = this.getInputAllowance(player, def.brace, isHolding);
+    const isEffectiveHolding =
+      !hasSwitchedItem(player, def.itemTypeId, slotIndex) &&
+      !this.isBraceModeActive(player);
+    const allowance = this.getInputAllowance(
+      player,
+      def.brace,
+      isEffectiveHolding,
+    );
     if (!allowance.jump && !allowance.sneak) {
       return { jump: false, sneak: false };
     }
@@ -196,14 +233,15 @@ export class HookBraceSystem {
   }
 
   /**
-   * 持ち替え中のプレイヤー状態をリセットします（フックを手に持ち戻した時・解除時）。
+   * 固定モードおよび持ち替え中のプレイヤー状態をリセットします（通常戻し時・解除時）。
    */
   public static resetSwitchedRuntime(player: Player): void {
+    braceLockedPlayers.delete(player.id);
     switchedRuntimeByPlayer.delete(player.id);
   }
 
   /**
-   * 持ち替え維持中の毎 tick 更新処理（耐久消費・採掘速度上昇・Shift 解除）。
+   * 固定モード中の毎 tick 更新処理（耐久消費・採掘速度上昇・Shift 解除）。
    * @returns 接続を継続する場合 true、耐久切れや Shift 解除で終了した場合 false
    */
   public static tickSwitchedControl(
@@ -211,34 +249,48 @@ export class HookBraceSystem {
     state: HookshotState,
     def: HookshotDefinition,
     ctx: HookshotContext,
+    isHoldingOriginalHook = false,
   ): boolean {
     const unhook = ctx.unhook;
     const equippedItem = this.getEquippedItem(player);
     if (!equippedItem) {
       this.resetSwitchedRuntime(player);
-      unhook(player, { reason: "switchItem" });
-      return false;
+      if (!isHoldingOriginalHook) {
+        unhook(player, { reason: "switchItem" });
+        return false;
+      }
+      return true;
     }
 
     const rt = getOrCreateRuntime(player.id);
     rt.holdTicks += 1;
 
-    // 20 tick ごとに耐久消費（残り耐久 1 で停止して接続解除）
+    // 20 tick ごとに耐久消費（残り耐久 1 で停止）
     if (rt.holdTicks % HOOK_BRACE_DURABILITY_INTERVAL_TICKS === 0) {
       const stillUsable = this.consumeDurability(player, equippedItem);
       if (!stillUsable) {
         this.resetSwitchedRuntime(player);
-        unhook(player, { reason: "switchItem" });
-        return false;
+        if (!isHoldingOriginalHook) {
+          unhook(player, { reason: "switchItem" });
+          return false;
+        }
+        return true;
       }
     }
 
-    // 持ち替え維持中かつ非接地時は採掘速度上昇（Haste）を付与
-    refreshMiningHaste(
-      player,
-      HOOK_BRACE_HASTE_AMPLIFIER,
-      HOOK_BRACE_HASTE_DURATION_TICKS,
-    );
+    // 地面から離れて 20 tick 以上経過している場合のみ採掘速度上昇（レベル 5・5 tick）を付与
+    if (player.isOnGround) {
+      rt.airborneTicks = 0;
+    } else {
+      rt.airborneTicks += 1;
+      if (rt.airborneTicks >= HOOK_BRACE_HASTE_AIRBORNE_DELAY_TICKS) {
+        refreshMiningHaste(
+          player,
+          HOOK_BRACE_HASTE_AMPLIFIER,
+          HOOK_BRACE_HASTE_DURATION_TICKS,
+        );
+      }
+    }
 
     // 反重力効果中は Shift 解除をすべて抑止（Jump / Shift は反重力の上昇・下降に使う）
     if (this.isAntiGravityActive(player)) {

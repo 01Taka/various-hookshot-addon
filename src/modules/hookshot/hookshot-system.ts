@@ -1,6 +1,7 @@
 import { Vector3Utils } from "@minecraft/math";
 import {
   BlockRaycastHit,
+  EntitySwingSource,
   InputPermissionCategory,
   Player,
   system,
@@ -509,6 +510,10 @@ export class HookshotSystem {
 
     if (currentState) {
       if (currentState.hookshotId === def.id) {
+        // 固定モード中は同じフックショットでの右クリック解除を無効化する
+        if (HookBraceSystem.isBraceModeActive(player)) {
+          return;
+        }
         if (def.onToggleWhileActive) {
           if (this.isBlockedByCooldown(player, def)) return;
           if (def.onToggleWhileActive(player, currentState, this.context)) {
@@ -578,6 +583,24 @@ export class HookshotSystem {
       this.handleUse(event.source, event.itemStack?.typeId);
     });
 
+    world.afterEvents.playerSwingStart.subscribe((event) => {
+      if (
+        event.swingSource !== EntitySwingSource.Attack &&
+        event.swingSource !== EntitySwingSource.Mine &&
+        event.swingSource !== EntitySwingSource.None
+      ) {
+        return;
+      }
+      const state = getActiveState(event.player);
+      if (!state) return;
+      const def = this.definitionsById.get(state.hookshotId);
+      if (!def) return;
+      if (hasSwitchedItem(event.player, def.itemTypeId, state.slotIndex)) {
+        return;
+      }
+      HookBraceSystem.toggleBraceMode(event.player);
+    });
+
     world.afterEvents.entityDie.subscribe(
       (event) => {
         const entity = event.deadEntity;
@@ -628,7 +651,8 @@ export class HookshotSystem {
       saveActiveState(player, state);
     }
 
-    if (hasSwitchedItem(player, def.itemTypeId, state.slotIndex)) {
+    const isSwitched = hasSwitchedItem(player, def.itemTypeId, state.slotIndex);
+    if (isSwitched) {
       if (
         !HookBraceSystem.canKeepHookOnSwitch(
           player,
@@ -645,11 +669,19 @@ export class HookshotSystem {
           state,
           def,
           this.context,
+          false,
         );
         if (!keep) return;
       }
-    } else {
-      HookBraceSystem.resetSwitchedRuntime(player);
+    } else if (HookBraceSystem.isBraceModeActive(player)) {
+      const keep = HookBraceSystem.tickSwitchedControl(
+        player,
+        state,
+        def,
+        this.context,
+        true,
+      );
+      if (!keep) return;
     }
 
     const wasReelingIn = !!state.isReelingIn;
