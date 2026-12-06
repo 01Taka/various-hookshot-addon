@@ -26,6 +26,7 @@
  */
 
 import type { Vector3 } from "@minecraft/server";
+import { predictElytraStep } from "./glide-physics";
 
 /** 自由落下の 1 tick の更新 v' = drag·v + offset */
 export interface VerticalStep {
@@ -211,6 +212,9 @@ export function predictPlayerFreeVelocity(
   medium: PlayerMedium,
   onGround: boolean,
 ): Vector3 {
+  if (medium.gliding && !medium.inWater && !medium.surrounding) {
+    return predictElytraStep(velocity, medium.gliding.pitch, medium.gliding.yaw);
+  }
   const { horizontal: h, vertical: v } = getPlayerStep(medium, velocity.y, onGround);
   const y = v.drag * velocity.y + v.offset;
   return {

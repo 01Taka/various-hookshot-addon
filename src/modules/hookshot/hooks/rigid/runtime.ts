@@ -344,6 +344,7 @@ export function contributeRigidMotion(
     : physics.swingPumpAccelNormal;
   if (
     !snapshot.onGround &&
+    !snapshot.medium.gliding &&
     !isReelingIn &&
     swingPumpAccel > 0 &&
     (isTaut || inInnerSwingZone)
