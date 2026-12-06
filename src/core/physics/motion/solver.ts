@@ -6,7 +6,7 @@ import {
   WATER_CONSECUTIVE_GAIN,
 } from "../correction.constants";
 import { CONSTRAINT_ITERATIONS, MOTION_MAX_IMPULSE } from "../tuning.constants";
-import { calculateAxisModelImpulse, getPlayerAxisModels, hasVerticalConsecutiveLoss } from "../player-axis-model";
+import { getPlayerAxisModels, getPlayerEngineModel, hasVerticalConsecutiveLoss } from "../player-axis-model";
 import { applyConstraints } from "./constraints";
 import { getMotionSituation, resolveDrag, resolveGravity, resolveGravityDirection } from "./resolve";
 import type {
@@ -95,16 +95,18 @@ export function solveMotion(
   const { medium, onGround, velocity, position } = snapshot;
   const situation = getMotionSituation(medium, onGround);
   // エンジンの物理：バニラの重力・抗力は補正なし、インパルスへの逆算は前の tick に縦に加えたときだけ補正あり
-  const engine = getPlayerAxisModels(medium, velocity.y, onGround, { holdGravityBias: 0 });
+  const axisModels = getPlayerAxisModels(medium, velocity.y, onGround, { holdGravityBias: 0 });
+  const engine = getPlayerEngineModel(medium, velocity.y, onGround, { holdGravityBias: 0 });
   // 縦に続けて加えたときの損失は、前の tick に加えた向きに逆らって効く（VERTICAL_CONSECUTIVE_LOSS の説明）。インパルスを出した後に足す
   const consecutive = Math.abs(snapshot.lastImpulse.y) > IMPULSE_EPS;
-  const engineForImpulse = engine;
 
   const gravityDir = resolveGravityDirection(requests.gravityDirections);
   const drag = resolveDrag(requests.drag, situation, medium, onGround, velocity.y, gravityDir.dir);
   const gravity = resolveGravity(requests.gravity, situation, medium, onGround, velocity.y, drag.drag, gravityDir.dir);
 
-  const base = add(mul(drag.drag, velocity), gravity.offset);
+  const dragVanilla = drag.vanilla.x && drag.vanilla.y && drag.vanilla.z;
+  const vanillaPhysics = gravity.vanilla && dragVanilla && gravityDir.vanilla;
+  const base = vanillaPhysics ? engine.freeStep(velocity) : add(mul(drag.drag, velocity), gravity.offset);
   const additions = add(mul(drag.drag, sum(requests.acceleration)), sum(requests.velocity));
   const raw = sum(requests.raw);
 
@@ -162,22 +164,22 @@ export function solveMotion(
     if (!isZero(r.impulse, IMPULSE_EPS)) constraintChanged = true;
   }
 
-  const dragVanilla = drag.vanilla.x && drag.vanilla.y && drag.vanilla.z;
   const controlled =
-    !(gravity.vanilla && dragVanilla && gravityDir.vanilla) || target !== null || !isZero(additions, IMPULSE_EPS) || constraintChanged;
+    !vanillaPhysics || target !== null || !isZero(additions, IMPULSE_EPS) || constraintChanged;
   const hasRaw = !isZero(rawApplied, IMPULSE_EPS);
   const intervened = controlled || hasRaw;
 
+  const controlledImpulse = controlled ? engine.impulseFor(velocity, next) : { ...ZERO };
   let impulse = { ...ZERO };
   let clamped = false;
   if (intervened) {
     // 生のインパルスだけの tick は、それをそのまま加える（損失の補正・まだ効いていない分も見ない。移す前の直接の applyImpulse と同じ）
-    impulse = add(controlled ? calculateAxisModelImpulse(engineForImpulse, velocity, next) : { ...ZERO }, rawApplied);
+    impulse = add(controlledImpulse, rawApplied);
     if (controlled && consecutive && hasVerticalConsecutiveLoss(medium) && Math.abs(impulse.y) > IMPULSE_EPS) {
-      impulse = { ...impulse, y: impulse.y + (Math.sign(snapshot.lastImpulse.y) * VERTICAL_CONSECUTIVE_LOSS) / engine.y.efficiency };
+      impulse = { ...impulse, y: impulse.y + (Math.sign(snapshot.lastImpulse.y) * VERTICAL_CONSECUTIVE_LOSS) / axisModels.y.efficiency };
     }
-    // 空中の水平：前の tick にも同じ軸へ加えていたら、失われる分（向きと逆）を足しておく
-    if (controlled && !medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !onGround) {
+    // 空中の水平：前の tick にも同じ軸へ加えていたら、失われる分（向きと逆）を足しておく（滑空中は未計測のため除外）
+    if (controlled && !medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !medium.gliding && !onGround) {
       for (const a of ["x", "z"] as const) {
         if (Math.abs(snapshot.lastImpulse[a]) > IMPULSE_EPS && Math.abs(impulse[a]) > IMPULSE_EPS) {
           impulse = { ...impulse, [a]: impulse[a] + Math.sign(impulse[a]) * HORIZONTAL_CONSECUTIVE_LOSS };
@@ -209,9 +211,7 @@ export function solveMotion(
   }
 
   // 生のインパルスの分も、次の速度に入れる（エンジンの効き）
-  const nextVelocity = hasRaw
-    ? add(next, vec(engine.x.efficiency * rawApplied.x, engine.y.efficiency * rawApplied.y, engine.z.efficiency * rawApplied.z))
-    : next;
+  const nextVelocity = hasRaw ? engine.predict(velocity, add(controlledImpulse, rawApplied)) : next;
 
   return {
     impulse,

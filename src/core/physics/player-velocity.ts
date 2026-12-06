@@ -83,5 +83,11 @@ export function readPlayerMedium(player: Player): PlayerMedium {
   if (surrounding) medium.surrounding = surrounding;
   const floor = readFloor(player);
   if (floor) medium.floor = floor;
+  try {
+    if (player.isGliding) {
+      const rot = player.getRotation();
+      medium.gliding = { pitch: rot.x, yaw: rot.y };
+    }
+  } catch {}
   return medium;
 }

@@ -161,7 +161,7 @@ export function contributeZiplineMotion(
   let accelSum: Vector3 = { x: 0, y: 0, z: 0 };
   let vWork: Vector3 = { ...snapshot.velocity };
 
-  if (!snapshot.onGround && options.swingPumpAccel > 0 && (isTaut || inInnerSwingZone)) {
+  if (!snapshot.onGround && !snapshot.medium.gliding && options.swingPumpAccel > 0 && (isTaut || inInnerSwingZone)) {
     let pump = calculatePendulumPumpAcceleration(
       player,
       normal,

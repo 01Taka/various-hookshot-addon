@@ -36,6 +36,7 @@ export function getMotionSituation(medium: PlayerMedium, onGround: boolean): Mot
   if (medium.surrounding === "lava") return "lava";
   if (medium.inWater) return "water";
   if (medium.surrounding === "ladder") return "ladder";
+  if (medium.gliding) return "gliding";
   if (onGround && medium.floor === "ice") return "ice";
   if (onGround && medium.floor === "blue_ice") return "blue_ice";
   if (onGround) return "ground";

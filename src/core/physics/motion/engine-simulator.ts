@@ -1,5 +1,6 @@
 import type { Vector3 } from "@minecraft/server";
 import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS, WATER_CONSECUTIVE_GAIN } from "../correction.constants";
+import { predictElytraStepWithImpulse } from "../glide-physics";
 import { getPlayerStep, PlayerMedium } from "../player-physics";
 import type { RawReading } from "./predict";
 import { add } from "./vec";
@@ -70,30 +71,35 @@ export class EngineSimulator {
     }
     const impulse = add(applied, this.pending);
     this.pending = { x: 0, y: 0, z: 0 };
-    const { horizontal: h, vertical: v } = getPlayerStep(this.medium, this.velocity.y, this.onGround);
-    const airH = !this.medium.inWater && !this.medium.surrounding && !(this.medium.levitation ?? 0) && !this.onGround;
-    const h0 = airH ? HORIZONTAL_CONSECUTIVE_LOSS : 0;
-    // 水中は損失ではなく強くなる（負の損失）
-    const water = this.medium.inWater && !this.onGround;
-    const loss =
-      this.options.consecutiveLoss ??
-      (water
-        ? { x: -WATER_CONSECUTIVE_GAIN, y: -WATER_CONSECUTIVE_GAIN, z: -WATER_CONSECUTIVE_GAIN }
-        : { x: h0, y: VERTICAL_CONSECUTIVE_LOSS, z: h0 });
-    const effective = (axis: "x" | "y" | "z") => {
-      const i = impulse[axis];
-      if (i === 0 || this.lastImpulse[axis] === 0) return i;
-      const l = loss[axis];
-      // 縦（水中以外）：前の tick に加えた向きに逆らう
-      if (axis === "y" && !water) return i - Math.sign(this.lastImpulse.y) * l;
-      return Math.abs(i) <= l ? 0 : i - Math.sign(i) * l;
-    };
-    let next: Vector3 = {
-      x: h.drag * this.velocity.x + h.offset + h.efficiency * effective("x"),
-      y: v.drag * this.velocity.y + v.offset + v.efficiency * effective("y"),
-      z: h.drag * this.velocity.z + h.offset + h.efficiency * effective("z"),
-    };
-    if (v.minVelocity !== undefined) next.y = Math.max(v.minVelocity, next.y);
+    let next: Vector3;
+    if (this.medium.gliding && !this.medium.inWater && !this.medium.surrounding) {
+      next = predictElytraStepWithImpulse(this.velocity, impulse, this.medium.gliding.pitch, this.medium.gliding.yaw);
+    } else {
+      const { horizontal: h, vertical: v } = getPlayerStep(this.medium, this.velocity.y, this.onGround);
+      const airH = !this.medium.inWater && !this.medium.surrounding && !(this.medium.levitation ?? 0) && !this.onGround;
+      const h0 = airH ? HORIZONTAL_CONSECUTIVE_LOSS : 0;
+      // 水中は損失ではなく強くなる（負の損失）
+      const water = this.medium.inWater && !this.onGround;
+      const loss =
+        this.options.consecutiveLoss ??
+        (water
+          ? { x: -WATER_CONSECUTIVE_GAIN, y: -WATER_CONSECUTIVE_GAIN, z: -WATER_CONSECUTIVE_GAIN }
+          : { x: h0, y: VERTICAL_CONSECUTIVE_LOSS, z: h0 });
+      const effective = (axis: "x" | "y" | "z") => {
+        const i = impulse[axis];
+        if (i === 0 || this.lastImpulse[axis] === 0) return i;
+        const l = loss[axis];
+        // 縦（水中以外）：前の tick に加えた向きに逆らう
+        if (axis === "y" && !water) return i - Math.sign(this.lastImpulse.y) * l;
+        return Math.abs(i) <= l ? 0 : i - Math.sign(i) * l;
+      };
+      next = {
+        x: h.drag * this.velocity.x + h.offset + h.efficiency * effective("x"),
+        y: v.drag * this.velocity.y + v.offset + v.efficiency * effective("y"),
+        z: h.drag * this.velocity.z + h.offset + h.efficiency * effective("z"),
+      };
+      if (v.minVelocity !== undefined) next.y = Math.max(v.minVelocity, next.y);
+    }
     const kick = this.options.disturbance?.(this.tick);
     if (kick) next = add(next, kick);
     this.lastImpulse = { ...impulse };

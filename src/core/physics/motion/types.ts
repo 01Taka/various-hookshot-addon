@@ -19,6 +19,7 @@ export type MotionPriority = "ambient" | "active";
 /** シチュエーション（物質による分類。エフェクトは含めない） */
 export type MotionSituation =
   | "air"
+  | "gliding"
   | "ground"
   | "water"
   | "lava"
@@ -118,11 +119,11 @@ export interface ApproachContext {
   position: Vector3;
   /** 速度（予測込み） */
   velocity: Vector3;
-  /** 目標がなければなる次の速度（解決した重力・抗力と、目標のない軸の追加の力で計算済み） */
+  /** 目標がなければなる次の速度（解決した重力・抗力（滑空中バニラ時は滑空モデル）と、目標のない軸の追加の力で計算済み） */
   free: Vector3;
-  /** 解決した重力（1 tick の加速度） */
+  /** 解決した重力（1 tick の加速度。滑空中は参考値。free を正とする） */
   gravity: Vector3;
-  /** 解決した抗力（世界の軸ごと） */
+  /** 解決した抗力（世界の軸ごと。滑空中は参考値。free を正とする） */
   drag: Vector3;
   medium: PlayerMedium;
   onGround: boolean;

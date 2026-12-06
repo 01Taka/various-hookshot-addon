@@ -17,6 +17,7 @@ import { EngineSimulator } from "../core/physics/motion/engine-simulator";
 import { solveMotion } from "../core/physics/motion/solver";
 import { calculateAxisModelImpulse, getPlayerAxisModels } from "../core/physics/player-axis-model";
 import { emptyRequests, motionOwner, MotionSnapshot } from "../core/physics/motion/types";
+import { HOOKSHOT_AIR_DRAG_SPEC } from "../modules/hookshot/constants";
 import { calculatePreciseNormalTarget } from "../modules/hookshot/hooks/anti-gravity/hover-target";
 
 // ---- 小道具 ----
@@ -372,6 +373,70 @@ for (const sc of scenarios) {
       }
     }
     if (!bad) console.log("OK   4-4 lagLevel thresholds");
+  }
+
+  // 4-5. 滑空中にフックの抗力（HOOKSHOT_AIR_DRAG_SPEC）を要求してもバニラ滑空と一致する
+  {
+    const owner = motionOwner("hook-glide");
+    const glideMedium: PlayerMedium = { inWater: false, slowFalling: false, gliding: { pitch: 0, yaw: 0 } };
+    const simHook = new EngineSimulator({ position: { x: 0, y: 100, z: 0 }, velocity: { x: 0, y: 0, z: 1.0 }, medium: glideMedium });
+    const simVanilla = new EngineSimulator({ position: { x: 0, y: 100, z: 0 }, velocity: { x: 0, y: 0, z: 1.0 }, medium: glideMedium });
+    const core = new MotionCore<{ id: string }>();
+    core.register(owner, {
+      order: 0,
+      contribute(_p, _snap, out) {
+        out.drag(HOOKSHOT_AIR_DRAG_SPEC, "ambient");
+      },
+    });
+    const p = { id: "p1" };
+    let maxDiff = 0;
+    for (let t = 0; t < 60; t++) {
+      core.beginTick();
+      const r = simHook.read();
+      const res = core.tickPlayer("p1", p, r, () => glideMedium);
+      simHook.step(res.intervened ? res.impulse : { x: 0, y: 0, z: 0 });
+      simVanilla.step({ x: 0, y: 0, z: 0 });
+      maxDiff = Math.max(maxDiff, diff(simHook.velocity, simVanilla.velocity));
+    }
+    if (maxDiff > 1e-9) {
+      failures++;
+      console.log(`FAIL 4-5 gliding hook drag: maxDiff=${maxDiff.toExponential(2)}`);
+    } else {
+      console.log(`OK   4-5 gliding hook drag matches vanilla (max diff ${maxDiff.toExponential(2)})`);
+    }
+  }
+
+  // 4-6. 滑空中も球の制約が長さを保つ
+  {
+    const owner = motionOwner("sphere-glide");
+    const anchor = { x: 0, y: 50, z: 0 };
+    const maxRadius = 10;
+    const glideMedium: PlayerMedium = { inWater: false, slowFalling: false, gliding: { pitch: 15, yaw: 0 } };
+    const sim = new EngineSimulator({ position: { x: 0, y: 50, z: 10 }, velocity: { x: 0, y: -0.2, z: 1.2 }, medium: glideMedium });
+    const core = new MotionCore<{ id: string }>();
+    core.register(owner, {
+      order: 0,
+      contribute(_p, _snap, out) {
+        out.drag(HOOKSHOT_AIR_DRAG_SPEC, "ambient");
+        out.constraint({ shape: { kind: "sphereInside", center: anchor, radius: maxRadius } });
+      },
+    });
+    const p = { id: "p1" };
+    let maxOver = 0;
+    for (let t = 0; t < 40; t++) {
+      core.beginTick();
+      const r = sim.read();
+      const res = core.tickPlayer("p1", p, r, () => glideMedium);
+      sim.step(res.intervened ? res.impulse : { x: 0, y: 0, z: 0 });
+      const dist = Math.hypot(sim.position.x - anchor.x, sim.position.y - anchor.y, sim.position.z - anchor.z);
+      maxOver = Math.max(maxOver, dist - maxRadius);
+    }
+    if (maxOver > 1e-5) {
+      failures++;
+      console.log(`FAIL 4-6 gliding sphere constraint: maxOver=${maxOver.toExponential(2)}`);
+    } else {
+      console.log(`OK   4-6 gliding sphere constraint keeps length (max over ${maxOver.toExponential(2)})`);
+    }
   }
 }
 

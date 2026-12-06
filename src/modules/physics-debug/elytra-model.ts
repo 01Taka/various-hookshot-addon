@@ -1,5 +1,10 @@
 import type { Vector3 } from "@minecraft/server";
 import {
+  type ElytraModelParams,
+  JAVA_ELYTRA_PARAMS,
+  predictElytraStep,
+} from "../../core/physics/glide-physics";
+import {
   buildSuspectMask,
   GlideSample,
   isValidGlideState,
@@ -7,46 +12,7 @@ import {
   summarizeLag,
 } from "./elytra-analysis";
 
-/**
- * Java 版エリトラ（LivingEntity.travel）と同形の 1 tick 更新式と、実測サンプル列との残差評価。
- *
- * 1 tick の更新：
- *   1. cosP = cos(pitch), cosP2 = cosP^2
- *   2. vy1 = vy + gravity * (-1 + liftGravityFactor * cosP2)
- *   3. vy1 < 0 かつ cosP > 0 なら：
- *        d = vy1 * (-diveTransfer) * cosP2
- *        vy1 += d, vx += hx * d, vz += hz * d   (hx = -sin(yaw), hz = cos(yaw))
- *   4. pitch < 0（上向き）なら：
- *        d = vh * (-sin(pitch)) * climbTransfer
- *        vy1 += d * climbVerticalGain, vx -= hx * d, vz -= hz * d
- *   5. 視線アライン：
- *        vx += (hx * vh - vx) * alignFactor
- *        vz += (hz * vh - vz) * alignFactor
- *   6. 抗力：
- *        vx' = vx * dragXZ, vy' = vy1 * dragY, vz' = vz * dragXZ
- */
-
-export interface ElytraModelParams {
-  gravity: number;
-  liftGravityFactor: number;
-  diveTransfer: number;
-  climbTransfer: number;
-  climbVerticalGain: number;
-  alignFactor: number;
-  dragXZ: number;
-  dragY: number;
-}
-
-export const JAVA_ELYTRA_PARAMS: ElytraModelParams = {
-  gravity: 0.08,
-  liftGravityFactor: 0.75,
-  diveTransfer: 0.1,
-  climbTransfer: 0.04,
-  climbVerticalGain: 3.2,
-  alignFactor: 0.1,
-  dragXZ: 0.99,
-  dragY: 0.98,
-};
+export { type ElytraModelParams, JAVA_ELYTRA_PARAMS, predictElytraStep };
 
 export interface ElytraResidualRow {
   tick: number;
@@ -71,58 +37,6 @@ export interface ElytraFitReport {
   meanErrY: number;
   meanErrZ: number;
   rows: ElytraResidualRow[];
-}
-
-/**
- * Java 版同形の更新式で次 tick の速度を予測します。
- */
-export function predictElytraStep(
-  v: Vector3,
-  pitchDeg: number,
-  yawDeg: number,
-  overrides?: Partial<ElytraModelParams>,
-): Vector3 {
-  const p = overrides ? { ...JAVA_ELYTRA_PARAMS, ...overrides } : JAVA_ELYTRA_PARAMS;
-  const pitchRad = (pitchDeg * Math.PI) / 180;
-  const yawRad = (yawDeg * Math.PI) / 180;
-
-  const cosP = Math.cos(pitchRad);
-  const sinP = Math.sin(pitchRad);
-  const cosP2 = cosP * cosP;
-
-  // 水平視線単位ベクトル（yaw=0 -> +Z）
-  const hx = -Math.sin(yawRad);
-  const hz = Math.cos(yawRad);
-  const vh = Math.hypot(v.x, v.z);
-
-  let vx = v.x;
-  let vy = v.y + p.gravity * (-1 + p.liftGravityFactor * cosP2);
-  let vz = v.z;
-
-  if (vy < 0 && cosP > 0) {
-    const d = vy * -p.diveTransfer * cosP2;
-    vy += d;
-    vx += hx * d;
-    vz += hz * d;
-  }
-
-  if (pitchRad < 0) {
-    const d = vh * -sinP * p.climbTransfer;
-    vy += d * p.climbVerticalGain;
-    vx -= hx * d;
-    vz -= hz * d;
-  }
-
-  if (cosP > 0) {
-    vx += (hx * vh - vx) * p.alignFactor;
-    vz += (hz * vh - vz) * p.alignFactor;
-  }
-
-  return {
-    x: vx * p.dragXZ,
-    y: vy * p.dragY,
-    z: vz * p.dragXZ,
-  };
 }
 
 /**

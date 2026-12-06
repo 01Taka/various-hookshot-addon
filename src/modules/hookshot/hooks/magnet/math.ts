@@ -1,12 +1,12 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, Vector3 } from "@minecraft/server";
 import {
-  getPlayerStep,
   MotionOutput,
   MotionSnapshot,
   predictPlayerFreeVelocity,
   resetFallDistance,
 } from "../../../../core";
+import { getPlayerAxisModels } from "../../../../core/physics/player-axis-model";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import { getDirectionAndDistance } from "../../math/physics-utils";
 import {
@@ -134,7 +134,9 @@ export function contributeMagnetHookshotMotion(
   const medium = snapshot.medium;
   const onGround = snapshot.onGround;
   const predictedVel = predictPlayerFreeVelocity(currentVel, medium, onGround);
-  const gravityDrop = -getPlayerStep(medium, currentVel.y, onGround).vertical.offset;
+  const gravityDrop = -getPlayerAxisModels(medium, currentVel.y, onGround, {
+    holdGravityBias: 0,
+  }).y.offset;
 
   if (mode === "attract") {
     const rawNextSpeed = isEntryTick
