@@ -11,6 +11,7 @@ import {
   world,
 } from "@minecraft/server";
 import { MOTION_OWNERS, motionSystem } from "../../core";
+import { isInputButtonPressed } from "../../lib/addon-utils/player/player.utils";
 import { ExpectedInputSign, matchesExpectedInput } from "./airinput-analysis";
 import { CHAT_BODY, CHAT_HEAD, fmt, sendSeriesDetail } from "./chat-format";
 import { fitLinear1D, isSameLocation } from "./elytra-analysis";
@@ -33,7 +34,7 @@ import { fitLinear1D, isSameLocation } from "./elytra-analysis";
 const COMMAND_NAME = "various_hookshot_addon:swim";
 const TAG = "Swim";
 const PATTERN_ENUM = "various_hookshot_addon:swim_pattern";
-const PATTERN_VALUES = ["all", "W", "WA", "WD", "A", "D"] as const;
+const PATTERN_VALUES = ["all", "W", "WA", "WD", "A", "D", "W_jump", "W_sneak"] as const;
 type SwimPatternName = (typeof PATTERN_VALUES)[number];
 
 const STRUCTURE_Y = 200;
@@ -54,6 +55,7 @@ interface SwimInputDef {
   prompt: string;
   expected: ExpectedInputSign;
   requireSwim: boolean;
+  stance?: "jump" | "sneak";
 }
 
 const SWIM_INPUTS: SwimInputDef[] = [
@@ -62,9 +64,24 @@ const SWIM_INPUTS: SwimInputDef[] = [
   { name: "WD", prompt: "ダッシュ＋W+D（右前泳ぎ）", expected: { x: -1, y: 1 }, requireSwim: true },
   { name: "A", prompt: "A（泳ぎ維持／左）", expected: { x: 1, y: 0 }, requireSwim: false },
   { name: "D", prompt: "D（泳ぎ維持／右）", expected: { x: -1, y: 0 }, requireSwim: false },
+  {
+    name: "W_jump",
+    prompt: "ダッシュ＋W＋ジャンプ（泳ぎ上昇）",
+    expected: { x: 0, y: 1 },
+    requireSwim: true,
+    stance: "jump",
+  },
+  {
+    name: "W_sneak",
+    prompt: "ダッシュ＋W＋スニーク（泳ぎ下降）",
+    expected: { x: 0, y: 1 },
+    requireSwim: true,
+    stance: "sneak",
+  },
 ];
 
 const W_PITCHES = [-60, -30, 0, 30, 60] as const;
+const VERT_SWIM_PITCHES = [0, -60, 60] as const;
 
 interface SwimTask {
   input: SwimInputDef;
@@ -87,6 +104,8 @@ interface SwimSample {
   isSprinting: boolean;
   isFlying: boolean;
   isGliding: boolean;
+  isJumping: boolean;
+  isSneaking: boolean;
   input: Vector2;
   lagLevel: number;
 }
@@ -119,7 +138,12 @@ function buildTasks(patName: SwimPatternName): SwimTask[] {
   const tasks: SwimTask[] = [];
   const selected = patName === "all" ? SWIM_INPUTS : SWIM_INPUTS.filter((i) => i.name === patName);
   for (const input of selected) {
-    const pitches = input.name === "W" ? W_PITCHES : ([0] as const);
+    const pitches =
+      input.name === "W"
+        ? W_PITCHES
+        : input.name === "W_jump" || input.name === "W_sneak"
+          ? VERT_SWIM_PITCHES
+          : ([0] as const);
     for (const pitch of pitches) {
       tasks.push({
         input,
@@ -252,6 +276,8 @@ function reportTask(player: Player, task: SwimTask, samples: SwimSample[], detai
   let mismatchPairs = 0;
   let swimTicks = 0;
   let spTicks = 0;
+  let jpTicks = 0;
+  let snTicks = 0;
   let lagMin = Infinity;
   let lagMax = -Infinity;
   let lagNonZero = 0;
@@ -262,6 +288,8 @@ function reportTask(player: Player, task: SwimTask, samples: SwimSample[], detai
   for (const s of samples) {
     if (s.isSwimming) swimTicks++;
     if (s.isSprinting) spTicks++;
+    if (s.isJumping) jpTicks++;
+    if (s.isSneaking) snTicks++;
     if (s.lagLevel < lagMin) lagMin = s.lagLevel;
     if (s.lagLevel > lagMax) lagMax = s.lagLevel;
     if (s.lagLevel > 0) lagNonZero++;
@@ -336,7 +364,7 @@ function reportTask(player: Player, task: SwimTask, samples: SwimSample[], detai
     `${CHAT_BODY}${task.label}(${meanPitch.toFixed(1)}°) n=${count} in=(${fmt(inXSum / count, 2)},${fmt(inYSum / count, 2)}) | ` +
       `end=(vx:${fmt(last.x, 3)},vy:${fmt(last.y, 3)},vz:${fmt(last.z, 3)},vh:${fmt(endVh, 3)},spd:${fmt(endSpd, 3)}) | ` +
       `I0.8=(${fmt(ixSum / count, 4)},${fmt(iySum / count, 4)},${fmt(izSum / count, 4)}) |I|:${fmt(iNormSum / count, 4)} | ` +
-      `${fitXStr} ${fitYStr} ${fitZStr}${dxStr} sw=${swimTicks} sp=${spTicks} ${lagStr}`,
+      `${fitXStr} ${fitYStr} ${fitZStr}${dxStr} sw=${swimTicks} sp=${spTicks} jp=${jpTicks} sn=${snTicks} ${lagStr}`,
   );
 
   if (detail) {
@@ -414,7 +442,13 @@ function stepSession(player: Player, session: Session): void {
     }
     const mv = player.inputInfo.getMovementVector();
     const swimOk = !curTask.input.requireSwim || player.isSwimming || player.isSprinting;
-    if (player.isInWater && matchesExpectedInput(mv, curTask.input.expected) && swimOk) {
+    const stanceOk =
+      curTask.input.stance === "jump"
+        ? isInputButtonPressed(player, "Jump") || player.isJumping
+        : curTask.input.stance === "sneak"
+          ? player.isSneaking || isInputButtonPressed(player, "Sneak")
+          : true;
+    if (player.isInWater && matchesExpectedInput(mv, curTask.input.expected) && swimOk && stanceOk) {
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
@@ -458,6 +492,8 @@ function stepSession(player: Player, session: Session): void {
     isSprinting: player.isSprinting,
     isFlying: player.isFlying,
     isGliding: player.isGliding,
+    isJumping: isInputButtonPressed(player, "Jump") || player.isJumping,
+    isSneaking: player.isSneaking || isInputButtonPressed(player, "Sneak"),
     input: player.inputInfo.getMovementVector(),
     lagLevel: motionSystem.getLagLevel(player),
   });
