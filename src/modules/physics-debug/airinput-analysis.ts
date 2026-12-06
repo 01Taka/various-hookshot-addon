@@ -9,7 +9,14 @@ import { fitLinear1D, isSameLocation, LagSummary, LinearFit1D, RangeStats } from
  * あわせて 1 次近似 v' = a·v + b により、入力中に抗力 a が変化しないかも確認する。
  */
 
-const AIR_HORIZONTAL_DRAG = 0.91;
+export type InputMedium = "air" | "ground" | "water";
+
+export const MEDIUM_HORIZONTAL_DRAG: Record<InputMedium, number> = {
+  air: 0.91,
+  ground: 0.546,
+  water: 0.8,
+};
+
 const INPUT_DEADZONE = 0.2;
 
 export interface AirInputSample {
@@ -74,17 +81,27 @@ function summarize(values: number[]): RangeStats | null {
   return { count: values.length, mean: sum / values.length, min, max };
 }
 
-function isFreeAir(s: AirInputSample): boolean {
-  return !s.isOnGround && !s.isInWater && !s.isFlying && !s.isGliding;
+function isValidMediumState(s: AirInputSample, medium: InputMedium): boolean {
+  if (s.isFlying || s.isGliding) return false;
+  switch (medium) {
+    case "air":
+      return !s.isOnGround && !s.isInWater;
+    case "ground":
+      return s.isOnGround && !s.isInWater;
+    case "water":
+      return s.isInWater;
+  }
 }
 
 /**
- * 記録された空中移動サンプルから、入力インパルスと抗力を解析します。
+ * 記録された移動サンプルから、媒質ごとの抗力を基準に入力インパルスと 1 次近似を解析します。
  */
 export function analyzeAirInputSamples(
   samples: AirInputSample[],
   expected: ExpectedInputSign,
+  medium: InputMedium = "air",
 ): AirInputReport {
+  const expectedDrag = MEDIUM_HORIZONTAL_DRAG[medium];
   const n = samples.length;
   const stale = samples.map((s, k) => k > 0 && isSameLocation(samples[k - 1].location, s.location));
   const suspect = samples.map(
@@ -123,7 +140,7 @@ export function analyzeAirInputSamples(
   for (let i = 0; i + 1 < n; i++) {
     const s0 = samples[i];
     const s1 = samples[i + 1];
-    if (!isFreeAir(s0) || !isFreeAir(s1) || s1.tick !== s0.tick + 1) continue;
+    if (!isValidMediumState(s0, medium) || !isValidMediumState(s1, medium) || s1.tick !== s0.tick + 1) continue;
     if (suspect[i] || suspect[i + 1]) {
       stalePairs++;
       continue;
@@ -133,8 +150,8 @@ export function analyzeAirInputSamples(
       continue;
     }
 
-    const ix = s1.velocity.x - AIR_HORIZONTAL_DRAG * s0.velocity.x;
-    const iz = s1.velocity.z - AIR_HORIZONTAL_DRAG * s0.velocity.z;
+    const ix = s1.velocity.x - expectedDrag * s0.velocity.x;
+    const iz = s1.velocity.z - expectedDrag * s0.velocity.z;
     ixs.push(ix);
     izs.push(iz);
     iNorms.push(Math.hypot(ix, iz));

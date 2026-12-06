@@ -1,4 +1,5 @@
 import {
+  BlockPermutation,
   CommandPermissionLevel,
   CustomCommandParamType,
   CustomCommandStatus,
@@ -18,7 +19,9 @@ import {
   AirInputSample,
   analyzeAirInputSamples,
   ExpectedInputSign,
+  InputMedium,
   matchesExpectedInput,
+  MEDIUM_HORIZONTAL_DRAG,
 } from "./airinput-analysis";
 import { CHAT_BODY, CHAT_HEAD, fmt, sendSeriesDetail } from "./chat-format";
 
@@ -40,6 +43,8 @@ import { CHAT_BODY, CHAT_HEAD, fmt, sendSeriesDetail } from "./chat-format";
 
 const COMMAND_NAME = "various_hookshot_addon:airinput";
 const TAG = "AirInput";
+const MEDIUM_ENUM = "various_hookshot_addon:airinput_medium";
+const MEDIUM_VALUES = ["air", "ground", "water"] as const;
 const PATTERN_ENUM = "various_hookshot_addon:airinput_pattern";
 const PATTERN_VALUES = ["all", "none", "W", "A", "S", "D", "WA", "WD", "SA", "SD"] as const;
 type PatternName = (typeof PATTERN_VALUES)[number];
@@ -50,6 +55,7 @@ type StanceArg = (typeof STANCE_VALUES)[number];
 type SingleStance = "normal" | "sprint" | "sneak";
 
 const MEASURE_ALTITUDE = 5000;
+const STRUCTURE_Y = 200;
 const DEFAULT_TICKS = 30;
 const MIN_TICKS = 10;
 const MAX_TICKS = 200;
@@ -58,6 +64,7 @@ const SETTLE_TICKS = 16;
 const INPUT_WAIT_TIMEOUT = 100;
 const INPUT_REMIND_TICK = 20;
 const RESISTANCE_TICKS = 100;
+const WATER_BREATHING_TICKS = 20000;
 
 interface InputPattern {
   name: Exclude<PatternName, "all">;
@@ -90,12 +97,20 @@ interface OriginState {
   dimension: Dimension;
 }
 
+interface SavedBlock {
+  location: Vector3;
+  permutation: BlockPermutation;
+}
+
 interface Session {
+  medium: InputMedium;
   tasks: RunTask[];
   taskIndex: number;
   totalTicks: number;
   detail: boolean;
   origin: OriginState;
+  spawnPoint: Vector3;
+  savedBlocks: SavedBlock[];
   phase: "prompt_wait" | "settle" | "wait_input" | "measure";
   phaseTicks: number;
   reminded: boolean;
@@ -121,7 +136,114 @@ function getFallbackAltitudes(origin: OriginState): number[] {
   ];
 }
 
-function teleportUp(player: Player, origin: OriginState): number | null {
+function setTempBlock(
+  dimension: Dimension,
+  location: Vector3,
+  typeId: string,
+  savedBlocks: SavedBlock[],
+): void {
+  try {
+    const block = dimension.getBlock(location);
+    if (!block) return;
+    savedBlocks.push({ location, permutation: block.permutation });
+    block.setType(typeId);
+  } catch {}
+}
+
+function buildTestStructure(
+  dimension: Dimension,
+  origin: Vector3,
+  medium: InputMedium,
+): { spawnPoint: Vector3; savedBlocks: SavedBlock[] } {
+  const cx = Math.floor(origin.x);
+  const cz = Math.floor(origin.z);
+  const savedBlocks: SavedBlock[] = [];
+
+  if (medium === "ground") {
+    // 移動先（+Z 前進・-X 右移動）を十分に含む石の足場と上の空間を作る
+    for (let x = cx - 12; x <= cx + 3; x++) {
+      for (let z = cz - 2; z <= cz + 18; z++) {
+        setTempBlock(dimension, { x, y: STRUCTURE_Y - 1, z }, "minecraft:stone", savedBlocks);
+        for (let y = STRUCTURE_Y; y <= STRUCTURE_Y + 2; y++) {
+          const b = dimension.getBlock({ x, y, z });
+          if (b && b.typeId !== "minecraft:air") {
+            setTempBlock(dimension, { x, y, z }, "minecraft:air", savedBlocks);
+          }
+        }
+      }
+    }
+    return {
+      spawnPoint: { x: cx + 0.5, y: STRUCTURE_Y, z: cz + 0.5 },
+      savedBlocks,
+    };
+  }
+
+  if (medium === "water") {
+    const minX = cx - 10;
+    const maxX = cx + 3;
+    const minZ = cz - 2;
+    const maxZ = cz + 12;
+    for (let x = minX; x <= maxX; x++) {
+      for (let z = minZ; z <= maxZ; z++) {
+        setTempBlock(dimension, { x, y: STRUCTURE_Y - 1, z }, "minecraft:glass", savedBlocks);
+        const isWall = x === minX || x === maxX || z === minZ || z === maxZ;
+        for (let y = STRUCTURE_Y; y <= STRUCTURE_Y + 3; y++) {
+          setTempBlock(
+            dimension,
+            { x, y, z },
+            isWall ? "minecraft:glass" : "minecraft:water",
+            savedBlocks,
+          );
+        }
+      }
+    }
+    return {
+      spawnPoint: { x: cx + 0.5, y: STRUCTURE_Y + 1, z: cz + 0.5 },
+      savedBlocks,
+    };
+  }
+
+  return { spawnPoint: origin, savedBlocks };
+}
+
+function restoreTestStructure(dimension: Dimension, savedBlocks: SavedBlock[]): void {
+  for (let i = savedBlocks.length - 1; i >= 0; i--) {
+    const entry = savedBlocks[i];
+    try {
+      const block = dimension.getBlock(entry.location);
+      block?.setPermutation(entry.permutation);
+    } catch {}
+  }
+}
+
+function teleportForMedium(
+  player: Player,
+  origin: OriginState,
+  spawnPoint: Vector3,
+  medium: InputMedium,
+): number | null {
+  if (medium !== "air") {
+    try {
+      player.teleport(spawnPoint, {
+        dimension: origin.dimension,
+        rotation: { x: 0, y: 0 },
+        keepVelocity: false,
+        checkForBlocks: false,
+      });
+      motionSystem.teleported(player, MOTION_OWNERS.inertiaFlight);
+      try {
+        player.clearVelocity();
+      } catch {}
+      try {
+        player.setRotation({ x: 0, y: 0 });
+      } catch {}
+      return spawnPoint.y;
+    } catch (e) {
+      player.sendMessage(`${CHAT_HEAD}[${TAG}] TP失敗: ${String(e)}`);
+      return null;
+    }
+  }
+
   let lastError: unknown = null;
   for (const y of getFallbackAltitudes(origin)) {
     try {
@@ -169,8 +291,9 @@ function sendPrompt(player: Player, session: Session): void {
   );
 }
 
-function sendDetail(player: Player, name: string, samples: AirInputSample[]): void {
+function sendDetail(player: Player, name: string, samples: AirInputSample[], medium: InputMedium): void {
   if (samples.length < 2) return;
+  const drag = MEDIUM_HORIZONTAL_DRAG[medium];
   const vxVals: number[] = [];
   const vzVals: number[] = [];
   const ixVals: Array<number | string> = [];
@@ -185,8 +308,8 @@ function sendDetail(player: Player, name: string, samples: AirInputSample[]): vo
       izVals.push("-");
     } else {
       const prev = samples[i - 1];
-      ixVals.push(s.velocity.x - 0.91 * prev.velocity.x);
-      izVals.push(s.velocity.z - 0.91 * prev.velocity.z);
+      ixVals.push(s.velocity.x - drag * prev.velocity.x);
+      izVals.push(s.velocity.z - drag * prev.velocity.z);
     }
   }
 
@@ -219,14 +342,22 @@ function formatReportLine(task: RunTask, r: AirInputReport): string {
 function finishSession(player: Player, session: Session, reason?: string): void {
   sessions.delete(player.id);
   restoreOrigin(player, session.origin);
+  if (session.savedBlocks.length > 0) {
+    restoreTestStructure(session.origin.dimension, session.savedBlocks);
+  }
+  if (session.medium === "water") {
+    try {
+      player.removeEffect("water_breathing");
+    } catch {}
+  }
 
   const head = reason ? `${CHAT_HEAD}[${TAG}] ${reason}` : `${CHAT_HEAD}[${TAG}] 計測完了`;
   if (reason && session.samples.length >= 2) {
     const cur = session.tasks[session.taskIndex];
     if (cur) {
-      const report = analyzeAirInputSamples(session.samples, cur.pattern.expected);
+      const report = analyzeAirInputSamples(session.samples, cur.pattern.expected, session.medium);
       player.sendMessage(formatReportLine(cur, report));
-      if (session.detail) sendDetail(player, cur.label, session.samples);
+      if (session.detail) sendDetail(player, cur.label, session.samples, session.medium);
       session.completedCount++;
     }
   }
@@ -236,9 +367,9 @@ function finishSession(player: Player, session: Session, reason?: string): void 
 function advancePattern(player: Player, session: Session): void {
   const cur = session.tasks[session.taskIndex];
   if (cur && session.samples.length >= 2) {
-    const report = analyzeAirInputSamples(session.samples, cur.pattern.expected);
+    const report = analyzeAirInputSamples(session.samples, cur.pattern.expected, session.medium);
     player.sendMessage(formatReportLine(cur, report));
-    if (session.detail) sendDetail(player, cur.label, session.samples);
+    if (session.detail) sendDetail(player, cur.label, session.samples, session.medium);
     session.completedCount++;
   }
 
@@ -261,6 +392,18 @@ function matchesTaskStance(player: Player, task: RunTask): boolean {
   return true;
 }
 
+function isPlayerInTargetMedium(player: Player, medium: InputMedium): boolean {
+  if (player.isFlying || player.isGliding) return false;
+  switch (medium) {
+    case "air":
+      return !player.isOnGround && !player.isInWater;
+    case "ground":
+      return player.isOnGround && !player.isInWater;
+    case "water":
+      return player.isInWater;
+  }
+}
+
 function stepSession(player: Player, session: Session): void {
   const curTask = session.tasks[session.taskIndex];
   if (!curTask) {
@@ -271,7 +414,7 @@ function stepSession(player: Player, session: Session): void {
   if (session.phase === "prompt_wait") {
     session.phaseTicks++;
     if (session.phaseTicks >= PROMPT_WAIT_TICKS) {
-      const y = teleportUp(player, session.origin);
+      const y = teleportForMedium(player, session.origin, session.spawnPoint, session.medium);
       if (y === null) {
         finishSession(player, session, "TP失敗のため中止しました");
         return;
@@ -283,8 +426,8 @@ function stepSession(player: Player, session: Session): void {
   }
 
   if (session.phase === "settle") {
-    if (player.isOnGround || player.isFlying || player.isGliding) {
-      finishSession(player, session, "接地または飛行/滑空状態のため中断しました");
+    if (player.isFlying || player.isGliding) {
+      finishSession(player, session, "飛行または滑空状態のため中断しました");
       return;
     }
     session.phaseTicks++;
@@ -297,12 +440,16 @@ function stepSession(player: Player, session: Session): void {
   }
 
   if (session.phase === "wait_input") {
-    if (player.isOnGround || player.isFlying || player.isGliding) {
-      finishSession(player, session, "接地または飛行/滑空状態のため中断しました");
+    if (player.isFlying || player.isGliding) {
+      finishSession(player, session, "飛行または滑空状態のため中断しました");
       return;
     }
     const mv = player.inputInfo.getMovementVector();
-    if (matchesExpectedInput(mv, curTask.pattern.expected) && matchesTaskStance(player, curTask)) {
+    if (
+      isPlayerInTargetMedium(player, session.medium) &&
+      matchesExpectedInput(mv, curTask.pattern.expected) &&
+      matchesTaskStance(player, curTask)
+    ) {
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
@@ -329,11 +476,11 @@ function stepSession(player: Player, session: Session): void {
   }
 
   // measure phase
-  if (player.isOnGround || player.isFlying || player.isGliding) {
+  if (!isPlayerInTargetMedium(player, session.medium)) {
     if (session.samples.length >= 2) {
       advancePattern(player, session);
     } else {
-      finishSession(player, session, "接地または飛行/滑空状態のため中断しました");
+      finishSession(player, session, `媒質(${session.medium})から外れたため中断しました`);
     }
     return;
   }
@@ -394,16 +541,18 @@ export function initAirInputCommand(): void {
   initialized = true;
 
   system.beforeEvents.startup.subscribe((event) => {
+    event.customCommandRegistry.registerEnum(MEDIUM_ENUM, [...MEDIUM_VALUES]);
     event.customCommandRegistry.registerEnum(PATTERN_ENUM, [...PATTERN_VALUES]);
     event.customCommandRegistry.registerEnum(STANCE_ENUM, [...STANCE_VALUES]);
     event.customCommandRegistry.registerCommand(
       {
         name: COMMAND_NAME,
         description:
-          "自由落下中のWASD移動入力による水平インパルスを自動計測します（再実行で打ち切り）",
+          "空中・地上・水中でのWASD移動入力による水平インパルスを自動計測します（再実行で打ち切り）",
         permissionLevel: CommandPermissionLevel.Any,
         cheatsRequired: false,
         optionalParameters: [
+          { name: MEDIUM_ENUM, type: CustomCommandParamType.Enum },
           { name: PATTERN_ENUM, type: CustomCommandParamType.Enum },
           { name: STANCE_ENUM, type: CustomCommandParamType.Enum },
           { name: "ticks", type: CustomCommandParamType.Integer },
@@ -412,6 +561,7 @@ export function initAirInputCommand(): void {
       },
       (
         origin,
+        mediumParam?: string,
         patternParam?: string,
         stanceParam?: string,
         ticksParam?: number,
@@ -444,16 +594,23 @@ export function initAirInputCommand(): void {
             );
           }
 
+          const medium: InputMedium = (MEDIUM_VALUES as readonly string[]).includes(mediumParam ?? "")
+            ? (mediumParam as InputMedium)
+            : "air";
+
           const patName: PatternName = (PATTERN_VALUES as readonly string[]).includes(patternParam ?? "")
             ? (patternParam as PatternName)
             : "all";
+          const defaultStance: StanceArg = medium === "air" ? "normal" : "all";
           const stanceArg: StanceArg = (STANCE_VALUES as readonly string[]).includes(stanceParam ?? "")
             ? (stanceParam as StanceArg)
-            : "normal";
+            : defaultStance;
           const patterns =
-            patName === "all"
-              ? INPUT_PATTERNS
-              : INPUT_PATTERNS.filter((p) => p.name === patName);
+            patName !== "all"
+              ? INPUT_PATTERNS.filter((p) => p.name === patName)
+              : medium === "air"
+                ? INPUT_PATTERNS
+                : INPUT_PATTERNS.filter((p) => p.name === "W" || p.name === "D");
           const tasks = buildTasks(patterns, stanceArg);
           const totalTicks = Math.min(
             MAX_TICKS,
@@ -461,16 +618,34 @@ export function initAirInputCommand(): void {
           );
           const detail = detailParam ?? false;
 
+          const originState: OriginState = {
+            location: { ...player.location },
+            rotation: player.getRotation(),
+            dimension: player.dimension,
+          };
+          const { spawnPoint, savedBlocks } = buildTestStructure(
+            player.dimension,
+            originState.location,
+            medium,
+          );
+          if (medium === "water") {
+            try {
+              player.addEffect("water_breathing", WATER_BREATHING_TICKS, {
+                amplifier: 0,
+                showParticles: false,
+              });
+            } catch {}
+          }
+
           const session: Session = {
+            medium,
             tasks,
             taskIndex: 0,
             totalTicks,
             detail,
-            origin: {
-              location: { ...player.location },
-              rotation: player.getRotation(),
-              dimension: player.dimension,
-            },
+            origin: originState,
+            spawnPoint,
+            savedBlocks,
             phase: "prompt_wait",
             phaseTicks: 0,
             reminded: false,
@@ -479,7 +654,7 @@ export function initAirInputCommand(): void {
           };
           sessions.set(player.id, session);
           player.sendMessage(
-            `${CHAT_HEAD}[${TAG}] 開始 (${patName}, ${stanceArg}, ${tasks.length}組 × ${totalTicks}t${detail ? ", detail" : ""})`,
+            `${CHAT_HEAD}[${TAG}] 開始 (${medium}, ${patName}, ${stanceArg}, ${tasks.length}組 × ${totalTicks}t${detail ? ", detail" : ""})`,
           );
           sendPrompt(player, session);
         });
