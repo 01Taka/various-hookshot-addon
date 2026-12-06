@@ -12,7 +12,7 @@ import type { Vector3 } from "@minecraft/server";
 import { calculateHoldImpulse } from "../lib/addon-utils/physics-legacy/hold";
 import type { PlayerMedium } from "../core/physics/player-physics";
 import { named, proportional } from "../core/physics/motion/approach";
-import { MotionCore } from "../core/physics/motion/core";
+import { computeLagLevel, MotionCore } from "../core/physics/motion/core";
 import { EngineSimulator } from "../core/physics/motion/engine-simulator";
 import { solveMotion } from "../core/physics/motion/solver";
 import { calculateAxisModelImpulse, getPlayerAxisModels } from "../core/physics/player-axis-model";
@@ -54,7 +54,7 @@ function check(name: string, cases: number, worst: number, detail: string) {
 }
 
 function snapshot(position: Vector3, velocity: Vector3, medium: PlayerMedium, onGround: boolean, lastImpulse: Vector3): MotionSnapshot {
-  return { position, velocity, predicted: false, staleRatio: 0, medium, onGround, lastImpulse };
+  return { position, velocity, predicted: false, staleRatio: 0, lagLevel: 0, medium, onGround, lastImpulse };
 }
 
 /**
@@ -259,6 +259,7 @@ for (const sc of scenarios) {
     velocity: { x: 0.5, y: 0, z: 0 },
     predicted: false,
     staleRatio: 0,
+    lagLevel: 0,
     medium: { inWater: false, slowFalling: false },
     onGround: false,
     lastImpulse: { x: 0, y: 0, z: 0 },
@@ -343,6 +344,34 @@ for (const sc of scenarios) {
     } else {
       console.log("OK   4-3 immovable drag & scale gravity");
     }
+  }
+
+  // 4-4. lagLevel の段階判定（0〜4）
+  {
+    const mk = (len: number, trues: number[]) => {
+      const arr = new Array<boolean>(len).fill(false);
+      for (const idx of trues) arr[idx] = true;
+      return arr;
+    };
+    const checks: Array<[boolean[], number]> = [
+      [mk(60, []), 0],
+      [mk(60, [0, 10]), 1],
+      [mk(60, [0, 10, 20]), 2],
+      [mk(60, [55]), 2],
+      [mk(60, [0, 5, 10, 15, 20, 25, 30, 35, 40]), 3],
+      [mk(60, [51, 54, 58]), 3],
+      [mk(60, [50, 52, 54, 56, 58]), 4],
+    ];
+    let bad = false;
+    for (const [hist, expected] of checks) {
+      const got = computeLagLevel(hist);
+      if (got !== expected) {
+        bad = true;
+        failures++;
+        console.log(`FAIL 4-4 lagLevel: expected=${expected}, got=${got}`);
+      }
+    }
+    if (!bad) console.log("OK   4-4 lagLevel thresholds");
   }
 }
 

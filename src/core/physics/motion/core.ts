@@ -5,6 +5,7 @@ import { chooseTarget, solveMotion } from "./solver";
 import {
   CollectedRequests,
   emptyRequests,
+  LagLevel,
   MotionOutput,
   MotionOwner,
   MotionOwnerResult,
@@ -55,7 +56,7 @@ interface PlayerState {
   arrival: Map<MotionOwner, number>;
   results: Map<MotionOwner, MotionOwnerResult>;
   staleHistory: boolean[];
-  staleCount: number;
+  lagLevel: LagLevel;
   /** contributor が指定した古い読み取りの見方の重み（未指定なら null で既定値） */
   staleSkipWeight: number | null;
 }
@@ -71,6 +72,27 @@ export interface MotionTickResult {
 }
 
 const STALE_HISTORY_WINDOW = 40;
+const LAG_LONG_WINDOW = 60;
+const LAG_SHORT_WINDOW = 10;
+
+function countTailTrue(history: readonly boolean[], window: number): number {
+  const start = Math.max(0, history.length - window);
+  let count = 0;
+  for (let i = start; i < history.length; i++) {
+    if (history[i]) count++;
+  }
+  return count;
+}
+
+export function computeLagLevel(staleHistory: readonly boolean[]): LagLevel {
+  const longCount = countTailTrue(staleHistory, LAG_LONG_WINDOW);
+  if (longCount === 0) return 0;
+  const shortCount = countTailTrue(staleHistory, LAG_SHORT_WINDOW);
+  if (longCount >= 20 || shortCount >= 5) return 4;
+  if (longCount >= 9 || shortCount >= 3) return 3;
+  if (longCount >= 3 || shortCount >= 1) return 2;
+  return 1;
+}
 
 const EMPTY_RESULT: MotionOwnerResult = Object.freeze({
   targetApplied: false,
@@ -100,6 +122,11 @@ export class MotionCore<P> {
       const i = this.contributors.indexOf(entry);
       if (i >= 0) this.contributors.splice(i, 1);
     };
+  }
+
+  /** プレイヤーの現在のラグ段階（0〜4）を返す */
+  getLagLevel(playerId: string): LagLevel {
+    return this.players.get(playerId)?.lagLevel ?? 0;
   }
 
   /** プレイヤーの状態を消す（ログアウト・死亡・ディメンションの移動） */
@@ -145,7 +172,7 @@ export class MotionCore<P> {
         arrival: new Map(),
         results: new Map(),
         staleHistory: [],
-        staleCount: 0,
+        lagLevel: 0,
         staleSkipWeight: null,
       };
       this.players.set(playerId, state);
@@ -153,11 +180,14 @@ export class MotionCore<P> {
     const skipWeight = state.staleSkipWeight ?? this.options.staleSkipWeight ?? STALE_SKIP_WEIGHT;
     const reading = predictReading(raw, state.predict, undefined, skipWeight);
     state.staleHistory.push(reading.predicted);
-    if (reading.predicted) state.staleCount++;
-    if (state.staleHistory.length > STALE_HISTORY_WINDOW) {
-      if (state.staleHistory.shift()) state.staleCount--;
+    if (state.staleHistory.length > LAG_LONG_WINDOW) {
+      state.staleHistory.shift();
     }
-    const staleRatio = state.staleHistory.length > 0 ? state.staleCount / state.staleHistory.length : 0;
+    const staleWindowLen = Math.min(state.staleHistory.length, STALE_HISTORY_WINDOW);
+    const staleRatio =
+      staleWindowLen > 0 ? countTailTrue(state.staleHistory, STALE_HISTORY_WINDOW) / staleWindowLen : 0;
+    const lagLevel = computeLagLevel(state.staleHistory);
+    state.lagLevel = lagLevel;
     // skip の見方：古い読み取りなら、クライアントはまだ queued を使っていない。新しい読み取りなら、queued を使って進んだ
     const pending = skipWeight > 0 && reading.predicted;
     if (!pending) {
@@ -170,6 +200,7 @@ export class MotionCore<P> {
       velocity: reading.velocity,
       predicted: reading.predicted,
       staleRatio,
+      lagLevel,
       get medium() {
         if (!medium) medium = readMedium();
         return medium;

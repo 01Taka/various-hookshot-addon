@@ -209,6 +209,16 @@ export interface MotionOwnerResult {
   constraintOverridden: boolean;
 }
 
+/**
+ * 飛んだ tick（古い読み取り）の頻度から算出するラグ段階（0〜4）。
+ * - 0: 安定（過去 60 tick で 0 回）
+ * - 1: 軽微（過去 60 tick で 1〜2 回、直近 10 tick は 0 回）
+ * - 2: 注意（過去 60 tick で 3 回以上、または直近 10 tick で 1 回以上）
+ * - 3: 重い（過去 60 tick で 9 回以上、または直近 10 tick で 3 回以上）
+ * - 4: 深刻（過去 60 tick で 20 回以上、または直近 10 tick で 5 回以上）
+ */
+export type LagLevel = 0 | 1 | 2 | 3 | 4;
+
 export interface MotionSnapshot {
   /** 位置（予測込み） */
   position: Vector3;
@@ -218,6 +228,8 @@ export interface MotionSnapshot {
   predicted: boolean;
   /** 直近の tick における古い読み取り（predicted）の割合（0〜1） */
   staleRatio: number;
+  /** 判定ロジックを隠蔽したラグ段階（0〜4） */
+  lagLevel: LagLevel;
   medium: PlayerMedium;
   onGround: boolean;
   /** 前の tick にシステムが加えたインパルス（全体）。"skip" の見方では、読み取りを作った tick にクライアントが使ったインパルス */

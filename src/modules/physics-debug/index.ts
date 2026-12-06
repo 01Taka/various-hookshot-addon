@@ -6,6 +6,7 @@ import { initHoldScanCommand } from "./hold-scan-command";
 import { initHoverLagCommand } from "./hoverlag-command";
 import { initHoverStatCommand } from "./hover-stat-command";
 import { initJitterCommand } from "./jitter-command";
+import { initLagCommand } from "./lag-command";
 import { initMagSettleCommand } from "./magsettle-command";
 import { initMagStickCommand } from "./magstick-command";
 import { initMotionTestCommand } from "./motiontest/motiontest-command";
@@ -22,6 +23,7 @@ export type { JitterReport, JitterSample, AxisStats } from "./jitter-stats";
 export function initPhysicsDebug(): void {
   initBoneLevCommand();
   initJitterCommand();
+  initLagCommand();
   initGravityCommand();
   initGravityScanCommand();
   initHoldCommand();

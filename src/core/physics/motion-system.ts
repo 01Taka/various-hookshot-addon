@@ -2,7 +2,7 @@ import { Player, system, Vector3, world } from "@minecraft/server";
 import { createProbe } from "../../lib/addon-utils/debug/probe";
 import { MotionContributor, MotionCore, MotionTickResult } from "./motion/core";
 import type { RawReading } from "./motion/predict";
-import { motionOwner, MotionOwner, MotionSolveOptions } from "./motion/types";
+import { LagLevel, motionOwner, MotionOwner, MotionSolveOptions } from "./motion/types";
 import { readPlayerMedium } from "./player-velocity";
 
 /**
@@ -56,6 +56,13 @@ export class MotionSystem {
   constructor(options: MotionSolveOptions = {}, systemOptions: MotionSystemOptions = {}) {
     this.core = new MotionCore<Player>(options);
     this.apply = systemOptions.apply ?? true;
+  }
+
+  /**
+   * プレイヤーの現在のラグ段階（0〜4）を返します。
+   */
+  getLagLevel(player: Player): LagLevel {
+    return this.core.getLagLevel(player.id);
   }
 
   register(owner: MotionOwner, contributor: MotionContributor<Player>): () => void {
