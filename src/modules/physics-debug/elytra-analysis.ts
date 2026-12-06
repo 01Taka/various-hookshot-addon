@@ -531,10 +531,17 @@ export function checkEquilibrium(samples: GlideSample[]): EquilibriumSummary | n
 
   let reached = false;
   if (valid.length >= EQ_MIN_SAMPLES && stepCount >= EQ_WINDOW - 2) {
-    const spanDiff = Math.abs(
-      hypot3(tail[tail.length - 1].velocity) - hypot3(tail[0].velocity),
-    );
-    if (maxStepDelta < EQ_STEP_EPS && spanDiff < EQ_SPAN_EPS) {
+    const firstTail = tail[0].velocity;
+    const lastTail = tail[tail.length - 1].velocity;
+    const spanSpeed = Math.abs(hypot3(lastTail) - hypot3(firstTail));
+    const spanVh = Math.abs(hypot2(lastTail.x, lastTail.z) - hypot2(firstTail.x, firstTail.z));
+    const spanVy = Math.abs(lastTail.y - firstTail.y);
+    if (
+      maxStepDelta < EQ_STEP_EPS &&
+      spanSpeed < EQ_SPAN_EPS &&
+      spanVh < EQ_SPAN_EPS &&
+      spanVy < EQ_SPAN_EPS
+    ) {
       reached = true;
     }
   }

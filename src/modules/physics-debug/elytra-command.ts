@@ -61,6 +61,7 @@ const WAIT_GLIDE_TIMEOUT = 600;
 const AUTO_SETTLE_TICKS = 3;
 const SCAN_SETTLE_TICKS = 3;
 const POST_V0_SETTLE_TICKS = 2;
+const INPUT_CLEAR_WAIT_TICKS = 40;
 const RESISTANCE_TICKS = 100;
 
 interface KickSpec {
@@ -75,6 +76,7 @@ interface ScanPattern {
   initSpeed: number;
   kick: KickSpec | null;
   continuous: KickSpec | null;
+  skipPostV0Settle?: boolean;
 }
 
 const SCAN_PATTERNS: ScanPattern[] = [
@@ -83,7 +85,7 @@ const SCAN_PATTERNS: ScanPattern[] = [
   { label: "up(-30°)", pitch: -30, yaw: 0, initSpeed: 1.0, kick: null, continuous: null },
   { label: "down(+30°)", pitch: 30, yaw: 0, initSpeed: 1.0, kick: null, continuous: null },
   { label: "dive(+60°)", pitch: 60, yaw: 0, initSpeed: 1.0, kick: null, continuous: null },
-  { label: "clamp(+80°,v=4.0)", pitch: 80, yaw: 0, initSpeed: 4.0, kick: null, continuous: null },
+  { label: "clamp(+80°,v=4.0)", pitch: 80, yaw: 0, initSpeed: 4.0, kick: null, continuous: null, skipPostV0Settle: true },
   { label: "yaw45(0°,y=45°)", pitch: 0, yaw: 45, initSpeed: 1.0, kick: null, continuous: null },
   { label: "kick_x(0°,左右)", pitch: 0, yaw: 0, initSpeed: 1.0, kick: { axis: "x", amount: 0.4 }, continuous: null },
   { label: "kick_y(0°,上下)", pitch: 0, yaw: 0, initSpeed: 1.0, kick: { axis: "y", amount: 0.3 }, continuous: null },
@@ -109,7 +111,8 @@ interface Session {
   origin: OriginState | null;
   patterns: ScanPattern[];
   patternIndex: number;
-  phase: "wait_glide" | "settle" | "apply_v0" | "post_v0_settle" | "measure";
+  phase: "wait_glide" | "wait_input_clear" | "settle" | "apply_v0" | "post_v0_settle" | "measure";
+  pendingInitialTp: boolean;
   waitTicks: number;
   waitNotified: boolean;
   settleTicks: number;
@@ -158,6 +161,11 @@ function restoreOrigin(player: Player, origin: OriginState): void {
       rotation: origin.rotation,
       keepVelocity: false,
     });
+    try {
+      player.clearVelocity();
+    } catch {
+      // clearVelocity が失敗しても続行
+    }
     player.addEffect("resistance", RESISTANCE_TICKS, {
       amplifier: 4,
       showParticles: false,
@@ -277,6 +285,11 @@ function teleportForPattern(
           checkForBlocks: false,
         },
       );
+      try {
+        player.clearVelocity();
+      } catch {
+        // clearVelocity が失敗しても続行
+      }
       try {
         player.setRotation({ x: pitch, y: yaw });
       } catch {
@@ -420,6 +433,27 @@ function stepSession(player: Player, session: Session): void {
 
   if (session.phase === "wait_glide") {
     if (gliding) {
+      if (session.mode === "scan" && session.origin) {
+        const current = session.patterns[session.patternIndex];
+        const tpY = teleportForPattern(
+          player,
+          session.origin,
+          current ? current.pitch : (session.targetPitch ?? player.getRotation().x),
+          current ? current.yaw : player.getRotation().y,
+          false,
+        );
+        session.pendingInitialTp = false;
+        if (tpY === null) {
+          finishSession(player, session, "TP失敗のため中止しました");
+          return;
+        }
+        session.phase = "wait_input_clear";
+        session.waitTicks = 0;
+        player.sendMessage(
+          `${CHAT_HEAD}[${TAG}] 滑空を検知、y=${Math.round(tpY)} へ TP しました。2 秒後に再 TP して計測を開始します（操作を離してください）`,
+        );
+        return;
+      }
       if (session.mode === "free") {
         session.phase = "measure";
       } else {
@@ -435,6 +469,37 @@ function stepSession(player: Player, session: Session): void {
     session.waitTicks++;
     if (session.waitTicks >= WAIT_GLIDE_TIMEOUT) {
       finishSession(player, session, "滑空開始待ちがタイムアウトしました");
+    }
+    return;
+  }
+
+  if (session.phase === "wait_input_clear") {
+    if (!gliding) {
+      session.phase = "wait_glide";
+      session.waitTicks = 0;
+      session.waitNotified = true;
+      player.sendMessage(`${CHAT_HEAD}[${TAG}] 滑空が解除されました。ジャンプで再滑空してください`);
+      return;
+    }
+    session.waitTicks++;
+    if (session.waitTicks >= INPUT_CLEAR_WAIT_TICKS) {
+      if (session.origin) {
+        const first = session.patterns[session.patternIndex];
+        const tpY = teleportForPattern(
+          player,
+          session.origin,
+          first ? first.pitch : (session.targetPitch ?? player.getRotation().x),
+          first ? first.yaw : player.getRotation().y,
+          false,
+        );
+        if (tpY === null) {
+          finishSession(player, session, "TP失敗のため中止しました");
+          return;
+        }
+      }
+      session.phase = "settle";
+      session.settleTicks = 0;
+      player.sendMessage(`${CHAT_HEAD}[${TAG}] 再 TP 完了、計測を開始します`);
     }
     return;
   }
@@ -486,7 +551,7 @@ function stepSession(player: Player, session: Session): void {
       }
     }
     session.postV0Ticks = 0;
-    session.phase = "post_v0_settle";
+    session.phase = pattern?.skipPostV0Settle ? "measure" : "post_v0_settle";
     return;
   }
 
@@ -636,20 +701,38 @@ export function initElytraCommand(): void {
 
           let savedOrigin: OriginState | null = null;
           let actualY = MEASURE_ALTITUDE;
+          let pendingInitialTp = false;
           if (mode === "auto" || mode === "scan") {
             const loc = { ...player.location };
             const rot = player.getRotation();
             const dim = player.dimension;
             savedOrigin = { location: loc, rotation: rot, dimension: dim };
 
-            const tpResult =
-              mode === "scan"
-                ? teleportForPattern(player, savedOrigin, SCAN_PATTERNS[0].pitch, SCAN_PATTERNS[0].yaw, false)
-                : teleportForPattern(player, savedOrigin, targetPitch ?? rot.x, rot.y, false);
-            if (tpResult === null) {
-              return;
+            if (mode === "scan") {
+              if (wasGliding) {
+                const tpResult = teleportForPattern(
+                  player,
+                  savedOrigin,
+                  SCAN_PATTERNS[0].pitch,
+                  SCAN_PATTERNS[0].yaw,
+                  false,
+                );
+                if (tpResult === null) return;
+                actualY = tpResult;
+              } else {
+                pendingInitialTp = true;
+              }
+            } else {
+              const tpResult = teleportForPattern(
+                player,
+                savedOrigin,
+                targetPitch ?? rot.x,
+                rot.y,
+                false,
+              );
+              if (tpResult === null) return;
+              actualY = tpResult;
             }
-            actualY = tpResult;
           }
 
           const phase: Session["phase"] =
@@ -672,6 +755,7 @@ export function initElytraCommand(): void {
             patterns: mode === "scan" ? SCAN_PATTERNS : [],
             patternIndex: 0,
             phase,
+            pendingInitialTp,
             waitTicks: 0,
             waitNotified: false,
             settleTicks: 0,
@@ -686,7 +770,7 @@ export function initElytraCommand(): void {
             const y = Math.round(actualY);
             const note = wasGliding
               ? `y=${y} で自動スキャン開始（${SCAN_PATTERNS.length} パターン、釣り合いまで計測）`
-              : `y=${y} へ TP しました。ジャンプで滑空を開始すると自動スキャンが始まります（${SCAN_PATTERNS.length} パターン）`;
+              : `滑空状態になるまで待機します（滑空開始後に y=${y} へ TP して ${SCAN_PATTERNS.length} パターンを自動計測）`;
             player.sendMessage(
               `${CHAT_HEAD}[${TAG}] scan (最大${totalTicks}t/pattern${detail ? ", detail" : ""}): ${note}`,
             );
