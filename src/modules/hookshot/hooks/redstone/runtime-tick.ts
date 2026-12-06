@@ -8,7 +8,9 @@ import {
   motionSystem,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
+import { HookBraceSystem } from "../../../sub-items/hook-brace";
 import { HookshotContext } from "../../types";
+import { REDSTONE_ITEM_ID } from "./config";
 import {
   computeHeadTargetToFoot,
   getPointAndTangentAtDistance,
@@ -254,15 +256,13 @@ export function onRedstoneTick(
     return false;
   }
 
-  let jumpPressed = false;
-  let sneakPressed = false;
-  try {
-    jumpPressed = isInputButtonPressed(player, "Jump") || player.isJumping;
-    sneakPressed = isSneakButtonPressed(player);
-  } catch {
-    jumpPressed = false;
-    sneakPressed = false;
-  }
+  const { jump: jumpPressed, sneak: sneakPressed } =
+    HookBraceSystem.readHookInput(
+      player,
+      def.id,
+      REDSTONE_ITEM_ID,
+      state.slotIndex,
+    );
 
   if (!jumpPressed && state.jumpConsumed) {
     state.jumpConsumed = false;
@@ -396,12 +396,12 @@ export function formatRedstoneHudText(
   if (state.conductionMode === "none") {
     return `[導線確定] ${state.totalLength.toFixed(1)}m (テザー ${tetherLen.toFixed(1)}/${def.tetherMaxDistance}m | Shift:通電 / +Jump:加速)`;
   }
-  let isBoosting = false;
-  try {
-    isBoosting = isInputButtonPressed(player, "Jump") || player.isJumping;
-  } catch {
-    isBoosting = false;
-  }
+  const isBoosting = HookBraceSystem.readHookInput(
+    player,
+    def.id,
+    REDSTONE_ITEM_ID,
+    state.slotIndex,
+  ).jump;
   if (!state.tetherCompleted) {
     return `[テザー通電${isBoosting ? "⚡" : ""}] ${Math.min(tetherLen, state.tetherConductionDistance).toFixed(1)}/${tetherLen.toFixed(1)}m`;
   }

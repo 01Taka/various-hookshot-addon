@@ -15,6 +15,7 @@ import { LineRenderer } from "../../../../core/render/line-renderer";
 import { WireColor } from "../../../../core/render/types";
 import { BONE_WIRE_STYLE } from "../../../../core/render/wire-styles";
 import { EPSILON } from "../../constants";
+import { HookBraceSystem } from "../../../sub-items/hook-brace";
 import { HookshotSystem } from "../../hookshot-system";
 import { HookshotContext } from "../../types";
 import {
@@ -412,6 +413,19 @@ function unlockToJoint(
   ctx.playSound(player, BONE_CONFIG.unlockSoundId, soundPitch);
 }
 
+export function isBoneFullyLocked(state: BoneHookshotState): boolean {
+  return state.lockCount >= state.boneCount;
+}
+
+export function unlockBoneToPendulum(
+  player: Player,
+  state: BoneHookshotState,
+  ctx: HookshotContext,
+): void {
+  resetToWholePendulum(player, state, ctx, system.currentTick);
+  ctx.setActiveState(player, state);
+}
+
 function resetToWholePendulum(
   player: Player,
   state: BoneHookshotState,
@@ -452,7 +466,12 @@ function handleLockInput(
   state: BoneHookshotState,
   ctx: HookshotContext,
 ): void {
-  const input = readInput(player);
+  const input = HookBraceSystem.readHookInput(
+    player,
+    BONE_HOOKSHOT_ID,
+    BONE_ITEM_ID,
+    state.slotIndex,
+  );
   const jumpEdge = input.jump && !state.jumpConsumed;
   const sneakEdge = input.sneak && !state.sneakConsumed;
   state.jumpConsumed = input.jump;
