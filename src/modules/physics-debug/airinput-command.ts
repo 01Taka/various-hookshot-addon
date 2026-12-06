@@ -183,7 +183,7 @@ function buildTestStructure(
     const maxX = cx + 6;
     const minZ = cz - 4;
     const maxZ = cz + 25;
-    const floorY = medium === "water" ? STRUCTURE_Y - 5 : STRUCTURE_Y - 1;
+    const floorY = medium === "water" ? STRUCTURE_Y - 15 : STRUCTURE_Y - 1;
     const floorBlock = medium === "water" ? "minecraft:glass" : "minecraft:stone";
     for (let x = minX; x <= maxX; x++) {
       for (let z = minZ; z <= maxZ; z++) {
@@ -616,7 +616,16 @@ export function initAirInputCommand(): void {
               ? INPUT_PATTERNS.filter((p) => p.name === patName)
               : medium === "air"
                 ? INPUT_PATTERNS
-                : INPUT_PATTERNS.filter((p) => p.name === "W" || p.name === "D");
+                : medium === "water"
+                  ? INPUT_PATTERNS.filter(
+                      (p) =>
+                        p.name === "none" ||
+                        p.name === "W" ||
+                        p.name === "A" ||
+                        p.name === "S" ||
+                        p.name === "D",
+                    )
+                  : INPUT_PATTERNS.filter((p) => p.name === "W" || p.name === "D");
           const tasks = buildTasks(patterns, stanceArg);
           const totalTicks = Math.min(
             MAX_TICKS,
