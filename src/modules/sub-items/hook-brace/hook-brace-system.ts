@@ -98,6 +98,13 @@ export class HookBraceSystem {
 
     HookshotSystem.registerUsageRule({
       id: "subItem.hookBrace",
+      // 固定モード中は、現在接続中のフックショット以外の使用を禁止する
+      canUse: (player, def) => {
+        if (!this.isBraceModeActive(player)) return true;
+        const state = HookshotSystem.getActiveState(player);
+        if (!state) return true;
+        return def.id === state.hookshotId;
+      },
       // 固定モード中は同じフックショットでの右クリック解除を無効化する
       canManualRelease: (player) => !this.isBraceModeActive(player),
       // 固定モード ON かつ元スロットに元フックがあれば持ち替えても維持する
@@ -204,16 +211,19 @@ export class HookBraceSystem {
   public static toggleBraceMode(player: Player): boolean {
     if (!this.isEquipped(player)) {
       braceLockedPlayers.delete(player.id);
+      HookshotSystem.syncUsageCooldowns(player);
       return false;
     }
     if (braceLockedPlayers.has(player.id)) {
       this.resetSwitchedRuntime(player);
       playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 0.8);
+      HookshotSystem.syncUsageCooldowns(player);
       return false;
     }
     braceLockedPlayers.add(player.id);
     switchedRuntimeByPlayer.delete(player.id);
     playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 1.25);
+    HookshotSystem.syncUsageCooldowns(player);
     return true;
   }
 

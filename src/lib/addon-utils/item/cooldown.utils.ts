@@ -8,12 +8,16 @@ import { Player } from "@minecraft/server";
  * @param category アイテムの minecraft:cooldown のカテゴリ
  * @returns 残りクールダウンが 0 より大きければ true
  */
-export function isItemOnCooldown(player: Player, category: string): boolean {
+export function getItemCooldownSafe(player: Player, category: string): number {
   try {
-    return player.getItemCooldown(category) > 0;
+    return player.getItemCooldown(category);
   } catch {
-    return false;
+    return 0;
   }
+}
+
+export function isItemOnCooldown(player: Player, category: string): boolean {
+  return getItemCooldownSafe(player, category) > 0;
 }
 
 /**

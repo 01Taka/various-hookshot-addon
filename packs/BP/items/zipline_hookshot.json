@@ -28,6 +28,10 @@
             "repair_amount": 22
           }
         ]
+      },
+      "minecraft:cooldown": {
+        "category": "zipline_hookshot",
+        "duration": 0
       }
     }
   }

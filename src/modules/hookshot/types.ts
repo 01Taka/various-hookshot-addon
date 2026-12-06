@@ -344,7 +344,7 @@ export interface BaseHookshotDefinition<
    * アイテムのクールダウンのカテゴリ（アイテムの minecraft:cooldown と一致させる）。
    * 設定すると、クールダウン中は撃てない（コアの発射と onToggleWhileActive の前に確認する）。
    */
-  cooldownCategory?: string;
+  cooldownCategory: string;
   /** クールダウン中に撃とうとしたときの効果音ID（省略時は何も鳴らさない） */
   cooldownBlockedSoundId?: string;
   /** 解除時に耐久値を消費するかどうか（デフォルト: true） */

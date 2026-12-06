@@ -10,7 +10,6 @@ import {
 import {
   getDirectionVector,
   isItemOnCooldown,
-  startItemCooldownSafe,
 } from "../../lib/addon-utils";
 import {
   motionSystem,
@@ -58,6 +57,12 @@ import {
   tickAirUse,
 } from "./system/air-use";
 import { calculateAnchorPosition, isAnchorSupported } from "./system/anchor";
+import {
+  applyManagedCooldown,
+  cleanupPlayerUsageCooldowns,
+  clearUsageCooldownLocks,
+  syncUsageCooldowns,
+} from "./system/usage-cooldown-sync";
 import {
   canManualReleaseHookshot,
   canUseHookshot,
@@ -154,6 +159,13 @@ export class HookshotSystem {
   }
 
   /**
+   * 登録済みフックショットの使用可能状態とアイテムクールタイム表示を即時同期します。
+   */
+  public static syncUsageCooldowns(player: Player): void {
+    syncUsageCooldowns(player, this.definitionsById.values());
+  }
+
+  /**
    * 登録済みフックショットのうち、現在プレイヤーが使用可能な ID の集合を返します。
    */
   public static getUsableHookshotIds(player: Player): ReadonlySet<HookshotId> {
@@ -244,6 +256,7 @@ export class HookshotSystem {
     this.unhook(player, { reason: "death" });
     endAllAfterEffects(player, "death");
     clearAirUse(player);
+    clearUsageCooldownLocks(player, this.definitionsById.values());
     for (const cleanup of this.deathCleanups) {
       try {
         cleanup(player);
@@ -259,8 +272,8 @@ export class HookshotSystem {
     setActiveState: (player, state) => saveActiveState(player, state),
     clearActiveState: (player) => deleteActiveState(player),
     startCooldown: (player, hookshotId, ticks) => {
-      const category = this.definitionsById.get(hookshotId)?.cooldownCategory;
-      if (category) startItemCooldownSafe(player, category, ticks);
+      const targetDef = this.definitionsById.get(hookshotId);
+      if (targetDef) applyManagedCooldown(player, targetDef, ticks);
     },
   };
 
@@ -562,6 +575,7 @@ export class HookshotSystem {
     }
 
     deleteActiveState(player);
+    this.syncUsageCooldowns(player);
   }
 
   /**
@@ -577,6 +591,7 @@ export class HookshotSystem {
     } catch {}
 
     deleteActiveState(player);
+    this.syncUsageCooldowns(player);
   }
 
   /**
@@ -693,13 +708,18 @@ export class HookshotSystem {
       { entityTypes: ["minecraft:player"] },
     );
 
+    world.afterEvents.playerLeave.subscribe((event) => {
+      cleanupPlayerUsageCooldowns(event.playerId);
+    });
+
     system.runInterval(() => {
       for (const player of world.getAllPlayers()) {
-        // 処理順: 空中使用記録 → アクティブなフック → 余韻エフェクト
+        // 処理順: 空中使用記録 → アクティブなフック → 余韻エフェクト → クールタイム同期
         // （アクティブなフックを先にして、新しいフックによる余韻の終了を同じTickに判定する）
         tickAirUse(player, getActiveState(player) !== null);
         this.tickActiveHook(player);
         tickAfterEffects(player, getActiveState(player) !== null);
+        this.syncUsageCooldowns(player);
       }
     });
   }
