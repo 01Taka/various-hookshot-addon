@@ -38,8 +38,9 @@ const PATTERN_VALUES = ["all", "W", "WA", "WD", "A", "D", "W_jump", "W_sneak"] a
 type SwimPatternName = (typeof PATTERN_VALUES)[number];
 
 const STRUCTURE_Y = 200;
-const TANK_MIN_Y = STRUCTURE_Y - 22;
-const TANK_MAX_Y = STRUCTURE_Y + 22;
+const TANK_MIN_Y = STRUCTURE_Y - 35;
+const TANK_MAX_Y = STRUCTURE_Y + 25;
+const TANK_BUILD_LAYERS_PER_TICK = 12;
 const DEFAULT_TICKS = 30;
 const MIN_TICKS = 10;
 const MAX_TICKS = 100;
@@ -124,7 +125,8 @@ interface Session {
   origin: OriginState;
   spawnPoint: Vector3;
   savedBlocks: SavedBlock[];
-  phase: "grace" | "wait_input" | "measure";
+  buildNextY: number;
+  phase: "building" | "grace" | "wait_input" | "recenter_settle" | "measure";
   phaseTicks: number;
   reminded: boolean;
   samples: SwimSample[];
@@ -155,23 +157,25 @@ function buildTasks(patName: SwimPatternName): SwimTask[] {
   return tasks;
 }
 
-function buildTank(
+function buildTankSlice(
   dimension: Dimension,
   origin: Vector3,
-): { spawnPoint: Vector3; savedBlocks: SavedBlock[] } {
+  yStart: number,
+  yEnd: number,
+  savedBlocks: SavedBlock[],
+): void {
   const cx = Math.floor(origin.x);
   const cz = Math.floor(origin.z);
   const minX = cx - 10;
   const maxX = cx + 10;
   const minZ = cz - 3;
   const maxZ = cz + 28;
-  const savedBlocks: SavedBlock[] = [];
 
-  for (let x = minX; x <= maxX; x++) {
-    for (let z = minZ; z <= maxZ; z++) {
-      const isWall = x === minX || x === maxX || z === minZ || z === maxZ;
-      for (let y = TANK_MIN_Y; y <= TANK_MAX_Y; y++) {
-        const isCap = y === TANK_MIN_Y || y === TANK_MAX_Y;
+  for (let y = yStart; y <= yEnd; y++) {
+    const isCap = y === TANK_MIN_Y || y === TANK_MAX_Y;
+    for (let x = minX; x <= maxX; x++) {
+      for (let z = minZ; z <= maxZ; z++) {
+        const isWall = x === minX || x === maxX || z === minZ || z === maxZ;
         const typeId = isWall || isCap ? "minecraft:glass" : "minecraft:water";
         try {
           const b = dimension.getBlock({ x, y, z });
@@ -183,11 +187,6 @@ function buildTank(
       }
     }
   }
-
-  return {
-    spawnPoint: { x: cx + 0.5, y: STRUCTURE_Y, z: cz + 0.5 },
-    savedBlocks,
-  };
 }
 
 function restoreTank(dimension: Dimension, savedBlocks: SavedBlock[]): void {
@@ -248,7 +247,7 @@ function startTask(player: Player, session: Session): boolean {
   session.samples = [];
   player.sendMessage(
     `${CHAT_HEAD}[${TAG}] (${session.taskIndex + 1}/${session.tasks.length}) ` +
-      `水中TP完了 (${task.label}): 【 ${task.input.prompt} 】を入力してください（2秒後に計測開始）`,
+      `水中TP完了 (${task.label}): §a§l【 ${task.input.prompt} 】§r${CHAT_BODY}を入力してください（2秒後に計測開始）`,
   );
   return true;
 }
@@ -421,6 +420,24 @@ function stepSession(player: Player, session: Session): void {
     return;
   }
 
+  if (session.phase === "building") {
+    const yEnd = Math.min(TANK_MAX_Y, session.buildNextY + TANK_BUILD_LAYERS_PER_TICK - 1);
+    buildTankSlice(
+      session.origin.dimension,
+      session.origin.location,
+      session.buildNextY,
+      yEnd,
+      session.savedBlocks,
+    );
+    session.buildNextY = yEnd + 1;
+    if (session.buildNextY > TANK_MAX_Y) {
+      if (!startTask(player, session)) {
+        finishSession(player, session, "TP失敗のため中止しました");
+      }
+    }
+    return;
+  }
+
   if (session.phase === "grace") {
     if (player.isFlying || player.isGliding) {
       finishSession(player, session, "飛行または滑空状態のため中断しました");
@@ -449,17 +466,28 @@ function stepSession(player: Player, session: Session): void {
           ? player.isSneaking || isInputButtonPressed(player, "Sneak")
           : true;
     if (player.isInWater && matchesExpectedInput(mv, curTask.input.expected) && swimOk && stanceOk) {
-      session.phase = "measure";
+      try {
+        player.teleport(session.spawnPoint, {
+          dimension: session.origin.dimension,
+          rotation: { x: curTask.pitch, y: 0 },
+          keepVelocity: false,
+          checkForBlocks: false,
+        });
+        motionSystem.teleported(player, MOTION_OWNERS.inertiaFlight);
+        try {
+          player.clearVelocity();
+        } catch {}
+      } catch {}
+      session.phase = "recenter_settle";
       session.phaseTicks = 0;
       session.samples = [];
-      player.sendMessage(`${CHAT_HEAD}[${TAG}] ${curTask.label} 記録開始 (${session.totalTicks}t)`);
       return;
     }
 
     session.phaseTicks++;
     if (!session.reminded && session.phaseTicks >= INPUT_REMIND_TICK) {
       session.reminded = true;
-      player.sendMessage(`${CHAT_HEAD}[${TAG}] ${CHAT_BODY}入力待ち: 【 ${curTask.input.prompt} 】`);
+      player.sendMessage(`${CHAT_HEAD}[${TAG}] ${CHAT_BODY}入力待ち: §a§l【 ${curTask.input.prompt} 】`);
     }
     if (session.phaseTicks >= INPUT_WAIT_TIMEOUT) {
       player.sendMessage(
@@ -468,6 +496,20 @@ function stepSession(player: Player, session: Session): void {
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
+    }
+    return;
+  }
+
+  if (session.phase === "recenter_settle") {
+    if (!player.isInWater || player.isFlying || player.isGliding) {
+      finishSession(player, session, "水中から外れたため中断しました");
+      return;
+    }
+    session.phaseTicks++;
+    if (session.phaseTicks >= 2) {
+      session.phase = "measure";
+      session.phaseTicks = 0;
+      player.sendMessage(`${CHAT_HEAD}[${TAG}] ${curTask.label} 記録開始 (${session.totalTicks}t)`);
     }
     return;
   }
@@ -563,7 +605,11 @@ export function initSwimCommand(): void {
             rotation: player.getRotation(),
             dimension: player.dimension,
           };
-          const { spawnPoint, savedBlocks } = buildTank(player.dimension, originState.location);
+          const spawnPoint: Vector3 = {
+            x: Math.floor(originState.location.x) + 0.5,
+            y: STRUCTURE_Y,
+            z: Math.floor(originState.location.z) + 0.5,
+          };
           try {
             player.addEffect("water_breathing", WATER_BREATHING_TICKS, {
               amplifier: 0,
@@ -578,8 +624,9 @@ export function initSwimCommand(): void {
             detail,
             origin: originState,
             spawnPoint,
-            savedBlocks,
-            phase: "grace",
+            savedBlocks: [],
+            buildNextY: TANK_MIN_Y,
+            phase: "building",
             phaseTicks: 0,
             reminded: false,
             samples: [],
@@ -587,11 +634,8 @@ export function initSwimCommand(): void {
           };
           sessions.set(player.id, session);
           player.sendMessage(
-            `${CHAT_HEAD}[${TAG}] 開始 (${patName}, ${tasks.length} パターン × ${totalTicks}t${detail ? ", detail" : ""})`,
+            `${CHAT_HEAD}[${TAG}] 開始 (${patName}, ${tasks.length} パターン × ${totalTicks}t${detail ? ", detail" : ""}) 水槽を生成中...`,
           );
-          if (!startTask(player, session)) {
-            finishSession(player, session, "TP失敗のため中止しました");
-          }
         });
 
         return { status: CustomCommandStatus.Success };

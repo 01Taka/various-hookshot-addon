@@ -114,7 +114,7 @@ interface Session {
   spawnPoint: Vector3;
   savedBlocks: SavedBlock[];
   buildNextY: number;
-  phase: "building" | "prompt_wait" | "settle" | "wait_input" | "measure";
+  phase: "building" | "prompt_wait" | "settle" | "wait_input" | "recenter_settle" | "measure";
   phaseTicks: number;
   reminded: boolean;
   samples: AirInputSample[];
@@ -347,7 +347,7 @@ function startTaskPrompt(player: Player, session: Session): void {
     session.samples = [];
     player.sendMessage(
       `${CHAT_HEAD}[${tag}] (${session.taskIndex + 1}/${session.tasks.length}) ` +
-        `水中中心TP (${task.label}): 【 ${task.prompt} 】にしてください（2秒後に計測開始）`,
+        `水中中心TP (${task.label}): §a§l【 ${task.prompt} 】§r${CHAT_BODY}にしてください（2秒後に計測開始）`,
     );
     return;
   }
@@ -357,7 +357,7 @@ function startTaskPrompt(player: Player, session: Session): void {
   session.samples = [];
   player.sendMessage(
     `${CHAT_HEAD}[${tag}] (${session.taskIndex + 1}/${session.tasks.length}) ` +
-      `【 ${task.prompt} 】にしてください → 2秒後にTPします`,
+      `§a§l【 ${task.prompt} 】§r${CHAT_BODY}にしてください → 2秒後にTPします`,
   );
 }
 
@@ -554,6 +554,24 @@ function stepSession(player: Player, session: Session): void {
       matchesExpectedInput(mv, curTask.pattern.expected) &&
       matchesTaskStance(player, curTask)
     ) {
+      if (session.medium === "water") {
+        try {
+          player.teleport(session.spawnPoint, {
+            dimension: session.origin.dimension,
+            rotation: { x: curTask.pitch, y: 0 },
+            keepVelocity: false,
+            checkForBlocks: false,
+          });
+          motionSystem.teleported(player, MOTION_OWNERS.inertiaFlight);
+          try {
+            player.clearVelocity();
+          } catch {}
+        } catch {}
+        session.phase = "recenter_settle";
+        session.phaseTicks = 0;
+        session.samples = [];
+        return;
+      }
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
@@ -565,7 +583,7 @@ function stepSession(player: Player, session: Session): void {
     if (!session.reminded && session.phaseTicks >= INPUT_REMIND_TICK) {
       session.reminded = true;
       player.sendMessage(
-        `${CHAT_HEAD}[${tag}] ${CHAT_BODY}入力待ち: 【 ${curTask.prompt} 】を押してください`,
+        `${CHAT_HEAD}[${tag}] ${CHAT_BODY}入力待ち: §a§l【 ${curTask.prompt} 】§r${CHAT_BODY}を押してください`,
       );
     }
     if (session.phaseTicks >= INPUT_WAIT_TIMEOUT) {
@@ -575,6 +593,22 @@ function stepSession(player: Player, session: Session): void {
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
+    }
+    return;
+  }
+
+  if (session.phase === "recenter_settle") {
+    if (!isPlayerInTargetMedium(player, session.medium)) {
+      finishSession(player, session, `媒質(${session.medium})から外れたため中断しました`);
+      return;
+    }
+    session.phaseTicks++;
+    if (session.phaseTicks >= 2) {
+      session.phase = "measure";
+      session.phaseTicks = 0;
+      player.sendMessage(
+        `${CHAT_HEAD}[${tagOf(session.medium)}] ${curTask.label} 記録開始 (${session.totalTicks}t)`,
+      );
     }
     return;
   }

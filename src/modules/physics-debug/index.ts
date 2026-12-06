@@ -6,6 +6,7 @@ import {
 } from "./airinput-command";
 import { initElytraCommand } from "./elytra-command";
 import { initElytraFitCommand } from "./elytra-fit-command";
+import { initElytraInputCommand } from "./elytrainput-command";
 import { initGravityCommand } from "./gravity-command";
 import { initHookCdCommand } from "./hookcd-command";
 import { initGravityScanCommand } from "./gravity-scan-command";
@@ -47,6 +48,7 @@ export function initPhysicsDebug(): void {
   initHookCdCommand();
   initElytraCommand();
   initElytraFitCommand();
+  initElytraInputCommand();
   initAirInputCommand();
   initGroundInputCommand();
   initWaterInputCommand();
