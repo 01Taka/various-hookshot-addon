@@ -11,7 +11,7 @@
 * **アンカー・破壊検知**: `"blockCenter"` モードでブロック中心に設置し、`stepMagnetState` 内で `isBlockGone` により毎 tick 破壊を監視する。
 * **クールダウン**: なし。
 * **耐久消費**: `consumeDurabilityOnDetach: false`（**着弾・ノード切替時のみ** `1` 消費）。
-* **モーションシステム**: `setMotionMode("magnet", "system")`, `order: 20`。
+* **モーションシステム**: `registerMagnetMotion()` で `motionSystem` に登録（`order: 20`）。
 
 ## 2. 操作・入力
 
@@ -59,7 +59,6 @@
 * [math.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/math.ts)
 * [hold-stick.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/hold-stick.ts)
 * [stick-probe.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/stick-probe.ts)
-* [stick-strategy.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/stick-strategy.ts)
 * [runtime-shot.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/runtime-shot.ts)
 * [runtime-tick.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/runtime-tick.ts)
 * [runtime-render.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/runtime-render.ts)

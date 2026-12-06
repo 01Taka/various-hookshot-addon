@@ -12,7 +12,7 @@
 * **クールダウン**: `"anti_gravity_hookshot"` カテゴリを使用し、発射ごとに固定クールダウン（`cooldownTicks`）を開始する。
 * **耐久消費**: `consumeDurabilityOnDetach: false`（**有効ブロック着弾時のみ** `1` 消費。空振り・弾かれ時は消費しない）。
 * **状態管理方式**: アクティブ状態を持たず、余韻エフェクト `"antiGravity.field"` のみで管理するため、持ち替えや他フック使用でも消えない。
-* **モーションシステム**: `setMotionMode("anti-gravity", "system")`, `order: 10`。
+* **モーションシステム**: `motionSystem` に登録（`order: 10`）。
 
 ## 2. 発射・重力場の設置と時間経過
 
@@ -31,7 +31,7 @@
   * 円柱を出た後、`holdTicks` の間は強さ 100% を維持し、その後 `fadeTicks` かけて 0% まで減衰する。
   * 重力方向への落下・空気抵抗（`dragAlongGravity` / `dragAcrossGravity`）を適用し、`body` が存在する間は**落下ダメージをキャンセル**し、慣性飛行を抑制する。非接地時は採掘速度上昇（`mining.hasteAmplifier`）を付与する。
 * **ホバーとエッジ保持（`hover`, `runtime.ts`）**:
-  * 重力方向の床面（4 隅プローブ＋先読み）から基準高さ `hover.height` に浮遊する（`system` + `effect` モードでは `TemporaryLevitationManager` と精密目標制御を使用）。
+  * 重力方向の床面（4 隅プローブ＋先読み）から基準高さ `hover.height` に浮遊する（`TemporaryLevitationManager` と `hover-target.ts` の `calculatePreciseNormalTarget` で制御）。
   * 他フックを手に持っていないとき、`Jump` で上昇（上限 `heightMax`）、`Sneak` で下降（下限 `heightMin`）できる。
   * 下げきったまま `Sneak` を押し続けると予告ビープ音ののち `cancelHoldTicks` で全状態（`pending` / `field` / `body`）を解除する。
   * スニーク中および解除カウントダウン離脱後の一定時間（`edgeHoldGraceTicks`）は、段差から落ちないようエッジ保持が働く。
@@ -51,7 +51,7 @@
 * [config.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/config.ts)
 * [math.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/math.ts)
 * [movement.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/movement.ts)
-* [hover-precise.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/hover-precise.ts)
+* [hover-target.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/hover-target.ts)
 * [hover-probe.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/hover-probe.ts)
 * [runtime.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/runtime.ts)
 * [index.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/index.ts)

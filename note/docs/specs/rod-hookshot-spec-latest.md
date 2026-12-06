@@ -26,11 +26,12 @@
 
 ## 4. 物理・移動仕様
 
-`calculateRodVelocity`（`math.ts`）による**双方向剛体棒**拘束を行う。
+`initRodHookshot`（`index.ts`）で `motionSystem` に登録し、**双方向球面拘束・摩擦・一時浮遊**を行う。
 
-1. アンカーからプレイヤーへの方向と距離を算出（極近距離では処理しない）。
-2. 現在速度と動的空気抵抗から次 tick の予測速度 `vPred` を求め、動径成分と接線成分に分解する。
-3. 自然長 `rodLength` からの誤差に対し、`baumgarteFactor` に基づく補正速度を動径方向へ与え、接線成分と合成してインパルスを適用する。
+1. 空中かつ非水中の着弾中は、一時浮遊（`rodLevitation`）を適用する（解除時にクリア）。
+2. `HOOKSHOT_AIR_DRAG_SPEC` の空気抵抗を適用する。
+3. 非接地時は予測速度の接線成分に対して摩擦を適用する（`physics.staticFriction` 以下なら接線速度を停止、それ以上なら `physics.kineticFriction` で毎 tick 減速）。
+4. `sphereInside`（強さ `physics.insideStrength`）および `sphereOutside`（強さ `physics.outsideStrength`）の双方向球面拘束で自然長 `currentLength` を保つ。
 
 ## 5. 解除条件・ポール折れ（Pole Snap）
 
@@ -53,6 +54,5 @@
 
 * [type.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/rod/type.ts)
 * [config.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/rod/config.ts)
-* [math.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/rod/math.ts)
 * [index.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/rod/index.ts)
 * [pole-snap.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/system/pole-snap.ts)

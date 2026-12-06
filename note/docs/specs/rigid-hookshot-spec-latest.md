@@ -27,7 +27,7 @@
 
 ## 4. 物理・移動仕様
 
-`calculateRigidVelocity`（`math.ts`）により、**たるみ時は自由運動、張り詰め時は非伸縮拘束 + ステアリング + 振り子ポンプ**を行う。
+`contributeRigidMotion`（`runtime.ts`）で `motionSystem` へ出力し、**たるみ時は自由運動、張り詰め時は `sphereInside` / `sphereSurface` 拘束 + ステアリング + 振り子ポンプ**を行う。
 
 * **張り詰め判定**: 距離が `ropeLength - physics.tautMargin` 以上。
 * **視線ステアリング（`enableSteering: true`, 巻き取り中かつ張り詰め時）**:
@@ -47,6 +47,5 @@
 
 * [type.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/rigid/type.ts)
 * [config.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/rigid/config.ts)
-* [math.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/rigid/math.ts)
 * [runtime.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/rigid/runtime.ts)
 * [index.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/rigid/index.ts)

@@ -30,7 +30,7 @@
 `Jump` と `Sneak` はどちらもエッジ入力（押しっぱなし不可）で判定され、展開中（`isDeploying`）は無効。
 
 ### 3.1 全関節固定状態（`lockCount >= boneCount`）
-* **プレイヤー固定**: 先端位置 `tip` へ `holdGain` による速度追従で空中固定する。
+* **プレイヤー固定**: `motionSystem` 上で先端位置 `tip` へ `holdGain` による `proportional` 追従で空中固定する。非接地・非水中でラグレベルが `0` より大きい場合は一時浮遊（`boneLevitation`）を併用する（解除時にクリア）。
 * **`Jump`（クールダウン `jumpCooldownTicks`）**:
   * `nextRotateJoint` 番目の関節を視線方向へ向けて回転させる（ロドリゲス回転、最大角 `lockedRotateMaxAngleRad`、補間時間 `lockedRotateDurationTicks`）。完了ごとに次の先端側関節へ進む。
 * **`Sneak`（Shift）**:
@@ -38,7 +38,7 @@
   * それ以外の場合: `resetToWholePendulum` により `lockCount = 1`（J1 支点）の全体振り子へ解放し、`nextRotateJoint` をリセットする（Shift クールダウン `shiftCooldownTicks`、直後の Jump クールダウン `shiftToJumpCooldownTicks`）。
 
 ### 3.2 振り子状態（`lockCount < boneCount`）
-* **振り子物理**: 固定された最後の関節（またはアンカー）を支点 `pivot` とし、弦長 `chord` の剛体棒物理（`calculateRodVelocity`）で運動し、自由な骨がプレイヤーに追従して回転する。
+* **振り子物理**: 固定された最後の関節（またはアンカー）を支点 `pivot` とし、`motionSystem` の `sphereSurface` 拘束（半径 `chord`、強さ `baumgarteFactor`）と `HOOKSHOT_AIR_DRAG_SPEC` で運動し、自由な骨がプレイヤーに追従して回転する。
 * **`Jump`（クールダウン `jumpCooldownTicks`）**:
   * 先端振り子段階なら最後の関節を回転させて全固定へ戻る。
   * それ以外は次の関節を 1 つ固定する（新しい弦長が `minChord` 以上ある場合のみ成功）。
