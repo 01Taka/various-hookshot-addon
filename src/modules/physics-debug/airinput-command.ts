@@ -1,17 +1,5 @@
-import {
-  BlockPermutation,
-  CommandPermissionLevel,
-  CustomCommandParamType,
-  CustomCommandStatus,
-  Dimension,
-  EquipmentSlot,
-  Player,
-  system,
-  Vector2,
-  Vector3,
-  world,
-} from "@minecraft/server";
-import { MOTION_OWNERS, motionSystem } from "../../core";
+import { BlockPermutation, Dimension, EquipmentSlot, Player, Vector3 } from "@minecraft/server";
+import { motionSystem } from "../../core";
 import { getEquipmentItem } from "../../lib/addon-utils/item/equipment.utils";
 import { isInputButtonPressed } from "../../lib/addon-utils/player/player.utils";
 import {
@@ -24,7 +12,16 @@ import {
   matchesExpectedInput,
   MEDIUM_HORIZONTAL_DRAG,
 } from "./airinput-analysis";
-import { CHAT_BODY, CHAT_HEAD, fmt, sendSeriesDetail } from "./chat-format";
+import { CHAT_BODY, fmt, sendSeriesDetail } from "./chat-format";
+import { argNum, argStr, DebugCallbackContext, DebugCallbackName, registerDebugCallback } from "./debug-runner";
+import {
+  captureOrigin,
+  OriginState,
+  restoreOrigin,
+  restoreSavedBlocks,
+  teleportAndReset,
+  teleportToHighAltitude,
+} from "./debug-world";
 
 /**
  * 媒質別の移動入力（WASD・ジャンプ・スニーク・ダッシュ）インパルス計測コマンド群。
@@ -93,12 +90,6 @@ const INPUT_PATTERNS: InputPattern[] = [
   { name: "SD", prompt: "S+D（右後）", expected: { x: -1, y: -1 } },
 ];
 
-interface OriginState {
-  location: Vector3;
-  rotation: Vector2;
-  dimension: Dimension;
-}
-
 interface SavedBlock {
   location: Vector3;
   permutation: BlockPermutation;
@@ -119,12 +110,8 @@ interface Session {
   reminded: boolean;
   samples: AirInputSample[];
   completedCount: number;
+  finished: boolean;
 }
-
-const sessions = new Map<string, Session>();
-const registeredMedia = new Set<InputMedium>();
-let enumsRegistered = false;
-let intervalStarted = false;
 
 function tagOf(medium: InputMedium): string {
   return TAG_MAP[medium];
@@ -133,16 +120,6 @@ function tagOf(medium: InputMedium): string {
 function hasAnyArmorEquipped(player: Player): boolean {
   const slots = [EquipmentSlot.Head, EquipmentSlot.Chest, EquipmentSlot.Legs, EquipmentSlot.Feet];
   return slots.some((slot) => getEquipmentItem(player, slot) !== undefined);
-}
-
-function getFallbackAltitudes(origin: OriginState): number[] {
-  const maxY = origin.dimension.heightRange.max;
-  return [
-    Math.max(MEASURE_ALTITUDE, origin.location.y),
-    Math.max(2000, origin.location.y),
-    Math.max(maxY + 1000, origin.location.y),
-    Math.max(maxY + 320, origin.location.y),
-  ];
 }
 
 function setTempBlock(
@@ -254,111 +231,49 @@ function buildWaterTankSlice(
   }
 }
 
-function restoreTestStructure(dimension: Dimension, savedBlocks: SavedBlock[]): void {
-  for (let i = savedBlocks.length - 1; i >= 0; i--) {
-    const entry = savedBlocks[i];
-    try {
-      const block = dimension.getBlock(entry.location);
-      block?.setPermutation(entry.permutation);
-    } catch {}
-  }
-}
-
 function teleportForMedium(
-  player: Player,
+  ctx: DebugCallbackContext,
   origin: OriginState,
   spawnPoint: Vector3,
   medium: InputMedium,
   pitch = 0,
 ): number | null {
   if (medium !== "air") {
-    try {
-      player.teleport(spawnPoint, {
-        dimension: origin.dimension,
-        rotation: { x: pitch, y: 0 },
-        keepVelocity: false,
-        checkForBlocks: false,
-      });
-      motionSystem.teleported(player, MOTION_OWNERS.inertiaFlight);
-      try {
-        player.clearVelocity();
-      } catch {}
-      try {
-        player.setRotation({ x: pitch, y: 0 });
-      } catch {}
-      return spawnPoint.y;
-    } catch (e) {
-      player.sendMessage(`${CHAT_HEAD}[${tagOf(medium)}] TP失敗: ${String(e)}`);
+    if (!teleportAndReset(ctx.player, spawnPoint, origin.dimension, { x: pitch, y: 0 })) {
+      ctx.log("error", "TP失敗");
       return null;
     }
+    return spawnPoint.y;
   }
-
-  let lastError: unknown = null;
-  for (const y of getFallbackAltitudes(origin)) {
-    try {
-      player.teleport(
-        { x: origin.location.x, y, z: origin.location.z },
-        { dimension: origin.dimension, rotation: { x: 0, y: 0 }, keepVelocity: false, checkForBlocks: false },
-      );
-      motionSystem.teleported(player, MOTION_OWNERS.inertiaFlight);
-      try {
-        player.clearVelocity();
-      } catch {}
-      try {
-        player.setRotation({ x: 0, y: 0 });
-      } catch {}
-      return y;
-    } catch (e) {
-      lastError = e;
-    }
+  const y = teleportToHighAltitude(ctx.player, origin, 0, 0, MEASURE_ALTITUDE);
+  if (y === null) {
+    ctx.log("error", "TP失敗");
+    return null;
   }
-  player.sendMessage(`${CHAT_HEAD}[${tagOf(medium)}] TP失敗: ${String(lastError)}`);
-  return null;
+  return y;
 }
 
-function restoreOrigin(player: Player, origin: OriginState): void {
-  try {
-    player.teleport(origin.location, {
-      dimension: origin.dimension,
-      rotation: origin.rotation,
-      keepVelocity: false,
-    });
-    motionSystem.teleported(player, MOTION_OWNERS.inertiaFlight);
-    try {
-      player.clearVelocity();
-    } catch {}
-    player.addEffect("resistance", RESISTANCE_TICKS, { amplifier: 4, showParticles: false });
-  } catch {}
-}
-
-function startTaskPrompt(player: Player, session: Session): void {
+function startTaskPrompt(ctx: DebugCallbackContext, session: Session): void {
   const task = session.tasks[session.taskIndex];
   if (!task) return;
-  const tag = tagOf(session.medium);
   if (session.medium === "water") {
-    const y = teleportForMedium(player, session.origin, session.spawnPoint, session.medium, task.pitch);
+    const y = teleportForMedium(ctx, session.origin, session.spawnPoint, session.medium, task.pitch);
     if (y === null) {
-      finishSession(player, session, "TP失敗のため中止しました");
+      cleanupSession(ctx, session, "TP失敗のため中止しました");
       return;
     }
     session.phase = "prompt_wait";
     session.phaseTicks = 0;
     session.reminded = false;
     session.samples = [];
-    player.sendMessage(
-      `${CHAT_HEAD}[${tag}] (${session.taskIndex + 1}/${session.tasks.length}) ` +
-        `水中中心TP (${task.label}): §a§l【 ${task.prompt} 】§r${CHAT_BODY}にしてください（2秒後に計測開始）`,
-    );
+    ctx.log("head", `(${session.taskIndex + 1}/${session.tasks.length}) 水中中心TP (${task.label}): §a§l【 ${task.prompt} 】§r${CHAT_BODY}にしてください（2秒後に計測開始）`);
     return;
   }
   session.phase = "prompt_wait";
   session.phaseTicks = 0;
   session.reminded = false;
   session.samples = [];
-  player.sendMessage(
-    `${CHAT_HEAD}[${tag}] (${session.taskIndex + 1}/${session.tasks.length}) ` +
-      `§a§l【 ${task.prompt} 】§r${CHAT_BODY}にしてください → 2秒後にTPします`,
-  );
+  ctx.log("head", `(${session.taskIndex + 1}/${session.tasks.length}) §a§l【 ${task.prompt} 】§r${CHAT_BODY}にしてください → 2秒後にTPします`);
 }
 
 function sendDetail(player: Player, name: string, samples: AirInputSample[], medium: InputMedium): void {
@@ -393,7 +308,7 @@ function sendDetail(player: Player, name: string, samples: AirInputSample[], med
 
 function formatReportLine(task: RunTask, r: AirInputReport, medium: InputMedium): string {
   if (r.count === 0) {
-    return `${CHAT_BODY}${task.label} 有効ペアなし (stale=${r.stalePairs}, mismatch=${r.mismatchPairs})`;
+    return `${task.label} 有効ペアなし (stale=${r.stalePairs}, mismatch=${r.mismatchPairs})`;
   }
   const ix = r.ix ? fmt(r.ix.mean, 4) : "-";
   const iz = r.iz ? fmt(r.iz.mean, 4) : "-";
@@ -407,54 +322,57 @@ function formatReportLine(task: RunTask, r: AirInputReport, medium: InputMedium)
       ? ` | vy=${fmt(r.endVel.y, 4)} iy=${r.iy ? fmt(r.iy.mean, 4) : "-"} ${r.fitY ? `ay=${fmt(r.fitY.a, 4)},by=${fmt(r.fitY.b, 4)}` : "ay=-"}`
       : "";
   return (
-    `${CHAT_BODY}${task.label} n=${r.count} in=(${fmt(r.inputMean.x, 2)},${fmt(r.inputMean.y, 2)}) | ` +
+    `${task.label} n=${r.count} in=(${fmt(r.inputMean.x, 2)},${fmt(r.inputMean.y, 2)}) | ` +
     `I=(${ix},${iz}) |I|=${iNorm} | ${fitX} ${fitZ}${vertStr}${dxStr}${stanceStr} ` +
     `lag=${r.lag.min}..${r.lag.max}(>${r.lag.nonZero},st=${r.stalePairs},mis=${r.mismatchPairs})`
   );
 }
 
-function finishSession(player: Player, session: Session, reason?: string): void {
-  sessions.delete(player.id);
-  restoreOrigin(player, session.origin);
+function cleanupSession(ctx: DebugCallbackContext, session: Session, reason?: string): void {
+  if (session.finished) return;
+  session.finished = true;
+  restoreOrigin(ctx.player, session.origin);
   if (session.savedBlocks.length > 0) {
-    restoreTestStructure(session.origin.dimension, session.savedBlocks);
+    restoreSavedBlocks(
+      session.origin.dimension,
+      session.savedBlocks.map((b) => ({ x: b.location.x, y: b.location.y, z: b.location.z, perm: b.permutation })).reverse(),
+    );
   }
   if (session.medium === "water" || session.medium === "water_ground") {
     try {
-      player.removeEffect("water_breathing");
+      ctx.player.removeEffect("water_breathing");
     } catch {}
   }
 
-  const tag = tagOf(session.medium);
-  const head = reason ? `${CHAT_HEAD}[${tag}] ${reason}` : `${CHAT_HEAD}[${tag}] 計測完了`;
   if (reason && session.samples.length >= 2) {
     const cur = session.tasks[session.taskIndex];
     if (cur) {
       const report = analyzeAirInputSamples(session.samples, cur.pattern.expected, session.medium);
-      player.sendMessage(formatReportLine(cur, report, session.medium));
-      if (session.detail) sendDetail(player, cur.label, session.samples, session.medium);
+      ctx.log("result", formatReportLine(cur, report, session.medium), true);
+      if (session.detail) sendDetail(ctx.player, cur.label, session.samples, session.medium);
       session.completedCount++;
     }
   }
-  player.sendMessage(`${head}: ${session.completedCount}/${session.tasks.length} パターン完了`);
+  ctx.log(reason ? "warn" : "head", `${reason ?? "計測完了"}: ${session.completedCount}/${session.tasks.length} パターン完了`);
+  ctx.done();
 }
 
-function advancePattern(player: Player, session: Session): void {
+function advancePattern(ctx: DebugCallbackContext, session: Session): void {
   const cur = session.tasks[session.taskIndex];
   if (cur && session.samples.length >= 2) {
     const report = analyzeAirInputSamples(session.samples, cur.pattern.expected, session.medium);
-    player.sendMessage(formatReportLine(cur, report, session.medium));
-    if (session.detail) sendDetail(player, cur.label, session.samples, session.medium);
+    ctx.log("result", formatReportLine(cur, report, session.medium), true);
+    if (session.detail) sendDetail(ctx.player, cur.label, session.samples, session.medium);
     session.completedCount++;
   }
 
   session.taskIndex++;
   if (session.taskIndex >= session.tasks.length) {
-    finishSession(player, session);
+    cleanupSession(ctx, session);
     return;
   }
 
-  startTaskPrompt(player, session);
+  startTaskPrompt(ctx, session);
 }
 
 function matchesTaskStance(player: Player, task: RunTask): boolean {
@@ -478,26 +396,19 @@ function isPlayerInTargetMedium(player: Player, medium: InputMedium): boolean {
   }
 }
 
-function stepSession(player: Player, session: Session): void {
+function stepSession(ctx: DebugCallbackContext, session: Session): void {
+  const player = ctx.player;
   const curTask = session.tasks[session.taskIndex];
   if (!curTask) {
-    finishSession(player, session);
+    cleanupSession(ctx, session);
     return;
   }
 
   if (session.phase === "building") {
     const yEnd = Math.min(WATER_MAX_Y, session.buildNextY + WATER_BUILD_LAYERS_PER_TICK - 1);
-    buildWaterTankSlice(
-      session.origin.dimension,
-      session.origin.location,
-      session.buildNextY,
-      yEnd,
-      session.savedBlocks,
-    );
+    buildWaterTankSlice(session.origin.dimension, session.origin.location, session.buildNextY, yEnd, session.savedBlocks);
     session.buildNextY = yEnd + 1;
-    if (session.buildNextY > WATER_MAX_Y) {
-      startTaskPrompt(player, session);
-    }
+    if (session.buildNextY > WATER_MAX_Y) startTaskPrompt(ctx, session);
     return;
   }
 
@@ -505,21 +416,14 @@ function stepSession(player: Player, session: Session): void {
     session.phaseTicks++;
     if (session.phaseTicks >= PROMPT_WAIT_TICKS) {
       if (session.medium === "water") {
-        // 水中スタートなので 2 秒猶予のあとそのまま入力確認へ進む
         session.phase = "wait_input";
         session.phaseTicks = 0;
         session.reminded = false;
         return;
       }
-      const y = teleportForMedium(
-        player,
-        session.origin,
-        session.spawnPoint,
-        session.medium,
-        curTask.pitch,
-      );
+      const y = teleportForMedium(ctx, session.origin, session.spawnPoint, session.medium, curTask.pitch);
       if (y === null) {
-        finishSession(player, session, "TP失敗のため中止しました");
+        cleanupSession(ctx, session, "TP失敗のため中止しました");
         return;
       }
       session.phase = "settle";
@@ -530,7 +434,7 @@ function stepSession(player: Player, session: Session): void {
 
   if (session.phase === "settle") {
     if (player.isFlying || player.isGliding) {
-      finishSession(player, session, "飛行または滑空状態のため中断しました");
+      cleanupSession(ctx, session, "飛行または滑空状態のため中断しました");
       return;
     }
     session.phaseTicks++;
@@ -544,29 +448,17 @@ function stepSession(player: Player, session: Session): void {
 
   if (session.phase === "wait_input") {
     if (player.isFlying || player.isGliding) {
-      finishSession(player, session, "飛行または滑空状態のため中断しました");
+      cleanupSession(ctx, session, "飛行または滑空状態のため中断しました");
       return;
     }
     const mv = player.inputInfo.getMovementVector();
-    const tag = tagOf(session.medium);
     if (
       isPlayerInTargetMedium(player, session.medium) &&
       matchesExpectedInput(mv, curTask.pattern.expected) &&
       matchesTaskStance(player, curTask)
     ) {
       if (session.medium === "water") {
-        try {
-          player.teleport(session.spawnPoint, {
-            dimension: session.origin.dimension,
-            rotation: { x: curTask.pitch, y: 0 },
-            keepVelocity: false,
-            checkForBlocks: false,
-          });
-          motionSystem.teleported(player, MOTION_OWNERS.inertiaFlight);
-          try {
-            player.clearVelocity();
-          } catch {}
-        } catch {}
+        teleportAndReset(player, session.spawnPoint, session.origin.dimension, { x: curTask.pitch, y: 0 });
         session.phase = "recenter_settle";
         session.phaseTicks = 0;
         session.samples = [];
@@ -575,21 +467,17 @@ function stepSession(player: Player, session: Session): void {
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
-      player.sendMessage(`${CHAT_HEAD}[${tag}] ${curTask.label} 記録開始 (${session.totalTicks}t)`);
+      ctx.log("head", `${curTask.label} 記録開始 (${session.totalTicks}t)`);
       return;
     }
 
     session.phaseTicks++;
     if (!session.reminded && session.phaseTicks >= INPUT_REMIND_TICK) {
       session.reminded = true;
-      player.sendMessage(
-        `${CHAT_HEAD}[${tag}] ${CHAT_BODY}入力待ち: §a§l【 ${curTask.prompt} 】§r${CHAT_BODY}を押してください`,
-      );
+      ctx.log("info", `入力待ち: §a§l【 ${curTask.prompt} 】§r${CHAT_BODY}を押してください`);
     }
     if (session.phaseTicks >= INPUT_WAIT_TIMEOUT) {
-      player.sendMessage(
-        `${CHAT_HEAD}[${tag}] ${CHAT_BODY}${curTask.label} 入力一致待ちタイムアウト（そのまま記録します）`,
-      );
+      ctx.log("info", `${curTask.label} 入力一致待ちタイムアウト（そのまま記録します）`);
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
@@ -599,27 +487,22 @@ function stepSession(player: Player, session: Session): void {
 
   if (session.phase === "recenter_settle") {
     if (!isPlayerInTargetMedium(player, session.medium)) {
-      finishSession(player, session, `媒質(${session.medium})から外れたため中断しました`);
+      cleanupSession(ctx, session, `媒質(${session.medium})から外れたため中断しました`);
       return;
     }
     session.phaseTicks++;
     if (session.phaseTicks >= 2) {
       session.phase = "measure";
       session.phaseTicks = 0;
-      player.sendMessage(
-        `${CHAT_HEAD}[${tagOf(session.medium)}] ${curTask.label} 記録開始 (${session.totalTicks}t)`,
-      );
+      ctx.log("head", `${curTask.label} 記録開始 (${session.totalTicks}t)`);
     }
     return;
   }
 
   // measure phase
   if (!isPlayerInTargetMedium(player, session.medium)) {
-    if (session.samples.length >= 2) {
-      advancePattern(player, session);
-    } else {
-      finishSession(player, session, `媒質(${session.medium})から外れたため中断しました`);
-    }
+    if (session.samples.length >= 2) advancePattern(ctx, session);
+    else cleanupSession(ctx, session, `媒質(${session.medium})から外れたため中断しました`);
     return;
   }
 
@@ -639,11 +522,11 @@ function stepSession(player: Player, session: Session): void {
 
   session.phaseTicks++;
   if (session.medium === "water" && hasAirInputReachedEquilibrium(session.samples)) {
-    advancePattern(player, session);
+    advancePattern(ctx, session);
     return;
   }
   if (session.phaseTicks >= session.totalTicks) {
-    advancePattern(player, session);
+    advancePattern(ctx, session);
   }
 }
 
@@ -702,34 +585,20 @@ function buildTasks(patterns: InputPattern[], stanceArg: StanceArg): RunTask[] {
   return tasks;
 }
 
-function startMediumSession(
-  player: Player,
+function createMediumSession(
+  ctx: DebugCallbackContext,
   medium: InputMedium,
   patternParam?: string,
   stanceParam?: string,
   ticksParam?: number,
-  detailParam?: boolean,
-): void {
-  if (!player.isValid) return;
-
-  const tag = tagOf(medium);
-  const running = sessions.get(player.id);
-  if (running) {
-    finishSession(player, running, "計測を打ち切りました");
-    return;
-  }
-
+) {
+  const player = ctx.player;
   if (player.isFlying) {
-    player.sendMessage(
-      `${CHAT_HEAD}[${tag}] ${CHAT_BODY}クリエイティブ飛行を解除してから実行してください`,
-    );
-    return;
+    ctx.log("error", "クリエイティブ飛行を解除してから実行してください");
+    return null;
   }
-
   if (hasAnyArmorEquipped(player)) {
-    player.sendMessage(
-      `${CHAT_HEAD}[${tag}] ${CHAT_BODY}注意: 装備が付いています（無装備計測を推奨）`,
-    );
+    ctx.log("warn", "注意: 装備が付いています（無装備計測を推奨）");
   }
 
   const patName: PatternName = (PATTERN_VALUES as readonly string[]).includes(patternParam ?? "")
@@ -751,20 +620,13 @@ function startMediumSession(
   const tasks = useWaterPreset ? buildWaterDefaultTasks() : buildTasks(patterns, stanceArg);
   const defaultTicks = medium === "water" ? DEFAULT_WATER_TICKS : DEFAULT_TICKS;
   const totalTicks = Math.min(MAX_TICKS, Math.max(MIN_TICKS, Math.floor(ticksParam ?? defaultTicks)));
-  const detail = detailParam ?? false;
+  const detail = ctx.args.detail;
 
-  const originState: OriginState = {
-    location: { ...player.location },
-    rotation: player.getRotation(),
-    dimension: player.dimension,
-  };
+  const originState = captureOrigin(player);
   const { spawnPoint, savedBlocks } = buildTestStructure(player.dimension, originState.location, medium);
   if (medium === "water" || medium === "water_ground") {
     try {
-      player.addEffect("water_breathing", WATER_BREATHING_TICKS, {
-        amplifier: 0,
-        showParticles: false,
-      });
+      player.addEffect("water_breathing", WATER_BREATHING_TICKS, { amplifier: 0, showParticles: false });
     } catch {}
   }
 
@@ -783,144 +645,41 @@ function startMediumSession(
     reminded: false,
     samples: [],
     completedCount: 0,
+    finished: false,
   };
-  sessions.set(player.id, session);
-  player.sendMessage(
-    `${CHAT_HEAD}[${tag}] 開始 (${patName}, ${useWaterPreset ? "preset" : stanceArg}, ${tasks.length}組 × 最大${totalTicks}t${detail ? ", detail" : ""})`,
-  );
-  if (medium !== "water") {
-    startTaskPrompt(player, session);
-  } else {
-    player.sendMessage(`${CHAT_HEAD}[${tag}] ${CHAT_BODY}50m 水槽を生成中...`);
-  }
+  ctx.log("head", `開始 (${patName}, ${useWaterPreset ? "preset" : stanceArg}, ${tasks.length}組 × 最大${totalTicks}t${detail ? ", detail" : ""})`);
+  if (medium !== "water") startTaskPrompt(ctx, session);
+  else ctx.log("info", "50m 水槽を生成中...");
+
+  return {
+    step: () => stepSession(ctx, session),
+    cleanup: () => cleanupSession(ctx, session, "計測を打ち切りました"),
+  };
 }
 
-function ensureInterval(): void {
-  if (intervalStarted) return;
-  intervalStarted = true;
-  system.runInterval(() => {
-    if (sessions.size === 0) return;
-    for (const player of world.getAllPlayers()) {
-      const session = sessions.get(player.id);
-      if (session) stepSession(player, session);
-    }
-    for (const id of sessions.keys()) {
-      if (!world.getEntity(id)) sessions.delete(id);
-    }
-  }, 1);
-}
-
-function registerStandardMoveCommand(
-  medium: InputMedium,
-  name: string,
-  description: string,
-): void {
-  if (registeredMedia.has(medium)) return;
-  registeredMedia.add(medium);
-
-  system.beforeEvents.startup.subscribe((event) => {
-    if (!enumsRegistered) {
-      enumsRegistered = true;
-      event.customCommandRegistry.registerEnum(PATTERN_ENUM, [...PATTERN_VALUES]);
-      event.customCommandRegistry.registerEnum(STANCE_ENUM, [...STANCE_VALUES]);
-    }
-    event.customCommandRegistry.registerCommand(
-      {
-        name,
-        description,
-        permissionLevel: CommandPermissionLevel.Any,
-        cheatsRequired: false,
-        optionalParameters: [
-          { name: PATTERN_ENUM, type: CustomCommandParamType.Enum },
-          { name: STANCE_ENUM, type: CustomCommandParamType.Enum },
-          { name: "ticks", type: CustomCommandParamType.Integer },
-          { name: "detail", type: CustomCommandParamType.Boolean },
-        ],
-      },
-      (
-        origin,
-        patternParam?: string,
-        stanceParam?: string,
-        ticksParam?: number,
-        detailParam?: boolean,
-      ) => {
-        const player = origin.sourceEntity;
-        if (!(player instanceof Player)) {
-          return { status: CustomCommandStatus.Failure, message: "プレイヤーのみ実行できます。" };
-        }
-        system.run(() =>
-          startMediumSession(player, medium, patternParam, stanceParam, ticksParam, detailParam),
-        );
-        return { status: CustomCommandStatus.Success };
-      },
-    );
+function registerMoveCallback(name: DebugCallbackName, medium: InputMedium, description: string): void {
+  registerDebugCallback({
+    name,
+    tag: tagOf(medium),
+    description,
+    start(ctx) {
+      if (medium === "water") {
+        return createMediumSession(ctx, "water", "all", undefined, argNum(ctx.args, "ticks", 0));
+      }
+      return createMediumSession(
+        ctx,
+        medium,
+        argStr(ctx.args, "pattern", 0),
+        argStr(ctx.args, "stance", 1),
+        argNum(ctx.args, "ticks", 2),
+      );
+    },
   });
-
-  ensureInterval();
 }
 
-/** 空中での移動入力インパルス計測コマンド（/various_hookshot_addon:airinput）を登録します。 */
-export function initAirInputCommand(): void {
-  registerStandardMoveCommand(
-    "air",
-    "various_hookshot_addon:airinput",
-    "自由落下中（y=5000）のWASD移動入力インパルスを計測します（再実行で打ち切り）",
-  );
-}
-
-/** 地上での移動入力インパルス計測コマンド（/various_hookshot_addon:groundinput）を登録します。 */
-export function initGroundInputCommand(): void {
-  registerStandardMoveCommand(
-    "ground",
-    "various_hookshot_addon:groundinput",
-    "地上（y=200石足場）でのWASD移動入力インパルスを計測します（再実行で打ち切り）",
-  );
-}
-
-/** 水中接地での移動入力インパルス計測コマンド（/various_hookshot_addon:waterground）を登録します。 */
-export function initWaterGroundInputCommand(): void {
-  registerStandardMoveCommand(
-    "water_ground",
-    "various_hookshot_addon:waterground",
-    "水中接地（y=200水槽底面）での移動入力インパルスを計測します（再実行で打ち切り）",
-  );
-}
-
-/** 水中非接地での移動入力・沈下/上昇計測コマンド（/various_hookshot_addon:waterinput）を登録します。 */
-export function initWaterInputCommand(): void {
-  if (registeredMedia.has("water")) return;
-  registeredMedia.add("water");
-
-  system.beforeEvents.startup.subscribe((event) => {
-    if (!enumsRegistered) {
-      enumsRegistered = true;
-      event.customCommandRegistry.registerEnum(PATTERN_ENUM, [...PATTERN_VALUES]);
-      event.customCommandRegistry.registerEnum(STANCE_ENUM, [...STANCE_VALUES]);
-    }
-    event.customCommandRegistry.registerCommand(
-      {
-        name: "various_hookshot_addon:waterinput",
-        description:
-          "水中非接地（50m水槽）で無入力・ジャンプ・スニーク・視線・WASDを釣り合いまで計測します（再実行で打ち切り）",
-        permissionLevel: CommandPermissionLevel.Any,
-        cheatsRequired: false,
-        optionalParameters: [
-          { name: "ticks", type: CustomCommandParamType.Integer },
-          { name: "detail", type: CustomCommandParamType.Boolean },
-        ],
-      },
-      (origin, ticksParam?: number, detailParam?: boolean) => {
-        const player = origin.sourceEntity;
-        if (!(player instanceof Player)) {
-          return { status: CustomCommandStatus.Failure, message: "プレイヤーのみ実行できます。" };
-        }
-        system.run(() =>
-          startMediumSession(player, "water", "all", undefined, ticksParam, detailParam),
-        );
-        return { status: CustomCommandStatus.Success };
-      },
-    );
-  });
-
-  ensureInterval();
+export function registerInputCallbacks(): void {
+  registerMoveCallback("airinput", "air", "自由落下中(y=5000)のWASD移動入力インパルスを計測します");
+  registerMoveCallback("groundinput", "ground", "地上(y=200石足場)でのWASD移動入力インパルスを計測します");
+  registerMoveCallback("waterground", "water_ground", "水中接地(y=200水槽底面)での移動入力インパルスを計測します");
+  registerMoveCallback("waterinput", "water", "水中非接地(50m水槽)で無入力・ジャンプ・スニーク・視線・WASDを計測します");
 }

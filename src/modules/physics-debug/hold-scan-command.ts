@@ -1,23 +1,12 @@
-import {
-  CommandPermissionLevel,
-  CustomCommandParamType,
-  CustomCommandStatus,
-  Dimension,
-  Player,
-  system,
-  Vector2,
-  Vector3,
-  world,
-} from "@minecraft/server";
-import {
-  PlayerMedium,
-} from "../../core";
+import { Dimension, Player, Vector2, Vector3 } from "@minecraft/server";
+import { PlayerMedium } from "../../core";
 import {
   HoldController,
   RobustHoldController,
   RobustHoldEvent,
 } from "../../lib/addon-utils/physics-legacy";
-import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
+import { argBool, argNum, DebugCallbackContext, registerDebugCallback } from "./debug-runner";
+import { captureOrigin, restoreOrigin } from "./debug-world";
 import { computeHoldReport, HoldSample } from "./hold-stats";
 
 /**
@@ -42,7 +31,6 @@ import { computeHoldReport, HoldSample } from "./hold-stats";
  * 計測中にもう一度実行すると、その時点で打ち切って元の位置に戻します。
  */
 
-const COMMAND_NAME = "various_hookshot_addon:rholdscan";
 const TAG = "RScan";
 const DEFAULT_ROUNDS = 2;
 const MAX_ROUNDS = 10;
@@ -124,10 +112,8 @@ interface Session {
   /** P のときだけ：揺れのガードでゲインを下げた tick 数 */
   guardedTicks: number;
   results: RunResult[];
+  finished: boolean;
 }
-
-const sessions = new Map<string, Session>();
-let initialized = false;
 
 function emptyEvents(): Record<RobustHoldEvent, number> {
   return { none: 0, pending: 0, confirmed: 0, rejected: 0, reset: 0 };
@@ -181,7 +167,7 @@ function startRun(player: Player, session: Session): void {
   session.guardedTicks = 0;
 }
 
-function finishRun(player: Player, session: Session): void {
+function finishRun(ctx: DebugCallbackContext, session: Session): void {
   const plan = session.plans[session.run];
   const { samples, target } = session;
   const r = computeHoldReport(samples, target);
@@ -207,7 +193,7 @@ function finishRun(player: Player, session: Session): void {
   session.results.push(result);
 
   const head =
-    `${CHAT_HEAD}[${TAG}] r${session.run + 1}/${session.plans.length}, ${plan.def.name} ${plan.algo}, ` +
+    `r${session.run + 1}/${session.plans.length}, ${plan.def.name} ${plan.algo}, ` +
     `st${result.staleTicks}, set ${result.settleTick === null ? "-" : `t${result.settleTick}`}, ` +
     `ey m${cm1(result.mean)}, s${cmAbs(result.std)}, pp${cmAbs(result.peakToPeak)}, ` +
     `mx${cmAbs(result.maxAfterSettle)}, all${cmAbs(result.maxAll)}`;
@@ -216,20 +202,17 @@ function finishRun(player: Player, session: Session): void {
       ? `, pd${result.events.pending}, cf${result.events.confirmed}, rj${result.events.rejected}, ` +
         `rs${result.events.reset}, sm${result.stormTicks}, b${milli1(result.bias)}`
       : `, pr${result.predictedTicks}, gd${result.guardedTicks}`;
-  player.sendMessage(head + tail);
+  ctx.log("head", head + tail);
 }
 
-function sendSummary(player: Player, session: Session): void {
+function sendSummary(ctx: DebugCallbackContext, session: Session): void {
   const { results } = session;
-  player.sendMessage(
-    `${CHAT_HEAD}[${TAG}] 終了 ${results.length}/${session.plans.length}, ${session.ticks}t, above ${session.above} (cm)`,
-  );
+  ctx.log("head", `終了 ${results.length}/${session.plans.length}, ${session.ticks}t, above ${session.above} (cm)`);
   for (const def of CASES) {
     for (const algo of ["R", "P"] as Algo[]) {
       const group = results.filter((r) => r.caseName === def.name && r.algo === algo);
       if (group.length === 0) continue;
-      const avg = (f: (r: RunResult) => number) =>
-        group.reduce((a, r) => a + f(r), 0) / group.length;
+      const avg = (f: (r: RunResult) => number) => group.reduce((a, r) => a + f(r), 0) / group.length;
       const settled = group.filter((r) => r.settleTick !== null);
       const sum = (f: (r: RunResult) => number) => group.reduce((a, r) => a + f(r), 0);
       const extra =
@@ -238,28 +221,27 @@ function sendSummary(player: Player, session: Session): void {
             `rj${sum((r) => r.events?.rejected ?? 0)}, rs${sum((r) => r.events?.reset ?? 0)}, ` +
             `sm${sum((r) => r.stormTicks)}, b${milli1(avg((r) => r.bias))}`
           : `, pr${sum((r) => r.predictedTicks)}, gd${sum((r) => r.guardedTicks)}`;
-      player.sendMessage(
-        `${CHAT_BODY} ${def.name} ${algo}: ${group.length}r, st${sum((r) => r.staleTicks)}, ` +
+      ctx.log(
+        "result",
+        ` ${def.name} ${algo}: ${group.length}r, st${sum((r) => r.staleTicks)}, ` +
           `set ${settled.length}/${group.length}` +
           `${settled.length ? ` t${Math.round(settled.reduce((a, r) => a + (r.settleTick as number), 0) / settled.length)}` : ""}, ` +
           `m${cm1(avg((r) => r.mean))}, s${cmAbs(avg((r) => r.std))}, pp${cmAbs(Math.max(...group.map((r) => r.peakToPeak)))}, ` +
           `mx${cmAbs(Math.max(...group.map((r) => r.maxAfterSettle)))}, all${cmAbs(Math.max(...group.map((r) => r.maxAll)))}` +
           extra,
+        true,
       );
     }
   }
 }
 
-function endSession(player: Player, session: Session): void {
-  sessions.delete(player.id);
-  const { location, rotation, dimension } = session.origin;
-  try {
-    player.teleport(location, { dimension, rotation, keepVelocity: false });
-    player.addEffect("resistance", RESISTANCE_TICKS, { amplifier: 4, showParticles: false });
-  } catch {
-    player.sendMessage(`${CHAT_HEAD}[${TAG}] 元の位置に戻せませんでした`);
-  }
-  sendSummary(player, session);
+function endSession(ctx: DebugCallbackContext, session: Session, reason?: string): void {
+  if (session.finished) return;
+  session.finished = true;
+  if (reason) ctx.log("warn", reason);
+  restoreOrigin(ctx.player, session.origin);
+  sendSummary(ctx, session);
+  ctx.done();
 }
 
 function holdStep(player: Player, session: Session): void {
@@ -318,7 +300,8 @@ function holdStep(player: Player, session: Session): void {
   });
 }
 
-function stepSession(player: Player, session: Session): void {
+function stepSession(ctx: DebugCallbackContext, session: Session): void {
+  const player = ctx.player;
   const plan = session.plans[session.run];
   const { dimension } = session.origin;
 
@@ -348,114 +331,77 @@ function stepSession(player: Player, session: Session): void {
   session.phaseTick++;
   if (session.phaseTick < session.ticks) return;
 
-  finishRun(player, session);
+  finishRun(ctx, session);
   session.run++;
-  if (session.run >= session.plans.length) endSession(player, session);
+  if (session.run >= session.plans.length) endSession(ctx, session);
   else startRun(player, session);
 }
 
-/**
- * 点保持の自動計測コマンドを登録します。スクリプト読み込み時に呼んでください。
- */
-export function initHoldScanCommand(): void {
-  if (initialized) return;
-  initialized = true;
+export function registerHoldScanCallback(): void {
+  registerDebugCallback({
+    name: "hold_scan",
+    tag: TAG,
+    description: "点保持の自動計測を行います（args: [rounds] [ticks] [above] [compare]）",
+    start(ctx) {
+      const player = ctx.player;
+      if (player.isFlying) {
+        ctx.log("error", "飛行を解除してから実行してください");
+        return null;
+      }
 
-  system.beforeEvents.startup.subscribe((event) => {
-    event.customCommandRegistry.registerCommand(
-      {
-        name: COMMAND_NAME,
-        description:
-          "上空に TP して、点保持を始まり方の違うケースで自動計測し、1 回 1 行とまとめを表示します（再実行で打ち切り）",
-        permissionLevel: CommandPermissionLevel.Any,
-        cheatsRequired: false,
-        optionalParameters: [
-          { name: "rounds", type: CustomCommandParamType.Integer },
-          { name: "ticks", type: CustomCommandParamType.Integer },
-          { name: "above", type: CustomCommandParamType.Integer },
-          { name: "compare", type: CustomCommandParamType.Boolean },
-        ],
-      },
-      (origin, rounds?: number, ticks?: number, above?: number, compare?: boolean) => {
-        const player = origin.sourceEntity;
-        if (!(player instanceof Player)) {
-          return {
-            status: CustomCommandStatus.Failure,
-            message: "プレイヤーのみ実行できます。",
-          };
+      const rounds = argNum(ctx.args, "rounds", 0);
+      const ticks = argNum(ctx.args, "ticks", 1);
+      const above = argNum(ctx.args, "above", 2);
+      const compare = argBool(ctx.args, "compare", 3);
+
+      const roundCount = Math.min(MAX_ROUNDS, Math.max(1, rounds ?? DEFAULT_ROUNDS));
+      const algos: Algo[] = (compare ?? true) ? ["R", "P"] : ["R"];
+      const plans: RunPlan[] = [];
+      for (let i = 0; i < roundCount; i++) {
+        for (const def of CASES) {
+          for (const algo of algos) plans.push({ def, algo });
         }
+      }
+      const aboveValue = Math.min(MAX_ABOVE, Math.max(MIN_ABOVE, above ?? DEFAULT_ABOVE));
+      const origin = captureOrigin(player);
+      const at = origin.location;
+      const session: Session = {
+        origin,
+        base: { x: at.x, y: origin.dimension.heightRange.max + aboveValue, z: at.z },
+        ticks: Math.min(MAX_TICKS, Math.max(MIN_TICKS, ticks ?? DEFAULT_TICKS)),
+        above: aboveValue,
+        plans,
+        run: 0,
+        phase: "settle",
+        phaseTick: 0,
+        target: { x: 0, y: 0, z: 0 },
+        robust: null,
+        predict: null,
+        samples: [],
+        lastPosition: null,
+        staleTicks: 0,
+        events: emptyEvents(),
+        stormTicks: 0,
+        bias: 0,
+        predictedTicks: 0,
+        guardedTicks: 0,
+        results: [],
+        finished: false,
+      };
+      const seconds = Math.round(
+        plans.reduce((a, p) => a + SETTLE_TICKS + p.def.freeTicks + session.ticks, 0) / 20,
+      );
+      ctx.log(
+        "head",
+        `計測開始: ${roundCount} rounds × ${CASES.map((c) => c.name).join("/")}` +
+          ` × ${algos.join("/")} = ${plans.length} runs, ${session.ticks}t, above ${aboveValue}（約 ${seconds} 秒）`,
+      );
+      startRun(player, session);
 
-        system.run(() => {
-          if (!player.isValid) return;
-
-          const running = sessions.get(player.id);
-          if (running) {
-            player.sendMessage(`${CHAT_HEAD}[${TAG}] 計測を打ち切りました`);
-            endSession(player, running);
-            return;
-          }
-          if (player.isFlying) {
-            player.sendMessage(`${CHAT_HEAD}[${TAG}] 飛行を解除してから実行してください`);
-            return;
-          }
-
-          const roundCount = Math.min(MAX_ROUNDS, Math.max(1, rounds ?? DEFAULT_ROUNDS));
-          const algos: Algo[] = (compare ?? true) ? ["R", "P"] : ["R"];
-          const plans: RunPlan[] = [];
-          for (let i = 0; i < roundCount; i++) {
-            for (const def of CASES) {
-              for (const algo of algos) plans.push({ def, algo });
-            }
-          }
-          const aboveValue = Math.min(MAX_ABOVE, Math.max(MIN_ABOVE, above ?? DEFAULT_ABOVE));
-          const dimension = player.dimension;
-          const at = player.location;
-          const session: Session = {
-            origin: { location: { ...at }, rotation: player.getRotation(), dimension },
-            base: { x: at.x, y: dimension.heightRange.max + aboveValue, z: at.z },
-            ticks: Math.min(MAX_TICKS, Math.max(MIN_TICKS, ticks ?? DEFAULT_TICKS)),
-            above: aboveValue,
-            plans,
-            run: 0,
-            phase: "settle",
-            phaseTick: 0,
-            target: { x: 0, y: 0, z: 0 },
-            robust: null,
-            predict: null,
-            samples: [],
-            lastPosition: null,
-            staleTicks: 0,
-            events: emptyEvents(),
-            stormTicks: 0,
-            bias: 0,
-            predictedTicks: 0,
-            guardedTicks: 0,
-            results: [],
-          };
-          sessions.set(player.id, session);
-          const seconds = Math.round(
-            plans.reduce((a, p) => a + SETTLE_TICKS + p.def.freeTicks + session.ticks, 0) / 20,
-          );
-          player.sendMessage(
-            `${CHAT_HEAD}[${TAG}] 計測開始: ${roundCount} rounds × ${CASES.map((c) => c.name).join("/")}` +
-              ` × ${algos.join("/")} = ${plans.length} runs, ${session.ticks}t, above ${aboveValue}（約 ${seconds} 秒）`,
-          );
-          startRun(player, session);
-        });
-
-        return { status: CustomCommandStatus.Success };
-      },
-    );
+      return {
+        step: () => stepSession(ctx, session),
+        cleanup: () => endSession(ctx, session, "計測を打ち切りました"),
+      };
+    },
   });
-
-  system.runInterval(() => {
-    if (sessions.size === 0) return;
-    for (const player of world.getAllPlayers()) {
-      const session = sessions.get(player.id);
-      if (session) stepSession(player, session);
-    }
-    for (const id of sessions.keys()) {
-      if (!world.getEntity(id)) sessions.delete(id);
-    }
-  }, 1);
 }

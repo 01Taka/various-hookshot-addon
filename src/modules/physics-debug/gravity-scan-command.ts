@@ -1,18 +1,8 @@
-import {
-  CommandPermissionLevel,
-  CustomCommandParamType,
-  CustomCommandStatus,
-  Dimension,
-  Player,
-  system,
-  Vector2,
-  Vector3,
-  world,
-} from "@minecraft/server";
-import {
-  MEASURED_PLAYER_VERTICAL,
-} from "../../core";
-import { CHAT_BODY, CHAT_HEAD, fmtParam } from "./chat-format";
+import { Dimension, Player, Vector2, Vector3 } from "@minecraft/server";
+import { MEASURED_PLAYER_VERTICAL } from "../../core";
+import { fmtParam } from "./chat-format";
+import { argNum, DebugCallbackContext, registerDebugCallback } from "./debug-runner";
+import { captureOrigin, restoreOrigin } from "./debug-world";
 import {
   checkFallSteps,
   estimateFallBias,
@@ -47,7 +37,6 @@ import {
  * 計測中にもう一度実行すると、その時点で打ち切って元の位置に戻します。
  */
 
-const COMMAND_NAME = "various_hookshot_addon:gravityscan";
 const TAG = "GScan";
 const DEFAULT_RUNS = 6;
 const MAX_RUNS = 20;
@@ -94,10 +83,8 @@ interface Session {
   phaseTick: number;
   samples: FallSample[];
   results: RunResult[];
+  finished: boolean;
 }
-
-const sessions = new Map<string, Session>();
-let initialized = false;
 
 function runNudge(session: Session, run: number): number {
   return session.nudge !== 0 && run % 2 === 0 ? session.nudge : 0;
@@ -144,7 +131,7 @@ function formatCluster(c: FallCluster): string {
   return `${span}${c.stale ? "s" : ""}${persistent}`;
 }
 
-function finishRun(player: Player, session: Session): void {
+function finishRun(ctx: DebugCallbackContext, session: Session): void {
   const nudge = runNudge(session, session.run);
   const air = MEASURED_PLAYER_VERTICAL.air;
   const step = { drag: air.drag, offset: air.offset + air.drag * nudge };
@@ -156,63 +143,57 @@ function finishRun(player: Player, session: Session): void {
   const staleTicks = countStale(samples);
   session.results.push({ nudge, staleTicks, bias, clusters });
 
-  // 乱れがあった回と、bias が大きい回だけ表示する（1 回 1〜2 行）
   const biasNotable = windows.some((w) => w !== null && Math.abs(w) >= BIAS_REPORT);
   if (clusters.length === 0 && !biasNotable) return;
-  player.sendMessage(
-    `${CHAT_HEAD}[${TAG}] r${session.run + 1}/${session.runs}, n${fmtParam(nudge)}, st${staleTicks}, ` +
+  ctx.log(
+    "head",
+    `r${session.run + 1}/${session.runs}, n${fmtParam(nudge)}, st${staleTicks}, ` +
       `bias ${windows.map((w) => (w === null ? "-" : milli1(w))).join(", ")}`,
   );
   if (clusters.length > 0) {
     const shown = clusters.slice(0, MAX_CLUSTERS_SHOWN).map(formatCluster);
     const more = clusters.length - shown.length;
-    player.sendMessage(`${CHAT_BODY} cl ${shown.join(", ")}${more > 0 ? `, +${more}` : ""}`);
+    ctx.log("info", ` cl ${shown.join(", ")}${more > 0 ? `, +${more}` : ""}`, true);
   }
 }
 
-function sendSummary(player: Player, session: Session): void {
+function sendSummary(ctx: DebugCallbackContext, session: Session): void {
   const { results } = session;
   const nudges = [...new Set(results.map((r) => r.nudge))];
-  player.sendMessage(
-    `${CHAT_HEAD}[${TAG}] 終了 ${results.length}/${session.runs}, above ${session.above} (x1000)`,
-  );
+  ctx.log("head", `終了 ${results.length}/${session.runs}, above ${session.above} (x1000)`);
   for (const nudge of nudges) {
     const group = results.filter((r) => r.nudge === nudge);
     const s = summarizeFallClusters(group.flatMap((r) => r.clusters));
     const bias = group.reduce((a, r) => a + r.bias, 0) / group.length;
     const air = MEASURED_PLAYER_VERTICAL.air;
-    // インパルス 1 回分が速度に効く大きさ（抗力 1 回）と、重力 1 回分
     const sizes = countFallJumpSizes(
       group.flatMap((r) => r.clusters),
       air.drag * nudge,
       -air.offset,
       JUMP_SIZE_TOLERANCE,
     );
-    player.sendMessage(
-      `${CHAT_BODY} n${fmtParam(nudge)}: ${group.length}r, st${group.reduce((a, r) => a + r.staleTicks, 0)}, ` +
+    ctx.log(
+      "result",
+      ` n${fmtParam(nudge)}: ${group.length}r, st${group.reduce((a, r) => a + r.staleTicks, 0)}, ` +
         `cl ${s.clusters} (s${s.staleClusters}), up ${s.lostUp}, down ${s.lostDown}, ` +
         `back ${s.recovered}, ? ${s.unknown}, bias ${milli1(bias)}` +
         `${nudge !== 0 ? `, ~1n ${sizes.nearOne}, ~2n ${sizes.nearTwo}` : ""}, ~g ${sizes.nearGravity}`,
+      true,
     );
   }
 }
 
-function endSession(player: Player, session: Session): void {
-  sessions.delete(player.id);
-  const { location, rotation, dimension } = session.origin;
-  try {
-    player.teleport(location, { dimension, rotation, keepVelocity: false });
-    player.addEffect("resistance", RESISTANCE_TICKS, {
-      amplifier: 4,
-      showParticles: false,
-    });
-  } catch {
-    player.sendMessage(`${CHAT_HEAD}[${TAG}] 元の位置に戻せませんでした`);
-  }
-  sendSummary(player, session);
+function endSession(ctx: DebugCallbackContext, session: Session, reason?: string): void {
+  if (session.finished) return;
+  session.finished = true;
+  if (reason) ctx.log("warn", reason);
+  restoreOrigin(ctx.player, session.origin);
+  sendSummary(ctx, session);
+  ctx.done();
 }
 
-function stepSession(player: Player, session: Session): void {
+function stepSession(ctx: DebugCallbackContext, session: Session): void {
+  const player = ctx.player;
   if (session.phase === "settle") {
     session.phaseTick++;
     if (session.phaseTick >= SETTLE_TICKS) {
@@ -225,114 +206,64 @@ function stepSession(player: Player, session: Session): void {
   session.samples.push({
     y: player.location.y,
     vy: player.getVelocity().y,
-    free:
-      !player.isOnGround &&
-      !player.isFlying &&
-      !player.isGliding &&
-      !player.isInWater,
+    free: !player.isOnGround && !player.isFlying && !player.isGliding && !player.isInWater,
   });
   const nudge = runNudge(session, session.run);
   if (nudge !== 0) {
-    try {
-      player.applyImpulse({ x: 0, y: nudge, z: 0 });
-    } catch {
-      // 加えられなかった tick もそのまま記録する
-    }
+    try { player.applyImpulse({ x: 0, y: nudge, z: 0 }); } catch {}
   }
 
   session.phaseTick++;
   if (session.phaseTick < session.ticks) return;
 
-  finishRun(player, session);
+  finishRun(ctx, session);
   session.run++;
-  if (session.run >= session.runs) endSession(player, session);
+  if (session.run >= session.runs) endSession(ctx, session);
   else startRun(player, session);
 }
 
-/**
- * 自由落下の自動計測コマンドを登録します。スクリプト読み込み時に呼んでください。
- */
-export function initGravityScanCommand(): void {
-  if (initialized) return;
-  initialized = true;
+export function registerGravityScanCallback(): void {
+  registerDebugCallback({
+    name: "gravity_scan",
+    tag: TAG,
+    description: "自由落下を自動で計測し、予想から外れた tick だけ表示します（args: [runs] [ticks] [nudge] [above]）",
+    start(ctx) {
+      const player = ctx.player;
+      if (player.isFlying) {
+        ctx.log("error", "飛行を解除してから実行してください");
+        return null;
+      }
 
-  system.beforeEvents.startup.subscribe((event) => {
-    event.customCommandRegistry.registerCommand(
-      {
-        name: COMMAND_NAME,
-        description:
-          "上空に TP して自由落下を自動で何回か計測し、予想から外れた tick だけ表示します（再実行で打ち切り）",
-        permissionLevel: CommandPermissionLevel.Any,
-        cheatsRequired: false,
-        optionalParameters: [
-          { name: "runs", type: CustomCommandParamType.Integer },
-          { name: "ticks", type: CustomCommandParamType.Integer },
-          { name: "nudge", type: CustomCommandParamType.Float },
-          { name: "above", type: CustomCommandParamType.Integer },
-        ],
-      },
-      (origin, runs?: number, ticks?: number, nudge?: number, above?: number) => {
-        const player = origin.sourceEntity;
-        if (!(player instanceof Player)) {
-          return {
-            status: CustomCommandStatus.Failure,
-            message: "プレイヤーのみ実行できます。",
-          };
-        }
+      const runs = argNum(ctx.args, "runs", 0);
+      const ticks = argNum(ctx.args, "ticks", 1);
+      const nudge = argNum(ctx.args, "nudge", 2);
+      const above = argNum(ctx.args, "above", 3);
 
-        system.run(() => {
-          if (!player.isValid) return;
+      const session: Session = {
+        origin: captureOrigin(player),
+        runs: Math.min(MAX_RUNS, Math.max(1, runs ?? DEFAULT_RUNS)),
+        ticks: Math.min(MAX_TICKS, Math.max(10, ticks ?? DEFAULT_TICKS)),
+        nudge: Math.min(MAX_NUDGE, Math.max(-MAX_NUDGE, nudge ?? DEFAULT_NUDGE)),
+        above: Math.min(MAX_ABOVE, Math.max(MIN_ABOVE, above ?? DEFAULT_ABOVE)),
+        run: 0,
+        phase: "settle",
+        phaseTick: 0,
+        samples: [],
+        results: [],
+        finished: false,
+      };
+      ctx.log(
+        "head",
+        `計測開始: ${session.runs} runs, ${session.ticks}t, ` +
+          `nudge ${fmtParam(session.nudge)}${session.nudge !== 0 ? " / 0 交互" : ""}, ` +
+          `above ${session.above}（めぼしい回だけ表示）`,
+      );
+      startRun(player, session);
 
-          const running = sessions.get(player.id);
-          if (running) {
-            player.sendMessage(`${CHAT_HEAD}[${TAG}] 計測を打ち切りました`);
-            endSession(player, running);
-            return;
-          }
-          if (player.isFlying) {
-            player.sendMessage(`${CHAT_HEAD}[${TAG}] 飛行を解除してから実行してください`);
-            return;
-          }
-
-          const session: Session = {
-            origin: {
-              location: { ...player.location },
-              rotation: player.getRotation(),
-              dimension: player.dimension,
-            },
-            runs: Math.min(MAX_RUNS, Math.max(1, runs ?? DEFAULT_RUNS)),
-            ticks: Math.min(MAX_TICKS, Math.max(10, ticks ?? DEFAULT_TICKS)),
-            nudge: Math.min(MAX_NUDGE, Math.max(-MAX_NUDGE, nudge ?? DEFAULT_NUDGE)),
-            above: Math.min(MAX_ABOVE, Math.max(MIN_ABOVE, above ?? DEFAULT_ABOVE)),
-            run: 0,
-            phase: "settle",
-            phaseTick: 0,
-            samples: [],
-            results: [],
-          };
-          sessions.set(player.id, session);
-          player.sendMessage(
-            `${CHAT_HEAD}[${TAG}] 計測開始: ${session.runs} runs, ${session.ticks}t, ` +
-              `nudge ${fmtParam(session.nudge)}${session.nudge !== 0 ? " / 0 交互" : ""}, ` +
-              `above ${session.above}（めぼしい回だけ表示）`,
-          );
-          startRun(player, session);
-        });
-
-        return { status: CustomCommandStatus.Success };
-      },
-    );
+      return {
+        step: () => stepSession(ctx, session),
+        cleanup: () => endSession(ctx, session, "計測を打ち切りました"),
+      };
+    },
   });
-
-  system.runInterval(() => {
-    if (sessions.size === 0) return;
-    for (const player of world.getAllPlayers()) {
-      const session = sessions.get(player.id);
-      if (session) stepSession(player, session);
-    }
-    // 退出したプレイヤーのセッションを破棄
-    for (const id of sessions.keys()) {
-      if (!world.getEntity(id)) sessions.delete(id);
-    }
-  }, 1);
 }

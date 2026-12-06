@@ -1,20 +1,16 @@
-import {
-  CommandPermissionLevel,
-  CustomCommandParamType,
-  CustomCommandStatus,
-  Dimension,
-  EquipmentSlot,
-  Player,
-  system,
-  Vector2,
-  Vector3,
-  world,
-} from "@minecraft/server";
-import { MOTION_OWNERS, motionSystem } from "../../core";
-import { getEquipmentItem } from "../../lib/addon-utils/item/equipment.utils";
+import { Player, Vector2, Vector3 } from "@minecraft/server";
+import { motionSystem } from "../../core";
 import { isInputButtonPressed } from "../../lib/addon-utils/player/player.utils";
 import { ExpectedInputSign, matchesExpectedInput } from "./airinput-analysis";
-import { CHAT_BODY, CHAT_HEAD, fmt, sendSeriesDetail } from "./chat-format";
+import { CHAT_BODY, fmt, sendSeriesDetail } from "./chat-format";
+import { argNum, DebugCallbackContext, registerDebugCallback } from "./debug-runner";
+import {
+  captureOrigin,
+  hasElytraEquipped,
+  OriginState,
+  restoreOrigin,
+  teleportToHighAltitude,
+} from "./debug-world";
 import { buildSuspectMask, GlideSample, isValidGlideState, summarizeLag } from "./elytra-analysis";
 import { predictElytraStep } from "./elytra-model";
 
@@ -32,9 +28,7 @@ import { predictElytraStep } from "./elytra-model";
  * を算出して、滑空中に移動入力・ダッシュ・スニークがどれだけ効くかを確認します。
  */
 
-const COMMAND_NAME = "various_hookshot_addon:elytrainput";
 const TAG = "ElytraInput";
-const MEASURE_ALTITUDE = 5000;
 const DEFAULT_TICKS = 30;
 const MIN_TICKS = 10;
 const MAX_TICKS = 120;
@@ -44,7 +38,6 @@ const SETTLE_TICKS = 16;
 const POST_V0_SETTLE_TICKS = 2;
 const INPUT_WAIT_TIMEOUT = 80;
 const INIT_SPEED = 1.0;
-const RESISTANCE_TICKS = 100;
 
 type Stance = "normal" | "sprint" | "sneak";
 type KeyName = "W" | "D" | "S";
@@ -103,12 +96,6 @@ interface GlideInputSample extends GlideSample {
   isSneaking: boolean;
 }
 
-interface OriginState {
-  location: Vector3;
-  rotation: Vector2;
-  dimension: Dimension;
-}
-
 interface Session {
   taskIndex: number;
   totalTicks: number;
@@ -119,67 +106,7 @@ interface Session {
   waitNotified: boolean;
   samples: GlideInputSample[];
   completedCount: number;
-}
-
-const sessions = new Map<string, Session>();
-let initialized = false;
-
-function hasElytraEquipped(player: Player): boolean {
-  return getEquipmentItem(player, EquipmentSlot.Chest)?.typeId === "minecraft:elytra";
-}
-
-function getFallbackAltitudes(origin: OriginState): number[] {
-  const maxY = origin.dimension.heightRange.max;
-  return [
-    Math.max(MEASURE_ALTITUDE, origin.location.y),
-    Math.max(2000, origin.location.y),
-    Math.max(maxY + 1000, origin.location.y),
-    Math.max(maxY + 320, origin.location.y),
-  ];
-}
-
-function teleportToTest(player: Player, origin: OriginState, pitch: number): number | null {
-  let lastError: unknown = null;
-  for (const y of getFallbackAltitudes(origin)) {
-    try {
-      player.teleport(
-        { x: origin.location.x, y, z: origin.location.z },
-        {
-          dimension: origin.dimension,
-          rotation: { x: pitch, y: 0 },
-          keepVelocity: false,
-          checkForBlocks: false,
-        },
-      );
-      motionSystem.teleported(player, MOTION_OWNERS.inertiaFlight);
-      try {
-        player.clearVelocity();
-      } catch {}
-      try {
-        player.setRotation({ x: pitch, y: 0 });
-      } catch {}
-      return y;
-    } catch (e) {
-      lastError = e;
-    }
-  }
-  player.sendMessage(`${CHAT_HEAD}[${TAG}] TP失敗: ${String(lastError)}`);
-  return null;
-}
-
-function restoreOrigin(player: Player, origin: OriginState): void {
-  try {
-    player.teleport(origin.location, {
-      dimension: origin.dimension,
-      rotation: origin.rotation,
-      keepVelocity: false,
-    });
-    motionSystem.teleported(player, MOTION_OWNERS.inertiaFlight);
-    try {
-      player.clearVelocity();
-    } catch {}
-    player.addEffect("resistance", RESISTANCE_TICKS, { amplifier: 4, showParticles: false });
-  } catch {}
+  finished: boolean;
 }
 
 function velocityAlongPitch(pitchDeg: number, speed: number): Vector3 {
@@ -201,7 +128,7 @@ function matchesTaskInput(player: Player, task: ElytraInputTask): boolean {
 }
 
 function reportTask(
-  player: Player,
+  ctx: DebugCallbackContext,
   task: ElytraInputTask,
   samples: GlideInputSample[],
   detail: boolean,
@@ -263,7 +190,7 @@ function reportTask(
   }
 
   if (count === 0) {
-    player.sendMessage(`${CHAT_BODY}${task.label} 有効ペアなし (st=${stalePairs}, mis=${misPairs})`);
+    ctx.log("result", `${task.label} 有効ペアなし (st=${stalePairs}, mis=${misPairs})`, true);
     return;
   }
 
@@ -272,14 +199,16 @@ function reportTask(
   const mz = sumDz / count;
   const mNorm = Math.hypot(mx, my, mz);
 
-  player.sendMessage(
-    `${CHAT_BODY}${task.label} n=${count} in=(${fmt(inXSum / count, 2)},${fmt(inYSum / count, 2)}) | ` +
+  ctx.log(
+    "result",
+    `${task.label} n=${count} in=(${fmt(inXSum / count, 2)},${fmt(inYSum / count, 2)}) | ` +
       `diff=(${fmt(mx, 4)},${fmt(my, 4)},${fmt(mz, 4)}) |d|=${fmt(mNorm, 4)} max=${fmt(maxNorm, 4)} | ` +
       `sp=${spTicks} sn=${snTicks} lag=${lag.min}..${lag.max}(>${lag.nonZero},st=${stalePairs},mis=${misPairs})`,
+    true,
   );
 
   if (detail) {
-    sendSeriesDetail(player, TAG, `${task.label} 予測差分 dx, dy, dz (x1000)`, [
+    sendSeriesDetail(ctx.player, TAG, `${task.label} 予測差分 dx, dy, dz (x1000)`, [
       { label: "dx", values: dxs },
       { label: "dy", values: dys },
       { label: "dz", values: dzs },
@@ -287,19 +216,20 @@ function reportTask(
   }
 }
 
-function finishSession(player: Player, session: Session, reason?: string): void {
-  sessions.delete(player.id);
-  restoreOrigin(player, session.origin);
+function cleanupSession(ctx: DebugCallbackContext, session: Session, reason?: string): void {
+  if (session.finished) return;
+  session.finished = true;
+  restoreOrigin(ctx.player, session.origin);
 
-  const head = reason ? `${CHAT_HEAD}[${TAG}] ${reason}` : `${CHAT_HEAD}[${TAG}] 計測完了`;
   if (reason && session.samples.length >= 2) {
     const task = ALL_TASKS[session.taskIndex];
     if (task) {
-      reportTask(player, task, session.samples, session.detail);
+      reportTask(ctx, task, session.samples, session.detail);
       session.completedCount++;
     }
   }
-  player.sendMessage(`${head}: ${session.completedCount}/${ALL_TASKS.length} パターン完了`);
+  ctx.log(reason ? "warn" : "head", `${reason ?? "計測完了"}: ${session.completedCount}/${ALL_TASKS.length} パターン完了`);
+  ctx.done();
 }
 
 function needsInputPrompt(prev: ElytraInputTask | undefined, next: ElytraInputTask): boolean {
@@ -307,10 +237,10 @@ function needsInputPrompt(prev: ElytraInputTask | undefined, next: ElytraInputTa
   return prev.stance !== next.stance || prev.key.name !== next.key.name;
 }
 
-function beginTask(player: Player, session: Session, prevTask?: ElytraInputTask): void {
+function beginTask(ctx: DebugCallbackContext, session: Session, prevTask?: ElytraInputTask): void {
   const next = ALL_TASKS[session.taskIndex];
   if (!next) {
-    finishSession(player, session);
+    cleanupSession(ctx, session);
     return;
   }
 
@@ -318,45 +248,41 @@ function beginTask(player: Player, session: Session, prevTask?: ElytraInputTask)
   session.phaseTicks = 0;
   session.waitNotified = false;
 
-  const y = teleportToTest(player, session.origin, next.pitch);
+  const y = teleportToHighAltitude(ctx.player, session.origin, next.pitch, 0);
   if (y === null) {
-    finishSession(player, session, "TP失敗のため中止しました");
+    cleanupSession(ctx, session, "TP失敗のため中止しました");
     return;
   }
 
   if (needsInputPrompt(prevTask, next)) {
     session.phase = "input_grace";
-    player.sendMessage(
-      `${CHAT_HEAD}[${TAG}] (${session.taskIndex + 1}/${ALL_TASKS.length}) ` +
-        `§a§l【 ${next.prompt} 】§r${CHAT_BODY}にしてください（2秒後に計測開始）`,
-    );
+    ctx.log("head", `(${session.taskIndex + 1}/${ALL_TASKS.length}) §a§l【 ${next.prompt} 】§r${CHAT_BODY}にしてください（2秒後に計測開始）`);
   } else {
     session.phase = "settle";
-    player.sendMessage(
-      `${CHAT_HEAD}[${TAG}] (${session.taskIndex + 1}/${ALL_TASKS.length}) ${next.label} 角度変更`,
-    );
+    ctx.log("head", `(${session.taskIndex + 1}/${ALL_TASKS.length}) ${next.label} 角度変更`);
   }
 }
 
-function advanceTask(player: Player, session: Session): void {
+function advanceTask(ctx: DebugCallbackContext, session: Session): void {
   const cur = ALL_TASKS[session.taskIndex];
   if (cur && session.samples.length >= 2) {
-    reportTask(player, cur, session.samples, session.detail);
+    reportTask(ctx, cur, session.samples, session.detail);
     session.completedCount++;
   }
 
   session.taskIndex++;
   if (session.taskIndex >= ALL_TASKS.length) {
-    finishSession(player, session);
+    cleanupSession(ctx, session);
     return;
   }
-  beginTask(player, session, cur);
+  beginTask(ctx, session, cur);
 }
 
-function stepSession(player: Player, session: Session): void {
+function stepSession(ctx: DebugCallbackContext, session: Session): void {
+  const player = ctx.player;
   const task = ALL_TASKS[session.taskIndex];
   if (!task) {
-    finishSession(player, session);
+    cleanupSession(ctx, session);
     return;
   }
 
@@ -364,12 +290,12 @@ function stepSession(player: Player, session: Session): void {
 
   if (session.phase === "wait_glide") {
     if (gliding) {
-      beginTask(player, session, undefined);
+      beginTask(ctx, session, undefined);
       return;
     }
     session.phaseTicks++;
     if (session.phaseTicks >= WAIT_GLIDE_TIMEOUT) {
-      finishSession(player, session, "滑空開始待ちがタイムアウトしました");
+      cleanupSession(ctx, session, "滑空開始待ちがタイムアウトしました");
     }
     return;
   }
@@ -380,15 +306,15 @@ function stepSession(player: Player, session: Session): void {
       session.phaseTicks = 0;
       if (!session.waitNotified) {
         session.waitNotified = true;
-        player.sendMessage(`${CHAT_HEAD}[${TAG}] 滑空が解除されました。ジャンプで再滑空してください`);
+        ctx.log("warn", "滑空が解除されました。ジャンプで再滑空してください");
       }
       return;
     }
     session.phaseTicks++;
     if (session.phaseTicks >= INPUT_CHANGE_GRACE_TICKS) {
-      const y = teleportToTest(player, session.origin, task.pitch);
+      const y = teleportToHighAltitude(player, session.origin, task.pitch, 0);
       if (y === null) {
-        finishSession(player, session, "TP失敗のため中止しました");
+        cleanupSession(ctx, session, "TP失敗のため中止しました");
         return;
       }
       session.phase = "settle";
@@ -403,12 +329,12 @@ function stepSession(player: Player, session: Session): void {
       session.phaseTicks = 0;
       if (!session.waitNotified) {
         session.waitNotified = true;
-        player.sendMessage(`${CHAT_HEAD}[${TAG}] 滑空が解除されました。ジャンプで再滑空してください`);
+        ctx.log("warn", "滑空が解除されました。ジャンプで再滑空してください");
       }
       return;
     }
     if (player.isOnGround) {
-      finishSession(player, session, "接地により計測終了");
+      cleanupSession(ctx, session, "接地により計測終了");
       return;
     }
     session.phaseTicks++;
@@ -465,10 +391,10 @@ function stepSession(player: Player, session: Session): void {
     session.phaseTicks++;
     if (!session.waitNotified && session.phaseTicks >= 20) {
       session.waitNotified = true;
-      player.sendMessage(`${CHAT_HEAD}[${TAG}] ${CHAT_BODY}入力待ち: §a§l【 ${task.prompt} 】`);
+      ctx.log("info", `入力待ち: §a§l【 ${task.prompt} 】`);
     }
     if (session.phaseTicks >= INPUT_WAIT_TIMEOUT) {
-      player.sendMessage(`${CHAT_HEAD}[${TAG}] ${CHAT_BODY}${task.label} 入力待ちタイムアウト（そのまま記録します）`);
+      ctx.log("info", `${task.label} 入力待ちタイムアウト（そのまま記録します）`);
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
@@ -478,11 +404,8 @@ function stepSession(player: Player, session: Session): void {
 
   // measure phase
   if (!gliding || player.isOnGround) {
-    if (session.samples.length >= 2) {
-      advanceTask(player, session);
-    } else {
-      finishSession(player, session, player.isOnGround ? "接地により計測終了" : "滑空終了により計測終了");
-    }
+    if (session.samples.length >= 2) advanceTask(ctx, session);
+    else cleanupSession(ctx, session, player.isOnGround ? "接地により計測終了" : "滑空終了により計測終了");
     return;
   }
 
@@ -506,101 +429,50 @@ function stepSession(player: Player, session: Session): void {
 
   session.phaseTicks++;
   if (session.phaseTicks >= session.totalTicks) {
-    advanceTask(player, session);
+    advanceTask(ctx, session);
   }
 }
 
-/**
- * エリトラ滑空中の移動入力 27 パターン計測コマンドを登録します。
- */
-export function initElytraInputCommand(): void {
-  if (initialized) return;
-  initialized = true;
+export function registerElytraInputCallback(): void {
+  registerDebugCallback({
+    name: "elytrainput",
+    tag: TAG,
+    description: "エリトラ滑空中の WASD・ダッシュ・スニーク入力 27 パターンを計測します（args: [ticks]）",
+    start(ctx) {
+      const player = ctx.player;
+      if (!hasElytraEquipped(player)) {
+        ctx.log("error", "チェストスロットにエリトラ（minecraft:elytra）を装備してから実行してください");
+        return null;
+      }
 
-  system.beforeEvents.startup.subscribe((event) => {
-    event.customCommandRegistry.registerCommand(
-      {
-        name: COMMAND_NAME,
-        description:
-          "エリトラ滑空中の W,D,S × 通常,ダッシュ,スニーク × 3角度（27パターン）を計測します（再実行で打ち切り）",
-        permissionLevel: CommandPermissionLevel.Any,
-        cheatsRequired: false,
-        optionalParameters: [
-          { name: "ticks", type: CustomCommandParamType.Integer },
-          { name: "detail", type: CustomCommandParamType.Boolean },
-        ],
-      },
-      (origin, ticksParam?: number, detailParam?: boolean) => {
-        const player = origin.sourceEntity;
-        if (!(player instanceof Player)) {
-          return { status: CustomCommandStatus.Failure, message: "プレイヤーのみ実行できます。" };
-        }
+      const ticksParam = argNum(ctx.args, "ticks", 0);
+      const totalTicks = Math.min(MAX_TICKS, Math.max(MIN_TICKS, Math.floor(ticksParam ?? DEFAULT_TICKS)));
+      const wasGliding = player.isGliding;
 
-        system.run(() => {
-          if (!player.isValid) return;
+      const session: Session = {
+        taskIndex: 0,
+        totalTicks,
+        detail: ctx.args.detail,
+        origin: captureOrigin(player),
+        phase: "wait_glide",
+        phaseTicks: 0,
+        waitNotified: false,
+        samples: [],
+        completedCount: 0,
+        finished: false,
+      };
 
-          const running = sessions.get(player.id);
-          if (running) {
-            finishSession(player, running, "計測を打ち切りました");
-            return;
-          }
+      ctx.log("head", `開始 (${ALL_TASKS.length} パターン × ${totalTicks}t${session.detail ? ", detail" : ""})`);
+      if (wasGliding) {
+        beginTask(ctx, session, undefined);
+      } else {
+        ctx.log("info", "滑空状態になるまで待機します（滑空開始後に y=5000 へ TP します）");
+      }
 
-          if (!hasElytraEquipped(player)) {
-            player.sendMessage(
-              `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}チェストスロットにエリトラ（minecraft:elytra）を装備してから実行してください`,
-            );
-            return;
-          }
-
-          const totalTicks = Math.min(
-            MAX_TICKS,
-            Math.max(MIN_TICKS, Math.floor(ticksParam ?? DEFAULT_TICKS)),
-          );
-          const detail = detailParam ?? false;
-          const wasGliding = player.isGliding;
-
-          const session: Session = {
-            taskIndex: 0,
-            totalTicks,
-            detail,
-            origin: {
-              location: { ...player.location },
-              rotation: player.getRotation(),
-              dimension: player.dimension,
-            },
-            phase: "wait_glide",
-            phaseTicks: 0,
-            waitNotified: false,
-            samples: [],
-            completedCount: 0,
-          };
-          sessions.set(player.id, session);
-
-          player.sendMessage(
-            `${CHAT_HEAD}[${TAG}] 開始 (${ALL_TASKS.length} パターン × ${totalTicks}t${detail ? ", detail" : ""})`,
-          );
-          if (wasGliding) {
-            beginTask(player, session, undefined);
-          } else {
-            player.sendMessage(
-              `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}滑空状態になるまで待機します（滑空開始後に y=5000 へ TP します）`,
-            );
-          }
-        });
-
-        return { status: CustomCommandStatus.Success };
-      },
-    );
+      return {
+        step: () => stepSession(ctx, session),
+        cleanup: () => cleanupSession(ctx, session, "計測を打ち切りました"),
+      };
+    },
   });
-
-  system.runInterval(() => {
-    if (sessions.size === 0) return;
-    for (const player of world.getAllPlayers()) {
-      const session = sessions.get(player.id);
-      if (session) stepSession(player, session);
-    }
-    for (const id of sessions.keys()) {
-      if (!world.getEntity(id)) sessions.delete(id);
-    }
-  }, 1);
 }

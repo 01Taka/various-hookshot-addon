@@ -1,20 +1,7 @@
-import {
-  BlockPermutation,
-  CommandPermissionLevel,
-  CustomCommandParamType,
-  CustomCommandStatus,
-  Dimension,
-  Player,
-  system,
-  Vector2,
-  Vector3,
-  world,
-} from "@minecraft/server";
-import {
-  getPlayerStep,
-  PlayerMedium,
-} from "../../core";
-import { CHAT_BODY, CHAT_HEAD } from "./chat-format";
+import { BlockPermutation, Dimension, Player, Vector2, Vector3 } from "@minecraft/server";
+import { getPlayerStep, PlayerMedium } from "../../core";
+import { argNum, argStr, DebugCallbackContext, registerDebugCallback } from "./debug-runner";
+import { captureOrigin } from "./debug-world";
 
 /**
  * プレイヤーの物理（player-physics.ts）を確かめる自動計測コマンド。
@@ -313,10 +300,8 @@ interface Session {
   hoverFit: { a: number; b: number } | null;
   /** 浮かせるときに使う、この回のキックで測った縦の効き（knownVertical が false のとき。それ以外は 1） */
   hoverEff: number;
+  finished: boolean;
 }
-
-const sessions = new Map<string, Session>();
-let initialized = false;
 
 function emptyResult(): ConditionResult {
   return {
@@ -567,7 +552,8 @@ function startCondition(player: Player, session: Session): void {
 }
 
 /** 1 回を始めます（ブロックを置き直して TP）。ブロックを置けなければ false */
-function startRun(player: Player, session: Session): boolean {
+function startRun(ctx: DebugCallbackContext, session: Session): boolean {
+  const player = ctx.player;
   const condition = currentCondition(session);
   session.phase = "settle";
   session.phaseTick = 0;
@@ -579,9 +565,7 @@ function startRun(player: Player, session: Session): boolean {
   const destination = buildSetup(session, condition);
   if (!destination) {
     removePlaced(session);
-    player.sendMessage(
-      `${CHAT_HEAD}[${TAG}]${CHAT_BODY} ${condition.label}: 空気でない所があり、ブロックを置けなかったので飛ばしました（airY を変えてください）`,
-    );
+    ctx.log("warn", `${condition.label}: 空気でない所があり、ブロックを置けなかったので飛ばしました（airY を変えてください）`);
     return false;
   }
   player.teleport(destination, { dimension: session.origin.dimension, keepVelocity: false });
@@ -589,20 +573,20 @@ function startRun(player: Player, session: Session): boolean {
 }
 
 /** 次の回（または次の状態）へ進みます。全部終わったら false */
-function advance(player: Player, session: Session): boolean {
+function advance(ctx: DebugCallbackContext, session: Session): boolean {
   session.run++;
   if (session.run >= session.runs) {
     session.run = 0;
     session.index++;
     if (session.index >= session.conditions.length) return false;
-    startCondition(player, session);
+    startCondition(ctx.player, session);
   }
   // ブロックを置けない状態は飛ばす
-  while (!startRun(player, session)) {
+  while (!startRun(ctx, session)) {
     session.run = 0;
     session.index++;
     if (session.index >= session.conditions.length) return false;
-    startCondition(player, session);
+    startCondition(ctx.player, session);
   }
   return true;
 }
@@ -755,7 +739,7 @@ function milli(n: number): string {
   return String(Math.round(n * 1000));
 }
 
-function sendResult(player: Player, conditionIndex: number, result: ConditionResult): void {
+function sendResult(ctx: DebugCallbackContext, conditionIndex: number, result: ConditionResult): void {
   const condition = CONDITIONS[conditionIndex];
   const medium = conditionMedium(condition);
   const onGround = condition.setup === "floor";
@@ -873,11 +857,13 @@ function sendResult(player: Player, conditionIndex: number, result: ConditionRes
   if ((condition.group === "new" || condition.group === "effects") && Number.isFinite(result.minVy)) {
     parts.push(`lim x${milli(result.maxAbsVx)} y${milli(result.minVy)}/${milli(result.maxVy)}`);
   }
-  player.sendMessage(`${CHAT_HEAD}[${TAG}] ${condition.label}${CHAT_BODY}, ${parts.join(", ")}`);
+  ctx.log("result", `${condition.label}, ${parts.join(", ")}`);
 }
 
-function endSession(player: Player, session: Session, aborted: boolean): void {
-  sessions.delete(player.id);
+function endSession(ctx: DebugCallbackContext, session: Session, aborted: boolean): void {
+  if (session.finished) return;
+  session.finished = true;
+  const player = ctx.player;
   removePlaced(session);
   const { location, rotation, dimension } = session.origin;
   try {
@@ -886,18 +872,21 @@ function endSession(player: Player, session: Session, aborted: boolean): void {
     player.addEffect("resistance", RESISTANCE_TICKS, { amplifier: 4, showParticles: false });
     player.addEffect("fire_resistance", RESISTANCE_TICKS, { amplifier: 0, showParticles: false });
   } catch {
-    player.sendMessage(`${CHAT_HEAD}[${TAG}]${CHAT_BODY} 元の位置に戻せませんでした`);
+    ctx.log("warn", "元の位置に戻せませんでした");
   }
-  player.sendMessage(
-    `${CHAT_HEAD}[${TAG}]${CHAT_BODY} ${aborted ? "打ち切り" : "終了"}（測った値/仮の値、x1000 は vr・vf の b・fall・hov・lim だけ）`,
+  ctx.log(
+    aborted ? "warn" : "head",
+    `${aborted ? "打ち切り" : "終了"}（測った値/仮の値、x1000 は vr・vf の b・fall・hov・lim だけ）`,
   );
   for (const conditionIndex of session.conditions) {
     const result = session.results.get(conditionIndex);
-    if (result && result.runs > 0) sendResult(player, conditionIndex, result);
+    if (result && result.runs > 0) sendResult(ctx, conditionIndex, result);
   }
+  ctx.done();
 }
 
-function stepSession(player: Player, session: Session): void {
+function stepSession(ctx: DebugCallbackContext, session: Session): void {
+  const player = ctx.player;
   if (session.phase === "settle") {
     session.phaseTick++;
     if (session.phaseTick >= SETTLE_TICKS) {
@@ -962,111 +951,67 @@ function stepSession(player: Player, session: Session): void {
   if (session.phaseTick < measureTicksOf(condition)) return;
 
   analyzeRun(session);
-  if (!advance(player, session)) endSession(player, session, false);
+  if (!advance(ctx, session)) endSession(ctx, session, false);
 }
 
-/**
- * プレイヤーの物理を確かめる自動計測コマンドを登録します。スクリプト読み込み時に呼んでください。
- */
-export function initPhysicsScanCommand(): void {
-  if (initialized) return;
-  initialized = true;
-
-  system.beforeEvents.startup.subscribe((event) => {
-    event.customCommandRegistry.registerEnum(GROUP_ENUM, [...GROUP_VALUES]);
-    event.customCommandRegistry.registerCommand(
-      {
-        name: COMMAND_NAME,
-        description:
-          "空中・水中・低速落下・地面・氷・浮遊・はしご・溶岩・クモの巣・粉雪で、抗力とインパルスの効きを自動で計測します（再実行で打ち切り）",
-        permissionLevel: CommandPermissionLevel.Any,
-        cheatsRequired: false,
-        optionalParameters: [
-          { name: "runs", type: CustomCommandParamType.Integer },
-          { name: "airY", type: CustomCommandParamType.Integer },
-          { name: "waterY", type: CustomCommandParamType.Integer },
-          { name: GROUP_ENUM, type: CustomCommandParamType.Enum },
-        ],
-      },
-      (origin, runs?: number, airY?: number, waterY?: number, group?: string) => {
-        const player = origin.sourceEntity;
-        if (!(player instanceof Player)) {
-          return {
-            status: CustomCommandStatus.Failure,
-            message: "プレイヤーのみ実行できます。",
-          };
-        }
-
-        system.run(() => {
-          if (!player.isValid) return;
-
-          const running = sessions.get(player.id);
-          if (running) {
-            endSession(player, running, true);
-            return;
-          }
-          if (player.isFlying) {
-            player.sendMessage(`${CHAT_HEAD}[${TAG}]${CHAT_BODY} 飛行を解除してから実行してください`);
-            return;
-          }
-
-          const chosen: Group = (GROUP_VALUES as readonly string[]).includes(group ?? "")
-            ? (group as Group)
-            : "all";
-          const conditions = CONDITIONS.map((c, i) => ({ c, i }))
-            .filter(({ c }) => (chosen === "all" ? c.group !== "check" && c.group !== "effects" && c.group !== "verify" : c.group === chosen))
-            .map(({ i }) => i);
-          const session: Session = {
-            origin: {
-              location: { ...player.location },
-              rotation: player.getRotation(),
-              dimension: player.dimension,
-            },
-            runs: Math.min(MAX_RUNS, Math.max(1, runs ?? DEFAULT_RUNS)),
-            airY: airY ?? DEFAULT_AIR_Y,
-            waterY: waterY ?? DEFAULT_WATER_Y,
-            conditions,
-            index: 0,
-            run: -1,
-            phase: "settle",
-            phaseTick: 0,
-            samples: [],
-            results: new Map(),
-            placed: [],
-            hoverFit: null,
-            hoverEff: 1,
-          };
-          sessions.set(player.id, session);
-          const seconds = Math.ceil(
-            (session.runs *
-              conditions.reduce((sum, i) => sum + SETTLE_TICKS + measureTicksOf(CONDITIONS[i]), 0)) /
-              20,
-          );
-          player.sendMessage(
-            `${CHAT_HEAD}[${TAG}]${CHAT_BODY} 計測開始, ${chosen}, ${session.runs} runs × ${conditions.length}, ` +
-              `air y${session.airY}, water y${session.waterY}, 約 ${seconds} 秒（キーに触らないでください）`,
-          );
-          startCondition(player, session);
-          if (!advance(player, session)) endSession(player, session, false);
-        });
-
-        return { status: CustomCommandStatus.Success };
-      },
-    );
-  });
-
-  system.runInterval(() => {
-    if (sessions.size === 0) return;
-    for (const player of world.getAllPlayers()) {
-      const session = sessions.get(player.id);
-      if (session) stepSession(player, session);
-    }
-    // 退出したプレイヤーのセッションは、置いたブロックを戻して破棄
-    for (const [id, session] of sessions) {
-      if (!world.getEntity(id)) {
-        removePlaced(session);
-        sessions.delete(id);
+export function registerPhysicsScanCallback(): void {
+  registerDebugCallback({
+    name: "physics_scan",
+    tag: TAG,
+    description: "各媒質・効果での抗力とインパルスの効きを自動計測します（args: [runs] [airY] [waterY] [group]）",
+    start(ctx) {
+      const player = ctx.player;
+      if (player.isFlying) {
+        ctx.log("error", "飛行を解除してから実行してください");
+        return null;
       }
-    }
-  }, 1);
+
+      const runs = argNum(ctx.args, "runs", 0);
+      const airY = argNum(ctx.args, "airY", 1) ?? argNum(ctx.args, "airy", 1);
+      const waterY = argNum(ctx.args, "waterY", 2) ?? argNum(ctx.args, "watery", 2);
+      const group = argStr(ctx.args, "group", 3);
+
+      const chosen: Group = (GROUP_VALUES as readonly string[]).includes(group ?? "")
+        ? (group as Group)
+        : "all";
+      const conditions = CONDITIONS.map((c, i) => ({ c, i }))
+        .filter(({ c }) => (chosen === "all" ? c.group !== "check" && c.group !== "effects" && c.group !== "verify" : c.group === chosen))
+        .map(({ i }) => i);
+      const session: Session = {
+        origin: captureOrigin(player),
+        runs: Math.min(MAX_RUNS, Math.max(1, runs ?? DEFAULT_RUNS)),
+        airY: airY ?? DEFAULT_AIR_Y,
+        waterY: waterY ?? DEFAULT_WATER_Y,
+        conditions,
+        index: 0,
+        run: -1,
+        phase: "settle",
+        phaseTick: 0,
+        samples: [],
+        results: new Map(),
+        placed: [],
+        hoverFit: null,
+        hoverEff: 1,
+        finished: false,
+      };
+      const seconds = Math.ceil(
+        (session.runs * conditions.reduce((sum, i) => sum + SETTLE_TICKS + measureTicksOf(CONDITIONS[i]), 0)) / 20,
+      );
+      ctx.log(
+        "head",
+        `計測開始, ${chosen}, ${session.runs} runs × ${conditions.length}, ` +
+          `air y${session.airY}, water y${session.waterY}, 約 ${seconds} 秒（キーに触らないでください）`,
+      );
+      startCondition(player, session);
+      if (!advance(ctx, session)) {
+        endSession(ctx, session, false);
+        return null;
+      }
+
+      return {
+        step: () => stepSession(ctx, session),
+        cleanup: () => endSession(ctx, session, true),
+      };
+    },
+  });
 }
