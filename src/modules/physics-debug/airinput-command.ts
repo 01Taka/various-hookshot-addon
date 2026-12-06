@@ -12,6 +12,7 @@ import {
 } from "@minecraft/server";
 import { MOTION_OWNERS, motionSystem } from "../../core";
 import { getEquipmentItem } from "../../lib/addon-utils/item/equipment.utils";
+import { isInputButtonPressed } from "../../lib/addon-utils/player/player.utils";
 import {
   AirInputReport,
   AirInputSample,
@@ -43,6 +44,11 @@ const PATTERN_ENUM = "various_hookshot_addon:airinput_pattern";
 const PATTERN_VALUES = ["all", "none", "W", "A", "S", "D", "WA", "WD", "SA", "SD"] as const;
 type PatternName = (typeof PATTERN_VALUES)[number];
 
+const STANCE_ENUM = "various_hookshot_addon:airinput_stance";
+const STANCE_VALUES = ["normal", "sprint", "sneak", "both", "all"] as const;
+type StanceArg = (typeof STANCE_VALUES)[number];
+type SingleStance = "normal" | "sprint" | "sneak";
+
 const MEASURE_ALTITUDE = 5000;
 const DEFAULT_TICKS = 30;
 const MIN_TICKS = 10;
@@ -57,6 +63,13 @@ interface InputPattern {
   name: Exclude<PatternName, "all">;
   prompt: string;
   expected: ExpectedInputSign;
+}
+
+interface RunTask {
+  pattern: InputPattern;
+  stance: SingleStance;
+  label: string;
+  prompt: string;
 }
 
 const INPUT_PATTERNS: InputPattern[] = [
@@ -78,8 +91,8 @@ interface OriginState {
 }
 
 interface Session {
-  patterns: InputPattern[];
-  patternIndex: number;
+  tasks: RunTask[];
+  taskIndex: number;
   totalTicks: number;
   detail: boolean;
   origin: OriginState;
@@ -148,11 +161,11 @@ function restoreOrigin(player: Player, origin: OriginState): void {
 }
 
 function sendPrompt(player: Player, session: Session): void {
-  const pat = session.patterns[session.patternIndex];
-  if (!pat) return;
+  const task = session.tasks[session.taskIndex];
+  if (!task) return;
   player.sendMessage(
-    `${CHAT_HEAD}[${TAG}] (${session.patternIndex + 1}/${session.patterns.length}) ` +
-      `【 ${pat.prompt} 】にしてください → 2秒後にTPします`,
+    `${CHAT_HEAD}[${TAG}] (${session.taskIndex + 1}/${session.tasks.length}) ` +
+      `【 ${task.prompt} 】にしてください → 2秒後にTPします`,
   );
 }
 
@@ -185,9 +198,9 @@ function sendDetail(player: Player, name: string, samples: AirInputSample[]): vo
   ]);
 }
 
-function formatReportLine(pat: InputPattern, r: AirInputReport): string {
+function formatReportLine(task: RunTask, r: AirInputReport): string {
   if (r.count === 0) {
-    return `${CHAT_BODY}${pat.name} 有効ペアなし (stale=${r.stalePairs}, mismatch=${r.mismatchPairs})`;
+    return `${CHAT_BODY}${task.label} 有効ペアなし (stale=${r.stalePairs}, mismatch=${r.mismatchPairs})`;
   }
   const ix = r.ix ? fmt(r.ix.mean, 4) : "-";
   const iz = r.iz ? fmt(r.iz.mean, 4) : "-";
@@ -195,9 +208,10 @@ function formatReportLine(pat: InputPattern, r: AirInputReport): string {
   const fitX = r.fitX ? `ax=${fmt(r.fitX.a, 4)},bx=${fmt(r.fitX.b, 4)}` : "ax=-";
   const fitZ = r.fitZ ? `az=${fmt(r.fitZ.a, 4)},bz=${fmt(r.fitZ.b, 4)}` : "az=-";
   const dxStr = r.dxVelRatio ? ` dx/v=${fmt(r.dxVelRatio.mean, 4)}` : "";
+  const stanceStr = ` sp=${r.sprintTicks} sn=${r.sneakTicks}`;
   return (
-    `${CHAT_BODY}${pat.name} n=${r.count} in=(${fmt(r.inputMean.x, 2)},${fmt(r.inputMean.y, 2)}) | ` +
-    `I=(${ix},${iz}) |I|=${iNorm} | ${fitX} ${fitZ}${dxStr} ` +
+    `${CHAT_BODY}${task.label} n=${r.count} in=(${fmt(r.inputMean.x, 2)},${fmt(r.inputMean.y, 2)}) | ` +
+    `I=(${ix},${iz}) |I|=${iNorm} | ${fitX} ${fitZ}${dxStr}${stanceStr} ` +
     `lag=${r.lag.min}..${r.lag.max}(>${r.lag.nonZero},st=${r.stalePairs},mis=${r.mismatchPairs})`
   );
 }
@@ -208,28 +222,28 @@ function finishSession(player: Player, session: Session, reason?: string): void 
 
   const head = reason ? `${CHAT_HEAD}[${TAG}] ${reason}` : `${CHAT_HEAD}[${TAG}] 計測完了`;
   if (reason && session.samples.length >= 2) {
-    const cur = session.patterns[session.patternIndex];
+    const cur = session.tasks[session.taskIndex];
     if (cur) {
-      const report = analyzeAirInputSamples(session.samples, cur.expected);
+      const report = analyzeAirInputSamples(session.samples, cur.pattern.expected);
       player.sendMessage(formatReportLine(cur, report));
-      if (session.detail) sendDetail(player, cur.name, session.samples);
+      if (session.detail) sendDetail(player, cur.label, session.samples);
       session.completedCount++;
     }
   }
-  player.sendMessage(`${head}: ${session.completedCount}/${session.patterns.length} パターン完了`);
+  player.sendMessage(`${head}: ${session.completedCount}/${session.tasks.length} パターン完了`);
 }
 
 function advancePattern(player: Player, session: Session): void {
-  const cur = session.patterns[session.patternIndex];
+  const cur = session.tasks[session.taskIndex];
   if (cur && session.samples.length >= 2) {
-    const report = analyzeAirInputSamples(session.samples, cur.expected);
+    const report = analyzeAirInputSamples(session.samples, cur.pattern.expected);
     player.sendMessage(formatReportLine(cur, report));
-    if (session.detail) sendDetail(player, cur.name, session.samples);
+    if (session.detail) sendDetail(player, cur.label, session.samples);
     session.completedCount++;
   }
 
-  session.patternIndex++;
-  if (session.patternIndex >= session.patterns.length) {
+  session.taskIndex++;
+  if (session.taskIndex >= session.tasks.length) {
     finishSession(player, session);
     return;
   }
@@ -241,9 +255,15 @@ function advancePattern(player: Player, session: Session): void {
   sendPrompt(player, session);
 }
 
+function matchesTaskStance(player: Player, task: RunTask): boolean {
+  if (task.stance === "sprint") return player.isSprinting;
+  if (task.stance === "sneak") return player.isSneaking || isInputButtonPressed(player, "Sneak");
+  return true;
+}
+
 function stepSession(player: Player, session: Session): void {
-  const curPattern = session.patterns[session.patternIndex];
-  if (!curPattern) {
+  const curTask = session.tasks[session.taskIndex];
+  if (!curTask) {
     finishSession(player, session);
     return;
   }
@@ -282,11 +302,11 @@ function stepSession(player: Player, session: Session): void {
       return;
     }
     const mv = player.inputInfo.getMovementVector();
-    if (matchesExpectedInput(mv, curPattern.expected)) {
+    if (matchesExpectedInput(mv, curTask.pattern.expected) && matchesTaskStance(player, curTask)) {
       session.phase = "measure";
       session.phaseTicks = 0;
       session.samples = [];
-      player.sendMessage(`${CHAT_HEAD}[${TAG}] ${curPattern.name} 記録開始 (${session.totalTicks}t)`);
+      player.sendMessage(`${CHAT_HEAD}[${TAG}] ${curTask.label} 記録開始 (${session.totalTicks}t)`);
       return;
     }
 
@@ -294,12 +314,12 @@ function stepSession(player: Player, session: Session): void {
     if (!session.reminded && session.phaseTicks >= INPUT_REMIND_TICK) {
       session.reminded = true;
       player.sendMessage(
-        `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}入力待ち: 【 ${curPattern.prompt} 】を押してください`,
+        `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}入力待ち: 【 ${curTask.prompt} 】を押してください`,
       );
     }
     if (session.phaseTicks >= INPUT_WAIT_TIMEOUT) {
       player.sendMessage(
-        `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}${curPattern.name} 入力一致待ちタイムアウト（そのまま記録します）`,
+        `${CHAT_HEAD}[${TAG}] ${CHAT_BODY}${curTask.label} 入力一致待ちタイムアウト（そのまま記録します）`,
       );
       session.phase = "measure";
       session.phaseTicks = 0;
@@ -327,6 +347,8 @@ function stepSession(player: Player, session: Session): void {
     isInWater: player.isInWater,
     isFlying: player.isFlying,
     isGliding: player.isGliding,
+    isSprinting: player.isSprinting,
+    isSneaking: player.isSneaking || isInputButtonPressed(player, "Sneak"),
     lagLevel: motionSystem.getLagLevel(player),
   });
 
@@ -334,6 +356,34 @@ function stepSession(player: Player, session: Session): void {
   if (session.phaseTicks >= session.totalTicks) {
     advancePattern(player, session);
   }
+}
+
+const SPRINT_PATTERNS = new Set<InputPattern["name"]>(["W", "WA", "WD"]);
+
+function buildTasks(patterns: InputPattern[], stanceArg: StanceArg): RunTask[] {
+  const stances: SingleStance[] =
+    stanceArg === "all"
+      ? ["normal", "sprint", "sneak"]
+      : stanceArg === "both"
+        ? ["sprint", "sneak"]
+        : [stanceArg];
+
+  const tasks: RunTask[] = [];
+  for (const stance of stances) {
+    for (const pattern of patterns) {
+      if (stance === "sprint" && !SPRINT_PATTERNS.has(pattern.name)) continue;
+      const prefix = stance === "normal" ? "" : `${stance}:`;
+      const promptPrefix =
+        stance === "sprint" ? "ダッシュしながら " : stance === "sneak" ? "スニークしながら " : "";
+      tasks.push({
+        pattern,
+        stance,
+        label: `${prefix}${pattern.name}`,
+        prompt: `${promptPrefix}${pattern.prompt}`,
+      });
+    }
+  }
+  return tasks;
 }
 
 /**
@@ -345,6 +395,7 @@ export function initAirInputCommand(): void {
 
   system.beforeEvents.startup.subscribe((event) => {
     event.customCommandRegistry.registerEnum(PATTERN_ENUM, [...PATTERN_VALUES]);
+    event.customCommandRegistry.registerEnum(STANCE_ENUM, [...STANCE_VALUES]);
     event.customCommandRegistry.registerCommand(
       {
         name: COMMAND_NAME,
@@ -354,11 +405,18 @@ export function initAirInputCommand(): void {
         cheatsRequired: false,
         optionalParameters: [
           { name: PATTERN_ENUM, type: CustomCommandParamType.Enum },
+          { name: STANCE_ENUM, type: CustomCommandParamType.Enum },
           { name: "ticks", type: CustomCommandParamType.Integer },
           { name: "detail", type: CustomCommandParamType.Boolean },
         ],
       },
-      (origin, patternParam?: string, ticksParam?: number, detailParam?: boolean) => {
+      (
+        origin,
+        patternParam?: string,
+        stanceParam?: string,
+        ticksParam?: number,
+        detailParam?: boolean,
+      ) => {
         const player = origin.sourceEntity;
         if (!(player instanceof Player)) {
           return { status: CustomCommandStatus.Failure, message: "プレイヤーのみ実行できます。" };
@@ -389,10 +447,14 @@ export function initAirInputCommand(): void {
           const patName: PatternName = (PATTERN_VALUES as readonly string[]).includes(patternParam ?? "")
             ? (patternParam as PatternName)
             : "all";
+          const stanceArg: StanceArg = (STANCE_VALUES as readonly string[]).includes(stanceParam ?? "")
+            ? (stanceParam as StanceArg)
+            : "normal";
           const patterns =
             patName === "all"
               ? INPUT_PATTERNS
               : INPUT_PATTERNS.filter((p) => p.name === patName);
+          const tasks = buildTasks(patterns, stanceArg);
           const totalTicks = Math.min(
             MAX_TICKS,
             Math.max(MIN_TICKS, Math.floor(ticksParam ?? DEFAULT_TICKS)),
@@ -400,8 +462,8 @@ export function initAirInputCommand(): void {
           const detail = detailParam ?? false;
 
           const session: Session = {
-            patterns,
-            patternIndex: 0,
+            tasks,
+            taskIndex: 0,
             totalTicks,
             detail,
             origin: {
@@ -417,7 +479,7 @@ export function initAirInputCommand(): void {
           };
           sessions.set(player.id, session);
           player.sendMessage(
-            `${CHAT_HEAD}[${TAG}] 開始 (${patName}, ${totalTicks}t/pattern${detail ? ", detail" : ""})`,
+            `${CHAT_HEAD}[${TAG}] 開始 (${patName}, ${stanceArg}, ${tasks.length}組 × ${totalTicks}t${detail ? ", detail" : ""})`,
           );
           sendPrompt(player, session);
         });

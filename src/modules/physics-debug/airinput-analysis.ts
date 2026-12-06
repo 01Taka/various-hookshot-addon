@@ -21,6 +21,8 @@ export interface AirInputSample {
   isInWater: boolean;
   isFlying: boolean;
   isGliding: boolean;
+  isSprinting: boolean;
+  isSneaking: boolean;
   lagLevel: number;
 }
 
@@ -46,6 +48,8 @@ export interface AirInputReport {
   fitZ: LinearFit1D | null;
   /** 水平移動量 |d_xz| / |v'_xz| */
   dxVelRatio: RangeStats | null;
+  sprintTicks: number;
+  sneakTicks: number;
 }
 
 export function matchesExpectedInput(input: Vector2, expected: ExpectedInputSign): boolean {
@@ -90,10 +94,14 @@ export function analyzeAirInputSamples(
   let lagMin = Infinity;
   let lagMax = -Infinity;
   let lagNonZero = 0;
+  let sprintTicks = 0;
+  let sneakTicks = 0;
   for (const s of samples) {
     if (s.lagLevel < lagMin) lagMin = s.lagLevel;
     if (s.lagLevel > lagMax) lagMax = s.lagLevel;
     if (s.lagLevel > 0) lagNonZero++;
+    if (s.isSprinting) sprintTicks++;
+    if (s.isSneaking) sneakTicks++;
   }
   const lag: LagSummary =
     lagMin === Infinity ? { min: 0, max: 0, nonZero: 0 } : { min: lagMin, max: lagMax, nonZero: lagNonZero };
@@ -162,5 +170,7 @@ export function analyzeAirInputSamples(
     fitX: fitLinear1D(xs0, xs1),
     fitZ: fitLinear1D(zs0, zs1),
     dxVelRatio: summarize(dxRatios),
+    sprintTicks,
+    sneakTicks,
   };
 }
