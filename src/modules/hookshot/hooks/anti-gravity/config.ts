@@ -45,6 +45,7 @@ export const antiGravityHookshotConfig: AntiGravityHookshotDefinition = {
     height: 1.5,
     // Jump を押している間は基準の +2.5 まで上がり、Shift を押している間は 0.5 まで下がる（離すと基準へ戻る）
     heightMax: 4,
+    glidingHeightMax: 50,
     heightMin: 0.5,
     // 下げきってから 5, 15, 25 tick 目に予告音を鳴らし、35 tick 目（1.75秒）に解除する
     cancelHoldTicks: 35,
@@ -52,9 +53,11 @@ export const antiGravityHookshotConfig: AntiGravityHookshotDefinition = {
     cancelBeepCount: 3,
     cancelBeepIntervalTicks: 10,
     heightStep: 0.18,
+    glidingHeightStep: 0.75,
     spring: 0.05,
     damping: 0.3,
     maxAccel: VANILLA_GRAVITY * 2,
+    glidingMaxAccel: 0.6,
     probeExtra: 3,
     lookAheadDistance: 0.6,
     stepMargin: 0.1,

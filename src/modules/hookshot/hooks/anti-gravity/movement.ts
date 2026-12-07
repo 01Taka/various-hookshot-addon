@@ -28,12 +28,31 @@ const LOCKED_CATEGORIES = [
  * バニラの移動（WASD）とジャンプの許可を切る・戻します（共通の入力ロック。毎 tick 呼んでよい）。
  * 死亡・リスポーン・ログアウト・読み込み直しでの戻しは共通の入力ロックが受け持つ。
  */
-export function setVanillaMovementLocked(player: Player, locked: boolean): void {
+export function setVanillaMovementLocked(
+  player: Player,
+  locked: boolean,
+  allowJump = false,
+): void {
+  if (!locked) {
+    HookshotSystem.setInputLocked(
+      player,
+      MOVEMENT_LOCK_OWNER,
+      LOCKED_CATEGORIES,
+      false,
+    );
+    return;
+  }
   HookshotSystem.setInputLocked(
     player,
     MOVEMENT_LOCK_OWNER,
-    LOCKED_CATEGORIES,
-    locked,
+    InputPermissionCategory.LateralMovement,
+    true,
+  );
+  HookshotSystem.setInputLocked(
+    player,
+    MOVEMENT_LOCK_OWNER,
+    InputPermissionCategory.Jump,
+    !allowJump,
   );
 }
 
