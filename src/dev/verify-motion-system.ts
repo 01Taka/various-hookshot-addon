@@ -19,6 +19,7 @@ import { solveMotion } from "../core/physics/motion/solver";
 import { calculateAxisModelImpulse, getPlayerAxisModels } from "../core/physics/player-axis-model";
 import { emptyRequests, motionOwner, MotionSnapshot } from "../core/physics/motion/types";
 import { HOOKSHOT_AIR_DRAG_SPEC } from "../modules/hookshot/constants";
+import { createGlideBoostState, GLIDE_BOOST_IMPULSE, stepGlideBoostState } from "../modules/hookshot/system/glide-boost-state";
 import { calculatePreciseNormalTarget } from "../modules/hookshot/hooks/anti-gravity/hover-target";
 
 // ---- 小道具 ----
@@ -500,6 +501,51 @@ for (const sc of scenarios) {
       );
     } else {
       console.log(`OK   4-8 gliding status effects (slow_falling, levitation, both_combine, systemLevitation ignore)`);
+    }
+  }
+
+  // 4-9. 滑空 W 加速の 10 tick ヒステリシスと空気抵抗（0.99）釣り合い
+  {
+    const st = createGlideBoostState();
+    let ok = true;
+    for (let i = 0; i < 9; i++) {
+      if (stepGlideBoostState(st, true, true)) ok = false;
+    }
+    if (!stepGlideBoostState(st, true, true)) ok = false; // 10 tick 目で有効
+    for (let i = 0; i < 9; i++) {
+      if (!stepGlideBoostState(st, false, true)) ok = false;
+    }
+    if (stepGlideBoostState(st, false, true)) ok = false; // 10 tick 目で無効
+    stepGlideBoostState(st, true, true);
+    for (let i = 0; i < 9; i++) stepGlideBoostState(st, true, true);
+    if (!st.active) ok = false;
+    if (stepGlideBoostState(st, true, false)) ok = false; // 非滑空で即リセット
+
+    // HOOKSHOT_AIR_DRAG_SPEC + GLIDE_BOOST_IMPULSE (+Z) で終端が 2.548 に近づく
+    const glideMedium: PlayerMedium = { inWater: false, slowFalling: false, gliding: { pitch: 0, yaw: 0 } };
+    const sim = new EngineSimulator({ position: { x: 0, y: 500, z: 0 }, velocity: { x: 0, y: 0, z: 0 }, medium: glideMedium });
+    const core = new MotionCore<{ id: string }>();
+    core.register(motionOwner("glide-boost-test"), {
+      order: 0,
+      contribute(_p, _snap, out) {
+        out.drag(HOOKSHOT_AIR_DRAG_SPEC, "ambient");
+        out.addVelocity({ x: 0, y: 0, z: GLIDE_BOOST_IMPULSE });
+      },
+    });
+    const p = { id: "p1" };
+    let prevZ = 0;
+    for (let t = 0; t < 400; t++) {
+      prevZ = sim.velocity.z;
+      core.beginTick();
+      const res = core.tickPlayer("p1", p, sim.read(), () => glideMedium);
+      sim.step(res.intervened ? res.impulse : { x: 0, y: 0, z: 0 });
+    }
+    const dz = Math.abs(sim.velocity.z - prevZ);
+    if (!ok || dz > 1e-3 || sim.velocity.z > 4.5 || sim.velocity.z < 3.5) {
+      failures++;
+      console.log(`FAIL 4-9 glide boost hysteresis/terminal: ok=${ok}, vz=${sim.velocity.z.toFixed(4)}, dz=${dz.toExponential(2)}`);
+    } else {
+      console.log(`OK   4-9 glide boost hysteresis & terminal equilibrium (vz=${sim.velocity.z.toFixed(3)}, dz=${dz.toExponential(2)})`);
     }
   }
 }

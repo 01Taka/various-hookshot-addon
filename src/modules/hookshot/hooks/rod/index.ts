@@ -8,6 +8,7 @@ import {
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { EPSILON, HOOKSHOT_AIR_DRAG, HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { registerHookshotInfluence } from "../../system/glide-boost";
 import {
   applyPoleSnap,
   getPoleSnapDetach,
@@ -38,6 +39,16 @@ function shouldApplyRodLevitation(player: Player, state: HookshotState): boolean
 export function initRodHookshot(): void {
   if (motionRegistered) return;
   motionRegistered = true;
+  registerHookshotInfluence("rod", (player) => {
+    const state = getActiveState(player);
+    const config = state ? rodConfigsById.get(state.hookshotId) : undefined;
+    return !!(
+      state &&
+      config &&
+      isStateAnchored(state) &&
+      player.dimension.id === state.anchor.dimensionId
+    );
+  });
   motionSystem.register(MOTION_OWNERS.rod, {
     order: 0,
     contribute: (player, snapshot, out) => {

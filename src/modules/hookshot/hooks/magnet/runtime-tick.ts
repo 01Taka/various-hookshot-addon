@@ -33,6 +33,10 @@ import {
   MAGNET_STICK_SOUND_ID,
   magnetHookshotConfig,
 } from "./config";
+import { registerHookshotInfluence } from "../../system/glide-boost";
+import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
+import { MAGNET_HOOKSHOT_ID } from "./type";
 import { contributeMagnetStick, endMagnetStick, startMagnetStick } from "./hold-stick";
 import { copyVector, magnetStickProbe } from "./stick-probe";
 import {
@@ -350,6 +354,30 @@ let motionRegistered = false;
 export function registerMagnetMotion(): void {
   if (motionRegistered) return;
   motionRegistered = true;
+  registerHookshotInfluence(MAGNET_HOOKSHOT_ID, (player, snapshot) => {
+    const raw = getActiveState(player);
+    if (
+      !raw ||
+      raw.hookshotId !== MAGNET_HOOKSHOT_ID ||
+      !isStateAnchored(raw) ||
+      player.dimension.id !== raw.anchor.dimensionId
+    ) {
+      return false;
+    }
+    const state = raw as MagnetHookshotState;
+    if (state.isStuck) return true;
+    const mode = resolveDesiredMagnetMode(player, state);
+    if (mode === "none") return false;
+    const chestPos = {
+      x: snapshot.position.x,
+      y: snapshot.position.y + PLAYER_CHEST_HEIGHT_OFFSET,
+      z: snapshot.position.z,
+    };
+    const dist = Vector3Utils.magnitude(
+      Vector3Utils.subtract(state.anchor, chestPos),
+    );
+    return calculateMagnetEffectRatio(dist, magnetHookshotConfig.physics) > EPSILON;
+  });
   motionSystem.register(MOTION_OWNERS.magnet, {
     order: 20,
     contribute: contributeMagnetMotion,

@@ -6,6 +6,7 @@ import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { readHookInput } from "../../system/hook-input";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { registerHookshotInfluence } from "../../system/glide-boost";
 import { ziplineHookshotConfig } from "./config";
 import { contributeZiplineMotion } from "./math";
 import { renderZiplineHookshot } from "./runtime-render";
@@ -26,6 +27,28 @@ let motionRegistered = false;
 export function initZiplineHookshot(): void {
   if (motionRegistered) return;
   motionRegistered = true;
+  registerHookshotInfluence(ZIPLINE_HOOKSHOT_ID, (player, snapshot) => {
+    const raw = getActiveState(player);
+    if (
+      !raw ||
+      raw.hookshotId !== ZIPLINE_HOOKSHOT_ID ||
+      !isStateAnchored(raw) ||
+      player.dimension.id !== raw.anchor.dimensionId
+    ) {
+      return false;
+    }
+    const state = raw as ZiplineHookshotState;
+    const propelInput = readHookInput(
+      player,
+      ziplineHookshotConfig,
+      state.slotIndex,
+    );
+    if (propelInput.jump || propelInput.sneak) return true;
+    const r = Vector3Utils.magnitude(
+      Vector3Utils.subtract(snapshot.position, state.anchor),
+    );
+    return r >= state.currentLength - ziplineHookshotConfig.physics.tautMargin;
+  });
   motionSystem.register(MOTION_OWNERS.zipline, {
     order: 0,
     contribute: (player, snapshot, out) => {

@@ -17,6 +17,7 @@ import { rodTutorialHookshotDefinition } from "./hooks/rod-tutorial";
 import { initSpringHookshot, springHookshotDefinition } from "./hooks/spring";
 import { initZiplineHookshot, ziplineHookshotDefinition } from "./hooks/zipline";
 import { HookshotSystem } from "./hookshot-system";
+import { initGlideBoost } from "./system/glide-boost";
 
 export * from "./constants";
 export * from "./types";
@@ -63,6 +64,7 @@ export function initHookshotSystem(): void {
   initBambooHookshot();
   initSpringHookshot();
   initElasticHookshot();
+  initGlideBoost();
   HookshotSystem.register(antiGravityHookshotDefinition);
   HookshotSystem.register(bambooHookshotDefinition);
   HookshotSystem.register(boneHookshotDefinition);
