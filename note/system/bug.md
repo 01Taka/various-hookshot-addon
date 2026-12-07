@@ -42,15 +42,20 @@
 
 > 実装参照: `src/modules/hookshot/hooks/redstone/runtime-shot.ts` / `math.ts` / `config.ts`
 
-### 4. 長距離レイキャストの取りこぼし・未ロードチャンク対応（`scanAlongMissedRay`）
+### 4. 長距離レイキャストの取りこぼし・シミュレーション距離外・未ロードチャンク対応（`scanAlongMissedRay`）
 
-- **仕様・問題の内容**
-  - `getBlockFromRay` に長距離（例: `maxSegmentDistance = 80`）を指定した場合、遠距離のブロックを取りこぼす、または未ロードチャンクに進入してヒットしない（`undefined` が返る）ことがあります。
-  - また、未ロードチャンクやディメンション高さ範囲外（`dimension.heightRange` の `min`〜`max` 外）への `getBlock` 参照は `undefined` や例外となるため、安全な打ち切り距離の判定が必要です。
+- **仕様・問題の内容（実測で判明した Bedrock の挙動）**
+  - `getBlockFromRay` に長距離（例: `maxSegmentDistance = 80`）を指定すると、**描画距離内（`dimension.getBlock` で取得可能）であっても、シミュレーション距離外に入ったブロックを検知せず `undefined` を返す**ことがある（実際にネザー天井などを貫通して埋まる不具合が発生）。
+  - **水平距離と垂直距離の違い**:
+    - チャンクは水平方向（XZ）にのみ区切られており、垂直方向（Y）は全高度が同じチャンクに属する。そのため**真上（Y方向）へ `70〜80m` 撃つ場合は同じチャンク内に留まり、長距離 `getBlockFromRay` がヒットしやすい**。
+    - 一方、標準シミュレーション距離（4チャンク = 軸方向最大 `64m`、斜め45°方向では 2+2 チャンク ≒ `45〜55m` 付近）を超えるとシミュレーション対象外となり、実測では **`54.56m`〜`77.01m` の固体ブロックが長距離レイで取りこぼされた**。
+  - **注意点（`getBlock !== undefined` だけの判定の罠）**:
+    - 未ロードチャンク対策として `dimension.getBlock(...) !== undefined` だけを確認すると、シミュレーション距離外で `getBlockFromRay` が取りこぼした固体ブロックも「ロード済み」と通過判定してしまい、ブロック内部まで導線が伸びて埋まる原因になる。
+  - また、未ロードチャンクやディメンション高さ範囲外（`dimension.heightRange` の `min`〜`max` 外）への `getBlock` 参照は `undefined` や例外となるため、安全な打ち切り距離の判定が必要。
 - **回避策（`scanAlongMissedRay`）**
   - `getBlockFromRay` が未到達（`undefined`、または AABB 交差距離が `maxSegmentDistance` 超過）となった場合、レイに沿って **`0.5m` 刻み**で補間スキャンを行います。
   - **未ロードチャンク境界の特定**: `dimension.getBlock` が `undefined` / 例外となる、または `pos.y < min || pos.y >= max` となった場合、直前のロード済み距離 `lastSafe` との間を **6 回反復の二分探索**で絞り込み、ロード済み境界距離 `safeDist` で打ち切ります（末端 `maxDist` 到達時も同様にチェック）。
-  - **取りこぼしブロックの再捕捉**: 空気・液体以外のブロック（`!block.isAir && !block.isLiquid`）を検出した場合、検出距離 `d` の手前 `1.5m`（`Math.max(0, d - 1.5)`）を始点に `maxDistance: 2.5` の近距離 `getBlockFromRay`（`includeLiquidBlocks: false`, `includePassableBlocks: false`）を再照射し、`recoveredHit` を回収します。
+  - **取りこぼしブロックの再捕捉**: 空気・液体以外のブロック（`!block.isAir && !block.isLiquid`）を検出した場合、検出距離 `d` の手前 `1.5m`（`Math.max(0, d - 1.5)`）を始点に `maxDistance: 2.5` の近距離 `getBlockFromRay`（`includeLiquidBlocks: false`, `includePassableBlocks: false`）を再照射し、`recoveredHit` を回収します（近距離レイであればシミュレーション距離外のブロックでも捕捉して反射を継続できることが実測で確認済み）。
   - **透過ブロックの素通り**: 近距離再照射でもヒットしない場合（草や花など `includePassableBlocks: false` で無視される透過ブロック）は素通りさせて走査を継続します。
 
 ---
