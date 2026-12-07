@@ -5,7 +5,7 @@ import {
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { getActiveState, isStateAnchored, saveActiveState } from "../../system/active-state";
-import { registerHookshotInfluence } from "../../system/glide-boost";
+import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import { elasticHookshotConfig } from "./config";
 import { contributeElasticMotion } from "./math";
 import {
@@ -37,7 +37,7 @@ let motionRegistered = false;
 export function initElasticHookshot(): void {
   if (motionRegistered) return;
   motionRegistered = true;
-  registerHookshotInfluence(ELASTIC_HOOKSHOT_ID, (player, snapshot) => {
+  registerVanillaElytraCheck(ELASTIC_HOOKSHOT_ID, (player, snapshot) => {
     const raw = getActiveState(player);
     if (
       !raw ||
@@ -45,14 +45,14 @@ export function initElasticHookshot(): void {
       !isStateAnchored(raw) ||
       player.dimension.id !== raw.anchor.dimensionId
     ) {
-      return false;
+      return true;
     }
     const state = raw as ElasticHookshotState;
     const effectiveNaturalLength = state.currentLength - state.extraCharge;
     const r = Vector3Utils.magnitude(
       Vector3Utils.subtract(snapshot.position, state.anchor),
     );
-    return r > effectiveNaturalLength;
+    return r <= effectiveNaturalLength;
   });
   motionSystem.register(MOTION_OWNERS.elastic, {
     order: 0,

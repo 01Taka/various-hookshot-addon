@@ -4,7 +4,7 @@ import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
-import { registerHookshotInfluence } from "../../system/glide-boost";
+import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import { HookshotContext, UnhookOptions, UnhookReason } from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import { registerCycloneFallBrakeEffect } from "./fall-brake";
@@ -120,9 +120,9 @@ let isCycloneTrackingInitialized = false;
 export function initCycloneHookshotTracking(): void {
   if (isCycloneTrackingInitialized) return;
   isCycloneTrackingInitialized = true;
-  registerHookshotInfluence(CYCLONE_HOOKSHOT_ID, (player) => {
+  registerVanillaElytraCheck(CYCLONE_HOOKSHOT_ID, (player) => {
     const raw = getActiveState(player);
-    return !!(
+    return !(
       raw &&
       raw.hookshotId === CYCLONE_HOOKSHOT_ID &&
       isStateAnchored(raw) &&

@@ -19,32 +19,38 @@ export {
   stepGlideBoostState,
 };
 
-export type HookshotInfluencePredicate = (
+export type VanillaElytraCheck = (
   player: Player,
   snapshot: MotionSnapshot,
 ) => boolean;
 
-const influencePredicates = new Map<string, HookshotInfluencePredicate>();
+const vanillaElytraChecks = new Map<string, VanillaElytraCheck>();
 
-/** フックショットがプレイヤーに影響を与えているかどうかの判定関数を登録します。 */
-export function registerHookshotInfluence(
+/**
+ * 滑空中にバニラ状態のエリトラ挙動へ戻すべきかを判定する関数を登録します。
+ * 判定関数は「このフックが影響しておらずバニラ状態でよいなら true、影響中なら false」を返します。
+ */
+export function registerVanillaElytraCheck(
   id: string,
-  predicate: HookshotInfluencePredicate,
+  check: VanillaElytraCheck,
 ): void {
-  influencePredicates.set(id, predicate);
+  vanillaElytraChecks.set(id, check);
 }
 
-/** 登録済みのいずれかのフックショットがプレイヤーに影響を与えているかを返します。 */
-export function isPlayerUnderHookshotInfluence(
+/**
+ * 登録済みの全フックが「バニラ状態でよい（true）」と返した場合に true を返します。
+ * 1 つでも影響中（false）のフックがあれば false になります。
+ */
+export function shouldUseVanillaElytra(
   player: Player,
   snapshot: MotionSnapshot,
 ): boolean {
-  for (const predicate of influencePredicates.values()) {
+  for (const check of vanillaElytraChecks.values()) {
     try {
-      if (predicate(player, snapshot)) return true;
+      if (!check(player, snapshot)) return false;
     } catch {}
   }
-  return false;
+  return true;
 }
 
 const playerStates = new Map<string, GlideBoostState>();
@@ -69,7 +75,7 @@ export function initGlideBoost(): void {
         stepGlideBoostState(state, false, false);
         return;
       }
-      const influencing = isPlayerUnderHookshotInfluence(player, snapshot);
+      const influencing = !shouldUseVanillaElytra(player, snapshot);
       const active = stepGlideBoostState(state, influencing, true);
       if (!active) return;
 

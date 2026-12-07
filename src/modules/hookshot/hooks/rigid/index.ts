@@ -4,7 +4,7 @@ import {
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
-import { registerHookshotInfluence } from "../../system/glide-boost";
+import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import { rigidHookshotConfig } from "./config";
 import {
   contributeRigidMotion,
@@ -24,7 +24,7 @@ let motionRegistered = false;
 export function initRigidHookshot(): void {
   if (motionRegistered) return;
   motionRegistered = true;
-  registerHookshotInfluence(RIGID_HOOKSHOT_ID, (player, snapshot) => {
+  registerVanillaElytraCheck(RIGID_HOOKSHOT_ID, (player, snapshot) => {
     const raw = getActiveState(player);
     if (
       !raw ||
@@ -32,14 +32,14 @@ export function initRigidHookshot(): void {
       !isStateAnchored(raw) ||
       player.dimension.id !== raw.anchor.dimensionId
     ) {
-      return false;
+      return true;
     }
     const state = raw as RigidHookshotState;
-    if (state.isReelingIn) return true;
+    if (state.isReelingIn) return false;
     const r = Vector3Utils.magnitude(
       Vector3Utils.subtract(snapshot.position, state.anchor),
     );
-    return r >= state.currentLength - rigidHookshotConfig.physics.tautMargin;
+    return r < state.currentLength - rigidHookshotConfig.physics.tautMargin;
   });
   motionSystem.register(MOTION_OWNERS.rigid, {
     order: 0,

@@ -4,7 +4,7 @@ import {
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
-import { registerHookshotInfluence } from "../../system/glide-boost";
+import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import { springHookshotConfig } from "./config";
 import { contributeSpringMotion } from "./math";
 import {
@@ -29,9 +29,9 @@ let motionRegistered = false;
 export function initSpringHookshot(): void {
   if (motionRegistered) return;
   motionRegistered = true;
-  registerHookshotInfluence(SPRING_HOOKSHOT_ID, (player) => {
+  registerVanillaElytraCheck(SPRING_HOOKSHOT_ID, (player) => {
     const raw = getActiveState(player);
-    return !!(
+    return !(
       raw &&
       raw.hookshotId === SPRING_HOOKSHOT_ID &&
       isStateAnchored(raw) &&

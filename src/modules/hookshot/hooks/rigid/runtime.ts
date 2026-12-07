@@ -258,9 +258,7 @@ export function contributeRigidMotion(
           worldAxis: true,
         },
         gliding: {
-          value: HOOKSHOT_AIR_DRAG,
-          method: "max",
-          worldAxis: true,
+          value: "vanilla",
         },
       },
     },
