@@ -11,6 +11,7 @@ export const BONE_COUNT = 3;
 
 export const boneHookshotConfig: BoneHookshotDefinition = {
   id: BONE_HOOKSHOT_ID,
+  elytraJumpLock: "fixed",
   itemTypeId: BONE_ITEM_ID,
   cooldownCategory: "bone_hookshot",
   // フックブレースで持ち替え中: 持ち替え中も固定・回転を操作できる。Shift 長押しで固定解除→再度長押しで解除

@@ -11,6 +11,7 @@ export function createRodHookshotConfig<TId extends HookshotId>(
   return {
     // 基本設定
     id,
+  elytraJumpLock: "fixed",
     itemTypeId,
   // フックブレースで持ち替え中: 持ち替え中は伸縮しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
