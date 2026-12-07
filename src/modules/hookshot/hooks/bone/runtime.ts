@@ -12,6 +12,7 @@ import {
   isSneakButtonPressed,
 } from "../../../../lib/addon-utils";
 import { LineRenderer } from "../../../../core/render/line-renderer";
+import { raycastBlockFromView } from "../../../../core";
 import { WireColor } from "../../../../core/render/types";
 import { BONE_WIRE_STYLE } from "../../../../core/render/wire-styles";
 import { EPSILON } from "../../constants";
@@ -93,11 +94,10 @@ export function handleBoneCustomShot(
   player: Player,
   ctx: HookshotContext,
 ): boolean {
-  const hit = player.getBlockFromViewDirection({
+  const hit = raycastBlockFromView(player, {
     maxDistance: BONE_MAX_DISTANCE,
-    includeLiquidBlocks: false,
-    includePassableBlocks: false,
-  });
+    scanMissed: true,
+  })?.hit;
   if (!hit) return false;
 
   const normal = getDirectionVector(hit.face);

@@ -18,6 +18,7 @@ import {
 import {
   MotionOutput,
   MotionSnapshot,
+  raycastBlock,
   resetFallDistance,
   TemporaryLevitationManager,
 } from "../../../../core";
@@ -475,30 +476,14 @@ function measureCornerFloorDistance(
 ): number {
   let nearest = Infinity;
   for (const origin of getProbeOrigins(originBase, gravityDir, null)) {
-    const start = Vector3Utils.subtract(
-      origin,
-      Vector3Utils.scale(gravityDir, PROBE_BACKOFF),
-    );
-    try {
-      const hit = player.dimension.getBlockFromRay(start, gravityDir, {
-        maxDistance: maxDistance + PROBE_BACKOFF,
-        includeLiquidBlocks: false,
-        includePassableBlocks: false,
-      });
-      if (!hit) continue;
-      const block = hit.block.location;
-      const point = {
-        x: block.x + Math.max(0, -gravityDir.x),
-        y: block.y + Math.max(0, -gravityDir.y),
-        z: block.z + Math.max(0, -gravityDir.z),
-      };
-      const distance = Math.max(
-        0,
-        Vector3Utils.dot(Vector3Utils.subtract(point, start), gravityDir) -
-          PROBE_BACKOFF,
-      );
-      if (distance < nearest) nearest = distance;
-    } catch {}
+    const hit = raycastBlock(player.dimension, origin, gravityDir, {
+      maxDistance,
+      backOffset: PROBE_BACKOFF,
+      minRayDistance: 1.2,
+    });
+    if (hit && hit.distance < nearest) {
+      nearest = hit.distance;
+    }
   }
   return nearest;
 }
@@ -582,42 +567,24 @@ function measureFloorDistance(
   const prevFloorCoord = body?.stableFloorCoord;
 
   for (const origin of getProbeOrigins(originBase, gravityDir, lookAhead)) {
-    const start = Vector3Utils.subtract(
-      origin,
-      Vector3Utils.scale(gravityDir, PROBE_BACKOFF),
-    );
-    try {
-      const hit = player.dimension.getBlockFromRay(start, gravityDir, {
-        maxDistance: maxDistance + PROBE_BACKOFF,
-        includeLiquidBlocks: false,
-        includePassableBlocks: false,
-      });
-      if (!hit) continue;
-      // hit.faceLocation は面の向きによって 1 ブロック奥にずれる（MCPE-223452。note/system/bug.md）ので使わない。
-      // レイは軸に沿って撃つので、手前の面は N が負の軸ならブロックの座標 + 1、正ならブロックの座標そのまま。
-      const block = hit.block.location;
-      const point = {
-        x: block.x + Math.max(0, -gravityDir.x),
-        y: block.y + Math.max(0, -gravityDir.y),
-        z: block.z + Math.max(0, -gravityDir.z),
-      };
-      const distance = Math.max(
-        0,
-        Vector3Utils.dot(Vector3Utils.subtract(point, start), gravityDir) -
-          PROBE_BACKOFF,
-      );
-      const floorCoord = Vector3Utils.dot(point, gravityDir);
-      if (distance < nearest) {
-        nearest = distance;
-        nearestFloorCoord = floorCoord;
-      }
-      if (
-        prevFloorCoord !== undefined &&
-        Math.abs(floorCoord - prevFloorCoord) <= SAME_FLOOR_EPSILON
-      ) {
-        prevDist = Math.min(prevDist, distance);
-      }
-    } catch {}
+    const hit = raycastBlock(player.dimension, origin, gravityDir, {
+      maxDistance,
+      backOffset: PROBE_BACKOFF,
+      minRayDistance: 1.2,
+    });
+    if (!hit) continue;
+    const distance = hit.distance;
+    const floorCoord = Vector3Utils.dot(hit.point, gravityDir);
+    if (distance < nearest) {
+      nearest = distance;
+      nearestFloorCoord = floorCoord;
+    }
+    if (
+      prevFloorCoord !== undefined &&
+      Math.abs(floorCoord - prevFloorCoord) <= SAME_FLOOR_EPSILON
+    ) {
+      prevDist = Math.min(prevDist, distance);
+    }
   }
 
   if (!body) return nearest;

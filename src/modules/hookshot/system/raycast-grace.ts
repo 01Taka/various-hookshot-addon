@@ -1,6 +1,7 @@
 import { BlockRaycastHit, Player } from "@minecraft/server";
 import {
   PlayerStateManager,
+  raycastBlockFromView,
 } from "../../../core";
 import { HookshotDefinition, HookshotId } from "../types";
 import { playSoundSafe } from "./active-state";
@@ -74,11 +75,10 @@ export function processPendingRaycast(
     return false;
   }
 
-  const hit = player.getBlockFromViewDirection({
+  const hit = raycastBlockFromView(player, {
     maxDistance: def.maxDistance,
-    includeLiquidBlocks: false,
-    includePassableBlocks: false,
-  });
+    scanMissed: def.maxDistance > 45,
+  })?.hit;
   if (hit) {
     attachFromHit(player, def, hit);
     return true;

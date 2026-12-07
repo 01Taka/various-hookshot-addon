@@ -1,5 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Block, Dimension, Player, Vector3 } from "@minecraft/server";
+import { raycastBlock, raycastBlockFromView } from "../../../../core";
 import {
   getDirectionVector,
   isInputButtonPressed,
@@ -19,18 +20,17 @@ function resolvePillarTopY(
 ): number {
   let pillarTopY = groundY + pillarHeight;
   const ceilingOriginY = groundY + 0.5;
-  const ceilingHit = dimension.getBlockFromRay(
+  const ceilingHit = raycastBlock(
+    dimension,
     { x, y: ceilingOriginY, z },
     { x: 0, y: 1, z: 0 },
     {
       maxDistance: Math.max(0.5, pillarHeight - 0.5),
-      includeLiquidBlocks: false,
-      includePassableBlocks: false,
+      minRayDistance: 1.2,
     },
   );
   if (ceilingHit) {
-    const ceilNormal = getDirectionVector(ceilingHit.face);
-    const ceilingY = ceilingHit.block.y + 0.5 + ceilNormal.y * 0.5;
+    const ceilingY = ceilingHit.point.y;
     pillarTopY = Math.max(
       groundY + 0.5,
       Math.min(pillarTopY, ceilingY - ceilingClearance),
@@ -52,12 +52,6 @@ export function shotZipline(player: Player, ctx: HookshotContext): boolean {
     { dx: halfWidth, dz: halfWidth },
   ];
 
-  const rayOptions = {
-    maxDistance: maxDownDistance + 0.2,
-    includeLiquidBlocks: false,
-    includePassableBlocks: false,
-  };
-
   const groundHits: { block: Block; surfaceY: number; distSq: number }[] = [];
   for (const { dx, dz } of offsets) {
     const origin: Vector3 = {
@@ -65,18 +59,21 @@ export function shotZipline(player: Player, ctx: HookshotContext): boolean {
       y: loc.y + 0.2,
       z: loc.z + dz,
     };
-    const downHit = player.dimension.getBlockFromRay(
+    const downHit = raycastBlock(
+      player.dimension,
       origin,
       { x: 0, y: -1, z: 0 },
-      rayOptions,
+      {
+        maxDistance: maxDownDistance + 0.2,
+        minRayDistance: 1.2,
+      },
     );
     if (downHit) {
-      const hitNormal = getDirectionVector(downHit.face);
-      const surfaceY = downHit.block.y + 0.5 + hitNormal.y * 0.5;
-      const cx = downHit.block.x + 0.5;
-      const cz = downHit.block.z + 0.5;
+      const surfaceY = downHit.point.y;
+      const cx = downHit.hit.block.x + 0.5;
+      const cz = downHit.hit.block.z + 0.5;
       const distSq = (cx - loc.x) * (cx - loc.x) + (cz - loc.z) * (cz - loc.z);
-      groundHits.push({ block: downHit.block, surfaceY, distSq });
+      groundHits.push({ block: downHit.hit.block, surfaceY, distSq });
     }
   }
 
@@ -101,11 +98,10 @@ export function shotZipline(player: Player, ctx: HookshotContext): boolean {
     ceilingClearance,
   );
 
-  const hit = player.getBlockFromViewDirection({
+  const hit = raycastBlockFromView(player, {
     maxDistance: def.maxDistance,
-    includeLiquidBlocks: false,
-    includePassableBlocks: false,
-  });
+    scanMissed: true,
+  })?.hit;
   if (!hit) {
     ctx.playSound(player, def.missSoundId);
     return false;
@@ -125,22 +121,21 @@ export function shotZipline(player: Player, ctx: HookshotContext): boolean {
 
   const endDownHit =
     normal.y >= -0.2
-      ? player.dimension.getBlockFromRay(
+      ? raycastBlock(
+          player.dimension,
           Vector3Utils.add(hitFaceCenter, Vector3Utils.scale(normal, 0.5)),
           { x: 0, y: -1, z: 0 },
           {
             maxDistance: maxDownDistance + 0.5,
-            includeLiquidBlocks: false,
-            includePassableBlocks: false,
+            minRayDistance: 1.2,
           },
         )
-      : undefined;
+      : null;
 
   if (endDownHit) {
-    const endGroundNormal = getDirectionVector(endDownHit.face);
-    const endGroundY = endDownHit.block.y + 0.5 + endGroundNormal.y * 0.5;
-    const endPillarX = endDownHit.block.x + 0.5;
-    const endPillarZ = endDownHit.block.z + 0.5;
+    const endGroundY = endDownHit.point.y;
+    const endPillarX = endDownHit.hit.block.x + 0.5;
+    const endPillarZ = endDownHit.hit.block.z + 0.5;
     const endPillarTopY = resolvePillarTopY(
       player.dimension,
       endPillarX,
@@ -152,9 +147,9 @@ export function shotZipline(player: Player, ctx: HookshotContext): boolean {
     endRailBase = { x: endPillarX, y: endGroundY, z: endPillarZ };
     railEnd = { x: endPillarX, y: endPillarTopY, z: endPillarZ };
     endSupportBlock = {
-      x: endDownHit.block.x,
-      y: endDownHit.block.y,
-      z: endDownHit.block.z,
+      x: endDownHit.hit.block.x,
+      y: endDownHit.hit.block.y,
+      z: endDownHit.hit.block.z,
     };
   } else {
     endRailBase = hitFaceCenter;

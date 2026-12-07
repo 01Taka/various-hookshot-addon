@@ -1,6 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { BlockRaycastHit, Player, system, Vector3 } from "@minecraft/server";
-import { getDirectionVector } from "../../../lib/addon-utils";
+import { raycastBlock } from "../../../core";
 import {
   AirProbingConfig,
   AirProbingState,
@@ -9,7 +9,6 @@ import {
   HookshotState,
 } from "../types";
 import { saveActiveState } from "./active-state";
-import { calculateAnchorPosition } from "./anchor";
 import { advanceTimedLength } from "./retract";
 
 /**
@@ -73,27 +72,15 @@ export function updateProbingState(
 
   const head = player.getHeadLocation();
 
-  const hit = player.dimension.getBlockFromRay(head, dir, {
+  const rayResult = raycastBlock(player.dimension, head, dir, {
     maxDistance: state.currentLength,
-    includeLiquidBlocks: false,
-    includePassableBlocks: false,
+    minRayDistance: 1.2,
+    scanMissed: false,
   });
 
-  if (hit) {
-    const normal = getDirectionVector(hit.face);
-    const hitPos = calculateAnchorPosition(
-      player.dimension.id,
-      head,
-      dir,
-      hit,
-      normal,
-    );
-    const hitDistance = Vector3Utils.distance(head, hitPos);
-
-    if (hitDistance >= probing.minHitDistance) {
-      applyHitAnchor(hit, head, dir);
-      return;
-    }
+  if (rayResult && rayResult.distance >= probing.minHitDistance) {
+    applyHitAnchor(rayResult.hit, head, dir);
+    return;
   }
 
   const tip = Vector3Utils.add(head, Vector3Utils.scale(dir, state.currentLength));

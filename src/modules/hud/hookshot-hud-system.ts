@@ -171,7 +171,10 @@ export class HookshotHudSystem {
       return;
     }
 
-    const distance = Vector3Utils.distance(player.location, preview.anchor);
+    const distance = Vector3Utils.distance(
+      player.getHeadLocation(),
+      preview.anchor,
+    );
     const prefix = preview.valid ? "" : PREVIEW_INVALID_PREFIX;
     this.showActionBar(
       player,

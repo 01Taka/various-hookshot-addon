@@ -14,6 +14,7 @@ import {
   MotionOutput,
   MotionSnapshot,
   motionSystem,
+  raycastBlock,
   resetFallDistance,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
@@ -86,21 +87,18 @@ function canStickAtCurrentPosition(
     feetDist <= MAGNET_HEAD_STICK_RADIUS;
 
   if (!canStick && Vector3Utils.magnitude(contactDir) > EPSILON) {
-    try {
-      const stickHit = player.dimension.getBlockFromRay(chestPos, contactDir, {
-        maxDistance: surfaceDist + MAGNET_STICK_RAY_EXTRA_DISTANCE,
-        includeLiquidBlocks: false,
-        includePassableBlocks: false,
-      });
-      if (
-        stickHit &&
-        Math.floor(stickHit.block.x) === state.blockPos.x &&
-        Math.floor(stickHit.block.y) === state.blockPos.y &&
-        Math.floor(stickHit.block.z) === state.blockPos.z
-      ) {
-        canStick = true;
-      }
-    } catch {}
+    const stickHit = raycastBlock(player.dimension, chestPos, contactDir, {
+      maxDistance: surfaceDist + MAGNET_STICK_RAY_EXTRA_DISTANCE,
+      minRayDistance: 1.2,
+    })?.hit;
+    if (
+      stickHit &&
+      Math.floor(stickHit.block.x) === state.blockPos.x &&
+      Math.floor(stickHit.block.y) === state.blockPos.y &&
+      Math.floor(stickHit.block.z) === state.blockPos.z
+    ) {
+      canStick = true;
+    }
   }
 
   return { canStick, contactDir };

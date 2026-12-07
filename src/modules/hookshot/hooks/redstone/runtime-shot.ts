@@ -1,16 +1,16 @@
 import { Vector3Utils } from "@minecraft/math";
-import { BlockRaycastHit, Dimension, Player, Vector3 } from "@minecraft/server";
+import { Player, Vector3 } from "@minecraft/server";
 import {
-  getDirectionVector,
+  pushAlongNormal,
+  raycastBlockWithSafeDistance,
+} from "../../../../core";
+import {
   isInputButtonPressed,
   isSneakButtonPressed,
 } from "../../../../lib/addon-utils";
 import { HookshotContext } from "../../types";
 import { REDSTONE_RAY_EPSILON } from "./config";
-import {
-  computeBlockAabbIntersection,
-  reflectDirection,
-} from "./math";
+import { reflectDirection } from "./math";
 import {
   REDSTONE_HOOKSHOT_ID,
   RedstoneHookshotDefinition,
@@ -27,116 +27,6 @@ export interface RedstoneSegmentTraceResult {
   didHitEndBlock: boolean;
 }
 
-function isPositionLoaded(dimension: Dimension, pos: Vector3): boolean {
-  try {
-    const { min, max } = dimension.heightRange;
-    if (pos.y < min || pos.y >= max) return false;
-    const block = dimension.getBlock({
-      x: Math.floor(pos.x),
-      y: Math.floor(pos.y),
-      z: Math.floor(pos.z),
-    });
-    return block !== undefined;
-  } catch {
-    return false;
-  }
-}
-
-function isPositionAirOrLiquid(dimension: Dimension, pos: Vector3): boolean {
-  try {
-    const block = dimension.getBlock({
-      x: Math.floor(pos.x),
-      y: Math.floor(pos.y),
-      z: Math.floor(pos.z),
-    });
-    return block !== undefined && (block.isAir || block.isLiquid);
-  } catch {
-    return false;
-  }
-}
-
-/**
- * 長距離 getBlockFromRay がブロックを取りこぼした／未ロードチャンクに入った場合、
- * 0.5m刻みで検証し、衝突ブロックが見つかった場合は近距離レイで再捕捉（反射継続用）します。
- */
-function scanAlongMissedRay(
-  dimension: Dimension,
-  rayOrigin: Vector3,
-  dir: Vector3,
-  maxDist: number,
-): { safeDist: number; recoveredHit?: BlockRaycastHit } {
-  const step = 0.5;
-  let lastSafe = 0;
-
-  for (let d = step; d <= maxDist; d += step) {
-    const sample = Vector3Utils.add(rayOrigin, Vector3Utils.scale(dir, d));
-
-    if (!isPositionLoaded(dimension, sample)) {
-      let lo = lastSafe;
-      let hi = d;
-      for (let iter = 0; iter < 6; iter++) {
-        const mid = (lo + hi) * 0.5;
-        const midPos = Vector3Utils.add(
-          rayOrigin,
-          Vector3Utils.scale(dir, mid),
-        );
-        if (isPositionLoaded(dimension, midPos)) {
-          lo = mid;
-        } else {
-          hi = mid;
-        }
-      }
-      return { safeDist: lo };
-    }
-
-    if (!isPositionAirOrLiquid(dimension, sample)) {
-      const retryDist = Math.max(0, d - 1.5);
-      const retryOrigin = Vector3Utils.add(
-        rayOrigin,
-        Vector3Utils.scale(dir, retryDist),
-      );
-      try {
-        const retryHit = dimension.getBlockFromRay(retryOrigin, dir, {
-          maxDistance: 2.5,
-          includeLiquidBlocks: false,
-          includePassableBlocks: false,
-        });
-        if (retryHit) {
-          return { safeDist: d, recoveredHit: retryHit };
-        }
-      } catch {
-        // 無視して続行
-      }
-      // 草や花などの透過ブロック（includePassableBlocks: false で無視されるもの）は素通りさせる
-      lastSafe = d;
-      continue;
-    }
-
-    lastSafe = d;
-  }
-
-  const endSample = Vector3Utils.add(
-    rayOrigin,
-    Vector3Utils.scale(dir, maxDist),
-  );
-  if (!isPositionLoaded(dimension, endSample)) {
-    let lo = lastSafe;
-    let hi = maxDist;
-    for (let iter = 0; iter < 6; iter++) {
-      const mid = (lo + hi) * 0.5;
-      const midPos = Vector3Utils.add(rayOrigin, Vector3Utils.scale(dir, mid));
-      if (isPositionLoaded(dimension, midPos)) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-    return { safeDist: lo };
-  }
-
-  return { safeDist: maxDist };
-}
-
 /**
  * 1セグメント分（最大 maxSegmentDistance = 80m）のレイキャストを実行し、
  * 終点座標・区間長・次区間への反射情報（または3回目着弾判定）を返します。
@@ -148,63 +38,34 @@ export function traceRedstoneSegment(
   bounceIndex: number,
   def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
 ): RedstoneSegmentTraceResult {
-  let hit: BlockRaycastHit | undefined;
-  try {
-    hit = player.dimension.getBlockFromRay(rayOrigin, dir, {
+  const { result, safeDistance, endPoint } = raycastBlockWithSafeDistance(
+    player.dimension,
+    rayOrigin,
+    dir,
+    {
       maxDistance: def.maxSegmentDistance,
-      includeLiquidBlocks: false,
-      includePassableBlocks: false,
-    });
-  } catch {
-    hit = undefined;
+      scanMissed: true,
+    },
+  );
+
+  if (!result) {
+    return {
+      hitPos: endPoint,
+      segmentLength: safeDistance,
+      didHitEndBlock: false,
+    };
   }
 
-  let effectiveHit = hit;
-  let aabbHit = effectiveHit
-    ? computeBlockAabbIntersection(rayOrigin, dir, effectiveHit.block.location)
-    : null;
-
-  if (!effectiveHit || !aabbHit || aabbHit.distance > def.maxSegmentDistance) {
-    const scan = scanAlongMissedRay(
-      player.dimension,
-      rayOrigin,
-      dir,
-      def.maxSegmentDistance,
-    );
-    if (scan.recoveredHit) {
-      effectiveHit = scan.recoveredHit;
-      aabbHit = computeBlockAabbIntersection(
-        rayOrigin,
-        dir,
-        effectiveHit.block.location,
-      );
-    }
-
-    if (
-      !effectiveHit ||
-      !aabbHit ||
-      aabbHit.distance > def.maxSegmentDistance
-    ) {
-      return {
-        hitPos: Vector3Utils.add(
-          rayOrigin,
-          Vector3Utils.scale(dir, scan.safeDist),
-        ),
-        segmentLength: scan.safeDist,
-        didHitEndBlock: false,
-      };
-    }
-  }
-
-  const segDist = Math.min(def.maxSegmentDistance, aabbHit.distance);
-  const hitPos = Vector3Utils.add(rayOrigin, Vector3Utils.scale(dir, segDist));
-  const hitNormal = aabbHit.normal ?? getDirectionVector(effectiveHit.face);
+  const hitPos = result.point;
+  const hitNormal = result.normal;
+  const segDist = result.distance;
 
   if (bounceIndex < def.maxBounces) {
     const reflectedDir = reflectDirection(dir, hitNormal);
-    const pushedStart = Vector3Utils.add(
+    const pushedStart = pushAlongNormal(
       hitPos,
-      Vector3Utils.scale(hitNormal, REDSTONE_RAY_EPSILON),
+      hitNormal,
+      REDSTONE_RAY_EPSILON,
     );
     return {
       hitPos,

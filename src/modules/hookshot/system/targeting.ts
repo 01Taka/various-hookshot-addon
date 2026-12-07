@@ -1,4 +1,5 @@
 import { BlockRaycastHit, Player, Vector3 } from "@minecraft/server";
+import { raycastBlockFromView } from "../../../core";
 import { AnchorPosition, HookshotDefinition } from "../types";
 import { calculateAnchorPosition } from "./anchor";
 
@@ -25,16 +26,14 @@ export interface ShotTarget {
 export function raycastFromView(
   player: Player,
   maxDistance: number,
+  scanMissed: boolean = false,
 ): BlockRaycastHit | undefined {
-  try {
-    return player.getBlockFromViewDirection({
+  return (
+    raycastBlockFromView(player, {
       maxDistance,
-      includeLiquidBlocks: false,
-      includePassableBlocks: false,
-    });
-  } catch {
-    return undefined;
-  }
+      scanMissed,
+    })?.hit ?? undefined
+  );
 }
 
 /**
@@ -71,8 +70,9 @@ export function findShotTarget(
   player: Player,
   def: TargetingDefinition,
   maxDistance: number = def.maxDistance,
+  scanMissed: boolean = maxDistance > 45,
 ): ShotTarget | null {
-  const hit = raycastFromView(player, maxDistance);
+  const hit = raycastFromView(player, maxDistance, scanMissed);
   if (!hit) return null;
 
   const anchor = resolveAnchorFromHit(player, def, hit);
@@ -98,6 +98,6 @@ export function findPreviewAnchor(
     const anchor = def.previewAnchor(player);
     return anchor ? { anchor, valid: true } : null;
   }
-  const target = findShotTarget(player, def, maxDistance);
+  const target = findShotTarget(player, def, maxDistance, false);
   return target ? { anchor: target.anchor, valid: target.valid } : null;
 }
