@@ -593,7 +593,7 @@ function measureFloorDistance(
         includePassableBlocks: false,
       });
       if (!hit) continue;
-      // hit.faceLocation は面の向きによって 1 ブロック奥にずれる（MCPE-223452。note/bug.md）ので使わない。
+      // hit.faceLocation は面の向きによって 1 ブロック奥にずれる（MCPE-223452。note/system/bug.md）ので使わない。
       // レイは軸に沿って撃つので、手前の面は N が負の軸ならブロックの座標 + 1、正ならブロックの座標そのまま。
       const block = hit.block.location;
       const point = {
