@@ -4,7 +4,7 @@ import { BONE_HOOKSHOT_ID, BoneHookshotDefinition } from "./type";
 export const BONE_ITEM_ID = "various_hookshot_addon:bone_hookshot";
 
 /** 最大射程 (m) */
-export const BONE_MAX_DISTANCE = 80;
+export const BONE_MAX_DISTANCE = 60;
 
 /** 基本の骨の本数 */
 export const BONE_COUNT = 3;

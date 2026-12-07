@@ -9,7 +9,7 @@ export const rigidHookshotConfig: RigidHookshotDefinition = {
   cooldownCategory: "rigid_hookshot",
   // フックブレースで持ち替え中: 持ち替え中は伸縮しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
-  maxDistance: 200,
+  maxDistance: 150,
   reel: {
     mode: "continuous",
     speed: 2.0,

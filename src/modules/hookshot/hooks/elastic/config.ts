@@ -20,7 +20,7 @@ export const elasticHookshotConfig: ElasticHookshotDefinition = {
   cooldownCategory: "elastic_hookshot",
   // フックブレースで持ち替え中: 持ち替え中も Jump で巻き取れる。Shift で即解除
   brace: { input: { jump: true, sneak: false }, release: "sneakTap" },
-  maxDistance: 250,
+  maxDistance: 180,
   reel: {
     mode: "continuous",
     speed: 1.8,

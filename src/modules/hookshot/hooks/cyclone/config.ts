@@ -14,7 +14,7 @@ export const cycloneHookshotConfig: Omit<
   itemTypeId: "various_hookshot_addon:cyclone_hookshot",
   // フックブレースで持ち替え中: 持ち替え中は旋回を操作しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
-  maxDistance: 80,
+  maxDistance: 60,
   wireStyle: ROD_WIRE_STYLE,
   shotSoundId: "mob.breeze.shoot",
   detachSoundId: "mob.breeze.slide",

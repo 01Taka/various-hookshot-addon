@@ -8,7 +8,7 @@ export const bambooHookshotConfig: BambooHookshotDefinition = {
   itemTypeId: BAMBOO_ITEM_ID,
   // フックブレースで持ち替え中: 持ち替え中は伸縮しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
-  maxDistance: 40,
+  maxDistance: 30,
   reel: {
     mode: "step",
     stepLength: 2.0,

@@ -27,7 +27,7 @@ export const magnetHookshotConfig: MagnetHookshotDefinition = {
   cooldownCategory: "magnet_hookshot",
   // フックブレースで持ち替え中: 持ち替え中も吸引・反発を操作できる。Shift では解除しない
   brace: { input: { jump: true, sneak: true }, release: "none" },
-  maxDistance: 100,
+  maxDistance: 70,
   consumeDurabilityOnDetach: false,
   wireStyle: MAGNET_GUIDE_WIRE_STYLE,
   shotSoundId: "crossbow.shoot",

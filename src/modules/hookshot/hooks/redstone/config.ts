@@ -15,8 +15,8 @@ export const redstoneHookshotConfig: RedstoneHookshotDefinition = {
   itemTypeId: REDSTONE_ITEM_ID,
   // フックブレースで持ち替え中: 持ち替え中も通電・加速を操作できる。Shift では解除しない
   brace: { input: { jump: true, sneak: true }, release: "none" },
-  maxDistance: 240,
-  maxSegmentDistance: 80,
+  maxDistance: 180,
+  maxSegmentDistance: 60,
   bulletSpeed: 8.0,
   maxBounces: 2,
   conductionSpeed: 1.5,

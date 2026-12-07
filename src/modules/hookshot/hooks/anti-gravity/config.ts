@@ -18,7 +18,7 @@ export const antiGravityHookshotConfig: AntiGravityHookshotDefinition = {
   itemTypeId: ANTI_GRAVITY_ITEM_ID,
   // フックブレースで持ち替え中: 持ち替え中は操作しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
-  maxDistance: 300,
+  maxDistance: 220,
   wireStyle: ANTI_GRAVITY_WIRE_STYLE,
   shotSoundId: "crossbow.shoot",
   hitSoundId: "place.chain",
