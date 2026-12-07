@@ -77,3 +77,16 @@
 - **回避策**
   - 反射後の次セグメント始点を、算出された進入面法線方向へ微小距離（`REDSTONE_RAY_EPSILON = 0.025` blocks）だけ押し出してから次の `getBlockFromRay` を実行します。
     $$\vec{nextOrigin} = \vec{hitPos} + \vec{hitNormal} \times 0.025$$
+
+---
+
+### 7. `maxDistance` のマンハッタン距離仕様（斜め方向の射程短縮）
+
+- **仕様・問題の内容**
+  - `getBlockFromViewDirection` および `getBlockFromRay` に渡す `maxDistance` は、直線距離（ユークリッド距離）ではなく**マンハッタン距離（$|dx| + |dy| + |dz|$、すなわちグリッドのステップ数合計）**で判定されます。
+  - そのため、斜め方向へ撃つほど直線距離ベースの実質射程が短くなります：
+    - **水平 45° 方向**: 直線距離 $d$ に対してマンハッタン距離を $\sqrt{2}\,d$ 消費するため、到達距離は最大 $maxDistance \div \sqrt{2}$（例: `80m` 設定で実測約 `56m`）。
+    - **3D 対角方向**: 最大で $maxDistance \div \sqrt{3}$（約 `0.577` 倍）まで短くなる。
+  - **HUD との食い違いの要因**: プレビュー HUD（`HookshotHudSystem`）が `maxDistance` より大きな値（例: `250`）でレイキャストしてからユークリッド距離を表示している場合、HUD 上は射程内（`xm < ym`）に見えても、実際の発射側レイキャスト（`maxDistance = ym`）ではマンハッタン距離超過で空振りすることがあります（あわせて HUD が足元 `player.location` 基準・レイキャストが目線 `getHeadLocation()` 基準である点も最大 `1.62m` のズレを生みます）。
+- **回避策（案）**
+  - 正確なユークリッド距離 `D` まで確実に飛ばしたい場合は、レイキャストの `maxDistance` に `Math.ceil(D * Math.SQRT3)`（または十分大きな値）を指定して捕捉し、ヒット後に `Vector3Utils.distance(head, hitPos) <= D` で自前判定を行います。
