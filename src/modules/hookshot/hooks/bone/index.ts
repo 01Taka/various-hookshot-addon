@@ -1,3 +1,4 @@
+import { Vector3Utils } from "@minecraft/math";
 import {
   motionSystem,
   proportional,
@@ -82,8 +83,20 @@ export const boneHookshotDefinition: BoneHookshotDefinition = {
   onTick: (player, state, _info, ctx) => {
     handleBoneTick(player, state, ctx);
   },
-  shouldDetach: (_player, state) =>
-    getPoleSnapDetach(state, BONE_CONFIG.snap) ?? { detach: false },
+  shouldDetach: (player, state) => {
+    const snapDetach = getPoleSnapDetach(state, BONE_CONFIG.snap);
+    if (snapDetach) return snapDetach;
+
+    if (
+      isStateAnchored(state) &&
+      !state.activeRotation &&
+      Vector3Utils.distance(player.location, state.tip) >=
+        BONE_CONFIG.maxTipDistance
+    ) {
+      return { detach: true };
+    }
+    return { detach: false };
+  },
   onBeforeDetach: (player, state, _options, ctx) => {
     applyPoleSnap(player, state, BONE_HOOKSHOT_ID, BONE_CONFIG.snap, ctx);
   },

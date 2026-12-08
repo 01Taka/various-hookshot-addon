@@ -53,6 +53,8 @@ export const BONE_CONFIG = {
   minChord: 1.5,
   /** 完全固定時の位置保持ゲイン */
   holdGain: 0.5,
+  /** 骨の先端位置からこの距離 (m) 以上離れたら強制解除する（回転中は無効） */
+  maxTipDistance: 5.0,
   /** 固定状態中の 1 回の操作で先端を回転移動させる目標弧長 (m) */
   lockedRotateDistance: 7.5,
   /** 固定状態中の 1 回の回転の最大角度 (rad, 135°) */
