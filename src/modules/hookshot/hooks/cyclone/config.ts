@@ -110,10 +110,6 @@ export const cycloneHookshotConfig: Omit<
     funnelBlocksPerTurn: 5,
     funnelPointsPerTurn: 8,
     funnelMaxPoints: 96,
-    // 上に撃った場合は、起動したことだけ伝えるために、すぼめずに展開しきった平たい台風を一瞬出す。
-    // 撃った距離に合わせて広げると下から見て螺旋の間隔が広すぎたので、半径は固定にする
-    fizzleRadius: 15,
-    fizzleFunnelHeight: 2,
     fizzleTicks: 8,
     fizzleDecelTicks: 5,
     fizzleDecelRatio: 0.9,

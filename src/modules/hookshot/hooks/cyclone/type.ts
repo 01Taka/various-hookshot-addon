@@ -227,10 +227,6 @@ export interface CycloneFallBrakeConfig {
   funnelPointsPerTurn: number;
   /** 描画: 螺旋の合計点数の上限 */
   funnelMaxPoints: number;
-  /** アンカーが高い場合に一瞬出す、展開しきった台風の上端の半径（ブロック、固定） */
-  fizzleRadius: number;
-  /** アンカーが高い場合に一瞬出す台風の漏斗の高さ（ブロック。通常時の漏斗の高さの下限と同じ） */
-  fizzleFunnelHeight: number;
   /** アンカーが高い場合に台風を出しておく tick（大きさを保ったまま出し、時間が来たら消す） */
   fizzleTicks: number;
   /** アンカーが高い場合に「止めようとした」演出として下向き速度を減速させる tick 数 */
