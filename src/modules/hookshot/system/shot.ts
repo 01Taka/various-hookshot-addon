@@ -17,7 +17,11 @@ import { playSoundSafe, saveActiveState } from "./active-state";
 import { enterProbingState } from "./air-probing";
 import { recordAirAttach } from "./air-use";
 import { calculateAnchorPosition } from "./anchor";
-import { clearPendingRaycast, startPendingRaycast } from "./raycast-grace";
+import {
+  blockRightClickUntilRelease,
+  clearPendingRaycast,
+  startPendingRaycast,
+} from "./raycast-grace";
 import { findShotTarget } from "./targeting";
 
 /**
@@ -31,10 +35,14 @@ export function shot(
   if (def.customShot) {
     clearPendingRaycast(player);
     const hit = def.customShot(player, ctx);
-    if (!hit && startPendingRaycast(player, def)) {
+    if (hit) {
+      blockRightClickUntilRelease(player, def);
       return true;
     }
-    return hit;
+    if (startPendingRaycast(player, def)) {
+      return true;
+    }
+    return false;
   }
 
   if (def.airProbing) {
@@ -56,6 +64,7 @@ export function shot(
 
   playSoundSafe(player, def.shotSoundId);
   attachFromHit(player, def, target.hit, ctx);
+  blockRightClickUntilRelease(player, def);
   return true;
 }
 
@@ -68,7 +77,11 @@ export function tryAttachDuringHold(
   ctx: HookshotContext,
 ): boolean {
   if (def.customShot) {
-    return def.customShot(player, ctx);
+    const hit = def.customShot(player, ctx);
+    if (hit) {
+      blockRightClickUntilRelease(player, def);
+    }
+    return hit;
   }
 
   const target = findShotTarget(player, def);
@@ -78,6 +91,7 @@ export function tryAttachDuringHold(
 
   playSoundSafe(player, def.shotSoundId);
   attachFromHit(player, def, target.hit, ctx);
+  blockRightClickUntilRelease(player, def);
   return true;
 }
 

@@ -6,6 +6,176 @@ import { hasSwitchedItem } from "./durability";
 import { canUseHookshot } from "./usage-gate";
 
 const PENDING_RAYCAST_KEY = "hookshotPendingRaycast";
+const HOLD_BLOCK_KEY = "hookshotHoldRightClickBlock";
+
+interface HoldRightClickBlockState {
+  hookshotId: HookshotId;
+  slotIndex?: number;
+  dimensionId: string;
+  blocked: boolean;
+  isUseActive: boolean;
+  blockedTick: number;
+  lastCompleteUseTick: number | null;
+}
+
+function getHoldBlock(player: Player): HoldRightClickBlockState | null {
+  return PlayerStateManager.get<HoldRightClickBlockState | null>(
+    player.id,
+    HOLD_BLOCK_KEY,
+    null,
+  );
+}
+
+export function clearHoldRightClickBlock(player: Player): void {
+  if (getHoldBlock(player)) {
+    PlayerStateManager.delete(player.id, HOLD_BLOCK_KEY);
+  }
+}
+
+/**
+ * 長押しアイテムの使用開始（itemStartUse）を記録します。
+ */
+export function onHoldItemStartUse(player: Player): void {
+  const block = getHoldBlock(player);
+  if (block) {
+    PlayerStateManager.set(player.id, HOLD_BLOCK_KEY, {
+      ...block,
+      isUseActive: true,
+      lastCompleteUseTick: null,
+    } satisfies HoldRightClickBlockState);
+    return;
+  }
+  PlayerStateManager.set(player.id, HOLD_BLOCK_KEY, {
+    hookshotId: "",
+    dimensionId: player.dimension.id,
+    blocked: false,
+    isUseActive: true,
+    blockedTick: system.currentTick,
+    lastCompleteUseTick: null,
+  } satisfies HoldRightClickBlockState);
+}
+
+/**
+ * 長押しアイテムの離し（itemReleaseUse）で右クリックブロックを解除します。
+ */
+export function onHoldItemReleaseUse(player: Player): void {
+  clearHoldRightClickBlock(player);
+}
+
+/**
+ * 長押しアイテムの最大時間到達（itemCompleteUse）を記録します。
+ * 押しっぱなしの場合は直後に次の itemStartUse が来るため、ここでは即解除しません。
+ */
+export function onHoldItemCompleteUse(player: Player): void {
+  const block = getHoldBlock(player);
+  if (!block) return;
+  if (!block.blocked) {
+    clearHoldRightClickBlock(player);
+    return;
+  }
+  PlayerStateManager.set(player.id, HOLD_BLOCK_KEY, {
+    ...block,
+    isUseActive: false,
+    lastCompleteUseTick: system.currentTick,
+  } satisfies HoldRightClickBlockState);
+}
+
+/**
+ * 長押しアイテムの使用停止（itemStopUse）を処理します。
+ */
+export function onHoldItemStopUse(
+  player: Player,
+  getDefinition: (id: HookshotId) => HookshotDefinition | undefined,
+): void {
+  const block = getHoldBlock(player);
+  if (!block) return;
+  if (!block.blocked) {
+    clearHoldRightClickBlock(player);
+    return;
+  }
+  const def = getDefinition(block.hookshotId);
+  if (
+    !def ||
+    player.dimension.id !== block.dimensionId ||
+    hasSwitchedItem(player, def.itemTypeId, block.slotIndex)
+  ) {
+    clearHoldRightClickBlock(player);
+    return;
+  }
+  PlayerStateManager.set(player.id, HOLD_BLOCK_KEY, {
+    ...block,
+    isUseActive: false,
+  } satisfies HoldRightClickBlockState);
+}
+
+/**
+ * フック接続後に、右クリックを離すまで再入力をブロックします。
+ */
+export function blockRightClickUntilRelease(
+  player: Player,
+  def: HookshotDefinition,
+): void {
+  if (!def.holdRaycast) return;
+  const existing = getHoldBlock(player);
+  PlayerStateManager.set(player.id, HOLD_BLOCK_KEY, {
+    hookshotId: def.id,
+    slotIndex: player.selectedSlotIndex,
+    dimensionId: player.dimension.id,
+    blocked: true,
+    isUseActive: existing?.isUseActive ?? false,
+    blockedTick: system.currentTick,
+    lastCompleteUseTick: null,
+  } satisfies HoldRightClickBlockState);
+}
+
+/**
+ * 接続後の長押し継続により右クリックがブロック中かどうかを返します。
+ */
+export function isRightClickBlockedUntilRelease(
+  player: Player,
+  def: HookshotDefinition,
+): boolean {
+  if (!def.holdRaycast) return false;
+  const block = getHoldBlock(player);
+  return !!block?.blocked;
+}
+
+/**
+ * 毎Tick実行し、持ち替え・次元移動・itemCompleteUse後の未再開でブロックを解除します。
+ */
+export function tickHoldRightClickBlock(
+  player: Player,
+  getDefinition: (id: HookshotId) => HookshotDefinition | undefined,
+): void {
+  const block = getHoldBlock(player);
+  if (!block || !block.blocked) return;
+
+  const def = getDefinition(block.hookshotId);
+  if (
+    !def ||
+    player.dimension.id !== block.dimensionId ||
+    hasSwitchedItem(player, def.itemTypeId, block.slotIndex)
+  ) {
+    clearHoldRightClickBlock(player);
+    return;
+  }
+
+  if (!block.isUseActive) {
+    if (
+      block.lastCompleteUseTick !== null &&
+      system.currentTick - block.lastCompleteUseTick >= 2
+    ) {
+      clearHoldRightClickBlock(player);
+      return;
+    }
+    if (
+      block.lastCompleteUseTick === null &&
+      system.currentTick - block.blockedTick >= 2
+    ) {
+      clearHoldRightClickBlock(player);
+    }
+  }
+}
 
 export interface PendingRaycastState {
   hookshotId: HookshotId;

@@ -77,11 +77,18 @@ import {
   registerHookshotDurabilityListener,
 } from "./system/durability";
 import {
+  clearHoldRightClickBlock,
   clearPendingRaycast,
   finishPendingRaycastOnRelease,
   getPendingRaycast,
+  isRightClickBlockedUntilRelease,
+  onHoldItemCompleteUse,
+  onHoldItemReleaseUse,
+  onHoldItemStartUse,
+  onHoldItemStopUse,
   PendingRaycastState,
   processPendingRaycast,
+  tickHoldRightClickBlock,
 } from "./system/raycast-grace";
 import {
   InputLockOwner,
@@ -267,6 +274,7 @@ export class HookshotSystem {
   }
 
   private static handlePlayerDeath(player: Player): void {
+    clearHoldRightClickBlock(player);
     this.unhook(player, { reason: "death" });
     endAllAfterEffects(player, "death");
     clearAirUse(player);
@@ -667,6 +675,7 @@ export class HookshotSystem {
 
     const def = this.definitionsByItem.get(itemTypeId);
     if (!def) return;
+    if (isRightClickBlockedUntilRelease(player, def)) return;
     if (!canUseHookshot(player, def)) return;
 
     const lastTick = PlayerStateManager.get<number | null>(
@@ -717,6 +726,7 @@ export class HookshotSystem {
       const itemTypeId = event.itemStack.typeId;
       const def = this.definitionsByItem.get(itemTypeId);
       if (!def?.holdRaycast) return;
+      onHoldItemStartUse(event.source);
       this.handleUse(event.source, itemTypeId);
     });
 
@@ -725,18 +735,21 @@ export class HookshotSystem {
     });
 
     world.afterEvents.itemReleaseUse.subscribe((event) => {
+      onHoldItemReleaseUse(event.source);
       finishPendingRaycastOnRelease(event.source, (id) =>
         this.definitionsById.get(id),
       );
     });
 
     world.afterEvents.itemCompleteUse.subscribe((event) => {
+      onHoldItemCompleteUse(event.source);
       finishPendingRaycastOnRelease(event.source, (id) =>
         this.definitionsById.get(id),
       );
     });
 
     world.afterEvents.itemStopUse.subscribe((event) => {
+      onHoldItemStopUse(event.source, (id) => this.definitionsById.get(id));
       finishPendingRaycastOnRelease(event.source, (id) =>
         this.definitionsById.get(id),
       );
@@ -758,8 +771,9 @@ export class HookshotSystem {
 
     system.runInterval(() => {
       for (const player of world.getAllPlayers()) {
-        // 処理順: 空中使用記録 → アクティブなフック → 余韻エフェクト → クールタイム同期
+        // 処理順: 右クリックブロック更新 → 空中使用記録 → アクティブなフック → 余韻エフェクト → クールタイム同期
         // （アクティブなフックを先にして、新しいフックによる余韻の終了を同じTickに判定する）
+        tickHoldRightClickBlock(player, (id) => this.definitionsById.get(id));
         tickAirUse(player, getActiveState(player) !== null);
         this.tickActiveHook(player);
         tickAfterEffects(player, getActiveState(player) !== null);
