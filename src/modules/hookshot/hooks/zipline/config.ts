@@ -35,8 +35,8 @@ export const ziplineHookshotConfig: ZiplineHookshotDefinition = {
   fallProtection: {
     minAnchorVelY: -0.4,
     minPlayerVelY: -0.45,
-    requiredConsecutiveTicks: 5,
-    cooldownTicks: 16,
+    requiredConsecutiveTicks: 1,
+    cooldownTicks: 1,
   },
   wireStyle: ZIPLINE_WIRE_STYLE,
   railPhysics: {
