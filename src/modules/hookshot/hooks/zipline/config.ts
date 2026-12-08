@@ -40,6 +40,7 @@ export const ziplineHookshotConfig: ZiplineHookshotDefinition = {
     cooldownTicks: 1,
   },
   wireStyle: ZIPLINE_WIRE_STYLE,
+  levitation: { mode: "whenLaggy" },
   railPhysics: {
     inputAccel: 0.104,
     railGravity: 0.092,
