@@ -776,10 +776,13 @@ export class HookshotSystem {
         "evt.itemCompleteUse",
         `item=${event.itemStack.typeId} dur=${event.useDuration}`,
       );
-      onHoldItemCompleteUse(event.source);
-      finishPendingRaycastOnRelease(event.source, (id) =>
+      const missedDef = finishPendingRaycastOnRelease(event.source, (id) =>
         this.definitionsById.get(id),
       );
+      if (missedDef) {
+        blockRightClickUntilRelease(event.source, missedDef);
+      }
+      onHoldItemCompleteUse(event.source);
     });
 
     world.afterEvents.itemStopUse.subscribe((event) => {

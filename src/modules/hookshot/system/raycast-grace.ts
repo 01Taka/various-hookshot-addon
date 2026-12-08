@@ -262,25 +262,27 @@ export function processPendingRaycast(
 
 /**
  * 長押しを離した／最大時間に達したときに未着弾のままなら探索を終了し、ミス音を鳴らします。
- * すでに着弾済み（探索状態がクリア済み）の場合は何もしません。
+ * すでに着弾済み（探索状態がクリア済み）の場合は undefined を返します。
+ * ミス音を鳴らして終了した場合は対象の HookshotDefinition を返します。
  */
 export function finishPendingRaycastOnRelease(
   player: Player,
   getDefinition: (id: HookshotId) => HookshotDefinition | undefined,
-): void {
+): HookshotDefinition | undefined {
   const pending = getPendingRaycast(player);
-  if (!pending) return;
+  if (!pending) return undefined;
 
   const def = getDefinition(pending.hookshotId);
   clearPendingRaycast(player);
 
-  if (!def || !player.isValid) return;
+  if (!def || !player.isValid) return undefined;
   if (
     player.dimension.id !== pending.dimensionId ||
     hasSwitchedItem(player, def.itemTypeId, pending.slotIndex)
   ) {
-    return;
+    return undefined;
   }
 
   playSoundSafe(player, def.missSoundId);
+  return def;
 }
