@@ -60,16 +60,20 @@ export function onBambooAttach(
     );
     const inwardY = Math.max(0, vel.y * dirToAnchor.y);
 
-    const { factorXZ, factorY, maxBonus } = airUseProfile.speedFlexBonus;
+    const { factorXZ, factorY, maxBonus, maxDistanceRatio } =
+      airUseProfile.speedFlexBonus;
 
     const rawBonus = inwardXZ * factorXZ + inwardY * factorY;
     if (rawBonus > 0) {
       const bonus = Math.min(rawBonus, maxBonus);
 
-      // ボーナスで伸ばしても最大長（maxDistance）は超えない。
+      // ボーナスで伸ばしても最大長（maxDistance および刺した距離 × maxDistanceRatio）は超えない。
       // 超えると、伸長操作をしたときに最大長へ戻されて逆に縮んでしまうため
       if (bonus > EPSILON) {
-        const maxLength = bambooHookshotConfig.maxDistance;
+        const maxLength =
+          maxDistanceRatio !== undefined
+            ? Math.min(bambooHookshotConfig.maxDistance, dist * maxDistanceRatio)
+            : bambooHookshotConfig.maxDistance;
         state.currentLength = Math.max(
           state.currentLength,
           Math.min(state.currentLength + bonus, maxLength),

@@ -1,5 +1,6 @@
 import { Vector3 } from "@minecraft/server";
 import { magnetHookshotConfig } from "./config";
+import { isMagnetStickLevitationActive } from "./hold-stick";
 import { renderMagnetHookshot } from "./runtime-render";
 import { onMagnetShot, onMagnetToggleWhileActive } from "./runtime-shot";
 import {
@@ -26,6 +27,10 @@ export function initMagnetHookshot(): void {
 
 export const magnetHookshotDefinition: MagnetHookshotDefinition = {
   ...magnetHookshotConfig,
+  levitation: {
+    mode: "whenLaggy",
+    shouldApply: (player) => isMagnetStickLevitationActive(player),
+  },
   customShot: (player, ctx) => onMagnetShot(player, ctx),
   onToggleWhileActive: (player, _state, ctx) =>
     onMagnetToggleWhileActive(player, ctx),

@@ -96,6 +96,8 @@ export interface BambooSpeedFlexBonusConfig {
   factorY: number;
   /** ボーナス長の上限 (blocks) */
   maxBonus: number;
+  /** ボーナス加算後の自然長を「刺した距離 × この倍率」までに制限する */
+  maxDistanceRatio?: number;
 }
 
 /** 使用回数フェーズ（初回 / 連続空中）ごとの挙動設定 */

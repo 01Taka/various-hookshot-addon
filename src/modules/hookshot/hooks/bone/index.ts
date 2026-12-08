@@ -1,13 +1,14 @@
+import { Vector3Utils } from "@minecraft/math";
 import {
   motionSystem,
   proportional,
-  TemporaryLevitationManager,
   track,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
 import { registerVanillaElytraCheck } from "../../system/glide-boost";
+import { applyPoleSnap, getPoleSnapDetach } from "../../system/pole-snap";
 import { BONE_CONFIG, boneHookshotConfig } from "./config";
 import { getBonePivot } from "./math";
 import {
@@ -24,7 +25,6 @@ export * from "./type";
 export * from "./config";
 export * from "./math";
 
-const boneLevitation = new TemporaryLevitationManager();
 let motionRegistered = false;
 
 export function initBoneHookshot(): void {
@@ -91,20 +91,24 @@ export const boneHookshotDefinition: BoneHookshotDefinition = {
   canHandleReelInput: () => false,
   customShot: (player, ctx) => handleBoneCustomShot(player, ctx),
   onTick: (player, state, _info, ctx) => {
-    if (
-      isStateAnchored(state) &&
-      !player.isOnGround &&
-      !player.isInWater &&
-      motionSystem.getLagLevel(player) > 0
-    ) {
-      boneLevitation.apply(player, { durationTicks: 6 });
-    } else {
-      boneLevitation.clear(player);
-    }
     handleBoneTick(player, state, ctx);
   },
-  onDetach: (player) => {
-    boneLevitation.clear(player);
+  shouldDetach: (player, state) => {
+    const snapDetach = getPoleSnapDetach(state, BONE_CONFIG.snap);
+    if (snapDetach) return snapDetach;
+
+    if (
+      isStateAnchored(state) &&
+      !state.activeRotation &&
+      Vector3Utils.distance(player.location, state.tip) >=
+        BONE_CONFIG.maxTipDistance
+    ) {
+      return { detach: true };
+    }
+    return { detach: false };
+  },
+  onBeforeDetach: (player, state, _options, ctx) => {
+    applyPoleSnap(player, state, BONE_HOOKSHOT_ID, BONE_CONFIG.snap, ctx);
   },
   // 設置中に解除しても、展開済みの骨の本数だけ回収する（本数が少ないほど回収が短い）
   getRetractStepCount: (state) => state.deployedBones,

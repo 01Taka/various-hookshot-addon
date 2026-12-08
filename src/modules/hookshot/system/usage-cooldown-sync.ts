@@ -3,7 +3,7 @@ import {
   getItemCooldownSafe,
   startItemCooldownSafe,
 } from "../../../lib/addon-utils";
-import { HookshotDefinition, HookshotId } from "../types";
+import { HookshotDefinition } from "../types";
 import { canUseHookshot, getHookshotLockDurationTicks } from "./usage-gate";
 
 /** 使用不可状態の視覚表示に用いる長いクールタイム (ticks = startItemCooldown 上限 32767) */
@@ -18,8 +18,46 @@ interface LockedCooldownEntry {
 
 const lockedCooldownsByPlayer = new Map<
   string,
-  Map<HookshotId, LockedCooldownEntry>
+  Map<string, LockedCooldownEntry>
 >();
+
+interface CategoryLockSummary {
+  usable: boolean;
+  lockDuration: number | undefined;
+}
+
+/**
+ * 同じ cooldownCategory を共有する定義（例: rod と rod-tutorial）を1つに集約して
+ * 使用可否とロック時間を判定します。1つでも使用不可ならカテゴリ全体をロック扱いとします。
+ */
+function summarizeByCooldownCategory(
+  player: Player,
+  definitions: Iterable<HookshotDefinition>,
+): Map<string, CategoryLockSummary> {
+  const byCategory = new Map<string, CategoryLockSummary>();
+  for (const def of definitions) {
+    const category = def.cooldownCategory;
+    const defUsable = canUseHookshot(player, def);
+    const prev = byCategory.get(category);
+
+    if (defUsable) {
+      if (!prev) {
+        byCategory.set(category, { usable: true, lockDuration: undefined });
+      }
+      continue;
+    }
+
+    const defDuration = getHookshotLockDurationTicks(player, def);
+    if (!prev || prev.usable) {
+      byCategory.set(category, { usable: false, lockDuration: defDuration });
+    } else if (prev.lockDuration !== undefined && defDuration !== undefined) {
+      prev.lockDuration = Math.max(prev.lockDuration, defDuration);
+    } else {
+      prev.lockDuration = undefined;
+    }
+  }
+  return byCategory;
+}
 
 /**
  * usage-gate の判定結果とアイテムクールタイム表示を同期します。
@@ -34,30 +72,29 @@ export function syncUsageCooldowns(
 
   const now = system.currentTick;
   let playerLocks = lockedCooldownsByPlayer.get(player.id);
+  const categories = summarizeByCooldownCategory(player, definitions);
 
-  for (const def of definitions) {
-    const usable = canUseHookshot(player, def);
-    const existing = playerLocks?.get(def.id);
+  for (const [category, { usable, lockDuration }] of categories) {
+    const existing = playerLocks?.get(category);
 
     if (!usable) {
-      const lockDuration = getHookshotLockDurationTicks(player, def);
       const isFixedDuration = lockDuration !== undefined;
       const targetTicks = lockDuration ?? USAGE_LOCK_COOLDOWN_TICKS;
 
       if (!existing) {
-        const remaining = getItemCooldownSafe(player, def.cooldownCategory);
+        const remaining = getItemCooldownSafe(player, category);
         const savedEndTick = remaining > 0 ? now + remaining : undefined;
         if (!playerLocks) {
           playerLocks = new Map();
           lockedCooldownsByPlayer.set(player.id, playerLocks);
         }
         const appliedTicks = Math.max(remaining, targetTicks);
-        playerLocks.set(def.id, {
+        playerLocks.set(category, {
           savedEndTick,
           isFixedDuration,
           lastAppliedEndTick: now + appliedTicks,
         });
-        startItemCooldownSafe(player, def.cooldownCategory, appliedTicks);
+        startItemCooldownSafe(player, category, appliedTicks);
       } else if (isFixedDuration) {
         const desiredEndTick = now + targetTicks;
         const lastEndTick = existing.lastAppliedEndTick;
@@ -74,39 +111,28 @@ export function syncUsageCooldowns(
         ) {
           existing.isFixedDuration = true;
           existing.lastAppliedEndTick = desiredEndTick;
-          startItemCooldownSafe(player, def.cooldownCategory, targetTicks);
+          startItemCooldownSafe(player, category, targetTicks);
         }
       } else {
         if (existing.isFixedDuration) {
           existing.isFixedDuration = false;
           existing.lastAppliedEndTick = now + USAGE_LOCK_COOLDOWN_TICKS;
-          startItemCooldownSafe(
-            player,
-            def.cooldownCategory,
-            USAGE_LOCK_COOLDOWN_TICKS,
-          );
+          startItemCooldownSafe(player, category, USAGE_LOCK_COOLDOWN_TICKS);
         } else {
-          const currentRemaining = getItemCooldownSafe(
-            player,
-            def.cooldownCategory,
-          );
+          const currentRemaining = getItemCooldownSafe(player, category);
           if (currentRemaining < USAGE_LOCK_REFRESH_THRESHOLD_TICKS) {
             existing.lastAppliedEndTick = now + USAGE_LOCK_COOLDOWN_TICKS;
-            startItemCooldownSafe(
-              player,
-              def.cooldownCategory,
-              USAGE_LOCK_COOLDOWN_TICKS,
-            );
+            startItemCooldownSafe(player, category, USAGE_LOCK_COOLDOWN_TICKS);
           }
         }
       }
     } else if (existing) {
-      playerLocks!.delete(def.id);
+      playerLocks!.delete(category);
       const restoreTicks =
         existing.savedEndTick !== undefined
           ? Math.max(0, existing.savedEndTick - now)
           : 0;
-      startItemCooldownSafe(player, def.cooldownCategory, restoreTicks);
+      startItemCooldownSafe(player, category, restoreTicks);
     }
   }
 
@@ -124,7 +150,9 @@ export function applyManagedCooldown(
   def: HookshotDefinition,
   ticks: number,
 ): void {
-  const existing = lockedCooldownsByPlayer.get(player.id)?.get(def.id);
+  const existing = lockedCooldownsByPlayer
+    .get(player.id)
+    ?.get(def.cooldownCategory);
   if (existing) {
     const nextEndTick = system.currentTick + ticks;
     existing.savedEndTick = Math.max(existing.savedEndTick ?? 0, nextEndTick);
@@ -143,7 +171,7 @@ export function clearUsageCooldownLocks(
   const playerLocks = lockedCooldownsByPlayer.get(player.id);
   if (!playerLocks) return;
   for (const def of definitions) {
-    if (playerLocks.has(def.id)) {
+    if (playerLocks.delete(def.cooldownCategory)) {
       startItemCooldownSafe(player, def.cooldownCategory, 0);
     }
   }

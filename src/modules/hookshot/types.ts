@@ -492,6 +492,41 @@ export interface BaseHookshotDefinition<
   elytraJumpLock?: "fixed" | "allowDeploy" | "none";
   /** アクションバーHUDの距離・状態テキスト整形フック */
   formatHudText?: (player: Player, state: TState, distance: number) => string;
+  /** アンカー中の汎用浮遊（ラグ補償）設定 */
+  levitation?: HookshotLevitationConfig<TState>;
+}
+
+/**
+ * フックショットの浮遊付与モード。
+ * - "none": 付与しない
+ * - "lowSpeedWhenLaggy": 速度が一定以下かつラグいときだけ付与
+ * - "whenLaggy": ラグいときは常に付与
+ * - "always": 常に付与
+ */
+export type HookshotLevitationMode =
+  | "none"
+  | "lowSpeedWhenLaggy"
+  | "whenLaggy"
+  | "always";
+
+/**
+ * 浮遊付与の持続時間スタイル。
+ * - "stable" (デフォルト): 6 ticks（安定・アイコン表示）
+ * - "noIcon": 1 tick（アイコン非表示・時々ぶれる）
+ */
+export type HookshotLevitationDuration = "stable" | "noIcon";
+
+export interface HookshotLevitationConfig<
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  TState extends BaseHookshotState = any,
+> {
+  mode: HookshotLevitationMode;
+  /** mode === "lowSpeedWhenLaggy" のときの最大速度 (blocks/tick) */
+  maxSpeed?: number;
+  /** 付与時間スタイル（省略時は "stable" = 6 ticks） */
+  duration?: HookshotLevitationDuration;
+  /** 追加の適用条件（例: マグネットの吸着中のみ等） */
+  shouldApply?: (player: Player, state: TState) => boolean;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

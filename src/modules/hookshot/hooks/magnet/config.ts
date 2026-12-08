@@ -52,6 +52,6 @@ export const magnetHookshotConfig: MagnetHookshotDefinition = {
     repelRefDistance: 10.0,
     repelBurstCooldownTicks: 10,
     repelSustainDelayTicks: 5,
-    repelSlowFallMinImpulseY: 0.4,
+    repelSlowFallMinPostVelY: -0.1,
   },
 };
