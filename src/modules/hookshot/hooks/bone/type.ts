@@ -73,6 +73,10 @@ export interface BoneHookshotState
   tip: Vector3;
   /** 支点 J_k 〜 先端の弦長（剛体ロッド長） */
   chord: number;
+  /** 即着弾時に残っている展開音の再生回数 */
+  remainingDeploySounds?: number;
+  /** 次の展開音を鳴らす Tick */
+  nextDeploySoundTick?: number;
 }
 
 export type BoneHookshotDefinition = BaseHookshotDefinition<

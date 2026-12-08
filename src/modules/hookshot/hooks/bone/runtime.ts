@@ -151,13 +151,20 @@ export function handleBoneCustomShot(
     joints: Array.from({ length: boneCount - 1 }, () => anchor),
     tip: anchor,
     chord: 0,
+    remainingDeploySounds: needsDeploy ? 0 : boneCount - 1,
+    nextDeploySoundTick:
+      system.currentTick + BONE_CONFIG.instantDeploySoundIntervalTicks,
   };
   layOutStraightBones(state, directionFromAnchor(state, player.location).dir);
   markPoleSnap(player, state, BONE_CONFIG.snap);
   recordPoleStress(player, state, BONE_CONFIG.snap);
 
   ctx.setActiveState(player, state);
-  ctx.playSound(player, BONE_CONFIG.deploySoundId, 1.15);
+  ctx.playSound(
+    player,
+    BONE_CONFIG.deploySoundId,
+    needsDeploy ? 1.15 : 1.1,
+  );
   return true;
 }
 
@@ -534,6 +541,18 @@ export function handleBoneTick(
   ctx: HookshotContext,
 ): boolean | void {
   tickPoleStress(player, state, BONE_CONFIG.snap, ctx);
+
+  if (
+    state.remainingDeploySounds &&
+    state.remainingDeploySounds > 0 &&
+    system.currentTick >= (state.nextDeploySoundTick ?? 0)
+  ) {
+    const playedCount = state.boneCount - state.remainingDeploySounds + 1;
+    ctx.playSound(player, BONE_CONFIG.deploySoundId, 1.0 + playedCount * 0.1);
+    state.remainingDeploySounds -= 1;
+    state.nextDeploySoundTick =
+      system.currentTick + BONE_CONFIG.instantDeploySoundIntervalTicks;
+  }
 
   if (state.isDeploying && !updateDeploying(player, state, ctx)) {
     return false;

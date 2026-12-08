@@ -41,6 +41,8 @@ export const BONE_CONFIG = {
   fourBoneMinDistance: 40,
   /** 設置中、次の骨を伸ばすまでの間隔 (ticks) */
   deployIntervalTicks: 5,
+  /** 即着弾時に骨の本数分の展開音を鳴らす間隔 (ticks) */
+  instantDeploySoundIntervalTicks: 2,
   /** 「未到達」とみなすロッド長と実距離の差 (m) */
   stuckGap: 0.5,
   /** 「前進なし」とみなす1tickあたりの実距離の増加量 (m) */
