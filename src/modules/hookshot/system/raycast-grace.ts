@@ -4,6 +4,7 @@ import { HookshotDefinition, HookshotId } from "../types";
 import { playSoundSafe } from "./active-state";
 import { hasSwitchedItem } from "./durability";
 import { canUseHookshot } from "./usage-gate";
+import { logUseDebug } from "./use-debug";
 
 const PENDING_RAYCAST_KEY = "hookshotPendingRaycast";
 const HOLD_BLOCK_KEY = "hookshotHoldRightClickBlock";
@@ -26,9 +27,15 @@ function getHoldBlock(player: Player): HoldRightClickBlockState | null {
   );
 }
 
-export function clearHoldRightClickBlock(player: Player): void {
+export function clearHoldRightClickBlock(
+  player: Player,
+  reason?: string,
+): void {
   if (getHoldBlock(player)) {
     PlayerStateManager.delete(player.id, HOLD_BLOCK_KEY);
+    if (reason) {
+      logUseDebug(player, "clearHoldBlock", `reason=${reason}`);
+    }
   }
 }
 
@@ -59,7 +66,7 @@ export function onHoldItemStartUse(player: Player): void {
  * 長押しアイテムの離し（itemReleaseUse）で右クリックブロックを解除します。
  */
 export function onHoldItemReleaseUse(player: Player): void {
-  clearHoldRightClickBlock(player);
+  clearHoldRightClickBlock(player, "itemReleaseUse");
 }
 
 /**
@@ -70,7 +77,7 @@ export function onHoldItemCompleteUse(player: Player): void {
   const block = getHoldBlock(player);
   if (!block) return;
   if (!block.blocked) {
-    clearHoldRightClickBlock(player);
+    clearHoldRightClickBlock(player, "itemCompleteUse_unblocked");
     return;
   }
   PlayerStateManager.set(player.id, HOLD_BLOCK_KEY, {
@@ -90,7 +97,7 @@ export function onHoldItemStopUse(
   const block = getHoldBlock(player);
   if (!block) return;
   if (!block.blocked) {
-    clearHoldRightClickBlock(player);
+    clearHoldRightClickBlock(player, "itemStopUse_unblocked");
     return;
   }
   const def = getDefinition(block.hookshotId);
@@ -99,7 +106,7 @@ export function onHoldItemStopUse(
     player.dimension.id !== block.dimensionId ||
     hasSwitchedItem(player, def.itemTypeId, block.slotIndex)
   ) {
-    clearHoldRightClickBlock(player);
+    clearHoldRightClickBlock(player, "itemStopUse_switched");
     return;
   }
   PlayerStateManager.set(player.id, HOLD_BLOCK_KEY, {
@@ -117,12 +124,18 @@ export function blockRightClickUntilRelease(
 ): void {
   if (!def.holdRaycast) return;
   const existing = getHoldBlock(player);
+  const isUseActive = existing?.isUseActive ?? false;
+  logUseDebug(
+    player,
+    "blockUntilRelease",
+    `id=${def.id} isUseActive=${isUseActive}`,
+  );
   PlayerStateManager.set(player.id, HOLD_BLOCK_KEY, {
     hookshotId: def.id,
     slotIndex: player.selectedSlotIndex,
     dimensionId: player.dimension.id,
     blocked: true,
-    isUseActive: existing?.isUseActive ?? false,
+    isUseActive,
     blockedTick: system.currentTick,
     lastCompleteUseTick: null,
   } satisfies HoldRightClickBlockState);
@@ -156,7 +169,7 @@ export function tickHoldRightClickBlock(
     player.dimension.id !== block.dimensionId ||
     hasSwitchedItem(player, def.itemTypeId, block.slotIndex)
   ) {
-    clearHoldRightClickBlock(player);
+    clearHoldRightClickBlock(player, "tick_switched");
     return;
   }
 
@@ -165,14 +178,14 @@ export function tickHoldRightClickBlock(
       block.lastCompleteUseTick !== null &&
       system.currentTick - block.lastCompleteUseTick >= 2
     ) {
-      clearHoldRightClickBlock(player);
+      clearHoldRightClickBlock(player, "tick_completeTimeout");
       return;
     }
     if (
       block.lastCompleteUseTick === null &&
       system.currentTick - block.blockedTick >= 2
     ) {
-      clearHoldRightClickBlock(player);
+      clearHoldRightClickBlock(player, "tick_noStartUseTimeout");
     }
   }
 }

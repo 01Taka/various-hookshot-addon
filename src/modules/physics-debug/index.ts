@@ -21,6 +21,7 @@ import { initMotionTestCommand } from "./motiontest/motiontest-command";
 import { registerPhysicsScanCallback } from "./physics-scan-command";
 import { initSpeedMeasure } from "./speed-measure";
 import { registerSwimCallback } from "./swim-command";
+import { initUseDebugCommand } from "./usedebug-command";
 import { initZeroGCommand } from "./zerog-command";
 
 export { computeJitterReport } from "./jitter-stats";
@@ -43,6 +44,7 @@ export function initPhysicsDebug(): void {
   initMotionTestCommand();
   initSpeedMeasure();
   initHookCdCommand();
+  initUseDebugCommand();
 
   // 計測・スキャン系コールバックを登録し、prun / pcall の 2 コマンドへ統合
   registerElytraCallback();

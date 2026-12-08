@@ -109,12 +109,8 @@ import {
   startRetract,
 } from "./system/retract";
 import { registerPoleSnapBrakeEffect } from "./system/pole-snap";
-import {
-  applyHitAnchor,
-  attachFromHit,
-  shot,
-  tryAttachDuringHold,
-} from "./system/shot";
+import { applyHitAnchor, attachFromHit, shot, tryAttachDuringHold } from "./system/shot";
+import { clearUseDebug, logUseDebug } from "./system/use-debug";
 import {
   findPreviewAnchor,
   findShotTarget,
@@ -546,6 +542,7 @@ export class HookshotSystem {
     if (!state) return;
 
     const reason = options?.reason ?? "hook";
+    logUseDebug(player, "unhook", `id=${state.hookshotId} reason=${reason}`);
     if (reason === "death") {
       for (const listener of this.detachListeners) {
         try {
@@ -675,17 +672,31 @@ export class HookshotSystem {
 
     const def = this.definitionsByItem.get(itemTypeId);
     if (!def) return;
-    if (isRightClickBlockedUntilRelease(player, def)) return;
-    if (!canUseHookshot(player, def)) return;
+    if (isRightClickBlockedUntilRelease(player, def)) {
+      logUseDebug(player, "handleUse.BLOCKED", `id=${def.id}`);
+      return;
+    }
+    if (!canUseHookshot(player, def)) {
+      logUseDebug(player, "handleUse.CANT_USE", `id=${def.id}`);
+      return;
+    }
 
     const lastTick = PlayerStateManager.get<number | null>(
       player.id,
       LAST_USE_TICK_KEY,
       null,
     );
-    if (lastTick === system.currentTick) return;
+    if (lastTick === system.currentTick) {
+      logUseDebug(player, "handleUse.SAME_TICK", `id=${def.id}`);
+      return;
+    }
     PlayerStateManager.set(player.id, LAST_USE_TICK_KEY, system.currentTick);
 
+    logUseDebug(
+      player,
+      "handleUse.toggle",
+      `id=${def.id} active=${getActiveState(player)?.hookshotId ?? "none"}`,
+    );
     this.toggleHook(player, def);
   }
 
@@ -716,6 +727,7 @@ export class HookshotSystem {
 
     world.afterEvents.itemUse.subscribe((event) => {
       const itemTypeId = event.itemStack?.typeId;
+      logUseDebug(event.source, "evt.itemUse", `item=${itemTypeId ?? "none"}`);
       if (!itemTypeId) return;
       const def = this.definitionsByItem.get(itemTypeId);
       if (def?.holdRaycast) return;
@@ -724,6 +736,11 @@ export class HookshotSystem {
 
     world.afterEvents.itemStartUse.subscribe((event) => {
       const itemTypeId = event.itemStack.typeId;
+      logUseDebug(
+        event.source,
+        "evt.itemStartUse",
+        `item=${itemTypeId} dur=${event.useDuration}`,
+      );
       const def = this.definitionsByItem.get(itemTypeId);
       if (!def?.holdRaycast) return;
       onHoldItemStartUse(event.source);
@@ -731,10 +748,20 @@ export class HookshotSystem {
     });
 
     world.afterEvents.itemStartUseOn.subscribe((event) => {
+      logUseDebug(
+        event.source,
+        "evt.itemStartUseOn",
+        `item=${event.itemStack?.typeId ?? "none"} block=${event.block.typeId}`,
+      );
       this.handleUse(event.source, event.itemStack?.typeId);
     });
 
     world.afterEvents.itemReleaseUse.subscribe((event) => {
+      logUseDebug(
+        event.source,
+        "evt.itemReleaseUse",
+        `item=${event.itemStack?.typeId ?? "none"} dur=${event.useDuration}`,
+      );
       onHoldItemReleaseUse(event.source);
       finishPendingRaycastOnRelease(event.source, (id) =>
         this.definitionsById.get(id),
@@ -742,6 +769,11 @@ export class HookshotSystem {
     });
 
     world.afterEvents.itemCompleteUse.subscribe((event) => {
+      logUseDebug(
+        event.source,
+        "evt.itemCompleteUse",
+        `item=${event.itemStack.typeId} dur=${event.useDuration}`,
+      );
       onHoldItemCompleteUse(event.source);
       finishPendingRaycastOnRelease(event.source, (id) =>
         this.definitionsById.get(id),
@@ -749,9 +781,22 @@ export class HookshotSystem {
     });
 
     world.afterEvents.itemStopUse.subscribe((event) => {
+      logUseDebug(
+        event.source,
+        "evt.itemStopUse",
+        `item=${event.itemStack?.typeId ?? "none"} dur=${event.useDuration}`,
+      );
       onHoldItemStopUse(event.source, (id) => this.definitionsById.get(id));
       finishPendingRaycastOnRelease(event.source, (id) =>
         this.definitionsById.get(id),
+      );
+    });
+
+    world.afterEvents.itemStopUseOn.subscribe((event) => {
+      logUseDebug(
+        event.source,
+        "evt.itemStopUseOn",
+        `item=${event.itemStack?.typeId ?? "none"} block=${event.block.typeId}`,
       );
     });
 
@@ -767,6 +812,7 @@ export class HookshotSystem {
 
     world.afterEvents.playerLeave.subscribe((event) => {
       cleanupPlayerUsageCooldowns(event.playerId);
+      clearUseDebug(event.playerId);
     });
 
     system.runInterval(() => {

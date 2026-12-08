@@ -23,6 +23,7 @@ import {
   startPendingRaycast,
 } from "./raycast-grace";
 import { findShotTarget } from "./targeting";
+import { logUseDebug } from "./use-debug";
 
 /**
  * フックを発射・接続します。
@@ -35,11 +36,13 @@ export function shot(
   if (def.customShot) {
     clearPendingRaycast(player);
     const hit = def.customShot(player, ctx);
+    logUseDebug(player, "shot.custom", `id=${def.id} hit=${hit}`);
     if (hit) {
       blockRightClickUntilRelease(player, def);
       return true;
     }
     if (startPendingRaycast(player, def)) {
+      logUseDebug(player, "shot.startHold", `id=${def.id}`);
       return true;
     }
     return false;
@@ -57,11 +60,14 @@ export function shot(
   const target = findShotTarget(player, def);
   if (!target || !target.valid) {
     if (startPendingRaycast(player, def)) {
+      logUseDebug(player, "shot.startHold", `id=${def.id}`);
       return true;
     }
+    logUseDebug(player, "shot.miss", `id=${def.id}`);
     return false;
   }
 
+  logUseDebug(player, "shot.hit", `id=${def.id}`);
   playSoundSafe(player, def.shotSoundId);
   attachFromHit(player, def, target.hit, ctx);
   blockRightClickUntilRelease(player, def);
@@ -79,6 +85,7 @@ export function tryAttachDuringHold(
   if (def.customShot) {
     const hit = def.customShot(player, ctx);
     if (hit) {
+      logUseDebug(player, "holdAttach.custom", `id=${def.id}`);
       blockRightClickUntilRelease(player, def);
     }
     return hit;
@@ -89,6 +96,7 @@ export function tryAttachDuringHold(
     return false;
   }
 
+  logUseDebug(player, "holdAttach", `id=${def.id}`);
   playSoundSafe(player, def.shotSoundId);
   attachFromHit(player, def, target.hit, ctx);
   blockRightClickUntilRelease(player, def);
