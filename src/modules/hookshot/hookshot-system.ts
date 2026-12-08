@@ -78,6 +78,7 @@ import {
 } from "./system/durability";
 import {
   clearPendingRaycast,
+  finishPendingRaycastOnRelease,
   getPendingRaycast,
   PendingRaycastState,
   processPendingRaycast,
@@ -101,7 +102,12 @@ import {
   startRetract,
 } from "./system/retract";
 import { registerPoleSnapBrakeEffect } from "./system/pole-snap";
-import { applyHitAnchor, attachFromHit, shot } from "./system/shot";
+import {
+  applyHitAnchor,
+  attachFromHit,
+  shot,
+  tryAttachDuringHold,
+} from "./system/shot";
 import {
   findPreviewAnchor,
   findShotTarget,
@@ -700,11 +706,40 @@ export class HookshotSystem {
     });
 
     world.afterEvents.itemUse.subscribe((event) => {
-      this.handleUse(event.source, event.itemStack?.typeId);
+      const itemTypeId = event.itemStack?.typeId;
+      if (!itemTypeId) return;
+      const def = this.definitionsByItem.get(itemTypeId);
+      if (def?.holdRaycast) return;
+      this.handleUse(event.source, itemTypeId);
+    });
+
+    world.afterEvents.itemStartUse.subscribe((event) => {
+      const itemTypeId = event.itemStack.typeId;
+      const def = this.definitionsByItem.get(itemTypeId);
+      if (!def?.holdRaycast) return;
+      this.handleUse(event.source, itemTypeId);
     });
 
     world.afterEvents.itemStartUseOn.subscribe((event) => {
       this.handleUse(event.source, event.itemStack?.typeId);
+    });
+
+    world.afterEvents.itemReleaseUse.subscribe((event) => {
+      finishPendingRaycastOnRelease(event.source, (id) =>
+        this.definitionsById.get(id),
+      );
+    });
+
+    world.afterEvents.itemCompleteUse.subscribe((event) => {
+      finishPendingRaycastOnRelease(event.source, (id) =>
+        this.definitionsById.get(id),
+      );
+    });
+
+    world.afterEvents.itemStopUse.subscribe((event) => {
+      finishPendingRaycastOnRelease(event.source, (id) =>
+        this.definitionsById.get(id),
+      );
     });
 
     world.afterEvents.entityDie.subscribe(
@@ -742,7 +777,7 @@ export class HookshotSystem {
       processPendingRaycast(
         player,
         (id) => this.definitionsById.get(id),
-        (p, def, hit) => attachFromHit(p, def, hit, this.context),
+        (p, def) => tryAttachDuringHold(p, def, this.context),
       );
       return;
     }

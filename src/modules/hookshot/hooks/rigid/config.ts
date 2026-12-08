@@ -27,7 +27,7 @@ export const rigidHookshotConfig: RigidHookshotDefinition = {
     ticks: 4,
     restoreDiff: 4.0,
   },
-  raycastGraceTicks: 10,
+  holdRaycast: true,
   detachOnAnchorBroken: true,
   shotSoundId: "crossbow.shoot",
   hitSoundId: "place.chain",

@@ -43,7 +43,7 @@ export const elasticHookshotConfig: ElasticHookshotDefinition = {
     airChainMinSpeed: 4.5,
     airChainMaxSpeed: 5.2,
   },
-  raycastGraceTicks: 10,
+  holdRaycast: true,
   detachOnAnchorBroken: true,
   shotSoundId: "armor.equip_leather",
   hitSoundId: "leashknot.place",

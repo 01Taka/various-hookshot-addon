@@ -32,6 +32,10 @@
       "minecraft:cooldown": {
         "category": "elastic_hookshot",
         "duration": 0
+      },
+      "minecraft:use_modifiers": {
+        "use_duration": 1.0,
+        "movement_modifier": 1.0
       }
     }
   }

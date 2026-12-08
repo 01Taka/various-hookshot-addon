@@ -4,7 +4,7 @@ import {
   BaseHookshotDefinition,
   BaseHookshotState,
   ContinuousReelState,
-  RaycastGraceCapable,
+  HoldRaycastCapable,
   ReelCapable,
   SteeringCapable,
 } from "../../types";
@@ -48,7 +48,7 @@ export interface RigidHookshotState
 export interface RigidHookshotDefinition
   extends BaseHookshotDefinition<typeof RIGID_HOOKSHOT_ID, RigidHookshotState>,
     ReelCapable,
-    RaycastGraceCapable,
+    HoldRaycastCapable,
     SteeringCapable {
   autoTakeUp: {
     ticks: number;

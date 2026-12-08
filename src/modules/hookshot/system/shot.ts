@@ -30,7 +30,11 @@ export function shot(
 ): boolean {
   if (def.customShot) {
     clearPendingRaycast(player);
-    return def.customShot(player, ctx);
+    const hit = def.customShot(player, ctx);
+    if (!hit && startPendingRaycast(player, def)) {
+      return true;
+    }
+    return hit;
   }
 
   if (def.airProbing) {
@@ -45,9 +49,30 @@ export function shot(
   const target = findShotTarget(player, def);
   if (!target || !target.valid) {
     if (startPendingRaycast(player, def)) {
-      playSoundSafe(player, def.shotSoundId);
       return true;
     }
+    return false;
+  }
+
+  playSoundSafe(player, def.shotSoundId);
+  attachFromHit(player, def, target.hit, ctx);
+  return true;
+}
+
+/**
+ * 長押し探索中に視点が合ったときの接続を試行します。
+ */
+export function tryAttachDuringHold(
+  player: Player,
+  def: HookshotDefinition,
+  ctx: HookshotContext,
+): boolean {
+  if (def.customShot) {
+    return def.customShot(player, ctx);
+  }
+
+  const target = findShotTarget(player, def);
+  if (!target || !target.valid) {
     return false;
   }
 

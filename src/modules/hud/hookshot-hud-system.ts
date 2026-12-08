@@ -139,7 +139,7 @@ export class HookshotHudSystem {
 
     this.showActionBar(
       player,
-      `[探索中] ${def.maxDistance.toFixed(1)}m (${pending.remainingTicks}t)`,
+      `[探索中] ${def.maxDistance.toFixed(1)}m`,
     );
   }
 

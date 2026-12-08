@@ -275,14 +275,14 @@ export interface RetractCapable {
 }
 
 /**
- * 発射時レイキャスト猶予・着弾/不発サウンド機能の定義
+ * 長押し視線探索・不発サウンド機能の定義
  */
-export interface RaycastGraceCapable {
-  /** 発射時にブロックへ当たらなかった場合、指定Tick数の間だけ視線方向へのレイキャスト探索を継続する */
-  raycastGraceTicks: number;
+export interface HoldRaycastCapable {
+  /** 発射時にブロックへ当たらなかった場合、長押し中（離すか最大時間に達するまで）視線方向へのレイキャスト探索を継続する */
+  holdRaycast: boolean;
   /** 着弾（アンカー確定）時の効果音ID */
-  hitSoundId: string;
-  /** 猶予探索（raycastGraceTicks）が着弾せず終了した時の効果音ID */
+  hitSoundId?: string;
+  /** 長押し探索が着弾せず終了した時の効果音ID */
   missSoundId: string;
 }
 
@@ -498,7 +498,7 @@ export type HookshotState = BaseHookshotState<any>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type HookshotDefinition = BaseHookshotDefinition<string, any> &
   Partial<
-    ReelCapable & AirProbingCapable & RetractCapable & RaycastGraceCapable
+    ReelCapable & AirProbingCapable & RetractCapable & HoldRaycastCapable
   >;
 
 /**

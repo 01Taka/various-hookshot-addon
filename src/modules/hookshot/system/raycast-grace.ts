@@ -1,19 +1,17 @@
-import { BlockRaycastHit, Player } from "@minecraft/server";
-import {
-  PlayerStateManager,
-  raycastBlockFromView,
-} from "../../../core";
+import { Player, system } from "@minecraft/server";
+import { PlayerStateManager } from "../../../core";
 import { HookshotDefinition, HookshotId } from "../types";
 import { playSoundSafe } from "./active-state";
 import { hasSwitchedItem } from "./durability";
+import { canUseHookshot } from "./usage-gate";
 
 const PENDING_RAYCAST_KEY = "hookshotPendingRaycast";
 
 export interface PendingRaycastState {
   hookshotId: HookshotId;
   slotIndex?: number;
-  remainingTicks: number;
   dimensionId: string;
+  startTick: number;
 }
 
 export function getPendingRaycast(player: Player): PendingRaycastState | null {
@@ -31,36 +29,31 @@ export function clearPendingRaycast(player: Player): void {
 }
 
 /**
- * 発射時にブロックへ当たらなかったときの猶予探索を開始します。
- * 定義に raycastGraceTicks がなければ何もせず false を返します。
+ * 発射時にブロックへ当たらなかったときの長押し視線探索を開始します。
+ * 定義に holdRaycast がなければ何もせず false を返します。
  */
 export function startPendingRaycast(
   player: Player,
   def: HookshotDefinition,
 ): boolean {
-  const graceTicks = def.raycastGraceTicks ?? 0;
-  if (graceTicks <= 0) return false;
+  if (!def.holdRaycast) return false;
   PlayerStateManager.set(player.id, PENDING_RAYCAST_KEY, {
     hookshotId: def.id,
     slotIndex: player.selectedSlotIndex,
-    remainingTicks: graceTicks,
     dimensionId: player.dimension.id,
+    startTick: system.currentTick,
   } satisfies PendingRaycastState);
   return true;
 }
 
 /**
- * 発射後の猶予Tick中の視線レイキャスト探索を処理します。
+ * 長押し探索中の視線レイキャスト探索を処理します。
  * 探索中または今Tickで着弾した場合は true を返します。
  */
 export function processPendingRaycast(
   player: Player,
   getDefinition: (id: HookshotId) => HookshotDefinition | undefined,
-  attachFromHit: (
-    player: Player,
-    def: HookshotDefinition,
-    hit: BlockRaycastHit,
-  ) => void,
+  tryAttach: (player: Player, def: HookshotDefinition) => boolean,
 ): boolean {
   const pending = getPendingRaycast(player);
   if (!pending) return false;
@@ -69,32 +62,42 @@ export function processPendingRaycast(
   if (
     !def ||
     player.dimension.id !== pending.dimensionId ||
-    hasSwitchedItem(player, def.itemTypeId, pending.slotIndex)
+    hasSwitchedItem(player, def.itemTypeId, pending.slotIndex) ||
+    !canUseHookshot(player, def)
   ) {
     clearPendingRaycast(player);
     return false;
   }
 
-  const hit = raycastBlockFromView(player, {
-    maxDistance: def.maxDistance,
-    scanMissed: def.maxDistance > 45,
-  })?.hit;
-  if (hit) {
-    attachFromHit(player, def, hit);
+  if (tryAttach(player, def)) {
+    clearPendingRaycast(player);
     return true;
   }
 
-  const remainingTicks = pending.remainingTicks - 1;
-  if (remainingTicks <= 0) {
-    clearPendingRaycast(player);
-    playSoundSafe(player, def.missSoundId);
-    return false;
+  return true;
+}
+
+/**
+ * 長押しを離した／最大時間に達したときに未着弾のままなら探索を終了し、ミス音を鳴らします。
+ * すでに着弾済み（探索状態がクリア済み）の場合は何もしません。
+ */
+export function finishPendingRaycastOnRelease(
+  player: Player,
+  getDefinition: (id: HookshotId) => HookshotDefinition | undefined,
+): void {
+  const pending = getPendingRaycast(player);
+  if (!pending) return;
+
+  const def = getDefinition(pending.hookshotId);
+  clearPendingRaycast(player);
+
+  if (!def || !player.isValid) return;
+  if (
+    player.dimension.id !== pending.dimensionId ||
+    hasSwitchedItem(player, def.itemTypeId, pending.slotIndex)
+  ) {
+    return;
   }
 
-  PlayerStateManager.set(player.id, PENDING_RAYCAST_KEY, {
-    ...pending,
-    remainingTicks,
-  });
-
-  return true;
+  playSoundSafe(player, def.missSoundId);
 }

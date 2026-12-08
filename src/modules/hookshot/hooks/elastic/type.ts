@@ -3,7 +3,7 @@ import {
   BaseHookshotState,
   ChargeMilestoneSoundConfig,
   ContinuousReelState,
-  RaycastGraceCapable,
+  HoldRaycastCapable,
   ReelCapable,
 } from "../../types";
 
@@ -96,7 +96,7 @@ export interface ElasticHookshotDefinition
       ElasticHookshotState
     >,
     ReelCapable,
-    RaycastGraceCapable {
+    HoldRaycastCapable {
   baumgarteFactor: number;
   maxExtraCharge?: number;
   /** たるみ中（距離が自然長以下）の短縮速度の上限 (blocks/tick)。たるみ量に応じて reel.speed から補間する */

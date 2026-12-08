@@ -19,8 +19,10 @@ export const boneHookshotConfig: BoneHookshotDefinition = {
   baumgarteFactor: 0.2,
   wireStyle: BONE_WIRE_STYLE,
   detachOnAnchorBroken: true,
+  holdRaycast: true,
   shotSoundId: "place.bone_block",
   detachSoundId: "dig.bone_block",
+  missSoundId: "dig.bone_block",
   consumeDurabilityOnDetach: true,
   // 骨1本あたり 2tick の巻き取り × 3本 = 6tick の硬直
   retract: {

@@ -2,6 +2,7 @@ import { Vector3 } from "@minecraft/server";
 import {
   BaseHookshotDefinition,
   BaseHookshotState,
+  HoldRaycastCapable,
   RetractCapable,
 } from "../../types";
 
@@ -77,6 +78,7 @@ export type BoneHookshotDefinition = BaseHookshotDefinition<
   typeof BONE_HOOKSHOT_ID,
   BoneHookshotState
 > &
-  RetractCapable & {
-  baumgarteFactor: number;
-};
+  RetractCapable &
+  HoldRaycastCapable & {
+    baumgarteFactor: number;
+  };
