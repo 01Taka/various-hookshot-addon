@@ -12,6 +12,7 @@ export const REDSTONE_RAY_EPSILON = 0.025;
 
 export const redstoneHookshotConfig: RedstoneHookshotDefinition = {
   id: REDSTONE_HOOKSHOT_ID,
+  elytraJumpLock: "fixed",
   itemTypeId: REDSTONE_ITEM_ID,
   // フックブレースで持ち替え中: 持ち替え中も通電・加速を操作できる。Shift では解除しない
   brace: { input: { jump: true, sneak: true }, release: "none" },

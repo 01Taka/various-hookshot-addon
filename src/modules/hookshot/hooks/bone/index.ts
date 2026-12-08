@@ -7,6 +7,7 @@ import {
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import { BONE_CONFIG, boneHookshotConfig } from "./config";
 import { getBonePivot } from "./math";
 import {
@@ -29,6 +30,15 @@ let motionRegistered = false;
 export function initBoneHookshot(): void {
   if (motionRegistered) return;
   motionRegistered = true;
+  registerVanillaElytraCheck(BONE_HOOKSHOT_ID, (player) => {
+    const state = getActiveState(player);
+    return !(
+      state &&
+      state.hookshotId === BONE_HOOKSHOT_ID &&
+      isStateAnchored(state) &&
+      player.dimension.id === state.anchor.dimensionId
+    );
+  });
   motionSystem.register(MOTION_OWNERS.bone, {
     order: 0,
     contribute: (player, _snapshot, out) => {

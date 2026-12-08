@@ -5,6 +5,7 @@ export const BAMBOO_ITEM_ID = "various_hookshot_addon:bamboo_hookshot";
 
 export const bambooHookshotConfig: BambooHookshotDefinition = {
   id: BAMBOO_HOOKSHOT_ID,
+  elytraJumpLock: "fixed",
   itemTypeId: BAMBOO_ITEM_ID,
   // フックブレースで持ち替え中: 持ち替え中は伸縮しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },

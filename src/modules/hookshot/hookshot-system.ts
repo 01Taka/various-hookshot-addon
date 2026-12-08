@@ -142,6 +142,7 @@ const LAST_USE_TICK_KEY = "hookshotLastUseTick";
  * `system/` の各ファイルへ委譲する調整役です。
  */
 export class HookshotSystem {
+  private static readonly ELYTRA_JUMP_LOCK_OWNER = "hookshot.elytraJumpLock";
   private static definitionsByItem = new Map<string, HookshotDefinition>();
   private static definitionsById = new Map<HookshotId, HookshotDefinition>();
   private static isInitialized = false;
@@ -595,6 +596,12 @@ export class HookshotSystem {
     }
 
     deleteActiveState(player);
+    setInputLocked(
+      player,
+      this.ELYTRA_JUMP_LOCK_OWNER,
+      InputPermissionCategory.Jump,
+      false,
+    );
     this.syncUsageCooldowns(player);
   }
 
@@ -611,6 +618,12 @@ export class HookshotSystem {
     } catch {}
 
     deleteActiveState(player);
+    setInputLocked(
+      player,
+      this.ELYTRA_JUMP_LOCK_OWNER,
+      InputPermissionCategory.Jump,
+      false,
+    );
     this.syncUsageCooldowns(player);
   }
 
@@ -833,12 +846,35 @@ export class HookshotSystem {
     });
   }
 
+  private static updateElytraJumpLock(
+    player: Player,
+    state: HookshotState | null,
+    def?: HookshotDefinition,
+  ): void {
+    const mode = def?.elytraJumpLock ?? "none";
+    const anchored = state !== null && isStateAnchored(state);
+    const locked =
+      anchored &&
+      (mode === "allowDeploy"
+        ? player.isGliding
+        : mode === "fixed"
+          ? !player.isOnGround || player.isGliding
+          : false);
+    setInputLocked(
+      player,
+      this.ELYTRA_JUMP_LOCK_OWNER,
+      InputPermissionCategory.Jump,
+      locked,
+    );
+  }
+
   /**
    * 1人分のアクティブなフックを1Tick進めます。
    */
   private static tickActiveHook(player: Player): void {
     const state = getActiveState(player);
     if (!state) {
+      this.updateElytraJumpLock(player, null);
       processPendingRaycast(
         player,
         (id) => this.definitionsById.get(id),
@@ -853,7 +889,11 @@ export class HookshotSystem {
     }
 
     const def = this.definitionsById.get(state.hookshotId);
-    if (!def) return;
+    if (!def) {
+      this.updateElytraJumpLock(player, null);
+      return;
+    }
+    this.updateElytraJumpLock(player, state, def);
 
     // customShot で独自に着弾するフックは、初めて着弾状態になったTickに空中使用記録へ追加する
     if (!state.airUseRecorded && isStateAnchored(state)) {

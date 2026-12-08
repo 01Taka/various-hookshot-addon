@@ -258,9 +258,7 @@ export function contributeRigidMotion(
           worldAxis: true,
         },
         gliding: {
-          value: 1,
-          method: "override",
-          worldAxis: true,
+          value: "vanilla",
         },
       },
     },

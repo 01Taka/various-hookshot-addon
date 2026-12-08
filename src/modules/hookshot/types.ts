@@ -488,6 +488,8 @@ export interface BaseHookshotDefinition<
   render?: (player: Player, state: TState) => void;
   /** 標準描画時に渡すワイヤー軸解決フック */
   getWireAxis?: (state: TState) => Vector3 | undefined;
+  /** 滑空中のジャンプ入力ロック（"fixed": 状態固定 / "allowDeploy": 展開のみ許可 / "none": 制御しない） */
+  elytraJumpLock?: "fixed" | "allowDeploy" | "none";
   /** アクションバーHUDの距離・状態テキスト整形フック */
   formatHudText?: (player: Player, state: TState, distance: number) => string;
 }

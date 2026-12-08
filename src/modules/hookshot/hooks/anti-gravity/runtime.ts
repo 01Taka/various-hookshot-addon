@@ -1,8 +1,10 @@
 import { Vector3Utils } from "@minecraft/math";
 import {
   Dimension,
+  EntityComponentTypes,
   EntityDamageCause,
   EntityHurtBeforeEvent,
+  EquipmentSlot,
   MolangVariableMap,
   Player,
   system,
@@ -337,8 +339,29 @@ function isHovering(body: AntiGravityBody): boolean {
  *   cancelHoldTicks 押し続けたら true（すべて解除する）
  * - どちらも押していない（またはホバー中でない・他のフックショットを持っている）: 基準の高さへ戻る
  */
+function isWearingElytra(player: Player): boolean {
+  try {
+    const equip = player.getComponent(EntityComponentTypes.Equippable);
+    return equip?.getEquipment(EquipmentSlot.Chest)?.typeId === "minecraft:elytra";
+  } catch {
+    return false;
+  }
+}
+
+function effectiveHoverConfig(player: Player) {
+  const { hover } = antiGravityHookshotConfig;
+  if (!player.isGliding) return hover;
+  return {
+    ...hover,
+    heightMax: hover.glidingHeightMax,
+    heightStep: hover.glidingHeightStep,
+    maxAccel: hover.glidingMaxAccel,
+  };
+}
+
 function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
-  const { hover, effects } = antiGravityHookshotConfig;
+  const { effects } = antiGravityHookshotConfig;
+  const hover = effectiveHoverConfig(player);
   const mainhandId = getMainhandItem(player)?.typeId;
   const isOtherHookshot =
     mainhandId !== undefined &&
@@ -409,12 +432,12 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
 }
 
 /**
- * 自前の移動（§6.9）を使うか: 体の重力がある間、滑空・飛行していなければ使う
- * （浮いている・接地・他のフックショットに接続のどれでも。このときバニラの移動の許可を切る）。
+ * 自前の移動（§6.9）を使うか: 体の重力がある間、クリエイティブ飛行していなければ使う
+ * （浮いている・接地・滑空・他のフックショットに接続のどれでも。このときバニラの移動の許可を切る）。
  */
 function shouldUseCustomMovement(player: Player): boolean {
   if (!antiGravityHookshotConfig.movement.disableVanillaMovement) return false;
-  return !player.isGliding && !player.isFlying;
+  return !player.isFlying;
 }
 
 /**
@@ -850,13 +873,14 @@ function contributeAntiGravityMotion(
   }
   if (connected) {
     if (!alwaysEffect) hoverLevitation.clear(player);
+    const hoverConfig = effectiveHoverConfig(player);
     const hoverAccel = calculateHoverAccel(
       distance,
       body.hoverHeight,
       normalSpeed,
       strength,
       g,
-      config.hover,
+      hoverConfig,
     );
     const gLen = Vector3Utils.magnitude(physics.gravity);
     const gDir =
@@ -891,9 +915,10 @@ function contributeAntiGravityMotion(
       Math.abs(n.y) * physics.drag.y +
       Math.abs(n.z) * physics.drag.z;
     const gravityN = Vector3Utils.dot(physics.gravity, n);
+    const hoverConfig = effectiveHoverConfig(player);
     const hovering =
       body.hoverHeight > 0 &&
-      distance <= body.hoverHeight + config.hover.probeExtra;
+      distance <= body.hoverHeight + hoverConfig.probeExtra;
 
     const bobBand = Math.min(
       BOB_HALF_BAND,
@@ -941,7 +966,7 @@ function contributeAntiGravityMotion(
       hovering &&
       (body.sneakingEdgeHold || (body.edgeHoldTicks ?? 0) > 0)
     ) {
-      const maxCheckDist = body.hoverHeight + config.hover.probeExtra;
+      const maxCheckDist = body.hoverHeight + hoverConfig.probeExtra;
       const currentCornerDist = measureCornerFloorDistance(
         player,
         snapshot.position,
@@ -1038,8 +1063,8 @@ function contributeAntiGravityMotion(
       strength,
       gravityN,
       dragN,
-      maxAccel: config.hover.maxAccel,
-      probeExtra: config.hover.probeExtra,
+      maxAccel: hoverConfig.maxAccel,
+      probeExtra: hoverConfig.probeExtra,
     });
     const predictedNormal = hovering
       ? hoverTargetN
@@ -1449,7 +1474,8 @@ export function tickAntiGravityField(
       return false;
     }
     const customMove = shouldUseCustomMovement(player);
-    setVanillaMovementLocked(player, customMove);
+    const allowJump = isWearingElytra(player) && !player.isGliding;
+    setVanillaMovementLocked(player, customMove, allowJump);
     if (!warped) {
       pendingSystemInputs.set(player.id, {
         tick: system.currentTick,

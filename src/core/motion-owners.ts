@@ -18,6 +18,7 @@ export const MOTION_OWNERS = {
   elastic: motionOwner("hookshot/elastic"),
   cyclone: motionOwner("hookshot/cyclone"),
   redstone: motionOwner("hookshot/redstone"),
+  glideBoost: motionOwner("hookshot/glide-boost"),
   inertiaFlight: motionOwner("inertia-flight"),
   burstCharge: motionOwner("burst-charge"),
 } as const;

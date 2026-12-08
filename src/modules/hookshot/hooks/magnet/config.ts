@@ -22,6 +22,7 @@ export const MAGNET_STICK_SOUND_ID = "random.click";
 
 export const magnetHookshotConfig: MagnetHookshotDefinition = {
   id: MAGNET_HOOKSHOT_ID,
+  elytraJumpLock: "fixed",
   anchorMode: "blockCenter",
   itemTypeId: MAGNET_ITEM_ID,
   cooldownCategory: "magnet_hookshot",

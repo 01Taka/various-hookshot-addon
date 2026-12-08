@@ -1,9 +1,11 @@
+import { Vector3Utils } from "@minecraft/math";
 import {
   motionSystem,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { getActiveState, isStateAnchored, saveActiveState } from "../../system/active-state";
+import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import { elasticHookshotConfig } from "./config";
 import { contributeElasticMotion } from "./math";
 import {
@@ -35,6 +37,23 @@ let motionRegistered = false;
 export function initElasticHookshot(): void {
   if (motionRegistered) return;
   motionRegistered = true;
+  registerVanillaElytraCheck(ELASTIC_HOOKSHOT_ID, (player, snapshot) => {
+    const raw = getActiveState(player);
+    if (
+      !raw ||
+      raw.hookshotId !== ELASTIC_HOOKSHOT_ID ||
+      !isStateAnchored(raw) ||
+      player.dimension.id !== raw.anchor.dimensionId
+    ) {
+      return true;
+    }
+    const state = raw as ElasticHookshotState;
+    const effectiveNaturalLength = state.currentLength - state.extraCharge;
+    const r = Vector3Utils.magnitude(
+      Vector3Utils.subtract(snapshot.position, state.anchor),
+    );
+    return r <= effectiveNaturalLength;
+  });
   motionSystem.register(MOTION_OWNERS.elastic, {
     order: 0,
     contribute: (player, snapshot, out) => {

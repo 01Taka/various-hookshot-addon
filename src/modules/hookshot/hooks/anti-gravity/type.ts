@@ -44,6 +44,8 @@ export interface AntiGravityHoverConfig {
   height: number;
   /** Jump を押している間に上がる最大の高さ (blocks) */
   heightMax: number;
+  /** エリトラ滑空中に Jump を押している間に上がる最大の高さ (blocks) */
+  glidingHeightMax: number;
   /** Shift を押している間に下がる最小の高さ (blocks) */
   heightMin: number;
   /** 下げきってからすべて解除するまでの合計ホールド時間 (ticks) */
@@ -56,12 +58,16 @@ export interface AntiGravityHoverConfig {
   cancelBeepIntervalTicks: number;
   /** Jump・Shift を押している間・離した後に、1 tick に変わる高さ (blocks) */
   heightStep: number;
+  /** エリトラ滑空中の 1 tick あたりの高さ変化 (blocks) */
+  glidingHeightStep: number;
   /** 高さのずれを戻す強さ k */
   spring: number;
   /** 揺れを止める強さ c */
   damping: number;
   /** 浮く力の上限 f_max (blocks/tick²) */
   maxAccel: number;
+  /** エリトラ滑空中の浮く力の上限 f_max (blocks/tick²) */
+  glidingMaxAccel: number;
   /** 浮く高さより先に面を探す距離 (blocks) */
   probeExtra: number;
   /** 移動している向きの少し先から測る距離 (blocks) */

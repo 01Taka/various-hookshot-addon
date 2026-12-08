@@ -9,6 +9,7 @@ export const cycloneHookshotConfig: Omit<
   | "formatHudText"
 > = {
   id: CYCLONE_HOOKSHOT_ID,
+  elytraJumpLock: "fixed",
   anchorMode: "blockCenter",
   cooldownCategory: "cyclone_hookshot",
   itemTypeId: "various_hookshot_addon:cyclone_hookshot",

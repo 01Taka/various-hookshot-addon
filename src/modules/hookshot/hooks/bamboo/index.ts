@@ -3,6 +3,7 @@ import {
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import {
   applyPoleSnap,
   getPoleSnapDetach,
@@ -29,6 +30,15 @@ let motionRegistered = false;
 export function initBambooHookshot(): void {
   if (motionRegistered) return;
   motionRegistered = true;
+  registerVanillaElytraCheck(BAMBOO_HOOKSHOT_ID, (player) => {
+    const raw = getActiveState(player);
+    return !(
+      raw &&
+      raw.hookshotId === BAMBOO_HOOKSHOT_ID &&
+      isStateAnchored(raw) &&
+      player.dimension.id === raw.anchor.dimensionId
+    );
+  });
   motionSystem.register(MOTION_OWNERS.bamboo, {
     order: 0,
     contribute: (player, snapshot, out) => {
