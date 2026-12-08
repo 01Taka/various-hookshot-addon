@@ -176,14 +176,14 @@ export function tickHoldRightClickBlock(
   if (!block.isUseActive) {
     if (
       block.lastCompleteUseTick !== null &&
-      system.currentTick - block.lastCompleteUseTick >= 2
+      system.currentTick - block.lastCompleteUseTick >= 5
     ) {
       clearHoldRightClickBlock(player, "tick_completeTimeout");
       return;
     }
     if (
       block.lastCompleteUseTick === null &&
-      system.currentTick - block.blockedTick >= 2
+      system.currentTick - block.blockedTick >= 4
     ) {
       clearHoldRightClickBlock(player, "tick_noStartUseTimeout");
     }

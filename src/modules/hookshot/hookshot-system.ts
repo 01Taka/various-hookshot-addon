@@ -77,6 +77,7 @@ import {
   registerHookshotDurabilityListener,
 } from "./system/durability";
 import {
+  blockRightClickUntilRelease,
   clearHoldRightClickBlock,
   clearPendingRaycast,
   finishPendingRaycastOnRelease,
@@ -651,6 +652,7 @@ export class HookshotSystem {
           }
         }
         this.unhook(player, { reason: "manual" });
+        blockRightClickUntilRelease(player, def);
         return;
       } else {
         this.unhook(player, { reason: "switchHook" });
