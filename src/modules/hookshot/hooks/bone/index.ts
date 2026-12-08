@@ -99,6 +99,7 @@ export const boneHookshotDefinition: BoneHookshotDefinition = {
 
     if (
       isStateAnchored(state) &&
+      !state.isDeploying &&
       !state.activeRotation &&
       Vector3Utils.distance(player.location, state.tip) >=
         BONE_CONFIG.maxTipDistance
