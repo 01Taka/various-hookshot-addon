@@ -75,7 +75,7 @@ export const elasticHookshotConfig: ElasticHookshotDefinition = {
     launchSpeedExponent: 1.6,
     boostedStretchMultiplier: 1.3,
     upwardBias: 0.22,
-    maxLateralAngleDeg: 12,
+    maxLateralAngleDeg: 6,
     minFlightTicks: 4,
     stallApproachSpeed: 0.4,
     maxStallTicks: 5,
