@@ -115,6 +115,8 @@ export const cycloneHookshotConfig: Omit<
     fizzleRadius: 15,
     fizzleFunnelHeight: 2,
     fizzleTicks: 8,
+    fizzleDecelTicks: 5,
+    fizzleDecelRatio: 0.9,
     // 通常時の漏斗の「水色」（vortexColorStops の ratio 0.4）
     color: { r: 0.22, g: 0.85, b: 1.0, a: 0.9 },
     // 底から 15 以下で減速が弱まる所を、白っぽい水色へ近づけて示す（底で減速 0）

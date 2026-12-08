@@ -233,6 +233,10 @@ export interface CycloneFallBrakeConfig {
   fizzleFunnelHeight: number;
   /** アンカーが高い場合に台風を出しておく tick（大きさを保ったまま出し、時間が来たら消す） */
   fizzleTicks: number;
+  /** アンカーが高い場合に「止めようとした」演出として下向き速度を減速させる tick 数 */
+  fizzleDecelTicks: number;
+  /** fizzleDecelTicks かけて下向き速度を合計何割減速させるか (0〜1, 例: 0.9 = 90% 減速) */
+  fizzleDecelRatio: number;
   /** 漏斗の色（通常時の水色で固定。Molang の variable.color_r/g/b/a） */
   color: { r: number; g: number; b: number; a: number };
   /**
@@ -267,6 +271,22 @@ export interface CycloneFallBrakeState {
 export interface CycloneFallBrakeFizzleState {
   /** 漏斗の底（アンカーの位置） */
   origin: Vector3;
+  /** プレイヤーに向けて傾けた渦の中心軸 */
+  axisNormal: Vector3;
+  /** 中心軸に直交する単位動径ベクトル */
+  radialDir: Vector3;
+  /** 接線方向ベクトル */
+  tangentDir: Vector3;
+  /** 上端の半径 */
+  topRadius: number;
+  /** 底（目）の半径 */
+  bottomRadius: number;
+  /** 漏斗の高さ（軸方向距離） */
+  axialDist: number;
+  /** リングの高さ */
+  ringHeight: number;
+  /** 減速処理を行った経過 tick 数 */
+  decelTicksElapsed: number;
 }
 
 /** 漏斗の色の1点（閾値までの近さ ratio でのRGBA。各成分 0〜1） */

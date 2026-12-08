@@ -180,8 +180,20 @@ export function customCycloneShot(
   // 下向きに速く落ちながら刺した場合は立ち上げずに強制解除し、受け止めサイクロンを出す
   // （どこに刺しても起動し、底の高さは着弾面に関わらずアンカーの y）
   if (isFallingTooFastToCatch(velocity)) {
+    const bottomRadius = Math.min(
+      state.targetRadius,
+      calculateEyeRadius(state, physics),
+    );
     ctx.unhook(player, { overrideSoundId: fallBrake.catchFailSoundId });
-    startCycloneFallBrake(player, { x: anchor.x, y: anchor.y, z: anchor.z }, ctx);
+    startCycloneFallBrake(player, { x: anchor.x, y: anchor.y, z: anchor.z }, ctx, {
+      axisNormal,
+      radialDir: frame.radialDir,
+      tangentDir: frame.tangentDir,
+      topRadius: state.targetRadius,
+      bottomRadius,
+      axialDist: Math.max(2, frame.axialDist),
+      ringHeight: state.targetHeight,
+    });
     return true;
   }
 
@@ -344,40 +356,54 @@ export function registerCycloneMotion(): void {
 }
 
 function axisPoint(
-  state: CycloneHookshotState,
+  origin: Vector3,
+  axisNormal: Vector3,
   u: Vector3,
   v: Vector3,
   h: number,
   r: number,
   phi: number,
 ): Vector3 {
-  const n = state.axisNormal;
   const cosP = Math.cos(phi);
   const sinP = Math.sin(phi);
   return {
-    x: state.anchor.x + n.x * h + (u.x * cosP + v.x * sinP) * r,
-    y: state.anchor.y + n.y * h + (u.y * cosP + v.y * sinP) * r,
-    z: state.anchor.z + n.z * h + (u.z * cosP + v.z * sinP) * r,
+    x: origin.x + axisNormal.x * h + (u.x * cosP + v.x * sinP) * r,
+    y: origin.y + axisNormal.y * h + (u.y * cosP + v.y * sinP) * r,
+    z: origin.z + axisNormal.z * h + (u.z * cosP + v.z * sinP) * r,
   };
 }
 
-export function renderCycloneVortex(
-  player: Player,
-  state: CycloneHookshotState,
+export interface TiltedCycloneVortexParams {
+  origin: Vector3;
+  axisNormal: Vector3;
+  radialDir: Vector3;
+  tangentDir: Vector3;
+  topRadius: number;
+  bottomRadius: number;
+  funnelTop: number;
+  ringHeight: number;
+  limitRatio: number;
+}
+
+/**
+ * プレイヤーに向けて傾けた軸に沿って、サイクロンの螺旋とリングを描画します。
+ */
+export function renderTiltedCycloneVortex(
+  dim: Player["dimension"],
+  params: TiltedCycloneVortexParams,
 ): void {
-  const { cycloneRender, physics } = cycloneHookshotConfig;
-  const dim = player.dimension;
-
-  BlockOutlineRenderer.drawBlockOutline(
-    dim,
-    state.blockPos,
-    CYCLONE_BLOCK_OUTLINE_STYLE,
-  );
-
-  const frame = evaluateStateFrame(player, state);
-  const u = frame.radialDir;
-  const v = frame.tangentDir;
-  const topRadius = state.targetRadius;
+  const { cycloneRender } = cycloneHookshotConfig;
+  const {
+    origin,
+    axisNormal,
+    radialDir: u,
+    tangentDir: v,
+    topRadius,
+    bottomRadius,
+    funnelTop,
+    ringHeight,
+    limitRatio,
+  } = params;
   const phaseShift = (system.currentTick * 0.35) % (2 * Math.PI);
 
   const spawn = (
@@ -394,14 +420,6 @@ export function renderCycloneVortex(
     } catch {}
   };
 
-  // 漏斗の底（アンカー到達時）の半径 = 目（ここまで絞れば大砲になる）。
-  // 色は閾値までの近さ（HUD の閾値%と同じ値）
-  const bottomRadius = Math.min(topRadius, calculateEyeRadius(state, physics));
-  const limitRatio = calculateCycloneLimitRatio(
-    state,
-    frame.perpDist,
-    physics,
-  );
   const vortexVars = buildVortexColorVars(
     cycloneRender.vortexColorStops,
     limitRatio,
@@ -417,17 +435,15 @@ export function renderCycloneVortex(
     ),
   );
 
-  // 漏斗: プレイヤーの高さ・半径からアンカーへ流れ込む螺旋
-  const funnelTop = Math.max(2, frame.axialDist);
   const totalPoints = Math.round(cycloneRender.spiralTurns * pointsPerTurn);
   const flow = (system.currentTick * cycloneRender.funnelFlowSpeed) % 1;
   for (let i = 0; i < totalPoints; i++) {
-    // s: 0 = プレイヤーの高さ、1 = アンカー。時間とともに s が増え、アンカーへ流れていく
     const s = (i / totalPoints + flow) % 1;
     spawn(
       cycloneRender.vortexParticleId,
       axisPoint(
-        state,
+        origin,
+        axisNormal,
         u,
         v,
         funnelTop * (1 - s),
@@ -438,16 +454,49 @@ export function renderCycloneVortex(
     );
   }
 
-  // リング: 目標高度（Jump で積み上がる）
-  const ringHeight = state.targetHeight;
   const flare = cycloneRender.vortexTopFlare;
   for (let i = 0; i < pointsPerTurn; i++) {
     const phi = (i / pointsPerTurn) * 2 * Math.PI + phaseShift * 0.5;
     spawn(
       cycloneRender.columnTopParticleId,
-      axisPoint(state, u, v, ringHeight, topRadius * flare, phi),
+      axisPoint(origin, axisNormal, u, v, ringHeight, topRadius * flare, phi),
     );
   }
+}
+
+export function renderCycloneVortex(
+  player: Player,
+  state: CycloneHookshotState,
+): void {
+  const { physics } = cycloneHookshotConfig;
+  const dim = player.dimension;
+
+  BlockOutlineRenderer.drawBlockOutline(
+    dim,
+    state.blockPos,
+    CYCLONE_BLOCK_OUTLINE_STYLE,
+  );
+
+  const frame = evaluateStateFrame(player, state);
+  const topRadius = state.targetRadius;
+  const bottomRadius = Math.min(topRadius, calculateEyeRadius(state, physics));
+  const limitRatio = calculateCycloneLimitRatio(
+    state,
+    frame.perpDist,
+    physics,
+  );
+
+  renderTiltedCycloneVortex(dim, {
+    origin: state.anchor,
+    axisNormal: state.axisNormal,
+    radialDir: frame.radialDir,
+    tangentDir: frame.tangentDir,
+    topRadius,
+    bottomRadius,
+    funnelTop: Math.max(2, frame.axialDist),
+    ringHeight: state.targetHeight,
+    limitRatio,
+  });
 }
 
 /**

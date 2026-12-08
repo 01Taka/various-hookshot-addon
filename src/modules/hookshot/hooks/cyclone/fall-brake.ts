@@ -10,6 +10,7 @@ import { resetFallDistance } from "../../../../core";
 import { HookshotSystem } from "../../hookshot-system";
 import { AfterEffectEndReason, HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
+import { renderTiltedCycloneVortex } from "./runtime";
 import {
   CYCLONE_HOOKSHOT_ID,
   CycloneFallBrakeFizzleState,
@@ -62,6 +63,7 @@ export function registerCycloneFallBrakeEffect(): void {
   HookshotSystem.registerAfterEffect<CycloneFallBrakeFizzleState>({
     id: CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID,
     hookshotId: CYCLONE_HOOKSHOT_ID,
+    onTick: (player, st) => processCycloneFallBrakeFizzle(player, st),
     render: (player, st) => renderCycloneFallBrakeFizzle(player, st),
     endOn: {
       dimension: true,
@@ -95,10 +97,21 @@ export function isFallingTooFastToCatch(velocity: Vector3): boolean {
  * 減速できる高さがないので、エフェクトだけ一瞬出して消す（クールタイムはどちらでも付く）。
  * サイクロンはプレイヤーごとに1つで、新しく出すと前のものは消えます。
  */
+export interface CycloneFizzleVortexInit {
+  axisNormal: Vector3;
+  radialDir: Vector3;
+  tangentDir: Vector3;
+  topRadius: number;
+  bottomRadius: number;
+  axialDist: number;
+  ringHeight: number;
+}
+
 export function startCycloneFallBrake(
   player: Player,
   anchor: Vector3,
   ctx: HookshotContext,
+  fizzleVortex: CycloneFizzleVortexInit,
 ): void {
   const { fallBrake } = cycloneHookshotConfig;
   const origin = { x: anchor.x, y: anchor.y, z: anchor.z };
@@ -114,7 +127,11 @@ export function startCycloneFallBrake(
     HookshotSystem.startAfterEffect<CycloneFallBrakeFizzleState>(
       player,
       CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID,
-      { origin },
+      {
+        origin,
+        ...fizzleVortex,
+        decelTicksElapsed: 0,
+      },
     );
   } else {
     HookshotSystem.startAfterEffect<CycloneFallBrakeState>(
@@ -220,28 +237,53 @@ function renderCycloneFallBrake(
 }
 
 /**
- * アンカーがプレイヤーと同じか高い場合: 減速はせず、起動したことだけ伝えるために、すぼめずに展開しきった
- * 平たい台風（通常時にアンカーを水平に撃った直後と同じ形）を fizzleTicks だけ出す。大きさは保ったまま。
- * 軸はアンカーを通る垂直線で、上端の半径は fizzleRadius で固定、底の半径は通常時と同じ目の半径。
+ * 上方向に刺して強制解除されたときの演出用減速：
+ * fizzleDecelTicks かけて下向き速度 vel.y を fizzleDecelRatio (90%) 減速させ、
+ * その後は自然落下に戻す（落下ダメージはリセットしない）。
+ */
+function processCycloneFallBrakeFizzle(
+  player: Player,
+  st: CycloneFallBrakeFizzleState,
+): boolean {
+  const { fallBrake } = cycloneHookshotConfig;
+  if (st.decelTicksElapsed >= fallBrake.fizzleDecelTicks) {
+    return true;
+  }
+  st.decelTicksElapsed += 1;
+
+  const vel = player.getVelocity();
+  if (vel.y < 0 && fallBrake.fizzleDecelTicks > 0) {
+    const keepRatio = Math.pow(
+      Math.max(0, 1 - fallBrake.fizzleDecelRatio),
+      1 / fallBrake.fizzleDecelTicks,
+    );
+    const decelY = -vel.y * (1 - keepRatio);
+    if (decelY > 0) {
+      pendingFallBrakeDeltaY.set(player.id, decelY);
+    }
+  }
+  return true;
+}
+
+/**
+ * アンカーがプレイヤーと同じか高い場合: 通常接続と同様にプレイヤーに向けて傾けた軸で渦を描画し、
+ * 通常接続を試みたが速度超過で失敗したように見せる。
  */
 function renderCycloneFallBrakeFizzle(
   player: Player,
   st: CycloneFallBrakeFizzleState,
 ): void {
-  const { fallBrake, physics } = cycloneHookshotConfig;
-  const radius = fallBrake.fizzleRadius;
-  const eyeRadius = Math.min(
-    physics.eyeMaxRadius,
-    Math.max(physics.eyeMinRadius, physics.eyeRatio * radius),
-  );
-  renderFallBrakeFunnel(
-    player.dimension,
-    st.origin,
-    fallBrake.fizzleFunnelHeight,
-    radius,
-    Math.min(radius, eyeRadius),
-    false,
-  );
+  renderTiltedCycloneVortex(player.dimension, {
+    origin: st.origin,
+    axisNormal: st.axisNormal,
+    radialDir: st.radialDir,
+    tangentDir: st.tangentDir,
+    topRadius: st.topRadius,
+    bottomRadius: st.bottomRadius,
+    funnelTop: st.axialDist,
+    ringHeight: st.ringHeight,
+    limitRatio: 0.4,
+  });
 }
 
 /** 減速の強さ（decelPerTick に対する割合）ごとの漏斗の色。段階ごとに一度だけ作って使い回す */
