@@ -525,6 +525,8 @@ export interface HookshotLevitationConfig<
   maxSpeed?: number;
   /** 付与時間スタイル（省略時は "stable" = 6 ticks） */
   duration?: HookshotLevitationDuration;
+  /** 条件を満たさなくなってから解除するまでの猶予時間 (ticks, 省略時は 60 = 3秒) */
+  releaseDelayTicks?: number;
   /** 追加の適用条件（例: マグネットの吸着中のみ等） */
   shouldApply?: (player: Player, state: TState) => boolean;
 }
