@@ -101,6 +101,10 @@ import {
   startRetract,
 } from "./system/retract";
 import { registerPoleSnapBrakeEffect } from "./system/pole-snap";
+import {
+  clearHookshotLevitation,
+  updateHookshotLevitation,
+} from "./system/levitation";
 import { applyHitAnchor, attachFromHit, shot } from "./system/shot";
 import {
   findPreviewAnchor,
@@ -556,6 +560,7 @@ export class HookshotSystem {
       } catch {}
     }
     def?.onDetach?.(player, state, this.context, reason);
+    clearHookshotLevitation(player);
 
     if (def && isStateAnchored(state)) {
       if (options?.overrideSoundId) {
@@ -597,6 +602,7 @@ export class HookshotSystem {
     try {
       def?.onDetach?.(player, state, this.context, "death");
     } catch {}
+    clearHookshotLevitation(player);
 
     deleteActiveState(player);
     this.syncUsageCooldowns(player);
@@ -797,6 +803,8 @@ export class HookshotSystem {
         applyHitAnchor(player, state, def, hit, origin, direction, this.context),
       );
     }
+
+    updateHookshotLevitation(player, state, def);
 
     if (isStateAnchored(state)) {
       if (def.detachOnAnchorBroken && !isAnchorSupported(player, state.anchor)) {

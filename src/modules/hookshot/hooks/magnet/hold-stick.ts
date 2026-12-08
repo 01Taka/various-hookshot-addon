@@ -1,11 +1,9 @@
 import { Player, Vector3 } from "@minecraft/server";
 import {
-  DEFAULT_TEMPORARY_LEVITATION_TICKS,
   keepToward,
   MotionOutput,
   MotionSnapshot,
   proportional,
-  TemporaryLevitationManager,
 } from "../../../../core";
 import { PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import { calculateMagnetFixedStickLocation } from "./math";
@@ -37,11 +35,9 @@ interface MagnetStickSession {
   /** 減速しない向き（くっついた面の向き） */
   keepToward: Vector3;
   levitation: boolean;
-  levitationTicks: number;
 }
 
 const sessions = new Map<string, MagnetStickSession>();
-const stickLevitation = new TemporaryLevitationManager();
 
 /**
  * center の目標：胸の高さをブロックの中心に合わせる点（ブロックの中にあり、届かない）。
@@ -69,7 +65,6 @@ export function startMagnetStick(
     brakeNext: true,
     keepToward: { ...contactDir },
     levitation: options.levitation ?? false,
-    levitationTicks: options.levitationTicks ?? DEFAULT_TEMPORARY_LEVITATION_TICKS,
   });
   return calculateMagnetFixedStickLocation(anchor, contactDir);
 }
@@ -78,6 +73,10 @@ export function startMagnetStick(
  * center の吸着中に MotionSystem の contribute から呼びます。
  * 計測用の情報を返す（magnetStickProbe.active のとき）。
  */
+export function isMagnetStickLevitationActive(player: Player): boolean {
+  return sessions.get(player.id)?.levitation ?? false;
+}
+
 export function contributeMagnetStick(
   player: Player,
   snapshot: MotionSnapshot,
@@ -85,12 +84,6 @@ export function contributeMagnetStick(
 ): { location: Vector3; velocity: Vector3; onGround: boolean; predicted: boolean } | null {
   const session = sessions.get(player.id);
   if (!session) return null;
-
-  if (session.levitation && !snapshot.onGround) {
-    stickLevitation.apply(player, { durationTicks: session.levitationTicks });
-  } else {
-    stickLevitation.clear(player);
-  }
 
   if (session.brakeNext) {
     session.brakeNext = false;
@@ -116,6 +109,5 @@ export function contributeMagnetStick(
 
 /** 吸着を終えます（center の保持をやめる） */
 export function endMagnetStick(player: Player): void {
-  stickLevitation.clear(player);
   sessions.delete(player.id);
 }

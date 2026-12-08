@@ -1,7 +1,6 @@
 import {
   motionSystem,
   proportional,
-  TemporaryLevitationManager,
   track,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
@@ -24,7 +23,6 @@ export * from "./type";
 export * from "./config";
 export * from "./math";
 
-const boneLevitation = new TemporaryLevitationManager();
 let motionRegistered = false;
 
 export function initBoneHookshot(): void {
@@ -82,20 +80,7 @@ export const boneHookshotDefinition: BoneHookshotDefinition = {
   canHandleReelInput: () => false,
   customShot: (player, ctx) => handleBoneCustomShot(player, ctx),
   onTick: (player, state, _info, ctx) => {
-    if (
-      isStateAnchored(state) &&
-      !player.isOnGround &&
-      !player.isInWater &&
-      motionSystem.getLagLevel(player) > 0
-    ) {
-      boneLevitation.apply(player, { durationTicks: 6 });
-    } else {
-      boneLevitation.clear(player);
-    }
     handleBoneTick(player, state, ctx);
-  },
-  onDetach: (player) => {
-    boneLevitation.clear(player);
   },
   shouldDetach: (_player, state) =>
     getPoleSnapDetach(state, BONE_CONFIG.snap) ?? { detach: false },

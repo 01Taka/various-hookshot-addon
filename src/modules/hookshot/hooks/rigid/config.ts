@@ -33,6 +33,10 @@ export const rigidHookshotConfig: RigidHookshotDefinition = {
   hitSoundId: "place.chain",
   missSoundId: "dig.chain",
   wireStyle: RIGID_WIRE_STYLE,
+  levitation: {
+    mode: "lowSpeedWhenLaggy",
+    maxSpeed: 0.25,
+  },
   enableSteering: true,
   autoTakeUp: {
     ticks: 15,

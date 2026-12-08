@@ -23,6 +23,7 @@ export function createRodHookshotConfig<TId extends HookshotId>(
   cooldownBlockedSoundId: "random.break",
   shotSoundId: "step.wood",
   wireStyle: ROD_WIRE_STYLE,
+  levitation: { mode: "whenLaggy" },
 
   // 伸縮・空中伸ばし・収納
   reelMode: "extend",

@@ -3,7 +3,6 @@ import { Player } from "@minecraft/server";
 import {
   MEASURED_PLAYER_VERTICAL,
   motionSystem,
-  TemporaryLevitationManager,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { EPSILON, HOOKSHOT_AIR_DRAG, HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
@@ -23,17 +22,11 @@ import { ROD_HOOKSHOT_ID, RodHookshotDefinition } from "./type";
 export * from "./type";
 export * from "./config";
 
-const rodLevitation = new TemporaryLevitationManager();
 const rodConfigsById = new Map<
   HookshotId,
   RodHookshotDefinition<HookshotId>
 >();
 let motionRegistered = false;
-
-function shouldApplyRodLevitation(player: Player, state: HookshotState): boolean {
-  if (!isStateAnchored(state)) return false;
-  return !player.isOnGround && !player.isInWater;
-}
 
 export function initRodHookshot(): void {
   if (motionRegistered) return;
@@ -123,15 +116,7 @@ export function createRodHookshotDefinition<TId extends HookshotId>(
       recordPoleStress(player, state, config.snap);
     },
     onTick: (player, state, _reel, ctx) => {
-      if (shouldApplyRodLevitation(player, state)) {
-        rodLevitation.apply(player, { durationTicks: 1 });
-      } else {
-        rodLevitation.clear(player);
-      }
       tickPoleStress(player, state, config.snap, ctx);
-    },
-    onDetach: (player) => {
-      rodLevitation.clear(player);
     },
     render: (player, state) => renderPoleWire(player, state, config),
     shouldDetach: (_player, state) =>
