@@ -151,7 +151,10 @@ export function handleBoneCustomShot(
     joints: Array.from({ length: boneCount - 1 }, () => anchor),
     tip: anchor,
     chord: 0,
-    remainingDeploySounds: needsDeploy ? 0 : boneCount - 1,
+    // 着弾時に即展開した骨の分の音（1本目は下の発射音）を 2tick 間隔で鳴らし、
+    // 残りは段階展開に合わせて鳴らす。合計は常に骨の本数ぶん。
+    remainingDeploySounds: deployedBones - 1,
+    nextDeploySoundBone: 2,
     nextDeploySoundTick:
       system.currentTick + BONE_CONFIG.instantDeploySoundIntervalTicks,
   };
@@ -547,8 +550,9 @@ export function handleBoneTick(
     state.remainingDeploySounds > 0 &&
     system.currentTick >= (state.nextDeploySoundTick ?? 0)
   ) {
-    const playedCount = state.boneCount - state.remainingDeploySounds + 1;
-    ctx.playSound(player, BONE_CONFIG.deploySoundId, 1.0 + playedCount * 0.1);
+    const bone = state.nextDeploySoundBone ?? 2;
+    ctx.playSound(player, BONE_CONFIG.deploySoundId, 1.0 + bone * 0.1);
+    state.nextDeploySoundBone = bone + 1;
     state.remainingDeploySounds -= 1;
     state.nextDeploySoundTick =
       system.currentTick + BONE_CONFIG.instantDeploySoundIntervalTicks;
