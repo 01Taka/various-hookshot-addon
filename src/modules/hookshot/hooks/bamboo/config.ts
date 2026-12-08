@@ -67,6 +67,7 @@ export const bambooHookshotConfig: BambooHookshotDefinition = {
         factorXZ: 14.0,
         factorY: 1.0,
         maxBonus: 10.0,
+        maxDistanceRatio: 2.0,
       },
       compression: {
         horizontalPushScale: 0.35,
@@ -93,6 +94,7 @@ export const bambooHookshotConfig: BambooHookshotDefinition = {
         factorXZ: 8.0,
         factorY: 0.5,
         maxBonus: 6.0,
+        maxDistanceRatio: 2.0,
       },
       stretch: {
         // 変換範囲なし（0〜2.5 は brake、2.5〜 で解除）
