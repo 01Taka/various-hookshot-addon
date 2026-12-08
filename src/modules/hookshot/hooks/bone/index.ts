@@ -7,6 +7,7 @@ import {
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { applyPoleSnap, getPoleSnapDetach } from "../../system/pole-snap";
 import { BONE_CONFIG, boneHookshotConfig } from "./config";
 import { getBonePivot } from "./math";
 import {
@@ -95,6 +96,11 @@ export const boneHookshotDefinition: BoneHookshotDefinition = {
   },
   onDetach: (player) => {
     boneLevitation.clear(player);
+  },
+  shouldDetach: (_player, state) =>
+    getPoleSnapDetach(state, BONE_CONFIG.snap) ?? { detach: false },
+  onBeforeDetach: (player, state, _options, ctx) => {
+    applyPoleSnap(player, state, BONE_HOOKSHOT_ID, BONE_CONFIG.snap, ctx);
   },
   // 設置中に解除しても、展開済みの骨の本数だけ回収する（本数が少ないほど回収が短い）
   getRetractStepCount: (state) => state.deployedBones,

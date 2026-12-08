@@ -16,6 +16,12 @@ import { WireColor } from "../../../../core/render/types";
 import { BONE_WIRE_STYLE } from "../../../../core/render/wire-styles";
 import { EPSILON } from "../../constants";
 import { readHookInput } from "../../system/hook-input";
+import {
+  getPoleStressColor,
+  markPoleSnap,
+  recordPoleStress,
+  tickPoleStress,
+} from "../../system/pole-snap";
 import { HookshotSystem } from "../../hookshot-system";
 import { HookshotContext } from "../../types";
 import {
@@ -136,7 +142,7 @@ export function handleBoneCustomShot(
     lastDeployTick: system.currentTick,
     lastDistance: d,
     stuckTicks: 0,
-    lockCount: needsDeploy ? 0 : boneCount,
+    lockCount: boneCount,
     nextRotateJoint: 1,
     activeRotation: null,
     afterimages: [],
@@ -147,6 +153,8 @@ export function handleBoneCustomShot(
     chord: 0,
   };
   layOutStraightBones(state, directionFromAnchor(state, player.location).dir);
+  markPoleSnap(player, state, BONE_CONFIG.snap);
+  recordPoleStress(player, state, BONE_CONFIG.snap);
 
   ctx.setActiveState(player, state);
   ctx.playSound(player, BONE_CONFIG.deploySoundId, 1.15);
@@ -186,7 +194,9 @@ function updateDeploying(
   ctx: HookshotContext,
 ): boolean {
   const now = system.currentTick;
-  const { dir, distance } = directionFromAnchor(state, player.location);
+  // 展開中は発射時点の方向（現在の tip 方向）を維持し、直線的に伸ばす
+  const { dir: deployDir } = directionFromAnchor(state, state.tip);
+  const { distance } = directionFromAnchor(state, player.location);
   const rodLength = state.boneLength * state.deployedBones;
   const unreached = rodLength - distance >= BONE_CONFIG.stuckGap;
   const progressed =
@@ -218,11 +228,9 @@ function updateDeploying(
     );
   } else if (state.deployedBones >= state.boneCount && !unreached) {
     state.isDeploying = false;
-    state.lockCount = state.boneCount;
-    state.nextRotateJoint = 1;
   }
 
-  layOutStraightBones(state, dir);
+  layOutStraightBones(state, deployDir);
   return true;
 }
 
@@ -525,6 +533,8 @@ export function handleBoneTick(
   state: BoneHookshotState,
   ctx: HookshotContext,
 ): boolean | void {
+  tickPoleStress(player, state, BONE_CONFIG.snap, ctx);
+
   if (state.isDeploying && !updateDeploying(player, state, ctx)) {
     return false;
   }
@@ -546,7 +556,6 @@ export function handleBoneTick(
 }
 
 function getBoneColor(state: BoneHookshotState, boneIndex: number): WireColor {
-  if (state.isDeploying) return BONE_PENDULUM_COLOR;
   if (state.lockCount < state.boneCount) {
     return boneIndex >= state.lockCount ? BONE_PENDULUM_COLOR : BONE_COLOR_W;
   }
@@ -661,8 +670,9 @@ export function renderBoneHookshot(
     viewDir = { x: 0, y: 0, z: 1 };
   }
 
+  const stressColor = getPoleStressColor(state, BONE_CONFIG.snap);
   for (let i = 0; i < points.length - 1; i++) {
-    const color = getBoneColor(state, i);
+    const color = stressColor ?? getBoneColor(state, i);
     drawBoneSegment(
       player.dimension,
       points[i],

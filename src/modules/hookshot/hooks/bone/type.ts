@@ -1,4 +1,5 @@
 import { Vector3 } from "@minecraft/server";
+import { PoleSnapState } from "../../system/pole-snap";
 import {
   BaseHookshotDefinition,
   BaseHookshotState,
@@ -35,7 +36,8 @@ export interface BoneActiveRotation {
 }
 
 export interface BoneHookshotState
-  extends BaseHookshotState<typeof BONE_HOOKSHOT_ID> {
+  extends BaseHookshotState<typeof BONE_HOOKSHOT_ID>,
+    PoleSnapState {
   /** 骨の総本数 (3 または 4) */
   boneCount: number;
   /** 骨1本の長さ b = max(d, M) / boneCount */
