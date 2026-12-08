@@ -35,7 +35,6 @@ import {
 } from "./config";
 import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
-import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
 import { MAGNET_HOOKSHOT_ID } from "./type";
 import { contributeMagnetStick, endMagnetStick, startMagnetStick } from "./hold-stick";
 import { copyVector, magnetStickProbe } from "./stick-probe";

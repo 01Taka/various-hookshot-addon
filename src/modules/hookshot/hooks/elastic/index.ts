@@ -48,7 +48,7 @@ export function initElasticHookshot(): void {
       return true;
     }
     const state = raw as ElasticHookshotState;
-    const effectiveNaturalLength = state.currentLength - state.extraCharge;
+    const effectiveNaturalLength = state.currentLength - (state.extraCharge ?? 0);
     const r = Vector3Utils.magnitude(
       Vector3Utils.subtract(snapshot.position, state.anchor),
     );
