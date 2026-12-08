@@ -4,7 +4,6 @@ import {
   MotionOutput,
   MotionSnapshot,
   predictPlayerFreeVelocity,
-  resetFallDistance,
 } from "../../../../core";
 import { getPlayerAxisModels } from "../../../../core/physics/player-axis-model";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
@@ -183,9 +182,6 @@ export function contributeMagnetHookshotMotion(
     const burstFactor = inverseDistScale * effectRatio;
     const delta = Vector3Utils.scale(outDir, config.repelBurstSpeed * burstFactor);
     out.addVelocity(delta);
-    if (delta.y >= config.repelSlowFallMinImpulseY) {
-      resetFallDistance(player);
-    }
   } else if (repelHoldTicks >= config.repelSustainDelayTicks) {
     const sustainFactor = inverseDistScale * inverseDistScale * effectRatio;
     const delta = Vector3Utils.scale(outDir, config.repelSustainAccel * sustainFactor);

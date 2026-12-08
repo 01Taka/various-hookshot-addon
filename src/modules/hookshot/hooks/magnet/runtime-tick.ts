@@ -358,7 +358,13 @@ export function registerMagnetMotion(): void {
   });
   motionSystem.probe.subscribe((sample) => {
     if (pendingRepelEntryPlayers.delete(sample.player.id)) {
-      if (sample.result.impulse.y >= magnetHookshotConfig.physics.repelSlowFallMinImpulseY) {
+      const { snapshot, impulse } = sample.result;
+      const postVelY = snapshot.velocity.y + impulse.y;
+      if (
+        !snapshot.onGround &&
+        snapshot.velocity.y < 0 &&
+        postVelY >= magnetHookshotConfig.physics.repelSlowFallMinPostVelY
+      ) {
         resetFallDistance(sample.player);
       }
     }
