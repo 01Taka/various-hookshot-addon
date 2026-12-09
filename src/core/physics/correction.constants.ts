@@ -84,6 +84,13 @@ export const MOTION_CONSTRAINT_EPS = 1e-9;
 /** これより短いベクトルは正規化せず 0 にする */
 export const VECTOR_NORMALIZE_EPS = 1e-12;
 
+/**
+ * 接地中の制約で、上へ持ち上げる直し方を地面に沿った水平の直し方に置き換える、外向きの法線の水平成分の 2 乗の下限
+ * （0.25 = 法線が水平から 60° まで）。これより真上・真下に近いと、水平に動いても長さがほとんど変わらないので、
+ * 今までどおり法線の向きに直す（持ち上がる）。
+ */
+export const GROUND_SLIDE_MIN_HORIZONTAL_SQ = 0.25;
+
 /** 向き付きの抗力（along/across）で、軸の成分がこれより大きい世界の軸を「沿う向き」とみなす */
 export const DRAG_ALONG_AXIS_MIN_COMPONENT = 0.5;
 

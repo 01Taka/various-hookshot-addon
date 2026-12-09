@@ -548,6 +548,96 @@ for (const sc of scenarios) {
       console.log(`OK   4-9 glide boost hysteresis & terminal equilibrium (vz=${sim.velocity.z.toFixed(3)}, dz=${dz.toExponential(2)})`);
     }
   }
+
+  // 4-10. 接地中の球の制約（剛体ワイヤー）：上のアンカーから張ったまま地面に立っていても、重力の予測で外へ出る分を
+  // 直して持ち上げない（地面が受け止める下向きの分は制約で直さない）
+  {
+    const owner = motionOwner("rigid-ground");
+    const anchor = { x: 0, y: 10, z: 0 };
+    const medium: PlayerMedium = { inWater: false, slowFalling: false };
+    const cases: { name: string; slack: number }[] = [
+      { name: "taut", slack: 0 },
+      { name: "slack 0.1", slack: 0.1 },
+      { name: "slack 0.02", slack: 0.02 },
+    ];
+    let worstLift = 0;
+    let worstAir = 0;
+    let detail = "";
+    for (const c of cases) {
+      const start = { x: 6, y: 0, z: 0 };
+      const radius = Math.hypot(start.x - anchor.x, start.y - anchor.y, start.z - anchor.z) + c.slack;
+      const sim = new EngineSimulator({ position: start, velocity: { x: 0, y: 0, z: 0 }, medium, floorY: 0 });
+      const core = new MotionCore<{ id: string }>();
+      core.register(owner, {
+        order: 0,
+        contribute(_p, _snap, out) {
+          out.constraint({
+            shape: { kind: "sphereInside", center: anchor, radius },
+            strength: 0.18,
+            velocityGain: 0.7,
+          });
+        },
+      });
+      const p = { id: "p1" };
+      let lift = 0;
+      let airTicks = 0;
+      for (let t = 0; t < 60; t++) {
+        core.beginTick();
+        const res = core.tickPlayer("p1", p, sim.read(), () => medium);
+        sim.step(res.intervened ? res.impulse : { x: 0, y: 0, z: 0 });
+        lift = Math.max(lift, sim.position.y);
+        if (!sim.onGround) airTicks++;
+      }
+      if (lift > worstLift || airTicks > worstAir) detail = `${c.name}: lift=${lift.toFixed(4)} airTicks=${airTicks}`;
+      worstLift = Math.max(worstLift, lift);
+      worstAir = Math.max(worstAir, airTicks);
+    }
+    if (worstLift > 1e-6 || worstAir > 0) {
+      failures++;
+      console.log(`FAIL 4-10 grounded rigid rope keeps player on ground: ${detail}`);
+    } else {
+      console.log("OK   4-10 grounded rigid rope keeps player on ground (no lift)");
+    }
+  }
+
+  // 4-11. 接地中の球の制約のインパルス：実機では地面が止める下向きの分を上向きのインパルスで打ち消すと、その分だけ浮く
+  // （シミュレーターは重力とまとめて地面で 0 にするので浮かない。log.md の「着地の tick に 43 cm 浮いた」）。
+  // 立っているだけ・外へ歩いているときに、上向きのインパルスを出さず、外へ出る速さは水平に止める
+  {
+    const owner = motionOwner("rigid");
+    const anchor = { x: 0, y: 10, z: 0 };
+    const pos = { x: 6, y: 0, z: 0 };
+    const radius = Math.hypot(pos.x - anchor.x, pos.y - anchor.y, pos.z - anchor.z);
+    const n = norm({ x: pos.x - anchor.x, y: pos.y - anchor.y, z: pos.z - anchor.z });
+    const medium: PlayerMedium = { inWater: false, slowFalling: false };
+    const mk = (onGround: boolean, velocity: Vector3) => {
+      const req = emptyRequests();
+      req.constraints.push({
+        owner,
+        request: { shape: { kind: "sphereInside", center: anchor, radius }, strength: 0.18, velocityGain: 0.7 },
+      });
+      return solveMotion(snapshot(pos, velocity, medium, onGround, { x: 0, y: 0, z: 0 }), req);
+    };
+    const problems: string[] = [];
+    const stand = mk(true, { x: 0, y: -0.0784, z: 0 });
+    if (stand.intervened) problems.push(`standing intervened i=${fmt(stand.impulse)}`);
+    const walk = mk(true, { x: 0.2, y: -0.0784, z: 0 });
+    if (walk.impulse.y > 1e-9) problems.push(`walking outward lifts i=${fmt(walk.impulse)}`);
+    const walkOut = dot({ ...walk.nextVelocity, y: Math.max(0, walk.nextVelocity.y) }, n);
+    // velocityGain 0.7：初めから持っていた外向きの速さの 3 割までは残す（空中と同じ）
+    const keepOut = (1 - 0.7) * 0.2 * n.x;
+    if (!walk.intervened || walkOut > keepOut + 1e-9) {
+      problems.push(`walking outward not stopped (v·n=${walkOut.toExponential(2)} > ${keepOut.toExponential(2)})`);
+    }
+    const air = mk(false, { x: 0, y: -0.0784, z: 0 });
+    if (!(air.impulse.y > 0)) problems.push(`airborne should still be held by the rope i=${fmt(air.impulse)}`);
+    if (problems.length > 0) {
+      failures++;
+      console.log(`FAIL 4-11 grounded rope impulse: ${problems.join("; ")}`);
+    } else {
+      console.log(`OK   4-11 grounded rope: no lift impulse (walk i=${fmt(walk.impulse)}), airborne unchanged`);
+    }
+  }
 }
 
 if (failures > 0) {

@@ -115,7 +115,9 @@ export function onRigidTick(
   const currentAboveTicks = state.aboveAnchorTicks ?? 0;
   const currentBelowTicks = state.belowAnchorTicks ?? 0;
 
-  if (player.location.y >= state.anchor.y) {
+  // 減衰は「空中でアンカーより上にいる」間だけ進める。地面に立っている間は進めず、アンカーより下にいるときと同じく回復させる
+  // （アンカーより高い足場に立っているだけで減衰が溜まり、飛び出したときにステアリングが効かなくならないように）
+  if (player.location.y >= state.anchor.y && !player.isOnGround) {
     if (currentBelowTicks !== 0) {
       state.belowAnchorTicks = 0;
       dirty = true;

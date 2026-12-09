@@ -167,15 +167,22 @@ export function solveMotion(
 
   // 移動制限範囲
   const forcedBasis = target?.request.forced ? basis : [];
+  // 接地中（重力が下向き）：下向きの速さは地面が止めるので、制約では外へ出る分に数えない。数えると、上のアンカーから
+  // 張ったワイヤーで立っているだけで、重力の分を打ち消す上向きのインパルスが出て浮いてしまう（地面が止める分は
+  // もともと動かないので、打ち消した分だけ持ち上がる）。直した分（差）だけを元の候補に足す
+  const groundSupport = onGround && gravityDir.vanilla && requests.constraints.length > 0;
+  const floorClamp = (v: Vector3): Vector3 => (groundSupport && v.y < 0 ? { ...v, y: 0 } : v);
+  const constraintInput = floorClamp(next);
   const constrained = applyConstraints(
-    next,
+    constraintInput,
     position,
     requests.constraints,
     forcedBasis,
     options.constraintIterations ?? CONSTRAINT_ITERATIONS,
-    velocity,
+    floorClamp(velocity),
+    groundSupport,
   );
-  next = constrained.velocity;
+  next = groundSupport ? add(next, sub(constrained.velocity, constraintInput)) : constrained.velocity;
   let constraintChanged = false;
   for (const r of constrained.results.values()) {
     if (!isZero(r.impulse, IMPULSE_EPS)) constraintChanged = true;
@@ -228,7 +235,8 @@ export function solveMotion(
   }
 
   // 生のインパルスの分も、次の速度に入れる（エンジンの効き）
-  const nextVelocity = hasRaw ? engine.predict(velocity, add(controlledImpulse, rawApplied)) : next;
+  // 接地中の制約は下向きの分を残したまま解いた（地面が止める）ので、予測でも地面で止めた速度にする
+  const nextVelocity = hasRaw ? engine.predict(velocity, add(controlledImpulse, rawApplied)) : floorClamp(next);
 
   return {
     impulse,

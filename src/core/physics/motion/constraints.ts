@@ -1,5 +1,5 @@
 import type { Vector3 } from "@minecraft/server";
-import { MOTION_CONSTRAINT_EPS as EPS } from "../correction.constants";
+import { MOTION_CONSTRAINT_EPS as EPS, GROUND_SLIDE_MIN_HORIZONTAL_SQ } from "../correction.constants";
 import { CONSTRAINT_ITERATIONS } from "../tuning.constants";
 import type { ConstraintRequest, ConstraintShape, MotionOwner } from "./types";
 import { add, dot, length, normalize, reject, scale, sub, ZERO } from "./vec";
@@ -71,6 +71,22 @@ export function constraintRows(shape: ConstraintShape, position: Vector3): Const
   return rows.filter((r): r is ConstraintRow => r !== null);
 }
 
+/**
+ * 外向きの法線 n の向きの速さを amount だけ減らす速度の変化。
+ * groundSupport（接地中）で、直すと上へ持ち上げる向き（n.y < 0）なら、地面に沿った水平の向きで同じだけ減らす
+ * （地面が支えているので、上へ直すと持ち上がって浮いてしまう。hold-control/log.md の「着地の tick に 43 cm 浮いた」と同じ）。
+ */
+function correctionDelta(n: Vector3, amount: number, groundSupport: boolean): Vector3 {
+  if (groundSupport && n.y < -EPS) {
+    const h2 = n.x * n.x + n.z * n.z;
+    if (h2 >= GROUND_SLIDE_MIN_HORIZONTAL_SQ) {
+      const k = -amount / h2;
+      return { x: n.x * k, y: 0, z: n.z * k };
+    }
+  }
+  return scale(n, -amount);
+}
+
 export interface ConstraintSolveResult {
   velocity: Vector3;
   /** owner ごとの直した速度（張力）と、forced で上書きされたか */
@@ -81,6 +97,8 @@ export interface ConstraintSolveResult {
  * 次の速度の候補 velocity を、制約で直します。
  * incoming：この tick の初めの速度（velocityGain で残す分を決める。省略時は超えた分全体に velocityGain をかける）。
  * forcedBasis：forced の目標が制御している軸（正規直交）。その成分は直さない（直そうとしたら overridden）。
+ * groundSupport：接地中（重力が下向き）。上へ持ち上げる直し方を、地面に沿った水平の直し方にする（correctionDelta）。
+ *   呼び出し側は、地面が止める下向きの速さを先に 0 にしてから渡す（solver.ts）。
  */
 export function applyConstraints(
   velocity: Vector3,
@@ -89,6 +107,7 @@ export function applyConstraints(
   forcedBasis: Vector3[],
   iterations = CONSTRAINT_ITERATIONS,
   incoming?: Vector3,
+  groundSupport = false,
 ): ConstraintSolveResult {
   const results = new Map<MotionOwner, { impulse: Vector3; overridden: boolean }>();
   for (const c of constraints) {
@@ -132,7 +151,7 @@ export function applyConstraints(
           // くり返しでは、ほかの制約が崩した分だけを直す
           const excess = rel - (row.effectiveLimit ?? limit);
           if (excess <= EPS) continue;
-          let delta = scale(n, -excess);
+          let delta = correctionDelta(n, excess, groundSupport);
           if (forcedBasis.length > 0) delta = reject(delta, forcedBasis);
           v = add(v, delta);
           result.impulse = add(result.impulse, delta);
@@ -149,7 +168,7 @@ export function applyConstraints(
         let correction = excess - (1 - gain) * Math.max(0, Math.min(excess, incomingExcess));
         if (r.maxCorrection !== undefined) correction = Math.min(correction, r.maxCorrection);
         row.effectiveLimit = rel - correction;
-        let delta = scale(n, -correction);
+        let delta = correctionDelta(n, correction, groundSupport);
         if (forcedBasis.length > 0) {
           const free = reject(delta, forcedBasis);
           if (length(sub(delta, free)) > EPS) result.overridden = true;
