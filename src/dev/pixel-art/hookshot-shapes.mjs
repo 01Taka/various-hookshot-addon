@@ -3,6 +3,8 @@
 //   pnpm icons:shapes bamboo_hookshot  … 名前を指定したものだけ書き出す
 // 書き出した art/*.txt は普通のテキストなので、直接直してもよい（ただし、このスクリプトをもう一度回すと上書きされる）。
 // 座標はドットの中心が (x + 0.5, y + 0.5)。外周 1 ドットは縁取り用に空けておく（描けるのは 1〜30）。
+// 形は「握りが左下・先端が右上」の向きで描き、書き出すときに左右を反転する（MIRROR）。
+// そのため、このファイルの「左下」「右上」などの言葉や下書きは、反転する前の向きのまま。
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +13,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 const ART = path.join(ROOT, "art");
 const N = 32;
 const OUTLINE = "#1b1b22";
+/** 書き出すときに左右を反転する（握りが右下・先端が左上になる） */
+const MIRROR = true;
 
 // ---- 描くための道具 ----
 
@@ -551,13 +555,14 @@ const SHAPES = {
 function toText(name, spec) {
   const lines = spec.note.map((l) => `# ${l}`);
   lines.push(`# 形は src/dev/pixel-art/hookshot-shapes.mjs で計算した（pnpm icons:shapes ${name}）。直接直してもよいが、もう一度計算すると上書きされる`);
+  if (MIRROR) lines.push("# 説明の「左」「右」は計算したときの向き。書き出すときに左右を反転したので、下の絵では逆になっている");
   if (spec.base) lines.push(`base: ${spec.base}`);
   else lines.push(`outline: ${OUTLINE}`);
   for (const [k, v] of Object.entries(spec.palette)) lines.push(`${k}: ${v}`);
   lines.push("---");
   const c = new Canvas();
   spec.draw(c);
-  lines.push(...c.rows());
+  lines.push(...c.rows().map((r) => (MIRROR ? [...r].reverse().join("") : r)));
   return lines.join("\n") + "\n";
 }
 
