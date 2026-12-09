@@ -35,12 +35,6 @@ export interface AntiGravityHoverSample {
   impulse: Vector3;
   /** 直近の古い読み取りの割合（0〜1） */
   staleRatio: number;
-  /** 今のホバー制御モード */
-  hoverMode: string;
-  /** slow / effect モード中の上下フェーズ（通常時は null） */
-  bobPhase: "up" | "down" | null;
-  /** 段差解除（stepOut）が発動した tick か */
-  stepOut: boolean;
 }
 
 export const antiGravityHoverProbe = createProbe<AntiGravityHoverSample>();

@@ -11,7 +11,6 @@ import { initHoldCommand } from "./hold-command";
 import { registerHoldScanCallback } from "./hold-scan-command";
 import { initHookCdCommand } from "./hookcd-command";
 import { initHoverStatCommand } from "./hover-stat-command";
-import { initHoverLagCommand } from "./hoverlag-command";
 import { initJitterCommand } from "./jitter-command";
 import { registerJumpCallback } from "./jump-command";
 import { initLagCommand } from "./lag-command";
@@ -39,7 +38,6 @@ export function initPhysicsDebug(): void {
   initMagStickCommand();
   initMagSettleCommand();
   initHoverStatCommand();
-  initHoverLagCommand();
   initZeroGCommand();
   initMotionTestCommand();
   initSpeedMeasure();
