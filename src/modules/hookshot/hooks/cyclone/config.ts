@@ -62,18 +62,18 @@ export const cycloneHookshotConfig: Omit<
 
     startupBrakeRatio: 0.25,
     startupBrakeFixed: 0.25,
-    startupBrakeMaxTicks: 10,
+    startupBrakeMaxTicks: 8,
     startupStopSpeed: 0.05,
     // 落ちながら起動したら、y 方向の速さを毎tick 11% ずつ落とし、受け止めサイクロンと同じ 0.7 b/t 以下で止まったとみなす。
-    // startupBrakeMaxTicks（10 tick）以内に届くのは 2.24 b/t まで = 静止から約 54m 落ちた速さまで。
-    // 約 55m 以上（60m なら 2.34 b/t）落ちてからでは止めきれずに解除する。
-    // 止めるまでに沈む距離：20m 落下で約 7m、50m 落下で約 12m
+    // startupBrakeMaxTicks（8 tick）以内に届くのは 1.78 b/t まで = 静止から約 30m 落ちた速さまで。
+    // それより高い所から落ちてからでは止めきれずに解除する（受け止めサイクロンと同じクールタイム）。
+    // 止めるまでに沈む距離：10m 落下で約 4m、20m 落下で約 7m、限界の約 30m で約 8.7m（待ちの間を含めて約 10.4m）
     startupFallBrakeRatio: 0.11,
     startupFallStopSpeed: CYCLONE_FALL_STOP_SPEED,
     startupSettleTicks: 3,
     startupSpinUpTicks: 10,
     // 回転を起動したら、目標高度（起動した瞬間の高さ + autoLiftHeight）まで 0.5 b/t で上げる。
-    // 減速と待ちの間に沈んだ分も戻す（約 54m 落下で受け止めると約 14m 沈む → 計 17m を約 34 tick + 加速 3 tick）。
+    // 減速と待ちの間に沈んだ分も戻す（限界の約 30m 落下で受け止めると約 10.4m 沈む → 計 13.4m を約 27 tick + 加速 3 tick）。
     // 上がりきるまで Jump／Shift を受け付けず、回転の起動から 45 tick 以内に上がりきらなければ解除する
     startupRiseSpeed: 0.5,
     startupRiseTolerance: 0.3,
