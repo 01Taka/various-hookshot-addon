@@ -11,12 +11,8 @@ import {
   getDirectionVector,
   isItemOnCooldown,
 } from "../../lib/addon-utils";
-import {
-  motionSystem,
-  PlayerStateManager,
-} from "../../core";
+import { PlayerStateManager } from "../../core";
 import { HookRenderManager } from "../../core/render";
-import { MOTION_OWNERS } from "../../core/motion-owners";
 import { InertiaFlightSystem } from "../inertia-flight";
 import {
   AfterEffectEndReason,
@@ -114,7 +110,7 @@ import {
   clearHookshotLevitation,
   updateHookshotLevitation,
 } from "./system/levitation";
-import { applyHitAnchor, attachFromHit, shot, tryAttachDuringHold } from "./system/shot";
+import { applyHitAnchor, shot, tryAttachDuringHold } from "./system/shot";
 import { clearUseDebug, logUseDebug } from "./system/use-debug";
 import {
   findPreviewAnchor,

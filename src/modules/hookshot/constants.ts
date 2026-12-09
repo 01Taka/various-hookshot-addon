@@ -44,12 +44,6 @@ export const HOOKSHOT_AIR_DRAG_SPEC: DragSpec = {
   },
 };
 
-/** 過剰加速防止の動的空気抵抗が効き始める速度閾値 (blocks/tick) */
-export const AIR_DRAG_SPEED_THRESHOLD = 2.4;
-
-/** 過剰加速防止の動的空気抵抗における二次減衰係数 */
-export const AIR_DRAG_COEFFICIENT = 0.4;
-
 /** 格納アニメーションを開始する最小距離閾値 (blocks) */
 export const RETRACT_START_MIN_DISTANCE = 0.1;
 

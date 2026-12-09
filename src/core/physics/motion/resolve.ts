@@ -7,18 +7,16 @@ import type {
   AxisDrag,
   CollectedRequests,
   DragRule,
-  DragSpec,
   DragValue,
   EffectBehavior,
   EffectSettings,
   GlidingBehavior,
-  GravityRule,
   GravitySpec,
   MotionOwner,
   MotionPriority,
   MotionSituation,
 } from "./types";
-import { add, mul, scale, vec } from "./vec";
+import { mul, scale, vec } from "./vec";
 
 /**
  * 重力方向・重力・抗力の解決（純粋関数）。
@@ -230,8 +228,6 @@ export interface ResolvedDrag {
   /** 滑空中の空力を残すか打ち消すか */
   gliding: GlidingBehavior;
 }
-
-const DEFAULT_DRAG_SPEC: DragSpec = { value: "vanilla" };
 
 /**
  * 抗力を解決します。

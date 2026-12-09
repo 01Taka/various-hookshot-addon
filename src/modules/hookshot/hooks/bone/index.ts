@@ -6,7 +6,7 @@ import {
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
-import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { getAnchoredState, isStateAnchored } from "../../system/active-state";
 import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import { applyPoleSnap, getPoleSnapDetach } from "../../system/pole-snap";
 import { BONE_CONFIG, boneHookshotConfig } from "./config";
@@ -25,29 +25,16 @@ export * from "./type";
 export * from "./config";
 export * from "./math";
 
-let motionRegistered = false;
-
 export function initBoneHookshot(): void {
-  if (motionRegistered) return;
-  motionRegistered = true;
-  registerVanillaElytraCheck(BONE_HOOKSHOT_ID, (player) => {
-    const state = getActiveState(player);
-    return !(
-      state &&
-      state.hookshotId === BONE_HOOKSHOT_ID &&
-      isStateAnchored(state) &&
-      player.dimension.id === state.anchor.dimensionId
-    );
-  });
+  registerVanillaElytraCheck(
+    BONE_HOOKSHOT_ID,
+    (player) => !getAnchoredState(player, BONE_HOOKSHOT_ID),
+  );
   motionSystem.register(MOTION_OWNERS.bone, {
     order: 0,
     contribute: (player, _snapshot, out) => {
-      const state = getActiveState(player);
-      if (!state || state.hookshotId !== BONE_HOOKSHOT_ID || !isStateAnchored(state)) {
-        return;
-      }
-      if (player.dimension.id !== state.anchor.dimensionId) return;
-      const boneState = state as BoneHookshotState;
+      const boneState = getAnchoredState<BoneHookshotState>(player, BONE_HOOKSHOT_ID);
+      if (!boneState) return;
       const pivot = getBonePivot(boneState);
       if (pivot) {
         out.drag(HOOKSHOT_AIR_DRAG_SPEC, "active");

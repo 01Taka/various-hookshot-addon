@@ -8,7 +8,7 @@ import {
 import { resetFallDistance } from "../../../../core";
 
 import { HookshotSystem } from "../../hookshot-system";
-import { AfterEffectEndReason, HookshotContext } from "../../types";
+import { HookshotContext } from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import { renderTiltedCycloneVortex } from "./runtime";
 import {
@@ -16,14 +16,6 @@ import {
   CycloneFallBrakeFizzleState,
   CycloneFallBrakeState,
 } from "./type";
-import {
-  debugFallBrakeEnter,
-  debugFallBrakeExit,
-  debugFallBrakeExpired,
-  debugFallBrakeGrounded,
-  debugFallBrakeStart,
-  debugFallBrakeSuccess,
-} from "./fall-brake-debug";
 
 /** 受け止めサイクロンの余韻エフェクトID */
 const pendingFallBrakeDeltaY = new Map<string, number>();
@@ -51,7 +43,6 @@ export function registerCycloneFallBrakeEffect(): void {
     hookshotId: CYCLONE_HOOKSHOT_ID,
     onTick: (player, st) => processCycloneFallBrake(player, st),
     render: (player, st) => renderCycloneFallBrake(player, st),
-    onEnd: (player, st, reason) => onCycloneFallBrakeEnd(player, st, reason),
     endOn: {
       ground: true,
       water: true,
@@ -71,19 +62,6 @@ export function registerCycloneFallBrakeEffect(): void {
     },
     onDuplicate: "replace",
   });
-}
-
-/** 終了理由ごとのデバッグ記録 */
-function onCycloneFallBrakeEnd(
-  player: Player,
-  st: CycloneFallBrakeState,
-  reason: AfterEffectEndReason,
-): void {
-  if (reason === "timeout") {
-    debugFallBrakeExpired(player, st.origin.y);
-  } else if (reason === "ground" || reason === "water") {
-    debugFallBrakeGrounded(player, st.origin.y, st.insideTicks);
-  }
 }
 
 /** 刺した瞬間の下向き速度が、立ち上げずに強制解除する速さを超えているか */
@@ -137,14 +115,13 @@ export function startCycloneFallBrake(
     HookshotSystem.startAfterEffect<CycloneFallBrakeState>(
       player,
       CYCLONE_FALL_BRAKE_EFFECT_ID,
-      { origin, inside: false, insideTicks: 0 },
+      { origin, inside: false },
     );
   }
   ctx.startCooldown(player, CYCLONE_HOOKSHOT_ID, fallBrake.cooldownTicks);
   try {
     player.dimension.playSound(fallBrake.spawnSoundId, anchor);
   } catch {}
-  debugFallBrakeStart(player, anchor.y, player.getVelocity().y, fizzle);
 }
 
 /**
@@ -183,14 +160,10 @@ function processCycloneFallBrake(
     try {
       player.playSound(fallBrake.enterSoundId);
     } catch {}
-    debugFallBrakeEnter(player, { h, vy: vel.y });
-  } else if (!inside && st.inside) {
-    debugFallBrakeExit(player, { h, vy: vel.y });
   }
   st.inside = inside;
 
   if (inside) {
-    st.insideTicks += 1;
     if (-vel.y <= fallBrake.successSpeed) {
       // 減速しきった: 落下ダメージの蓄積を 0 にしてサイクロンを解除する。
       // 着地までの保証はないので、高い所で止まるとそこから落ち直す分のダメージを受ける
@@ -198,11 +171,6 @@ function processCycloneFallBrake(
       try {
         player.playSound(fallBrake.successSoundId);
       } catch {}
-      debugFallBrakeSuccess(player, {
-        h,
-        vy: vel.y,
-        insideTicks: st.insideTicks,
-      });
       return false;
     }
     const decel = decelAt(h);

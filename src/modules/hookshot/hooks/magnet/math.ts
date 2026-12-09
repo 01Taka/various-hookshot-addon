@@ -1,5 +1,5 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, Vector3 } from "@minecraft/server";
+import { Vector3 } from "@minecraft/server";
 import {
   MotionOutput,
   MotionSnapshot,
@@ -107,7 +107,6 @@ export function calculateMagnetFixedStickLocation(
  * - repel: 初回バースト (1/r) ＋ 5tick後から持続反発 (1/r²)
  */
 export function contributeMagnetHookshotMotion(
-  player: Player,
   snapshot: MotionSnapshot,
   out: MotionOutput,
   mode: MagnetForceMode,

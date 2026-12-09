@@ -1,9 +1,5 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, system } from "@minecraft/server";
-import {
-  isInputButtonPressed,
-  isSneakButtonPressed,
-} from "../../../lib/addon-utils";
 import { readHookInput } from "./hook-input";
 import {
   ContinuousReelState,

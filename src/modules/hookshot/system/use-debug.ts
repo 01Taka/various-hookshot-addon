@@ -2,10 +2,6 @@ import { Player, system } from "@minecraft/server";
 
 const enabledPlayerIds = new Set<string>();
 
-export function isUseDebugEnabled(player: Player): boolean {
-  return enabledPlayerIds.has(player.id);
-}
-
 export function toggleUseDebug(player: Player): boolean {
   if (enabledPlayerIds.has(player.id)) {
     enabledPlayerIds.delete(player.id);

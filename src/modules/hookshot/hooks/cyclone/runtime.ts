@@ -12,7 +12,7 @@ import {
   motionSystem,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
-import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { getAnchoredState } from "../../system/active-state";
 import {
   BlockOutlineRenderer,
   CYCLONE_BLOCK_OUTLINE_STYLE,
@@ -117,7 +117,7 @@ export function customCycloneShot(
     ctx.playSound(player, sounds.missSoundId, 0.85);
     return false;
   }
-  const { hit, anchor, blockPos } = target;
+  const { anchor, blockPos } = target;
   const rel = Vector3Utils.subtract(player.location, anchor);
 
   // ルール2: 仰角 θ で傾ける（どの面に刺しても軸は常に上向き）
@@ -311,11 +311,7 @@ export function onCycloneTick(
   ctx.setActiveState(player, state);
 }
 
-let motionRegistered = false;
-
 export function registerCycloneMotion(): void {
-  if (motionRegistered) return;
-  motionRegistered = true;
   motionSystem.register(MOTION_OWNERS.cyclone, {
     order: 0,
     contribute: (player, snapshot, out) => {
@@ -334,12 +330,8 @@ export function registerCycloneMotion(): void {
         return;
       }
 
-      const raw = getActiveState(player);
-      if (!raw || raw.hookshotId !== CYCLONE_HOOKSHOT_ID || !isStateAnchored(raw)) {
-        return;
-      }
-      if (player.dimension.id !== raw.anchor.dimensionId) return;
-      const state = raw as CycloneHookshotState;
+      const state = getAnchoredState<CycloneHookshotState>(player, CYCLONE_HOOKSHOT_ID);
+      if (!state) return;
       const target = calculateCycloneTargetVelocity(
         state,
         evaluateStateFrame(player, state),
@@ -546,7 +538,7 @@ export function formatCycloneHudText(
     ).toFixed(1);
     return `§7起動中:${stage} §f| 回転:${swirlBps}m/s`;
   }
-  const spin = calculateCurrentSpeed(state, frame.perpDist, physics);
+  const spin = calculateCurrentSpeed(state, frame.perpDist);
   const limitPct = Math.round(
     calculateCycloneLimitRatio(state, frame.perpDist, physics) * 100,
   );

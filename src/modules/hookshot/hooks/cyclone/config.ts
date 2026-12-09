@@ -81,7 +81,6 @@ export const cycloneHookshotConfig: Omit<
     maxRiseSpeed: 0.6,
     maxSinkSpeed: 0.25,
     axialAccel: 0.15,
-    swirlImpulseGain: 0.1,
 
     wallContactRatio: 0.6,
     wallDrainRate: 0.15,
@@ -140,9 +139,6 @@ export const cycloneHookshotConfig: Omit<
     funnelFlowSpeed: 0.025,
     vortexTopFlare: 1.3,
     columnTopParticleId: "various_hookshot_addon:cyclone_column_top",
-  },
-  debug: {
-    fallBrakeReadout: false,
   },
   sounds: {
     hitSoundId: "mob.breeze.inhale",

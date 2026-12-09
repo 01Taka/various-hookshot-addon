@@ -132,11 +132,6 @@ export interface CyclonePhysicsConfig {
   maxSinkSpeed: number;
   /** 軸方向の加速度 */
   axialAccel: number;
-  /**
-   * 立ち上げ・旋回中、今の速度の推定に読み取った速度を取り込む割合（0〜1）。残りは直前に与えた速度の予測を使う。
-   * 1 未満にすると、ラグで読み取った速度が遅れても補正を重ねて与えず発振しない。1 なら読み取った速度をそのまま使う
-   */
-  swirlImpulseGain: number;
 
   // ---- 地形（壁がエネルギーを奪う） ----
   /** 実際の速さ（中心軸に垂直な平面内での速度の大きさ）が意図した回転速度のこの割合未満なら、壁に触れているとみなす */
@@ -256,8 +251,6 @@ export interface CycloneFallBrakeState {
   origin: Vector3;
   /** 中にいるか（直前の tick） */
   inside: boolean;
-  /** 中にいた合計tick */
-  insideTicks: number;
 }
 
 /**
@@ -395,17 +388,10 @@ export interface CycloneHookshotState
   spinStartSwirl: number;
   /** 台風の底面の軸方向距離（回転を起動した時点で min(0, その時の高さ) に決まる） */
   bottomAxial: number;
-  /** 直前の tick に与えた目標速度（今の速度を推定する基準。ラグで遅れた読み取り値に頼らないため） */
-  lastAppliedVel?: Vector3;
   /** 半径のずれ（目標半径 − 実際の半径）の蓄積。回転を起動した時に 0 へ戻す */
   radialErrorIntegral?: number;
   /** 風切りSEの直近再生Tick */
   lastWhirlSoundTick?: number;
-}
-
-export interface CycloneDebugConfig {
-  /** 受け止めサイクロンの各段階（発生・突入・成功・離脱）と、その後の落下ダメージ・死亡をチャットに表示する */
-  fallBrakeReadout: boolean;
 }
 
 export interface CycloneHookshotDefinition
@@ -417,6 +403,4 @@ export interface CycloneHookshotDefinition
   fallBrake: CycloneFallBrakeConfig;
   cycloneRender: CycloneRenderConfig;
   sounds: CycloneSoundConfig;
-  /** 一時的なデバッグ設定 */
-  debug: CycloneDebugConfig;
 }

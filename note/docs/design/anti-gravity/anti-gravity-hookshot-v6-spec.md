@@ -303,6 +303,7 @@
   * **空中**（他のフックショットに接続していない）: 目標速度に含める（§6.8）。
   * **他のフックショットに接続中**: 追加の力に $\vec{a}_{\text{move}}$ をそのまま足す。空中なので、エンジンが空気抵抗を掛ける。
   * **接地中**: エンジンは水平の速度に地面の摩擦（`0.546` = `0.6 × 0.91`）を掛けるので、狙う水平の速度 $(\vec{v} + \text{追加の力} + \vec{a}_{\text{move}})\cdot 0.91$ を摩擦で割って逆算し、空中と同じ空気抵抗になるようにする。氷などの滑りやすいブロックの違いは扱わない。
+    * （2026-12）この逆算の関数 `addGroundMovement` と `vanillaGroundFriction` は消した。今は MotionSystem の抗力の上書き（`out.drag`、`override`・`worldAxis`）で、接地中も空気抵抗に置き換えている。[removed-code-notes-2026-12.md](../../system/removed-code-notes-2026-12.md) の 2 章。
   * 接地中の段差（`0.5` ブロックほど）の自動の乗り越えは、エンジンの衝突処理なので、許可を切っても働く見込み（§14）。
 * **許可を戻し忘れない仕組み**:
   * 許可を切っている間、プレイヤーに印（動的プロパティ `various_hookshot_addon:ag_movement_locked`）を付ける。
@@ -540,7 +541,7 @@
 | `hasteDurationTicks` | `3` | 採掘速度上昇を付け直す効果の長さ |
 | `disableVanillaMovement` | `true` | 体の重力がある間、バニラの移動を自前の移動に置き換える（§6.9） |
 | `moveAccel` ($a_m$) | `0.026` | 自前の移動の加速度（バニラの空中のダッシュ。最高速度 約 `0.26`） |
-| `vanillaGroundFriction` | `0.546` | 接地中に打ち消すバニラの地面の摩擦 |
+| ~~`vanillaGroundFriction`~~ | ~~`0.546`~~ | 接地中に打ち消すバニラの地面の摩擦（2026-12 に削除。§6.9 の注を参照） |
 | `inputXIsLeft` | `true` | `getMovementVector().x` が左で `+1` か（ゲーム内で確かめる） |
 | `brakeHeight` ($H_b$) | `6` | 減衰高度 |
 | `brakeSpeed` ($v_b$) | `0.6` | 減衰速度（blocks/tick） |

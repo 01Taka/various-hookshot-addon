@@ -43,7 +43,7 @@ cyclone のフックが外れた後に続く3つの効果（大砲発射・風�
 * `render`: 今の描画部分を分ける。
 * `endOn`: `ground`・`water`・`dimension`・`timeoutTicks`（`lifetimeTicks`）。
 * `onDuplicate: "replace"`（今の「1人1つ、新しく出すと置き換え」）。
-* デバッグ記録（`fall-brake-debug.ts`）の呼び出しは、`onTick` と `onEnd`（終了理由ごと）に振り分ける。
+* デバッグ記録（`fall-brake-debug.ts`）の呼び出しは、`onTick` と `onEnd`（終了理由ごと）に振り分ける。（2026-12 に `fall-brake-debug.ts` と `onEnd` は消した。[removed-code-notes-2026-12.md](../system/removed-code-notes-2026-12.md) の 4 章）
 
 ### 削除するもの
 

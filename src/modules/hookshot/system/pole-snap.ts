@@ -337,7 +337,7 @@ export function applyPoleSnap(
   ctx.startCooldown(player, hookshotId, config.cooldownTicks);
   playSoundSafe(player, config.materialSoundId);
   spawnPoleFragments(player, state.anchor, config);
-  startPoleSnapBrake(player, state.anchor, hookshotId, config);
+  startPoleSnapBrake(player, state.anchor, config);
 }
 
 /**
@@ -377,7 +377,6 @@ export function registerPoleSnapBrakeEffect(): void {
 function startPoleSnapBrake(
   player: Player,
   anchor: Vector3,
-  hookshotId: HookshotId,
   config: PoleSnapConfig,
 ): void {
   const { brake } = config;

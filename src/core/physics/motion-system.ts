@@ -228,11 +228,3 @@ export const motionSystem = new MotionSystem();
 
 /** motionSystem の tick ごとの結果 */
 export const motionProbe = motionSystem.probe;
-
-/**
- * 裏で回すだけのシステム（加えない）を作る。今の計算で動かしながら、移した後の要求を同じ tick に解いて比べる。
- * 結果は返したシステムの probe で受け取る。
- */
-export function createShadowMotionSystem(options: MotionSolveOptions = {}): MotionSystem {
-  return new MotionSystem(options, { apply: false });
-}

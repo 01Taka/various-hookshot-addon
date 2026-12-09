@@ -4,7 +4,7 @@ import {
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
-import { getActiveState, isStateAnchored, saveActiveState } from "../../system/active-state";
+import { getAnchoredState, saveActiveState } from "../../system/active-state";
 import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import { elasticHookshotConfig } from "./config";
 import { contributeElasticMotion } from "./math";
@@ -32,22 +32,10 @@ export {
   markElasticAirLaunch,
 } from "./runtime-tick";
 
-let motionRegistered = false;
-
 export function initElasticHookshot(): void {
-  if (motionRegistered) return;
-  motionRegistered = true;
   registerVanillaElytraCheck(ELASTIC_HOOKSHOT_ID, (player, snapshot) => {
-    const raw = getActiveState(player);
-    if (
-      !raw ||
-      raw.hookshotId !== ELASTIC_HOOKSHOT_ID ||
-      !isStateAnchored(raw) ||
-      player.dimension.id !== raw.anchor.dimensionId
-    ) {
-      return true;
-    }
-    const state = raw as ElasticHookshotState;
+    const state = getAnchoredState<ElasticHookshotState>(player, ELASTIC_HOOKSHOT_ID);
+    if (!state) return true;
     const effectiveNaturalLength = state.currentLength - (state.extraCharge ?? 0);
     const r = Vector3Utils.magnitude(
       Vector3Utils.subtract(snapshot.position, state.anchor),
@@ -63,12 +51,8 @@ export function initElasticHookshot(): void {
         return;
       }
 
-      const raw = getActiveState(player);
-      if (!raw || raw.hookshotId !== ELASTIC_HOOKSHOT_ID || !isStateAnchored(raw)) {
-        return;
-      }
-      if (player.dimension.id !== raw.anchor.dimensionId) return;
-      const state = raw as ElasticHookshotState;
+      const state = getAnchoredState<ElasticHookshotState>(player, ELASTIC_HOOKSHOT_ID);
+      if (!state) return;
       const {
         minConstraintLength,
         constraintLengthMultiplier,

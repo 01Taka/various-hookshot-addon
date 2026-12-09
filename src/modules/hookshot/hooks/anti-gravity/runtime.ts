@@ -36,6 +36,7 @@ import {
 } from "../../../../core/render";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
+import { playSoundSafe } from "../../system/active-state";
 import { refreshMiningHaste as refreshSharedMiningHaste } from "../../system/mining-haste";
 import { antiGravityHoverProbe } from "./hover-probe";
 import { calculatePreciseNormalTarget } from "./hover-target";
@@ -53,7 +54,6 @@ import {
   isInsideCylinder,
   isWithinAngle,
   toDominantAxisExcluding,
-  VANILLA_AIR_DRAG,
   VANILLA_GRAVITY_DIR,
 } from "./math";
 import {
@@ -72,15 +72,6 @@ import {
 
 const ZERO: Vector3 = { x: 0, y: 0, z: 0 };
 
-export type AntiGravityLagOverride = "auto" | "slow" | "fastdown" | "effect" | "off";
-export type AntiGravityHoverMode = "normal" | "slow" | "fastdown" | "effect";
-
-/** 反重力のラグ対策モード設定（デバッグコマンド hoverlag で切り替え可能。既定は effect） */
-export const antiGravityHoverSettings: {
-  lagMode: AntiGravityLagOverride;
-} = {
-  lagMode: "effect",
-};
 /** 床の面までの距離を測る線を、体の面より少し後ろから出す距離（面に触れていても測れるように） */
 const PROBE_BACKOFF = 0.05;
 /** アンカーの円を、ブロックの中心から軸の向きへずらす距離（撃った面の少し外。ブロックに埋もれないように） */
@@ -98,12 +89,6 @@ function spawnParticleSafe(
 ): void {
   try {
     player.dimension.spawnParticle(particleId, location, molangVariables);
-  } catch {}
-}
-
-function playSoundSafe(player: Player, soundId: string, pitch?: number): void {
-  try {
-    player.playSound(soundId, pitch !== undefined ? { pitch } : undefined);
   } catch {}
 }
 
@@ -332,13 +317,6 @@ function isHovering(body: AntiGravityBody): boolean {
   );
 }
 
-/**
- * Jump・Shift で浮く高さを変えます（§6.4）。反重力フックショット、またはフックショット以外のアイテム（素手含む）を持ち、ホバー中のときに効く。
- * - Jump を押している間: heightMax まで上がる
- * - Shift を押している間: heightMin まで下がる。下げきってから一定間隔で予告音を鳴らし、
- *   cancelHoldTicks 押し続けたら true（すべて解除する）
- * - どちらも押していない（またはホバー中でない・他のフックショットを持っている）: 基準の高さへ戻る
- */
 function isWearingElytra(player: Player): boolean {
   try {
     const equip = player.getComponent(EntityComponentTypes.Equippable);
@@ -359,6 +337,13 @@ function effectiveHoverConfig(player: Player) {
   };
 }
 
+/**
+ * Jump・Shift で浮く高さを変えます（§6.4）。反重力フックショット、またはフックショット以外のアイテム（素手含む）を持ち、ホバー中のときに効く。
+ * - Jump を押している間: heightMax まで上がる
+ * - Shift を押している間: heightMin まで下がる。下げきってから一定間隔で予告音を鳴らし、
+ *   cancelHoldTicks 押し続けたら true（すべて解除する）
+ * - どちらも押していない（またはホバー中でない・他のフックショットを持っている）: 基準の高さへ戻る
+ */
 function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
   const { effects } = antiGravityHookshotConfig;
   const hover = effectiveHoverConfig(player);
@@ -438,26 +423,6 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
 function shouldUseCustomMovement(player: Player): boolean {
   if (!antiGravityHookshotConfig.movement.disableVanillaMovement) return false;
   return !player.isFlying;
-}
-
-/**
- * 接地中の追加の力に自前の移動を足し、水平の速度にかかる地面の摩擦を空中の空気抵抗に置き換えます。
- * 接地中はエンジンが水平の速度に地面の摩擦を掛けるので、狙う速度を摩擦で割って逆算する。
- */
-function addGroundMovement(
-  velocity: Vector3,
-  additive: Vector3,
-  moveAccel: Vector3,
-): Vector3 {
-  const friction = antiGravityHookshotConfig.movement.vanillaGroundFriction;
-  const result = Vector3Utils.add(additive, moveAccel);
-  const targetX = (velocity.x + result.x) * VANILLA_AIR_DRAG.x;
-  const targetZ = (velocity.z + result.z) * VANILLA_AIR_DRAG.z;
-  return {
-    x: targetX / friction - velocity.x,
-    y: result.y,
-    z: targetZ / friction - velocity.z,
-  };
 }
 
 /** 段差とみなす床面の軸座標の差 (blocks) */
@@ -621,177 +586,11 @@ function measureFloorDistance(
   );
 }
 
-const LAG_ENTER_STALE_RATIO = 0.15;
-const LAG_EXIT_STALE_RATIO = 0.05;
-const LAG_EXIT_CALM_TICKS = 40;
-const LAG_BLEND_STEP = 1 / 6;
-const BOB_HALF_BAND = 0.3;
-const BOB_UP_SPEED = 0.035;
-const BOB_DOWN_SPEED = 0.025;
-const FAST_DOWN_SPEED = 0.12;
-const BOB_VELOCITY_GAIN = 0.15;
-const POS_VEL_MAX_HISTORY_TICKS = 12;
-const POS_VEL_STALE_FALLBACK_TICKS = 10;
-const POS_VEL_MIN_DT = 4;
-const POS_VEL_MAX_DT = 6;
-const POS_VEL_TARGET_DT = 5;
-const STEP_DETECT_WINDOW_TICKS = 3;
-const STEP_FLOOR_JUMP_THRESHOLD = 0.3;
-
-interface FreshPositionSample {
-  tick: number;
-  pos: Vector3;
-}
-
-interface FloorCoordSample {
-  tick: number;
-  coord: number;
-}
-
-interface HoverLagState {
-  active: boolean;
-  calmTicks: number;
-  phase: "up" | "down";
-  blend: number;
-  posHistory: FreshPositionSample[];
-  floorHistory: FloorCoordSample[];
-  stepRecovery: boolean;
-}
-
-const hoverLagStates = new Map<string, HoverLagState>();
+/**
+ * ホバー中のラグ対策。体の重力がかかっている間は常に短い浮遊効果を付け直し、
+ * 古い読み取りで落ちすぎたり跳ねたりしないようにする（解除の時に消す）。
+ */
 const hoverLevitation = new TemporaryLevitationManager();
-
-function getOrCreateLagState(playerId: string): HoverLagState {
-  let s = hoverLagStates.get(playerId);
-  if (!s) {
-    s = {
-      active: false,
-      calmTicks: 0,
-      phase: "up",
-      blend: 0,
-      posHistory: [],
-      floorHistory: [],
-      stepRecovery: false,
-    };
-    hoverLagStates.set(playerId, s);
-  }
-  return s;
-}
-
-function detectFloorJump(
-  lagState: HoverLagState,
-  nowTick: number,
-  floorCoord: number,
-): boolean {
-  const hist = lagState.floorHistory;
-  while (hist.length > 0 && nowTick - hist[0].tick > STEP_DETECT_WINDOW_TICKS) {
-    hist.shift();
-  }
-  let jumped = false;
-  for (const sample of hist) {
-    if (Math.abs(floorCoord - sample.coord) >= STEP_FLOOR_JUMP_THRESHOLD) {
-      jumped = true;
-      break;
-    }
-  }
-  const last = hist.length > 0 ? hist[hist.length - 1] : null;
-  if (!last || last.tick !== nowTick) {
-    hist.push({ tick: nowTick, coord: floorCoord });
-  }
-  return jumped;
-}
-
-function recordFreshPosition(
-  lagState: HoverLagState,
-  tick: number,
-  pos: Vector3,
-): void {
-  const hist = lagState.posHistory;
-  const last = hist.length > 0 ? hist[hist.length - 1] : null;
-  if (last && last.tick === tick) return;
-  hist.push({ tick, pos: { x: pos.x, y: pos.y, z: pos.z } });
-  while (hist.length > 0 && tick - hist[0].tick > POS_VEL_MAX_HISTORY_TICKS) {
-    hist.shift();
-  }
-}
-
-function computePosNormalVelocity(
-  hist: FreshPositionSample[],
-  nowTick: number,
-  gravityDir: Vector3,
-): number | null {
-  if (hist.length < 2) return null;
-  const latest = hist[hist.length - 1];
-  if (nowTick - latest.tick > POS_VEL_STALE_FALLBACK_TICKS) return null;
-
-  let best: FreshPositionSample | null = null;
-  let bestDist = Infinity;
-  for (let i = hist.length - 2; i >= 0; i--) {
-    const sample = hist[i];
-    const dt = latest.tick - sample.tick;
-    if (dt >= POS_VEL_MIN_DT && dt <= POS_VEL_MAX_DT) {
-      const d = Math.abs(dt - POS_VEL_TARGET_DT);
-      if (d < bestDist) {
-        best = sample;
-        bestDist = d;
-      }
-    }
-  }
-  if (!best) return null;
-  const dt = latest.tick - best.tick;
-  if (dt <= 0) return null;
-  return (
-    Vector3Utils.dot(Vector3Utils.subtract(latest.pos, best.pos), gravityDir) /
-    dt
-  );
-}
-
-function clearLagState(player: Player): void {
-  hoverLevitation.clear(player);
-  hoverLagStates.delete(player.id);
-}
-
-function updateLagMode(
-  lagState: HoverLagState,
-  staleRatio: number,
-  normalSpeed: number,
-): boolean {
-  const override = antiGravityHoverSettings.lagMode;
-  const prevActive = lagState.active;
-  if (override === "off") {
-    lagState.active = false;
-    lagState.calmTicks = 0;
-  } else if (
-    override === "slow" ||
-    override === "fastdown" ||
-    override === "effect"
-  ) {
-    lagState.active = true;
-    lagState.calmTicks = 0;
-  } else {
-    if (!lagState.active) {
-      if (staleRatio >= LAG_ENTER_STALE_RATIO) {
-        lagState.active = true;
-        lagState.calmTicks = 0;
-      }
-    } else if (staleRatio <= LAG_EXIT_STALE_RATIO) {
-      lagState.calmTicks += 1;
-      if (lagState.calmTicks >= LAG_EXIT_CALM_TICKS) {
-        lagState.active = false;
-        lagState.calmTicks = 0;
-      }
-    } else {
-      lagState.calmTicks = 0;
-    }
-  }
-  if (!prevActive && lagState.active) {
-    lagState.phase = normalSpeed < 0 ? "up" : "down";
-  }
-  lagState.blend = lagState.active
-    ? Math.min(1, lagState.blend + LAG_BLEND_STEP)
-    : Math.max(0, lagState.blend - LAG_BLEND_STEP);
-  return lagState.active;
-}
 
 interface PendingAntiGravityMotionInput {
   tick: number;
@@ -818,11 +617,45 @@ const pendingHoverProbeSamples = new Map<
     redirect: boolean;
     braking: boolean;
     staleRatio: number;
-    hoverMode: string;
-    bobPhase: "up" | "down" | null;
-    stepOut: boolean;
   }
 >();
+
+/** 各軸の空気抵抗 drag の、ワールド座標軸に沿った向き axis での値 */
+function dragAlong(drag: Vector3, axis: Vector3): number {
+  return (
+    Math.abs(axis.x) * drag.x +
+    Math.abs(axis.y) * drag.y +
+    Math.abs(axis.z) * drag.z
+  );
+}
+
+/** 重力を向きと大きさに分けます（大きさがほぼ 0 ならバニラの向き） */
+function splitGravity(gravity: Vector3): { dir: Vector3; magnitude: number } {
+  const magnitude = Vector3Utils.magnitude(gravity);
+  const dir =
+    magnitude > EPSILON
+      ? Vector3Utils.scale(gravity, 1 / magnitude)
+      : VANILLA_GRAVITY_DIR;
+  return { dir, magnitude };
+}
+
+/**
+ * 体の重力と空気抵抗を、反重力が主導する（active）要求として出します。
+ * 空気抵抗は空中か、自前の移動を使うときだけ置き換える。
+ */
+function outputActiveBodyPhysics(
+  out: MotionOutput,
+  physics: { gravity: Vector3; drag: Vector3 },
+  onGround: boolean,
+  customMove: boolean,
+): void {
+  const { dir, magnitude } = splitGravity(physics.gravity);
+  out.gravityDirection(dir, "active");
+  out.gravity({ value: magnitude, method: "override", gliding: "cancel" }, "active");
+  if (!onGround || customMove) {
+    out.drag({ value: physics.drag, method: "override", worldAxis: true, gliding: "cancel" }, "active");
+  }
+}
 
 function contributeAntiGravityMotion(
   player: Player,
@@ -857,22 +690,8 @@ function contributeAntiGravityMotion(
   let moveAccel = customMove ? calculateCustomMovement(player, body) : ZERO;
 
   let braking = false;
-  let hoverMode: string = "normal";
-  let bobPhase: "up" | "down" | null = null;
-  let stepOut = false;
-  const lagState = getOrCreateLagState(player.id);
-  const nowTick = system.currentTick;
-  if (!snapshot.predicted) {
-    recordFreshPosition(lagState, nowTick, snapshot.position);
-  }
-  const lagMode = antiGravityHoverSettings.lagMode;
-  const alwaysEffect = lagMode === "effect";
-  if (alwaysEffect) {
-    hoverMode = "effect";
-    hoverLevitation.apply(player);
-  }
+  hoverLevitation.apply(player);
   if (connected) {
-    if (!alwaysEffect) hoverLevitation.clear(player);
     const hoverConfig = effectiveHoverConfig(player);
     const hoverAccel = calculateHoverAccel(
       distance,
@@ -882,84 +701,28 @@ function contributeAntiGravityMotion(
       g,
       hoverConfig,
     );
-    const gLen = Vector3Utils.magnitude(physics.gravity);
-    const gDir =
-      gLen > EPSILON
-        ? Vector3Utils.scale(physics.gravity, 1 / gLen)
-        : VANILLA_GRAVITY_DIR;
+    const { dir: gDir, magnitude: gLen } = splitGravity(physics.gravity);
     out.gravityDirection(gDir, "ambient");
     out.gravity({ value: gLen, method: "override" }, "ambient");
     out.addAcceleration(
       Vector3Utils.add(moveAccel, Vector3Utils.scale(n, -hoverAccel)),
     );
   } else if (redirect) {
-    if (!alwaysEffect) hoverLevitation.clear(player);
-    const gLen = Vector3Utils.magnitude(physics.gravity);
-    const gDir =
-      gLen > EPSILON
-        ? Vector3Utils.scale(physics.gravity, 1 / gLen)
-        : VANILLA_GRAVITY_DIR;
-    out.gravityDirection(gDir, "active");
-    out.gravity({ value: gLen, method: "override", gliding: "cancel" }, "active");
-    if (!snapshot.onGround || customMove) {
-      out.drag({ value: physics.drag, method: "override", worldAxis: true, gliding: "cancel" }, "active");
-    }
+    outputActiveBodyPhysics(out, physics, snapshot.onGround, customMove);
     const speed = Vector3Utils.magnitude(snapshot.velocity);
     out.target({
       axes: "xyz",
       approach: () => Vector3Utils.scale(n, speed),
     });
   } else {
-    const dragN =
-      Math.abs(n.x) * physics.drag.x +
-      Math.abs(n.y) * physics.drag.y +
-      Math.abs(n.z) * physics.drag.z;
+    const dragN = dragAlong(physics.drag, n);
     const gravityN = Vector3Utils.dot(physics.gravity, n);
     const hoverConfig = effectiveHoverConfig(player);
     const hovering =
       body.hoverHeight > 0 &&
       distance <= body.hoverHeight + hoverConfig.probeExtra;
 
-    const bobBand = Math.min(
-      BOB_HALF_BAND,
-      Math.max(0.1, body.hoverHeight * 0.4),
-    );
-    const useEffectCandidate = lagMode === "effect" || lagMode === "auto";
-    // 床面の座標（dot(pos, n) + distance）が数 tick で 0.3 以上急に変わったとき、
-    // または 1m 以上大きく外れたときだけ段差復帰（stepRecovery）に入り、幅の中に戻るまで通常制御で復帰する
-    if (hovering && Number.isFinite(distance)) {
-      const floorCoord = Vector3Utils.dot(snapshot.position, n) + distance;
-      const floorJumped = detectFloorJump(lagState, nowTick, floorCoord);
-      const absErr = Math.abs(distance - body.hoverHeight);
-      if (
-        (floorJumped && absErr > bobBand) ||
-        absErr > Math.max(1.0, bobBand * 3)
-      ) {
-        lagState.stepRecovery = true;
-        if (!useEffectCandidate) lagState.blend = 0;
-      } else if (lagState.stepRecovery && absErr <= bobBand) {
-        lagState.stepRecovery = false;
-      }
-    } else {
-      lagState.floorHistory = [];
-      lagState.stepRecovery = false;
-    }
-    stepOut = lagState.stepRecovery;
-    const lagActive = hovering
-      ? updateLagMode(lagState, snapshot.staleRatio, normalSpeed)
-      : false;
-    const useEffect = alwaysEffect || (lagActive && useEffectCandidate);
-
-    const gLen = Vector3Utils.magnitude(physics.gravity);
-    const gDir =
-      gLen > EPSILON
-        ? Vector3Utils.scale(physics.gravity, 1 / gLen)
-        : VANILLA_GRAVITY_DIR;
-    out.gravityDirection(gDir, "active");
-    out.gravity({ value: gLen, method: "override", gliding: "cancel" }, "active");
-    if (!snapshot.onGround || customMove) {
-      out.drag({ value: physics.drag, method: "override", worldAxis: true, gliding: "cancel" }, "active");
-    }
+    outputActiveBodyPhysics(out, physics, snapshot.onGround, customMove);
 
     // Shift を押していて通常高度以下の間、および最初のカウントダウン音後に Shift を離してから edgeHoldGraceTicks の間は段差から落ちないようにする
     if (
@@ -974,82 +737,32 @@ function contributeAntiGravityMotion(
         maxCheckDist,
       );
       if (Number.isFinite(currentCornerDist)) {
-        const [axisA, axisB] = getTangentWorldAxes(n);
-        const dragA =
-          Math.abs(axisA.x) * physics.drag.x +
-          Math.abs(axisA.y) * physics.drag.y +
-          Math.abs(axisA.z) * physics.drag.z;
-        const dragB =
-          Math.abs(axisB.x) * physics.drag.x +
-          Math.abs(axisB.y) * physics.drag.y +
-          Math.abs(axisB.z) * physics.drag.z;
-        const stepA =
-          (Vector3Utils.dot(snapshot.velocity, axisA) +
-            Vector3Utils.dot(moveAccel, axisA)) *
-          dragA;
-        const stepB =
-          (Vector3Utils.dot(snapshot.velocity, axisB) +
-            Vector3Utils.dot(moveAccel, axisB)) *
-          dragB;
+        // 床に沿った2軸を順に調べ、次の tick にその向きへ進むと段差を降りてしまう軸の動きを止める。
+        // 2軸目は、1軸目で止めなかったなら1軸目へ進んだ後の位置から調べる
         const dropLimit = currentCornerDist + EDGE_DROP_THRESHOLD;
-
-        let blockA = false;
-        if (Math.abs(stepA) > EPSILON) {
-          const posA = Vector3Utils.add(
-            snapshot.position,
-            Vector3Utils.scale(axisA, stepA),
+        let basePos = snapshot.position;
+        for (const axis of getTangentWorldAxes(n)) {
+          const axisDrag = dragAlong(physics.drag, axis);
+          const axisSpeed = Vector3Utils.dot(snapshot.velocity, axis);
+          const step =
+            (axisSpeed + Vector3Utils.dot(moveAccel, axis)) * axisDrag;
+          const nextPos = Vector3Utils.add(
+            basePos,
+            Vector3Utils.scale(axis, step),
           );
-          if (
-            measureCornerFloorDistance(player, posA, n, maxCheckDist) >
-            dropLimit
-          ) {
-            blockA = true;
+          const drops =
+            Math.abs(step) > EPSILON &&
+            measureCornerFloorDistance(player, nextPos, n, maxCheckDist) >
+              dropLimit;
+          if (!drops) {
+            basePos = nextPos;
+            continue;
           }
-        }
-
-        let blockB = false;
-        if (Math.abs(stepB) > EPSILON) {
-          const basePosB = blockA
-            ? snapshot.position
-            : Vector3Utils.add(
-                snapshot.position,
-                Vector3Utils.scale(axisA, stepA),
-              );
-          const posB = Vector3Utils.add(
-            basePosB,
-            Vector3Utils.scale(axisB, stepB),
-          );
-          if (
-            measureCornerFloorDistance(player, posB, n, maxCheckDist) >
-            dropLimit
-          ) {
-            blockB = true;
-          }
-        }
-
-        if (blockA) {
           moveAccel = Vector3Utils.subtract(
             moveAccel,
-            Vector3Utils.scale(axisA, Vector3Utils.dot(moveAccel, axisA)),
+            Vector3Utils.scale(axis, Vector3Utils.dot(moveAccel, axis)),
           );
-          out.addVelocity(
-            Vector3Utils.scale(
-              axisA,
-              -Vector3Utils.dot(snapshot.velocity, axisA) * dragA,
-            ),
-          );
-        }
-        if (blockB) {
-          moveAccel = Vector3Utils.subtract(
-            moveAccel,
-            Vector3Utils.scale(axisB, Vector3Utils.dot(moveAccel, axisB)),
-          );
-          out.addVelocity(
-            Vector3Utils.scale(
-              axisB,
-              -Vector3Utils.dot(snapshot.velocity, axisB) * dragB,
-            ),
-          );
+          out.addVelocity(Vector3Utils.scale(axis, -axisSpeed * axisDrag));
         }
       }
     }
@@ -1085,76 +798,8 @@ function contributeAntiGravityMotion(
     }
     body.wasBraking = braking;
 
-    if (useEffect) {
-      hoverMode = "effect";
-      if (!alwaysEffect) hoverLevitation.apply(player);
-    } else {
-      hoverLevitation.clear(player);
-    }
-
     if (hovering || braking) {
-      let targetN = braking ? brakedNormal : hoverTargetN;
-      if (
-        !useEffectCandidate &&
-        hovering &&
-        !braking &&
-        !stepOut &&
-        lagState.blend > 0
-      ) {
-        const fastDown = antiGravityHoverSettings.lagMode === "fastdown";
-        hoverMode = lagState.active
-          ? fastDown
-            ? "fastdown"
-            : "slow"
-          : "normal";
-        const err = distance - body.hoverHeight;
-        let desiredBobN: number;
-        if (Math.abs(err) <= bobBand) {
-          if (err <= -bobBand) lagState.phase = "up";
-          else if (err >= bobBand) lagState.phase = "down";
-          if (fastDown && lagState.phase === "down") {
-            // fastdown の下降：減速せず急速に下端まで落とす
-            desiredBobN = FAST_DOWN_SPEED;
-          } else {
-            // 幅の中：sin で端に近づくほど減速し、上下の切り替えをなめらかにする（最小 0.25 倍）
-            const u = Math.max(-1, Math.min(1, err / bobBand));
-            const progress =
-              lagState.phase === "up" ? (u + 1) * 0.5 : (1 - u) * 0.5;
-            const speedScale = Math.max(0.25, Math.sin(Math.PI * progress));
-            const maxBobSpeed =
-              lagState.phase === "up" ? -BOB_UP_SPEED : BOB_DOWN_SPEED;
-            desiredBobN = maxBobSpeed * speedScale;
-          }
-        } else {
-          // 幅の外：戻る向きへ切り替え、1.0 倍＋ずれ比例（上限 0.10、fastdown 下降は FAST_DOWN_SPEED 以上）で速やかに幅の中へ戻す
-          lagState.phase = err > bobBand ? "down" : "up";
-          const baseSpeed =
-            lagState.phase === "up"
-              ? BOB_UP_SPEED
-              : fastDown
-                ? FAST_DOWN_SPEED
-                : BOB_DOWN_SPEED;
-          const mag = Math.min(
-            Math.max(0.1, baseSpeed),
-            baseSpeed + 0.06 * (Math.abs(err) - bobBand),
-          );
-          desiredBobN = lagState.phase === "up" ? -mag : mag;
-        }
-        bobPhase = lagState.phase;
-
-        const posVelN = computePosNormalVelocity(
-          lagState.posHistory,
-          nowTick,
-          n,
-        );
-        // 位置差分の速度は「どれだけ加速するか（deltaN）」の計算にだけ使い、
-        // 目標速度は dragN * normalSpeed + deltaN にして solver の読み取り速度との差に乱れを入れない
-        const accelRefSpeed = posVelN ?? normalSpeed;
-        const deltaN =
-          BOB_VELOCITY_GAIN * (desiredBobN - dragN * accelRefSpeed);
-        const slowTargetN = dragN * normalSpeed + deltaN;
-        targetN = hoverTargetN + lagState.blend * (slowTargetN - hoverTargetN);
-      }
+      const targetN = braking ? brakedNormal : hoverTargetN;
       out.target({
         axes: { dir: n },
         approach: () => Vector3Utils.scale(n, targetN),
@@ -1177,9 +822,6 @@ function contributeAntiGravityMotion(
       redirect,
       braking,
       staleRatio: snapshot.staleRatio,
-      hoverMode,
-      bobPhase,
-      stepOut,
     });
   }
 }
@@ -1402,7 +1044,7 @@ function warpToAnchor(
   try {
     player.teleport(destination, { dimension: player.dimension });
     motionSystem.teleported(player, MOTION_OWNERS.antiGravity);
-    clearLagState(player);
+    hoverLevitation.clear(player);
     playWarpEffect(player, destination);
   } catch {}
   try {
@@ -1486,21 +1128,21 @@ export function tickAntiGravityField(
       });
     } else {
       pendingSystemInputs.delete(player.id);
-      clearLagState(player);
+      hoverLevitation.clear(player);
     }
     refreshMiningHaste(player);
     body.elapsedTicks += 1;
     if (getBodyStrength(body.elapsedTicks, config.body) <= 0) {
       data.body = undefined;
       pendingSystemInputs.delete(player.id);
-      clearLagState(player);
+      hoverLevitation.clear(player);
       // 体の重力があった間にためた落下距離を、消えた後の着地に持ち越さない
       resetFallDistance(player);
       releaseVanillaMovementLock(player);
     }
   } else {
     pendingSystemInputs.delete(player.id);
-    clearLagState(player);
+    hoverLevitation.clear(player);
   }
   if (data.field) data.field.elapsedTicks += 1;
   if (data.warpHoldTicks) data.warpHoldTicks -= 1;
@@ -1856,7 +1498,7 @@ export function registerAntiGravityFieldEffect(): void {
     onEnd: (player, data) => {
       pendingSystemInputs.delete(player.id);
       pendingHoverProbeSamples.delete(player.id);
-      clearLagState(player);
+      hoverLevitation.clear(player);
       if (data.body) resetFallDistance(player);
       releaseVanillaMovementLock(player);
     },

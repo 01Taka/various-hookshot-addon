@@ -217,36 +217,6 @@ export function applyApproachBrake(
 }
 
 /**
- * 次 tick の速度を予測します（加速度を足してから各軸の空気抵抗を掛ける。バニラと同じ順）。
- */
-export function stepVelocity(
-  velocity: Vector3,
-  acceleration: Vector3,
-  drag: Vector3,
-): Vector3 {
-  return {
-    x: (velocity.x + acceleration.x) * drag.x,
-    y: (velocity.y + acceleration.y) * drag.y,
-    z: (velocity.z + acceleration.z) * drag.z,
-  };
-}
-
-/**
- * 速度の N 成分を newNormalSpeed に置き換えます（他の成分はそのまま）。
- */
-export function replaceNormalComponent(
-  velocity: Vector3,
-  gravityDir: Vector3,
-  newNormalSpeed: number,
-): Vector3 {
-  const current = Vector3Utils.dot(velocity, gravityDir);
-  return Vector3Utils.add(
-    velocity,
-    Vector3Utils.scale(gravityDir, newNormalSpeed - current),
-  );
-}
-
-/**
  * 軸 axisDir に垂直な単位ベクトル2本（円を描くための基底）を返します。
  */
 export function getPerpendicularBasis(axisDir: Vector3): [Vector3, Vector3] {

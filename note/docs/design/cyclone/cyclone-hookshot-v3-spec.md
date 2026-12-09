@@ -167,6 +167,9 @@
 * 0.8 rad/tick（1tick に約 46°）では、小さい半径で毎tick 大きく速度の向きを変えるためにサーバーとクライアントの位置がずれやすく、位置が戻される（TP する）感覚があった。0.6 にすると、70 m/s の時に上限がかかるのは半径約 5.8m より内側になる。
 
 ### 4.5.1 インパルスの与え方（ラグ対策）
+
+> （2026-12）この節の「自分で与えた速度を基準にした推定」（`swirlImpulseGain`・`lastAppliedVel`）は、MotionSystem の `out.target` に移ってから使われていなかったので、コードから消した。考え方と試した結果は [removed-code-notes-2026-12.md](../../system/removed-code-notes-2026-12.md) の 3 章に残してある。
+
 * 毎tick、「物理エンジンが重力・空気抵抗をかけた後にこう動いてほしい」速度（目標速度）を組み立て、`src/lib/addon-utils` の `calculateVelocityImpulse` で**重力と空気抵抗を逆算**して、今の速度の推定値に加えるインパルスを求める（水平 ÷ 0.91、上下 ÷ 0.98 ＋ 0.08）。目標速度は毎tick全部与える（円運動の向きの変化や半径を保つ補正は遅れない）。
   * Bedrock は「重力・空気抵抗をかけてから移動する」順であることを実機で確認した（1tick の位置の変化 ≒ 次の tick に読み取った速度 ≒ 与えた速度の約 0.91 倍）。以前は重力分（＋0.08）を足すだけで空気抵抗を逆算していなかったため、水平に約 9% 遅く、傾いた台風では水平と上下の空気抵抗の差で速度の向きが毎tick 軌道面から上下へずれていた。
   * 発射後の飛行（5章）も同じ逆算を使う。
@@ -266,7 +269,7 @@
 | Jump | `shrinkRatio` / `relaxRatio` / `jumpLiftRate` | 0.02 / 0.01 / 0.25 |
 | 半径 | `radiusSpring` / `maxRadialSpeed`（b/t） / `radiusIntegralGain` / `radiusIntegralLeak` / `radiusIntegralMaxSpeed`（b/t） | 0.25 / 1.5 / 0.02 / 0.98 / 0.8 |
 | 回転上限 | `maxOmega`（rad/tick） | 0.6 |
-| インパルス | `swirlImpulseGain` | 0.1 |
+| インパルス | ~~`swirlImpulseGain`~~（2026-12 に削除） | ~~0.1~~ |
 | 発射 | `launchExponent` / `launchSpeedCap`（b/t） | 1.5 / 5.0 |
 | 大きさ | `sizeRefRadius` / `sizeCapRadius` / `sizeExponent` / `sizeMinFactor` | 15 / 30 / 0.2 / 0.75 |
 | 発射後の回転 | `cannonHoldTicks` / `cannonSpinFadeTicks` / `cannonCollisionRatio` | 25 / 5 / 0.5 |
@@ -277,7 +280,7 @@
 | 受け止めの描画 | `fallBrake.funnelTopRadius` / `funnelBottomRadius` / `funnelBlocksPerTurn` / `funnelPointsPerTurn` / `funnelMaxPoints` / `fizzleRadius` / `fizzleFunnelHeight` / `fizzleTicks` | 2.5 / 0.1 / 5 / 8 / 96 / 15 / 2 / 8 |
 | 受け止めの色 | `fallBrake.color` / `fadeColor`（RGBA） | (0.22, 0.85, 1.0, 0.9) / (0.85, 0.97, 1.0, 0.9) |
 | 描画 | `pointsPerBlock` / `minPointsPerTurn` / `maxPointsPerTurn` / `spiralTurns` | 0.25 / 6 / 24 / 2.5 |
-| デバッグ | `debug.fallBrakeReadout`（受け止めサイクロンの各段階をチャットに表示） | false |
+| デバッグ | ~~`debug.fallBrakeReadout`~~（受け止めサイクロンの各段階をチャットに表示。2026-12 に削除、[removed-code-notes-2026-12.md](../../system/removed-code-notes-2026-12.md) の 4 章） | ~~false~~ |
 
 * バニラの重力（0.08）と空中の速度維持率（水平 0.91・上下 0.98）は調整項目ではないため、`src/lib/addon-utils` の `MINECRAFT_GRAVITY`・`MINECRAFT_DRAG` を使う。
 
