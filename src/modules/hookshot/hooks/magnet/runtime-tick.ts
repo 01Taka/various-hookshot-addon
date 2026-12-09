@@ -221,19 +221,19 @@ export function stepMagnetState(
     z: player.location.z,
   };
 
-  // 着地での自動解除は、吸引・反発の効果を実際に受けてから有効にする。
-  // 効果範囲の外でジャンプ・Shift を押しても（移動中のジャンプなど）、置いたマグネットは外れない
+  // 一度効果を起動したら、その入力を離す（もう片方の入力に変えるのも含む）と即時解除する。
+  // 起動とみなすのは、吸引・反発の効果を実際に受けたときだけ（効果範囲の外でジャンプ・Shift を押しても起動しない）
   const desiredMode = resolveDesiredMagnetMode(player, state);
-  if (desiredMode !== "none") {
+  if (state.activatedMode) {
+    if (desiredMode !== state.activatedMode) return false;
+  } else if (desiredMode !== "none") {
     const effectRatio = calculateMagnetEffectRatio(
       Vector3Utils.distance(chestPos, state.anchor),
       def.physics,
     );
-    if (effectRatio > def.physics.autoDetachArmEffectRatio) {
-      state.canAutoDetachOnGround = true;
+    if (effectRatio > def.physics.activationEffectRatio) {
+      state.activatedMode = desiredMode;
     }
-  } else if (state.canAutoDetachOnGround && player.isOnGround) {
-    return false;
   }
 
   const prevMode = state.activeMode;

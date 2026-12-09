@@ -30,11 +30,13 @@ export const magnetHookshotConfig: MagnetHookshotDefinition = {
   brace: { input: { jump: true, sneak: true }, release: "none" },
   // 山なり発射（ballistic）では使わない。射程は ballistic.maxFlightTicks で決まる
   maxDistance: 70,
-  consumeDurabilityOnDetach: false,
+  // 耐久値は他のフックショットと同じく解除時に消費する（入力を離した・次のノードの着弾で回収した・空振りで回収したなど）
+  consumeDurabilityOnDetach: true,
   wireStyle: MAGNET_GUIDE_WIRE_STYLE,
   shotSoundId: "crossbow.shoot",
   hitSoundId: "block.lodestone.place",
   missSoundId: "note.bass",
+  breakBlockedSoundId: "random.break",
   // 山なり発射。最初の 16m（2 tick）はまっすぐ飛び、その先から放物線になる。
   // 曲がり具合は R = 100m（v²/g）、速さ 8 blocks/tick（重力 0.64 blocks/tick²）。
   // 水平に撃つと 30m 先で約 1.0m、40m 先で約 2.9m、60m 先で約 9.7m 落ちる
@@ -73,8 +75,9 @@ export const magnetHookshotConfig: MagnetHookshotDefinition = {
   physics: {
     fullEffectDistance: 50,
     zeroEffectDistance: 80,
-    // 効果の割合が 5% を超えて（約 76m より近く）初めて、着地での自動解除が有効になる
-    autoDetachArmEffectRatio: 0.05,
+    // 効果の割合が 5% を超えて（約 76m より近く）初めて、効果を起動したとみなす。
+    // 起動後に入力を離す（もう片方に変えるのも含む）と即時解除する
+    activationEffectRatio: 0.05,
     attractInitialSpeed: 1.6,
     attractAccel: 0.2,
     attractMaxSpeed: 3.0,

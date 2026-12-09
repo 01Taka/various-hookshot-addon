@@ -8,10 +8,10 @@ export interface MagnetPhysicsConfig {
   fullEffectDistance: number;
   zeroEffectDistance: number;
   /**
-   * 着地での自動解除を有効にする効果の割合のしきい値。
-   * 吸引・反発の入力中に効果の割合がこれを超えたら（実際に効果を受けたら）有効にする
+   * 効果を起動したとみなす効果の割合のしきい値。
+   * 吸引・反発の入力中に効果の割合がこれを超えたら（実際に効果を受けたら）起動し、以後その入力を離すと即時解除する
    */
-  autoDetachArmEffectRatio: number;
+  activationEffectRatio: number;
   attractInitialSpeed: number;
   attractAccel: number;
   attractMaxSpeed: number;
@@ -35,7 +35,8 @@ export interface MagnetHookshotState
   blockPos: Vector3;
   activeMode: MagnetForceMode;
   isModeEntryTick?: boolean;
-  canAutoDetachOnGround?: boolean;
+  /** 起動した効果（吸引・反発）。起動後にこの入力を離す・もう片方に変えると即時解除する。未起動なら undefined */
+  activatedMode?: Exclude<MagnetForceMode, "none">;
   isStuck?: boolean;
   /** center の吸着の、今までの固定位置（面に触れる位置。離れたら吸着をやめる判定に使う） */
   stuckLocation?: Vector3;
@@ -53,6 +54,8 @@ export interface MagnetHookshotDefinition
   > {
   hitSoundId: string;
   missSoundId: string;
+  /** 今のマグネットを解除したらアイテムが壊れるので、次のマグネットを撃てなかったときの効果音 */
+  breakBlockedSoundId: string;
   detachSoundId: string;
   activeSound: {
     soundId: string;

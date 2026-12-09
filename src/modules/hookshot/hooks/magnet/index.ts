@@ -36,8 +36,8 @@ export const magnetHookshotDefinition: MagnetHookshotDefinition = {
   customShot: (player, ctx) => onMagnetShot(player, ctx),
   onBallisticLand: (player, target, ctx) =>
     onMagnetBallisticLand(player, target, ctx),
-  onToggleWhileActive: (player, _state, ctx) =>
-    onMagnetToggleWhileActive(player, ctx),
+  onToggleWhileActive: (player, state, ctx) =>
+    onMagnetToggleWhileActive(player, state, ctx),
   onTick: (player, state, _info, ctx) => {
     if (retrieveMagnetIfReleasedInFlight(player, state, ctx)) return false;
     const keep = stepMagnetState(

@@ -1,5 +1,6 @@
 import { Player, Vector3 } from "@minecraft/server";
 import { HookshotSystem } from "../../hookshot-system";
+import { wouldBreakOnNextDurabilityUse } from "../../system/durability";
 import { readHookInput } from "../../system/hook-input";
 import {
   AnchorPosition,
@@ -28,7 +29,6 @@ export function createMagnetState(
     currentLength: 0,
     blockPos,
     activeMode: "none",
-    canAutoDetachOnGround: false,
     isStuck: false,
   };
 }
@@ -57,9 +57,12 @@ export function onMagnetShot(player: Player, _ctx: HookshotContext): boolean {
  * - 着弾できる軌道なら、新しいマグネットを撃つ。前のマグネットは、飛翔中に Shift も Jump も離したらその時点で、
  *   押し続けていたら着弾と同時に回収する（retrieveMagnetIfReleasedInFlight・onMagnetBallisticLand）
  * - 着弾できない軌道なら、撃たずに今のマグネットを回収する（何もない所へ再使用したら手動解除、という今までの操作）
+ * - 今のマグネットを解除したら（耐久値の消費で）アイテムが壊れるときは、次のマグネットを撃たない
+ *   （撃つと、前のマグネットの回収でアイテムが壊れ、次のマグネットが持ち主のないまま着弾するため）。回収だけはできる
  */
 export function onMagnetToggleWhileActive(
   player: Player,
+  state: MagnetHookshotState,
   ctx: HookshotContext,
 ): boolean {
   if (!player.isValid) return true;
@@ -69,6 +72,16 @@ export function onMagnetToggleWhileActive(
   );
   if (!prediction?.willLand) {
     retrieveMagnet(player, ctx);
+    return true;
+  }
+  if (
+    wouldBreakOnNextDurabilityUse(
+      player,
+      magnetHookshotConfig.itemTypeId,
+      state.slotIndex ?? player.selectedSlotIndex,
+    )
+  ) {
+    ctx.playSound(player, magnetHookshotConfig.breakBlockedSoundId);
     return true;
   }
   HookshotSystem.launchBallisticShot(player, magnetHookshotConfig, prediction);
@@ -101,7 +114,7 @@ function isMagnetInputHeld(player: Player, slotIndex: number): boolean {
 
 /**
  * 山なりに撃ったマグネットの着弾。前のマグネットが残っていれば（飛翔中ずっと Shift か Jump を押していた）、
- * 着弾と同時に必ず回収して入れ替える。耐久値は、つないだときだけ消費する（外れは消費しない）。
+ * 着弾と同時に必ず回収して入れ替える。耐久値は、解除したときに消費する（前のマグネットの回収で1、外れは消費しない）。
  */
 export function onMagnetBallisticLand(
   player: Player,
@@ -118,10 +131,5 @@ export function onMagnetBallisticLand(
   );
   ctx.setActiveState(player, newState);
   ctx.playSound(player, magnetHookshotConfig.hitSoundId);
-  ctx.consumeDurability(
-    player,
-    magnetHookshotConfig.itemTypeId,
-    newState.slotIndex,
-  );
   return true;
 }

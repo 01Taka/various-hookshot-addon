@@ -451,7 +451,7 @@ export function predictBallisticShot(
 
 /**
  * 装置を山なりに発射します。飛翔時間ぶんのクールタイムを始め、発射音を鳴らします。
- * 耐久値は着弾したときだけ消費する（onBallisticLand 側）。
+ * 耐久値はここでは消費しない（いつ消費するかはフック側が決める。magnet は解除時）。
  * prediction は同じ tick に predictBallisticShot で求めたもの（視線が同じなので使い回せる）。
  * 返り値は飛翔時間 (ticks)。ballistic の設定がなければ null。
  */
