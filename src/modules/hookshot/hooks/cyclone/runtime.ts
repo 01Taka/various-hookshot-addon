@@ -294,6 +294,15 @@ function handleCycloneEvent(
       return true;
     case "startupFail":
       ctx.unhook(player, { overrideSoundId: sounds.startupFailSoundId });
+      // 減速の段階で止めきれなかった（速度超過で受け止めきれなかった）ときは、受け止めサイクロンと同じクールタイムを付ける。
+      // 上がりきれなかった（rise の制限時間切れ）ときは付けない
+      if (state.phase === "brake") {
+        ctx.startCooldown(
+          player,
+          CYCLONE_HOOKSHOT_ID,
+          cycloneHookshotConfig.fallBrake.cooldownTicks,
+        );
+      }
       return true;
     case "cannonFire":
       // 発射した時点でフックショットとしては解除し、以降は発射後の効果（フェーズ1・2）で飛ばす
@@ -588,7 +597,13 @@ export function formatCycloneHudText(
   const frame = evaluateStateFrame(player, state);
   if (isCycloneStartingUp(state.phase)) {
     const stage =
-      state.phase === "brake" ? "減速" : state.phase === "settle" ? "待機" : "加速";
+      state.phase === "brake"
+        ? "減速"
+        : state.phase === "settle"
+          ? "待機"
+          : state.phase === "spinup"
+            ? "加速"
+            : "上昇";
     const swirlBps = (
       Vector3Utils.dot(velocity, frame.tangentDir) * 20
     ).toFixed(1);
@@ -607,5 +622,8 @@ export function formatCycloneHudText(
   const outlookText =
     outlook === "fling" ? "§c吹飛" : outlook === "weak" ? "§7弱" : "§a大砲";
   const zone = state.holdSpeed > 0 ? "§e保持中" : "§3通常";
-  return `§b回転:${(spin * 20).toFixed(1)}m/s §f| 閾値:${limitPct}% §f| ${outlookText} §f| ${zone}`;
+  // 高さのずれ（実際の高さ − 目標高度のリング、軸方向）。下にいれば負
+  const heightOffset = frame.axialDist - state.targetHeight;
+  const heightText = `${heightOffset >= 0 ? "+" : ""}${heightOffset.toFixed(1)}m`;
+  return `§b回転:${(spin * 20).toFixed(1)}m/s §f| 閾値:${limitPct}% §f| ${outlookText} §f| ${zone} §f| 高さ:${heightText}`;
 }

@@ -31,15 +31,19 @@
 
 ## 3. 起動・旋回・大砲フェーズ
 
-起動フェーズ（`brake` → `settle` → `spinup`）の間は `Jump` / `Sneak` 入力が無視される。
+起動フェーズ（`brake` → `settle` → `spinup` → `rise`）の間は `Jump` / `Sneak` 入力が無視される。
 
 1. **起動フェーズ**:
    * **`brake`**: 回転以外の速度を `startupBrakeMaxTicks` 内に急減速させる（収まらなければ `"startupFail"` で解除）。
      * 水平方向の速度の半径・軸方向の成分（と逆回りの成分）は「速さ × (1 − `startupBrakeRatio`) − `startupBrakeFixed`」で下げ、`startupStopSpeed` 未満で止まったとみなす。
      * y 方向の速度は別に「速度 × (1 − `startupFallBrakeRatio`)」で下げ、`startupFallStopSpeed` 以下で止まったとみなす（落下ダメージ対策）。
      * 両方止まったら `settle` へ進み、その時点で落下距離をリセットする。
+     * 止めきれずに `"startupFail"` で解除したとき（速度超過）は、受け止めサイクロンと同じクールタイム（`fallBrake.cooldownTicks`）を付ける。
    * **`settle`**: 短時間の待機後、現在位置から初期半径・目標半径（`autoShrinkRatio`）・初速・自動上昇高さ（`autoLiftHeight`）を確定する。
-   * **`spinup`**: 目標半径へ縮めながら回転を立ち上げ、`swirl` フェーズへ移行する。
+   * **`spinup`**: 目標半径へ縮めながら回転を立ち上げ、`rise` フェーズへ移行する。
+   * **`rise`**: 目標高度（台風の軸を基準にした高さ。起動した瞬間（着弾時・待機中から範囲に入った時）の高さ + `autoLiftHeight`。描画のリングの高さ。減速の間に沈んでも下げず、沈んだ分も上がって戻る）まで上がりきったら（差が `startupRiseTolerance` 以下）、`swirl` フェーズへ移行する。ここで初めて `Jump` / `Sneak` を受け付ける。
+     * `spinup`・`rise` の間は、`startupRiseSpeed` の一定の速さで目標高度へ上げる（旋回中はバネ `heightSpring` と、ずれの蓄積 `heightIntegralGain`・`heightIntegralLeak`・`heightIntegralMaxSpeed` で近づける。バネだけでは目標高度より下で安定するずれが残るため）。HUD の `高さ` は、実際の高さと目標高度（リング）の差。
+     * 回転を起動してから `startupRiseMaxTicks` 以内に上がりきらなければ、`"startupFail"` で解除する（ブロックに引っ掛かって上がれない場合など）。
 2. **旋回フェーズ（`swirl`）**:
    * 角運動量保存 `v = L / r`（角速度上限 `maxOmega`）で旋回する。
    * **`Jump`**: 半径を少しずつ絞りつつ（最小 `minRadius`）、高さを上昇する（上限は初期半径に応じた台風の高さ `columnHeight`）。無入力時は `homeRadius` へ緩やかに戻る。

@@ -7,7 +7,13 @@ export const CYCLONE_HOOKSHOT_ID = "cyclone";
  * 接続直後の立ち上げ（brake: 減速 → settle: 待ち → spinup: 加速）、
  * 旋回フェーズ（段階A）、大砲フェーズ（段階B: 目の範囲に入って発射確定）
  */
-export type CyclonePhase = "brake" | "settle" | "spinup" | "swirl" | "cannon";
+export type CyclonePhase =
+  | "brake"
+  | "settle"
+  | "spinup"
+  | "rise"
+  | "swirl"
+  | "cannon";
 
 export interface CyclonePhysicsConfig {
   // ---- 接続 ----
@@ -49,6 +55,17 @@ export interface CyclonePhysicsConfig {
   startupSettleTicks: number;
   /** 回転の起動から目標の回転速度に達するまで（tick）。この間に半径の縮小と上昇を行う */
   startupSpinUpTicks: number;
+  /**
+   * 起動時の上昇の速さ（b/t、台風の軸の向き）。回転を起動してから目標高度（軸方向の高さ）まで、この速さで上げる。
+   * 加速（spinup）が終わっても上がりきっていなければ、上昇（rise）を続け、上がりきるまで Jump／Shift を受け付けない
+   */
+  startupRiseSpeed: number;
+  /** 目標高度との差がこれ以下なら上がりきったとみなす（ブロック） */
+  startupRiseTolerance: number;
+  /**
+   * 回転を起動してから上がりきるまでの制限時間（tick）。超えたら強制解除する（ブロックに引っ掛かって上がれない場合など）
+   */
+  startupRiseMaxTicks: number;
   /** 自動で縮める目標半径の割合（初期半径に対する比。帰着半径になる） */
   autoShrinkRatio: number;
   /** 帰着半径へ自動で縮める速さの上限（ブロック/tick）。大きい台風で一度に縮めすぎない */
@@ -140,6 +157,15 @@ export interface CyclonePhysicsConfig {
   maxRiseSpeed: number;
   /** 最高下降速度 */
   maxSinkSpeed: number;
+  /**
+   * 高さのずれ（目標高度 − 実際の高さ、軸方向）の蓄積に掛けて軸方向速度へ足す係数。
+   * バネだけでは一定のずれ（目標より下で安定する）が残るため、蓄積で打ち消して目標高度（描画のリング）に合わせる
+   */
+  heightIntegralGain: number;
+  /** 高さのずれの蓄積を毎tick残す割合（1 未満で古いずれを少しずつ忘れ、溜まりすぎを防ぐ） */
+  heightIntegralLeak: number;
+  /** 蓄積による軸方向速度の補正の上限（b/t） */
+  heightIntegralMaxSpeed: number;
   /** 軸方向の加速度 */
   axialAccel: number;
   /**
@@ -400,6 +426,8 @@ export interface CycloneHookshotState
   lastAppliedVel?: Vector3;
   /** 半径のずれ（目標半径 − 実際の半径）の蓄積。回転を起動した時に 0 へ戻す */
   radialErrorIntegral?: number;
+  /** 高さのずれ（目標高度 − 実際の高さ）の蓄積。旋回に入るまで 0 */
+  heightErrorIntegral?: number;
   /** 風切りSEの直近再生Tick */
   lastWhirlSoundTick?: number;
 }

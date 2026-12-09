@@ -72,6 +72,12 @@ export const cycloneHookshotConfig: Omit<
     startupFallStopSpeed: CYCLONE_FALL_STOP_SPEED,
     startupSettleTicks: 3,
     startupSpinUpTicks: 10,
+    // 回転を起動したら、目標高度（起動した瞬間の高さ + autoLiftHeight）まで 0.5 b/t で上げる。
+    // 減速と待ちの間に沈んだ分も戻す（約 54m 落下で受け止めると約 14m 沈む → 計 17m を約 34 tick + 加速 3 tick）。
+    // 上がりきるまで Jump／Shift を受け付けず、回転の起動から 45 tick 以内に上がりきらなければ解除する
+    startupRiseSpeed: 0.5,
+    startupRiseTolerance: 0.3,
+    startupRiseMaxTicks: 45,
     autoShrinkRatio: 0.9,
     autoShrinkMaxPerTick: 0.3,
     autoLiftHeight: 3,
@@ -117,6 +123,10 @@ export const cycloneHookshotConfig: Omit<
     heightSpring: 0.2,
     maxRiseSpeed: 0.6,
     maxSinkSpeed: 0.25,
+    // 目標高度より下で安定してしまうずれを、半径と同じく蓄積で打ち消す（旋回中だけ）
+    heightIntegralGain: 0.02,
+    heightIntegralLeak: 0.98,
+    heightIntegralMaxSpeed: 0.3,
     axialAccel: 0.15,
     swirlImpulseGain: 0.1,
 
