@@ -141,3 +141,38 @@ describe("滑空中のフック", () => {
     expect(vz).toBeLessThan(4.5);
   });
 });
+
+describe("接地中の剛体ワイヤー（球の制約）", () => {
+  // 元：src/dev/verify-motion-system.ts の 4-10
+  it.each([
+    ["張ったまま", 0],
+    ["たるみ 0.1", 0.1],
+    ["たるみ 0.02", 0.02],
+  ])("上のアンカーから張っても、地面に立つプレイヤーを持ち上げない（%s）", (_name, slack) => {
+    // 重力の予測で外へ出る分を直して持ち上げない（地面が受け止める下向きの分は制約で直さない）
+    const anchor = { x: 0, y: 10, z: 0 };
+    const start = { x: 6, y: 0, z: 0 };
+    const radius = len(diff3(start, anchor)) + slack;
+    const medium: PlayerMedium = { inWater: false, slowFalling: false };
+    const sim = new EngineSimulator({ position: start, velocity: ZERO, medium, floorY: 0 });
+    const core = new MotionCore<{ id: string }>();
+    core.register(motionOwner("rigid-ground"), {
+      order: 0,
+      contribute(_p, _s, out) {
+        out.constraint({ shape: { kind: "sphereInside", center: anchor, radius }, strength: 0.18, velocityGain: 0.7 });
+      },
+    });
+    let lift = 0;
+    let airTicks = 0;
+    run(sim, core, { id: "p1" }, 60, () => {
+      lift = Math.max(lift, sim.position.y);
+      if (!sim.onGround) airTicks++;
+    });
+    expect(lift, "球の制約が接地中のプレイヤーを持ち上げた").toBeLessThanOrEqual(1e-6);
+    expect(airTicks, "球の制約で地面から離れた tick がある").toBe(0);
+  });
+});
+
+function diff3(a: Vector3, b: Vector3): Vector3 {
+  return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+}

@@ -108,6 +108,45 @@ describe("solveMotion の仕様", () => {
   });
 });
 
+describe("接地中の球の制約のインパルス（剛体ワイヤー）", () => {
+  // 元：src/dev/verify-motion-system.ts の 4-11
+  // 実機では地面が止める下向きの分を上向きのインパルスで打ち消すと、その分だけ浮く（シミュレーターは重力とまとめて
+  // 地面で 0 にするので浮かない）。立っているだけ・外へ歩いているときに上向きのインパルスを出さず、外へ出る速さは水平に止める
+  const anchor = { x: 0, y: 10, z: 0 };
+  const pos = { x: 6, y: 0, z: 0 };
+  const radius = Math.hypot(pos.x - anchor.x, pos.y - anchor.y, pos.z - anchor.z);
+  const n = { x: (pos.x - anchor.x) / radius, y: (pos.y - anchor.y) / radius, z: (pos.z - anchor.z) / radius };
+  const medium: PlayerMedium = { inWater: false, slowFalling: false };
+  const solve = (onGround: boolean, velocity: Vector3) => {
+    const req = emptyRequests();
+    req.constraints.push({
+      owner: motionOwner("rigid"),
+      request: { shape: { kind: "sphereInside", center: anchor, radius }, strength: 0.18, velocityGain: 0.7 },
+    });
+    return solveMotion(snapshot(pos, velocity, medium, onGround), req);
+  };
+
+  it("地面に立っているだけなら介入しない", () => {
+    const res = solve(true, { x: 0, y: -0.0784, z: 0 });
+    expect(res.intervened, `立っているだけで介入した i=${fmt(res.impulse)}`).toBe(false);
+  });
+
+  it("外へ歩くと、持ち上げずに外へ出る速さを止める", () => {
+    const res = solve(true, { x: 0.2, y: -0.0784, z: 0 });
+    expect(res.impulse.y, `外へ歩くと上向きのインパルスが出た i=${fmt(res.impulse)}`).toBeLessThanOrEqual(1e-9);
+    const out = res.nextVelocity.x * n.x + Math.max(0, res.nextVelocity.y) * n.y + res.nextVelocity.z * n.z;
+    // velocityGain 0.7：初めから持っていた外向きの速さの 3 割までは残す（空中と同じ）
+    const keepOut = (1 - 0.7) * 0.2 * n.x;
+    expect(res.intervened, "外へ歩いても止めなかった").toBe(true);
+    expect(out, `外へ出る速さが残りすぎた（v·n=${out.toExponential(2)}）`).toBeLessThanOrEqual(keepOut + 1e-9);
+  });
+
+  it("空中ならこれまでどおりワイヤーが支える（上向きのインパルスが出る）", () => {
+    const res = solve(false, { x: 0, y: -0.0784, z: 0 });
+    expect(res.impulse.y, `空中で支えなかった i=${fmt(res.impulse)}`).toBeGreaterThan(0);
+  });
+});
+
 describe("computeLagLevel（直近 60 tick の古い読み取りから段階 0〜4）", () => {
   const history = (trues: number[]) => {
     const arr = new Array<boolean>(60).fill(false);
