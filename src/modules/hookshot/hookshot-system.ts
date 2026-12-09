@@ -110,6 +110,14 @@ import {
   startRetract,
 } from "./system/retract";
 import { registerPoleSnapBrakeEffect } from "./system/pole-snap";
+import {
+  BallisticPrediction,
+  configureBallisticShot,
+  isBallisticInFlight,
+  launchBallisticShot,
+  predictBallisticShot,
+  startBallisticReturn,
+} from "./system/ballistic-shot";
 import { applyHitAnchor, attachFromHit, shot, tryAttachDuringHold } from "./system/shot";
 import { clearUseDebug, logUseDebug } from "./system/use-debug";
 import {
@@ -520,6 +528,52 @@ export class HookshotSystem {
   }
 
   /**
+   * 山なり発射（def.ballistic）で、今の視線で撃ったときに着弾できるかと飛翔時間を予測します。
+   */
+  public static predictBallisticShot(
+    player: Player,
+    def: HookshotDefinition,
+  ): BallisticPrediction | null {
+    return predictBallisticShot(player, def);
+  }
+
+  /** そのフックショットの装置が山なりに飛んでいる最中か */
+  public static isBallisticInFlight(
+    player: Player,
+    hookshotId: HookshotId,
+  ): boolean {
+    return isBallisticInFlight(player, hookshotId);
+  }
+
+  /**
+   * 装置を山なりに発射します（飛翔時間ぶんのクールタイム・発射音）。着弾すると def.onBallisticLand を呼ぶ。
+   * 返り値は飛翔時間 (ticks)。def.ballistic がなければ null。
+   */
+  public static launchBallisticShot(
+    player: Player,
+    def: HookshotDefinition,
+    prediction?: BallisticPrediction | null,
+  ): number | null {
+    return launchBallisticShot(
+      player,
+      def,
+      prediction === undefined ? predictBallisticShot(player, def) : prediction,
+    );
+  }
+
+  /**
+   * 回収: 装置が from からまっすぐ手元へ戻る見た目と、戻るまでのクールタイムを始めます。
+   * つながりの解除は呼び出し側で行う。返り値は戻るまでの tick 数（0 なら即時回収）。
+   */
+  public static startBallisticReturn(
+    player: Player,
+    def: HookshotDefinition,
+    from: Vector3,
+  ): number {
+    return startBallisticReturn(player, def, from);
+  }
+
+  /**
    * HUD の距離表示用に、狙い先のアンカーと着弾できるかを求めます（previewAnchor があればそれを使う）。
    */
   public static findPreviewAnchor(
@@ -734,6 +788,7 @@ export class HookshotSystem {
     this.registerDeathCleanup((player) => InertiaFlightSystem.stop(player));
     registerRetractEffect((id) => this.definitionsById.get(id));
     registerPoleSnapBrakeEffect();
+    configureBallisticShot((id) => this.definitionsById.get(id), this.context);
     registerUsageRule({
       id: "core.afterEffect",
       canUse: (player) => !isUseBlockedByAfterEffects(player),

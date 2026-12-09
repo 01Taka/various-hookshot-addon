@@ -1,5 +1,6 @@
 import { BlockRaycastHit, Player, Vector3 } from "@minecraft/server";
 import { WireStyle } from "../../core/render/types";
+import type { BallisticFlightConfig } from "./math/ballistic-math";
 
 export type HookshotId = string;
 
@@ -383,6 +384,19 @@ export interface BaseHookshotDefinition<
   /** HUD の距離表示用に、狙い先のアンカーを返す（独自の撃ち方のフック向け。省略時はコアの判定を使う） */
   previewAnchor?: (player: Player) => Vector3 | null;
 
+  // --- 山なり発射（装置系。system/ballistic-shot.ts） ---
+  /** 山なり発射の設定。customShot から HookshotSystem.launchBallisticShot で撃つ */
+  ballistic?: BallisticShotConfig;
+  /**
+   * 山なりに撃った装置が、着弾できるブロックに当たったときのフック（そのブロックへつないだのと同じ扱いにする）。
+   * 発射時の値を参照していた処理は、ここで着弾時の値に置き換える。false を返すと外れ扱い。
+   */
+  onBallisticLand?: (
+    player: Player,
+    target: BallisticLandTarget,
+    ctx: HookshotContext,
+  ) => boolean;
+
   // --- ライフサイクルフック（個別仕様の移譲先） ---
   /** 標準のレイキャスト発射を置き換えるカスタム発射処理 */
   customShot?: (player: Player, ctx: HookshotContext) => boolean;
@@ -582,4 +596,53 @@ export interface AfterEffectType<TData> {
   blocksUse?: (player: Player, data: TData) => boolean;
   /** true の間は慣性飛行を止める */
   suppressesInertia?: boolean | ((player: Player, data: TData) => boolean);
+}
+
+/** 山なりの軌道の見た目（通過した順に出す、同じ寿命のパーティクル） */
+export interface BallisticTrailStyle {
+  /** various_hookshot_addon:ballistic_trail（variable.trail_size・trail_life・color_*） */
+  particleId: string;
+  color: { r: number; g: number; b: number; a: number };
+  /** 点の間隔 (blocks) */
+  pointSpacing: number;
+  /** 軌跡の点が消えるまでの時間 (秒)。出した順に消えるので、手前から消える */
+  trailLifetimeSeconds: number;
+  trailSize: number;
+  /** 飛んでいる装置（先頭）の点 */
+  headSize: number;
+  headLifetimeSeconds: number;
+  /**
+   * 撃ったプレイヤーの近くだけ点を小さくする（発射直後の点が視界をふさがないように）。
+   * 目から nearDistance 以内は nearScale 倍、fullSizeDistance から先は等倍で、その間はなめらかにつなぐ。
+   * 省略時はどこでも等倍
+   */
+  nearSize?: {
+    nearScale: number;
+    nearDistance: number;
+    fullSizeDistance: number;
+  };
+}
+
+/** 装置系フックの山なり発射の設定 */
+export interface BallisticShotConfig extends BallisticFlightConfig {
+  trail: BallisticTrailStyle;
+  /** 外れた（何にも当たらず消えた・着弾できなかった）ときの効果音 */
+  missSoundId?: string;
+  /** 回収で手元へまっすぐ戻る速さ (blocks/tick) */
+  returnSpeed: number;
+  /** 回収で戻るまでの時間（クールタイム）の上限 (ticks)。0 なら即時回収（見た目もクールタイムもなし） */
+  maxReturnTicks: number;
+}
+
+/** 山なりに撃った装置の着弾先 */
+export interface BallisticLandTarget {
+  hit: BlockRaycastHit;
+  /** 刺す位置（anchorMode に従う） */
+  anchor: AnchorPosition;
+  /** 当たったブロックの整数座標 */
+  blockPos: Vector3;
+  /** 軌道とブロックの交点 */
+  point: Vector3;
+  /** 発射したときのスロット */
+  slotIndex: number;
 }

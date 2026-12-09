@@ -1,24 +1,29 @@
 import { Player, Vector3 } from "@minecraft/server";
 import { HookshotSystem } from "../../hookshot-system";
-import { AnchorPosition, HookshotContext } from "../../types";
+import { readHookInput } from "../../system/hook-input";
+import {
+  AnchorPosition,
+  BallisticLandTarget,
+  HookshotContext,
+} from "../../types";
 import { magnetHookshotConfig } from "./config";
 import {
   MAGNET_HOOKSHOT_ID,
-  MagnetHookshotDefinition,
   MagnetHookshotState,
 } from "./type";
 
 /**
- * 狙い先（ブロックの中心のアンカーとブロック座標）からマグネットフックの初期状態を生成します。
+ * 着弾先（ブロックの中心のアンカーとブロック座標）からマグネットフックの初期状態を生成します。
  */
 export function createMagnetState(
   player: Player,
   anchor: AnchorPosition,
   blockPos: Vector3,
+  slotIndex: number = player.selectedSlotIndex,
 ): MagnetHookshotState {
   return {
     hookshotId: MAGNET_HOOKSHOT_ID,
-    slotIndex: player.selectedSlotIndex,
+    slotIndex,
     anchor,
     currentLength: 0,
     blockPos,
@@ -28,41 +33,95 @@ export function createMagnetState(
   };
 }
 
-export function shotMagnet(
-  player: Player,
-  def: Omit<MagnetHookshotDefinition, "calculateImpulse">,
-  ctx: HookshotContext,
-  isAlreadyActive: boolean,
-): boolean {
+/** 接続中のマグネットを外し、手元へまっすぐ戻す（回収） */
+function retrieveMagnet(player: Player, ctx: HookshotContext): void {
+  const state = HookshotSystem.getActiveState(player);
+  if (!state || state.hookshotId !== MAGNET_HOOKSHOT_ID) return;
+  const from = { x: state.anchor.x, y: state.anchor.y, z: state.anchor.z };
+  ctx.unhook(player, { reason: "manual" });
+  HookshotSystem.startBallisticReturn(player, magnetHookshotConfig, from);
+}
+
+/**
+ * 接続していないときの発射。マグネットを山なりに撃つ（外れても軌道を見せる）。
+ * 飛んでいる間はクールタイムで撃てない。
+ */
+export function onMagnetShot(player: Player, _ctx: HookshotContext): boolean {
   if (!player.isValid) return false;
-
-  const target = HookshotSystem.findShotTarget(player, def);
-  if (!target || !target.valid) {
-    if (isAlreadyActive) {
-      // 接続中に何もない所へ再使用したら、プレイヤーによる手動解除として扱う
-      ctx.unhook(player, { reason: "manual" });
-    } else {
-      ctx.playSound(player, def.missSoundId);
-    }
-    return false;
-  }
-
-  const newState = createMagnetState(player, target.anchor, target.blockPos);
-  ctx.setActiveState(player, newState);
-  ctx.playSound(player, def.shotSoundId);
-  ctx.playSound(player, def.hitSoundId);
-  ctx.consumeDurability(player, def.itemTypeId, newState.slotIndex);
+  HookshotSystem.launchBallisticShot(player, magnetHookshotConfig);
   return true;
 }
 
-export function onMagnetShot(player: Player, ctx: HookshotContext): boolean {
-  return shotMagnet(player, magnetHookshotConfig, ctx, false);
-}
-
+/**
+ * 接続中の再使用。
+ * - 着弾できる軌道なら、新しいマグネットを撃つ。前のマグネットは、飛翔中に Shift も Jump も離したらその時点で、
+ *   押し続けていたら着弾と同時に回収する（retrieveMagnetIfReleasedInFlight・onMagnetBallisticLand）
+ * - 着弾できない軌道なら、撃たずに今のマグネットを回収する（何もない所へ再使用したら手動解除、という今までの操作）
+ */
 export function onMagnetToggleWhileActive(
   player: Player,
   ctx: HookshotContext,
 ): boolean {
-  shotMagnet(player, magnetHookshotConfig, ctx, true);
+  if (!player.isValid) return true;
+  const prediction = HookshotSystem.predictBallisticShot(
+    player,
+    magnetHookshotConfig,
+  );
+  if (!prediction?.willLand) {
+    retrieveMagnet(player, ctx);
+    return true;
+  }
+  HookshotSystem.launchBallisticShot(player, magnetHookshotConfig, prediction);
+  return true;
+}
+
+/**
+ * 次のマグネットが飛んでいる間の前のマグネット。
+ * Shift も Jump も押していない（none）なら、その時点で回収する（押している間だけ効かせたまま残す）。
+ * 接続中のマグネットの毎 tick の更新の最初に呼び、回収したら true を返す。
+ */
+export function retrieveMagnetIfReleasedInFlight(
+  player: Player,
+  state: MagnetHookshotState,
+  ctx: HookshotContext,
+): boolean {
+  if (!HookshotSystem.isBallisticInFlight(player, MAGNET_HOOKSHOT_ID)) return false;
+  if (isMagnetInputHeld(player, state.slotIndex ?? player.selectedSlotIndex)) {
+    return false;
+  }
+  retrieveMagnet(player, ctx);
+  return true;
+}
+
+/** Shift か Jump（吸引・反発の入力）を押しているか */
+function isMagnetInputHeld(player: Player, slotIndex: number): boolean {
+  const { jump, sneak } = readHookInput(player, magnetHookshotConfig, slotIndex);
+  return jump || sneak;
+}
+
+/**
+ * 山なりに撃ったマグネットの着弾。前のマグネットが残っていれば（飛翔中ずっと Shift か Jump を押していた）、
+ * 着弾と同時に必ず回収して入れ替える。耐久値は、つないだときだけ消費する（外れは消費しない）。
+ */
+export function onMagnetBallisticLand(
+  player: Player,
+  target: BallisticLandTarget,
+  ctx: HookshotContext,
+): boolean {
+  retrieveMagnet(player, ctx);
+
+  const newState = createMagnetState(
+    player,
+    target.anchor,
+    target.blockPos,
+    target.slotIndex,
+  );
+  ctx.setActiveState(player, newState);
+  ctx.playSound(player, magnetHookshotConfig.hitSoundId);
+  ctx.consumeDurability(
+    player,
+    magnetHookshotConfig.itemTypeId,
+    newState.slotIndex,
+  );
   return true;
 }

@@ -7,6 +7,11 @@ export type MagnetForceMode = "none" | "attract" | "repel";
 export interface MagnetPhysicsConfig {
   fullEffectDistance: number;
   zeroEffectDistance: number;
+  /**
+   * 着地での自動解除を有効にする効果の割合のしきい値。
+   * 吸引・反発の入力中に効果の割合がこれを超えたら（実際に効果を受けたら）有効にする
+   */
+  autoDetachArmEffectRatio: number;
   attractInitialSpeed: number;
   attractAccel: number;
   attractMaxSpeed: number;

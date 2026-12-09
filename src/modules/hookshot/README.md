@@ -69,6 +69,25 @@ src/modules/hookshot/
 
 `customShot` のフックは `HookshotSystem.findShotTarget(player, def)` で狙い先（`hit`・`anchor`・`blockPos`・`valid`）を受け取り、状態の作り方だけを独自に書きます。
 
+## 山なり発射（装置系）
+
+装置系のフック（現在は magnet。cyclone・anti-gravity も移行予定）は、視線の先へ即着弾せず、放物線を描いて飛びます（`system/ballistic-shot.ts`・`math/ballistic-math.ts`）。
+
+- 定義に `ballistic`（`BallisticShotConfig`）を設定し、`customShot` などから `HookshotSystem.launchBallisticShot(player, def)` で撃ちます。着弾できるブロックに当たると `onBallisticLand` が呼ばれ、そのブロックへつないだのと同じ扱いにします（発射時の値を参照する処理は、ここで着弾時の値に置き換える）。
+- 最初の `straightDistance` (blocks) は重力を受けずにまっすぐ飛び、その先から放物線になります。
+- 軌道は放物線そのものではなく、放物線の上に頂点を置いた折れ線です（`buildBallisticPolyline`）。辺の長さは、本来の放物線から `pathTolerance` (blocks) より離れない範囲でできるだけ長くし、傾きが急な所ほど長くなります（上限 `maxSegmentLength`。最も高い点には必ず頂点を置く）。当たり判定のレイキャストは辺1本につき1回で、発射時にまとめて行います（magnet の 0.25m なら、平地で水平に撃って3本、45°で12本。折れ線は弧の内側＝下側を通るので、見た目では越えた壁の上の角に当たることがあり、そのずれの上限がこの値）。
+- 飛んでいる間はレイキャストし直さず、着弾する直前に着弾するブロックが残っているかだけを確かめます。壊されていたら、そこから先をたどり直します。飛んでいる間に軌道上へ置かれたブロックには当たりません。
+- 軌道の曲がり具合は `curvatureRange`（R = v²/g。平らな地面で45°に撃って届く距離）だけで決まり、速さ `speed` とは別に決められます。射程の制限は `maxFlightTicks`（飛んでいられる時間）だけで、`maxDistance` は使いません。建築上限より上も飛び続けます。シミュレーション距離の外では getBlockFromRay がブロックを取りこぼすので（`note/docs/system/bug.md` §4）、プレイヤーから水平に 40m より遠い辺だけ `scanMissed` で 0.5m 刻みに調べ直し、ブロックが読める（見えている）範囲なら着弾します。`getBlock` でも読めない、本当に読み込まれていないチャンクは何もない空間として通り抜けます。
+- 奈落の高度（`dimension.heightRange.min`。これより下にブロックはない）まで落ちたら、届いたその tick に即時回収します（戻る見た目はなく、クールタイムもその場で終わる）。
+- 飛んでいる間はクールタイムで撃てません（取り消し・回収もできない）。クールタイムは発射時に予測した飛翔時間で、予測より長く飛んだときは延ばします。
+- 外れ（何にも当たらない・着弾できない・持ち替えた・別のフックを使っていた）は耐久値を消費しません。
+- 軌道は通過した順にパーティクル（`various_hookshot_addon:ballistic_trail`）を1回ずつ出して描きます。どの点も同じ寿命で消えるので、手前から描かれ、手前から消えます。予測線は出しません。軌跡は当たり判定の折れ線ではなく本来の放物線に沿って描き、着弾点の手前 1 tick 分だけ折れ線へなめらかに寄せて終わりを着弾点に合わせます（角が見えないように）。撃ったプレイヤーの目に近い点だけ小さく描きます（`trail.nearSize`。遠くの点は見やすい大きさのまま）。
+- 回収は `HookshotSystem.startBallisticReturn(player, def, from)` で、装置が手元へまっすぐ戻る見た目と、戻るまでのクールタイム（`maxReturnTicks` が上限。0 なら即時回収）を始めます。つながりの解除は呼び出し側で行います。
+  - magnet・anti-gravity: 次の装置を撃っても、前の装置はすぐには回収しません（回収のタイミングは下記）。magnet は、着弾できない軌道で再使用したときは撃たずに回収します。
+  - magnet は、次の装置の飛翔中に Shift も Jump も離したら（none になったら）、その時点で前の装置を回収します。押し続けている間は前の装置が効いたままで、着弾したら必ず入れ替えます。
+  - cyclone: 設置と回収が別の操作です（回収の操作のときだけ呼ぶ）。
+- HUD の距離表示は、照準と着弾点が一致しないため `previewAnchor: () => null` で出しません。
+
 ## クールダウン
 
 定義に `cooldownCategory`（アイテムの `minecraft:cooldown` のカテゴリ）を設定すると、クールダウン中はコアが撃たせません。確認はコアの発射（`shot`。`customShot` を含む）と `onToggleWhileActive` の前に行い、`cooldownBlockedSoundId` があれば鳴らします（redstone の中断ペナルティ）。クールダウンの開始は `ctx.startCooldown(player, hookshotId, ticks)` で行います（anti-gravity のラグ、cyclone の受け止めサイクロン、redstone の中断ペナルティ）。フックショット以外からは `addon-utils` の `isItemOnCooldown`・`startItemCooldownSafe` を使います（burst-charge）。

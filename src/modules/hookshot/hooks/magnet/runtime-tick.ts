@@ -215,9 +215,23 @@ export function stepMagnetState(
     magnetStickProbe.emit({ kind: "jumpLock", player, buttonPressed });
   }
 
+  const chestPos: Vector3 = {
+    x: player.location.x,
+    y: player.location.y + PLAYER_CHEST_HEIGHT_OFFSET,
+    z: player.location.z,
+  };
+
+  // 着地での自動解除は、吸引・反発の効果を実際に受けてから有効にする。
+  // 効果範囲の外でジャンプ・Shift を押しても（移動中のジャンプなど）、置いたマグネットは外れない
   const desiredMode = resolveDesiredMagnetMode(player, state);
   if (desiredMode !== "none") {
-    state.canAutoDetachOnGround = true;
+    const effectRatio = calculateMagnetEffectRatio(
+      Vector3Utils.distance(chestPos, state.anchor),
+      def.physics,
+    );
+    if (effectRatio > def.physics.autoDetachArmEffectRatio) {
+      state.canAutoDetachOnGround = true;
+    }
   } else if (state.canAutoDetachOnGround && player.isOnGround) {
     return false;
   }
@@ -246,12 +260,6 @@ export function stepMagnetState(
     state.attractHoldTicks = 0;
     state.repelHoldTicks = 0;
   }
-
-  const chestPos: Vector3 = {
-    x: player.location.x,
-    y: player.location.y + PLAYER_CHEST_HEIGHT_OFFSET,
-    z: player.location.z,
-  };
 
   updateMagnetStickState(player, state, chestPos, playSound);
   // 吸着中はジャンプの入力を止める（床で着地のたびにジャンプして跳ねないように）。

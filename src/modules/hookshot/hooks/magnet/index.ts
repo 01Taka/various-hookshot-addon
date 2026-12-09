@@ -1,7 +1,12 @@
 import { Vector3 } from "@minecraft/server";
 import { magnetHookshotConfig } from "./config";
 import { renderMagnetHookshot } from "./runtime-render";
-import { onMagnetShot, onMagnetToggleWhileActive } from "./runtime-shot";
+import {
+  onMagnetBallisticLand,
+  onMagnetShot,
+  onMagnetToggleWhileActive,
+  retrieveMagnetIfReleasedInFlight,
+} from "./runtime-shot";
 import {
   formatMagnetHudText,
   onMagnetDetach,
@@ -26,10 +31,15 @@ export function initMagnetHookshot(): void {
 
 export const magnetHookshotDefinition: MagnetHookshotDefinition = {
   ...magnetHookshotConfig,
+  // 山なり発射なので、視線の先までの距離は着弾点と一致しない。HUD には出さない
+  previewAnchor: () => null,
   customShot: (player, ctx) => onMagnetShot(player, ctx),
+  onBallisticLand: (player, target, ctx) =>
+    onMagnetBallisticLand(player, target, ctx),
   onToggleWhileActive: (player, _state, ctx) =>
     onMagnetToggleWhileActive(player, ctx),
   onTick: (player, state, _info, ctx) => {
+    if (retrieveMagnetIfReleasedInFlight(player, state, ctx)) return false;
     const keep = stepMagnetState(
       player,
       state,
