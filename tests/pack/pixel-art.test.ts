@@ -53,6 +53,30 @@ describe("ドット絵の書き方", () => {
     expect([pixel(img, 1, 0), pixel(img, 0, 0)], "縁取りは上下左右だけ（斜めは塗らない）").toEqual([OUT, "透明"]);
   });
 
+  it("outline を 2 色（明・暗）書くと、部品の左上側の縁取りが明・右下側が暗になる", () => {
+    const img = build({ "items/a": `outline: ${LIGHT} ${DARK}\nR: ${RED}\n---\n` + grid(".....", ".RR..", ".RR..", ".....") }, "items/a");
+    expect(
+      [pixel(img, 1, 0), pixel(img, 0, 1), pixel(img, 3, 1), pixel(img, 1, 3)],
+      "縁取りの明暗の向きが違う（上・左＝明、右・下＝暗）",
+    ).toEqual([LIGHT, LIGHT, DARK, DARK]);
+  });
+
+  it("outline: auto だと、縁取りが接する部品ごとに、その部品より暗い色になる（左上側より右下側が暗い）", () => {
+    const BLUE = "#0000ff";
+    const img = build({ "items/a": `outline: auto\nR: ${RED}\nB: ${BLUE}\n---\n` + grid("......", ".RRBB.", "......") }, "items/a");
+    const top = (x: number) => pixel(img, x, 0), bottom = (x: number) => pixel(img, x, 2);
+    const ch = (c: string, k: number) => parseInt(c.slice(1 + k * 2, 3 + k * 2), 16);
+    expect([ch(top(1), 0), ch(top(1), 2), ch(top(3), 0), ch(top(3), 2)], "赤い部品の上は赤み・青い部品の上は青みの縁取りになっていない").toEqual([
+      expect.any(Number), 0, 0, expect.any(Number),
+    ]);
+    expect(ch(top(1), 0) < 0xff && ch(top(1), 0) > 0, "縁取りが部品と同じ明るさか、真っ黒になった").toBe(true);
+    expect(ch(bottom(1), 0) < ch(top(1), 0), "右下側（下）の縁取りが左上側（上）より暗くなっていない").toBe(true);
+  });
+
+  it("outline は 1 色か 2 色だけ書ける", () => {
+    expect(() => build({ "items/a": `outline: ${LIGHT} ${MID} ${DARK}\nR: ${RED}\n---\n` + grid("R") }, "items/a"), "縁取りの色が 3 つでもエラーにならない").toThrow(ArtError);
+  });
+
   it("「,」は透明のままで縁取りされず、まわりの部品は「,」を別の部品として陰影を付ける", () => {
     const img = build({ "items/a": `outline: ${OUT}\nK: ${LIGHT} ${MID} ${DARK}\n---\n` + grid("KKKKK", "KKKKK", "KK,KK", "KKKKK", "KKKKK") }, "items/a");
     expect(pixel(img, 2, 2), "「,」（輪の穴）が縁取りの色で埋まった").toBe("透明");

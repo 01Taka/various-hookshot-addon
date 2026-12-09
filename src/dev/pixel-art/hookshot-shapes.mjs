@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const ART = path.join(ROOT, "art");
 const N = 32;
-const OUTLINE = "#1b1b22";
+/** 縁取りの色（ベースのないもの＝テンプレートの決まり）。auto は部品ごとに自動（バニラのアイテムのように）。1 色か、2 色（明・暗）でも書ける。アイテムごとに変えるときは SHAPES の outline に書く */
+const OUTLINE = "auto";
 /** 書き出すときに左右を反転する（握りが右下・先端が左上になる） */
 const MIRROR = true;
 
@@ -252,6 +253,33 @@ function sketch(c, rows, pick) {
   });
 }
 
+/**
+ * 外とつながっていない小さな透明の所（maxSize ドットまで。鎖の輪の穴）を、縁取りしない透明 "," にする。
+ * バニラの鎖と同じく、穴から後ろが透けて見える（鎖の色が縁取りに近い暗い色なので、縁取りで埋めると穴が消える）
+ */
+function seeThroughHoles(c, maxSize = 4) {
+  const seen = Array.from({ length: N }, () => Array(N).fill(false));
+  for (let y0 = 0; y0 < N; y0++) {
+    for (let x0 = 0; x0 < N; x0++) {
+      if (seen[y0][x0] || c.g[y0][x0] !== ".") continue;
+      const region = [], stack = [[x0, y0]];
+      let open = false;
+      seen[y0][x0] = true;
+      while (stack.length) {
+        const [x, y] = stack.pop();
+        region.push([x, y]);
+        if (x === 0 || y === 0 || x === N - 1 || y === N - 1) open = true;
+        for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+          if (nx < 0 || ny < 0 || nx >= N || ny >= N || seen[ny][nx] || c.g[ny][nx] !== ".") continue;
+          seen[ny][nx] = true;
+          stack.push([nx, ny]);
+        }
+      }
+      if (!open && region.length <= maxSize) for (const [x, y] of region) c.g[y][x] = ",";
+    }
+  }
+}
+
 /** 握り（G）に巻き紐（g）の斜めの縞を入れる */
 const wrapGrip = (c) => c.recolor((x, y) => ((x * 0.85 - y * 0.5 + 40) % 2.2) < 0.6, "G", "g");
 
@@ -307,7 +335,7 @@ const IRON = "#f2f2f2 #c4c4c4 #8a8a8a";
 const STEEL = "#9aa3ad #6d757e #4a5058";
 const WOOD = "#8a6a44 #664c2f #4a361f";
 
-/** @type {Record<string, {kind: "templates"|"items", note: string[], base?: string, palette: Record<string,string>, draw: (c: Canvas) => void}>} */
+/** @type {Record<string, {kind: "templates"|"items", note: string[], base?: string, outline?: string, palette: Record<string,string>, draw: (c: Canvas) => void}>} */
 const SHAPES = {
   // ===== テンプレート =====
   "hookshot-wire": {
@@ -319,11 +347,12 @@ const SHAPES = {
     ],
     palette: {
       G: "#7a5232 #5a3a22 #3a2414", g: "#c8a070",
-      C: "#d4d9de #a3a9b0 #6a7077",
+      C: "#495065 #3e4453 #252c3d", // バニラの鎖の色
       K: IRON, k: "#ffffff",
     },
     draw(c) {
       sketch(c, RIGID_SKETCH, (ch) => (ch === "Y" ? "C" : "G"));
+      seeThroughHoles(c);
       wrapGrip(c);
     },
   },
@@ -360,6 +389,7 @@ const SHAPES = {
     palette: {},
     draw(c) {
       sketch(c, RIGID_SKETCH, (ch) => (ch === "Y" ? "C" : "G"));
+      seeThroughHoles(c);
       wrapGrip(c);
     },
   },
@@ -367,7 +397,7 @@ const SHAPES = {
     kind: "items",
     base: "hookshot-wire",
     note: ["伸縮ロープフック（レシピ：鉄の槍・リード・ディスペンサー）", "革巻きの握り → 大きな輪を作ってたるんだリード（L）→ 鉄の槍の穂先"],
-    palette: { L: "#d8b47a #a98450 #74572e" },
+    palette: { L: "#ae734b #85461b #5e2f10" }, // バニラのリードの色
     draw(c) {
       sketch(c, ELASTIC_SKETCH, (ch, x, y) => (inElasticGrip(x, y) ? "G" : "L"));
       wrapGrip(c);
@@ -383,6 +413,7 @@ const SHAPES = {
     palette: { F: "#c09660 #966f3f #6b4f2b", s: "#ffffff #e2e2e2 #b4b4b4" },
     draw(c) {
       sketch(c, ZIPLINE_SKETCH, (ch) => ({ Y: "F", Z: "C", X: "s" })[ch]);
+      seeThroughHoles(c);
     },
   },
 
@@ -391,7 +422,7 @@ const SHAPES = {
     kind: "items",
     base: "hookshot-pole",
     note: ["ロッドフック（レシピ：棒 ×3）", "マスをいっぱいに使った、まっすぐな木の棒。k は木の節"],
-    palette: { S: "#b08a52 #85643a #5a4220", k: "#5a4220" },
+    palette: { S: "#896727 #684e1e #493615", k: "#281e0b" }, // バニラの棒の色
     draw(c) {
       c.seg(D(-0.2, 0), D(38.6, 0), 3.3, "S");
       c.recolor((x, y) => Math.hypot(x - D(12, 0.4)[0], y - D(12, 0.4)[1]) < 0.8, "S", "k");
@@ -571,7 +602,8 @@ function toText(name, spec) {
   lines.push(`# 形は src/dev/pixel-art/hookshot-shapes.mjs で計算した（pnpm icons:shapes ${name}）。直接直してもよいが、もう一度計算すると上書きされる`);
   if (MIRROR) lines.push("# 説明の「左」「右」は計算したときの向き。書き出すときに左右を反転したので、下の絵では逆になっている");
   if (spec.base) lines.push(`base: ${spec.base}`);
-  else lines.push(`outline: ${OUTLINE}`);
+  if (spec.outline) lines.push(`outline: ${spec.outline}`);
+  else if (!spec.base) lines.push(`outline: ${OUTLINE}`);
   for (const [k, v] of Object.entries(spec.palette)) lines.push(`${k}: ${v}`);
   lines.push("---");
   const c = new Canvas();

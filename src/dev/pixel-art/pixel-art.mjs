@@ -12,6 +12,10 @@ export const INHERIT = "-";
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const RESERVED = new Set([TRANSPARENT, HOLE, INHERIT, "#", ":", " "]);
 const isEmpty = (c) => c === TRANSPARENT || c === HOLE;
+/** outline: auto … 縁取りの色を、接している部品の色から決める */
+export const AUTO = "auto";
+/** auto の縁取りは、部品のいちばん暗い色をこの割合に暗くする（[部品の左上側, 右下側]） */
+const AUTO_SHADE = [0.7, 0.45];
 
 export class ArtError extends Error {}
 
@@ -43,8 +47,17 @@ export function parseArt(text, id) {
       if (!value) throw new ArtError(`${where}：base にテンプレート名がない`);
       base = value;
     } else if (key === "outline") {
-      if (value !== "none" && !COLOR_RE.test(value)) throw new ArtError(`${where}：outline は #rrggbb か none: ${value}`);
-      outline = value === "none" ? null : value;
+      if (value === "none") {
+        outline = null;
+      } else if (value === AUTO) {
+        outline = AUTO;
+      } else {
+        const colors = value.split(/\s+/).filter(Boolean);
+        if ((colors.length !== 1 && colors.length !== 2) || colors.some((c) => !COLOR_RE.test(c))) {
+          throw new ArtError(`${where}：outline は 1 色（ベタ塗り）か 2 色（明・暗）の #rrggbb、auto（接する部品の色から決める）、none のどれか: ${value}`);
+        }
+        outline = colors;
+      }
     } else if ([...key].length === 1) {
       if (RESERVED.has(key)) throw new ArtError(`${where}：「${key}」は記号として使っているので、部品の文字にできない`);
       const colors = value.split(/\s+/).filter(Boolean);
@@ -128,12 +141,19 @@ function findChar(grid, ch) {
 }
 
 const hex = (s) => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), parseInt(s.slice(5, 7), 16)];
+/** 色を k の割合に暗くする */
+const shade = (s, k) => "#" + hex(s).map((v) => Math.round(v * k).toString(16).padStart(2, "0")).join("");
+const brightness = (s) => hex(s).reduce((a, b) => a + b, 0);
 
 /**
  * 形と色から画像（RGBA）を作る。
  * 色が 3 つの部品は、上か左が別の部品なら明、下か右が別の部品なら暗、それ以外（両方・どちらでもない）は中。
  * outline があれば、部品に上下左右で接する透明のドット（"."）を outline の色で塗る。","は縁取りせず透明のまま。
- * @param {{id:string, grid:string[][], palette:Record<string,string[]>, outline:string|null}} art
+ * outline が 2 色（明・暗）なら、右か下で部品に接する（部品の左上側の）縁取りは明、左か上で接する（右下側の）縁取りは暗。
+ * 両方に接する所（くぼんだ角や細い隙間）は暗にする。
+ * outline が auto なら、バニラのアイテムのように、接している部品ごとに色を変える：部品のいちばん暗い色を AUTO_SHADE の割合に暗くした 2 色（明・暗）。
+ * 2 つ以上の部品に接する所は、暗くなるほうの部品に合わせる。
+ * @param {{id:string, grid:string[][], palette:Record<string,string[]>, outline:string[]|"auto"|null}} art
  */
 export function renderArt(art) {
   const { id, grid, palette, outline } = art;
@@ -158,8 +178,19 @@ export function renderArt(art) {
       if (c === HOLE) {
         color = null;
       } else if (c === TRANSPARENT) {
-        if (outline && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !isEmpty(at(x + dx, y + dy)))) {
-          color = outline;
+        const filled = (dx, dy) => !isEmpty(at(x + dx, y + dy));
+        if (outline && (filled(1, 0) || filled(0, 1) || filled(-1, 0) || filled(0, -1))) {
+          const onDarkSide = filled(-1, 0) || filled(0, -1);
+          if (outline === AUTO) {
+            const k = AUTO_SHADE[onDarkSide ? 1 : 0];
+            const shades = [[1, 0], [0, 1], [-1, 0], [0, -1]]
+              .map(([dx, dy]) => at(x + dx, y + dy))
+              .filter((n) => !isEmpty(n))
+              .map((n) => shade(palette[n][palette[n].length - 1], k));
+            color = shades.reduce((a, b) => (brightness(b) < brightness(a) ? b : a));
+          } else {
+            color = outline.length === 1 || onDarkSide ? outline[outline.length - 1] : outline[0];
+          }
         }
       } else {
         const tones = palette[c];

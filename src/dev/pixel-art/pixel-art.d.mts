@@ -3,13 +3,15 @@ export type RGBAImage = { w: number; h: number; px: Uint8Array };
 export type ParsedArt = {
   id: string;
   base: string | undefined;
-  outline: string | null | undefined;
+  /** 縁取りの色。1 色（ベタ塗り）か 2 色（明・暗）、"auto"（接する部品の色から決める）。null は縁取りなし、undefined は書いていない（ベースから引き継ぐ） */
+  outline: string[] | "auto" | null | undefined;
   palette: Record<string, string[]>;
   grid: string[][] | null;
 };
-export type CompiledArt = { id: string; grid: string[][]; palette: Record<string, string[]>; outline: string | null };
+export type CompiledArt = { id: string; grid: string[][]; palette: Record<string, string[]>; outline: string[] | "auto" | null };
 export declare const TRANSPARENT: ".";
 export declare const HOLE: ",";
+export declare const AUTO: "auto";
 export declare const INHERIT: "-";
 export declare class ArtError extends Error {}
 export declare function parseArt(text: string, id: string): ParsedArt;
