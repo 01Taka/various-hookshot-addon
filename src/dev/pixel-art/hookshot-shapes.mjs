@@ -294,6 +294,13 @@ function jHook(c, ch, u0 = 27) {
   c.path(pts, 2.3, ch);
 }
 
+/** 竹の先を、曲線の終わりから何ドットぶん短くするか */
+const BAMBOO_TRIM = 3;
+/** 竹の葉：[付け根, 先, いちばん太い所の幅]（反転する前の向き。竹の先は右上で右を向く） */
+const BAMBOO_LEAVES = [
+  [[17.5, 5.8], [20.0, 13.5], 3.4],
+];
+
 // ---- 作るもの ----
 
 const IRON = "#f2f2f2 #c4c4c4 #8a8a8a";
@@ -398,12 +405,19 @@ const SHAPES = {
       "竹ポールフック（レシピ：竹 ×3）",
       "下はほぼまっすぐ立ち、上に行くほど右へ寝ていく竹。2 次ベジェ曲線 P0=(3.6,29.4) P1=(4.6,4.4) P2=(29.4,3.4)",
       "太さは一定（3 ドット）。節（N）は曲線の長さで等間隔に 3 つ、曲線に垂直な帯で、少し太くふくらむ。n は節の根元側の影",
+      "先端の少し手前から、両端のとがった葉（F）を 1 枚、横へ垂らす。色はマイクラの竹（くすんだ緑）に寄せ、葉は竹より明るくして見分ける",
     ],
-    palette: { S: "#93d653 #5fa832 #3d7a1f", N: "#d8ec8a", n: "#3d7a1f" },
+    palette: { S: "#78a030 #568112 #3d5a1f", N: "#97c463", n: "#3d5a1f", F: "#a8cc6a #7aa83a #4a6e1c" },
     draw(c) {
       const pts = bezier([3.6, 29.4], [4.6, 4.4], [29.4, 3.4], 400);
       const s = arcLengths(pts), L = s[s.length - 1];
-      c.path(pts, 3.2, "S");
+      // 葉：付け根 b から先 t へ、いちばん太い所が幅 w の細長い菱形。竹より先に描き、付け根は竹の下に隠す
+      for (const [b, t, w] of BAMBOO_LEAVES) {
+        const len = Math.hypot(t[0] - b[0], t[1] - b[1]), d = [(t[0] - b[0]) / len, (t[1] - b[1]) / len], n = [-d[1], d[0]];
+        const at = (a, side) => [b[0] + d[0] * a + n[0] * side, b[1] + d[1] * a + n[1] * side];
+        c.poly([at(0, w * 0.1), at(len * 0.45, w / 2), t, at(len * 0.45, -w / 2), at(0, -w * 0.1)], "F");
+      }
+      c.path(pts.filter((_, i) => s[i] <= L - BAMBOO_TRIM), 3.2, "S"); // 先の BAMBOO_TRIM ぶんは葉の房にゆずる
       const NODES = 3;
       for (let k = 1; k <= NODES; k++) {
         const target = (L * k) / (NODES + 1);
