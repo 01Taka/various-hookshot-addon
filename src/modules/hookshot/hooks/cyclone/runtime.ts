@@ -117,7 +117,7 @@ export function customCycloneShot(
     ctx.playSound(player, sounds.missSoundId, 0.85);
     return false;
   }
-  const { hit, anchor, blockPos } = target;
+  const { anchor, blockPos } = target;
   const rel = Vector3Utils.subtract(player.location, anchor);
 
   // ルール2: 仰角 θ で傾ける（どの面に刺しても軸は常に上向き）
@@ -546,7 +546,7 @@ export function formatCycloneHudText(
     ).toFixed(1);
     return `§7起動中:${stage} §f| 回転:${swirlBps}m/s`;
   }
-  const spin = calculateCurrentSpeed(state, frame.perpDist, physics);
+  const spin = calculateCurrentSpeed(state, frame.perpDist);
   const limitPct = Math.round(
     calculateCycloneLimitRatio(state, frame.perpDist, physics) * 100,
   );

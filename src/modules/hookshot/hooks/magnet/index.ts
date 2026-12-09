@@ -1,4 +1,3 @@
-import { Vector3 } from "@minecraft/server";
 import { magnetHookshotConfig } from "./config";
 import { isMagnetStickLevitationActive } from "./hold-stick";
 import { renderMagnetHookshot } from "./runtime-render";

@@ -1,5 +1,4 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player } from "@minecraft/server";
 import {
   MEASURED_PLAYER_VERTICAL,
   motionSystem,
@@ -16,9 +15,9 @@ import {
   renderPoleWire,
   tickPoleStress,
 } from "../../system/pole-snap";
-import { HookshotId, HookshotState } from "../../types";
+import { HookshotId } from "../../types";
 import { rodHookshotConfig } from "./config";
-import { ROD_HOOKSHOT_ID, RodHookshotDefinition } from "./type";
+import { RodHookshotDefinition } from "./type";
 
 export * from "./type";
 export * from "./config";

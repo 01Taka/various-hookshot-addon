@@ -5,11 +5,7 @@ import {
   system,
   Vector3,
 } from "@minecraft/server";
-import {
-  isBlockGone,
-  isInputButtonPressed,
-  isSneakButtonPressed,
-} from "../../../../lib/addon-utils";
+import { isBlockGone } from "../../../../lib/addon-utils";
 import {
   MotionOutput,
   MotionSnapshot,
@@ -335,7 +331,6 @@ function contributeMagnetMotion(
     return;
   }
   contributeMagnetHookshotMotion(
-    player,
     snapshot,
     out,
     state.activeMode,

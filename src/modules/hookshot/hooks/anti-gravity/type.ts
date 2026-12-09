@@ -94,10 +94,6 @@ export interface AntiGravityMovementConfig {
   disableVanillaMovement: boolean;
   /** 自前の移動の加速度 (blocks/tick²)。バニラの空中のダッシュ */
   accel: number;
-  /**
-   * バニラの地面の摩擦（0.6 × 0.91）。接地中は、これを打ち消して空中の空気抵抗にする
-   */
-  vanillaGroundFriction: number;
   /** getMovementVector().x が左で +1 か */
   inputXIsLeft: boolean;
 }

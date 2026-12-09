@@ -53,7 +53,6 @@ import {
   isInsideCylinder,
   isWithinAngle,
   toDominantAxisExcluding,
-  VANILLA_AIR_DRAG,
   VANILLA_GRAVITY_DIR,
 } from "./math";
 import {
@@ -73,7 +72,6 @@ import {
 const ZERO: Vector3 = { x: 0, y: 0, z: 0 };
 
 export type AntiGravityLagOverride = "auto" | "slow" | "fastdown" | "effect" | "off";
-export type AntiGravityHoverMode = "normal" | "slow" | "fastdown" | "effect";
 
 /** 反重力のラグ対策モード設定（デバッグコマンド hoverlag で切り替え可能。既定は effect） */
 export const antiGravityHoverSettings: {
@@ -438,26 +436,6 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
 function shouldUseCustomMovement(player: Player): boolean {
   if (!antiGravityHookshotConfig.movement.disableVanillaMovement) return false;
   return !player.isFlying;
-}
-
-/**
- * 接地中の追加の力に自前の移動を足し、水平の速度にかかる地面の摩擦を空中の空気抵抗に置き換えます。
- * 接地中はエンジンが水平の速度に地面の摩擦を掛けるので、狙う速度を摩擦で割って逆算する。
- */
-function addGroundMovement(
-  velocity: Vector3,
-  additive: Vector3,
-  moveAccel: Vector3,
-): Vector3 {
-  const friction = antiGravityHookshotConfig.movement.vanillaGroundFriction;
-  const result = Vector3Utils.add(additive, moveAccel);
-  const targetX = (velocity.x + result.x) * VANILLA_AIR_DRAG.x;
-  const targetZ = (velocity.z + result.z) * VANILLA_AIR_DRAG.z;
-  return {
-    x: targetX / friction - velocity.x,
-    y: result.y,
-    z: targetZ / friction - velocity.z,
-  };
 }
 
 /** 段差とみなす床面の軸座標の差 (blocks) */

@@ -1,10 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Dimension, Player, system, Vector3 } from "@minecraft/server";
 import {
-  isInputButtonPressed,
-  isSneakButtonPressed,
-} from "../../../../lib/addon-utils";
-import {
   motionSystem,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";

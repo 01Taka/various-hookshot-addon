@@ -8,7 +8,6 @@ import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import { HookshotContext, UnhookOptions, UnhookReason } from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import { registerCycloneFallBrakeEffect } from "./fall-brake";
-import { initFallBrakeDebug } from "./fall-brake-debug";
 import { evaluateCycloneFrame, stepCycloneLaunch } from "./math";
 import {
   CYCLONE_HOOKSHOT_ID,
@@ -129,8 +128,6 @@ export function initCycloneHookshotTracking(): void {
       player.dimension.id === raw.anchor.dimensionId
     );
   });
-
-  initFallBrakeDebug();
 
   HookshotSystem.registerAfterEffect<CycloneLaunchState>({
     id: CYCLONE_LAUNCH_EFFECT_ID,
