@@ -502,7 +502,8 @@ const SHAPES = {
       "3 本の骨を、左下から右上へ Z 字につないだ形。折れ線 (3.4,27.4)→(22.6,23.6)→(8.6,9.4)→(28.6,4.2)",
       "k は骨のこぶ。つなぎ目は角の外側に 2 つ並べて ω のようにする",
     ],
-    palette: { S: "#f6f3e6 #d8d2bb #a8a28a", k: "#fffdf2 #e6e0c8 #b4ae96" },
+    outline: "#7b7e6b", // バニラの骨の縁取り
+    palette: { S: "#fcfbed #e8e5d2 #cbc6a5", k: "#fffffd #e8e5d2 #cbc6a5" }, // バニラの骨の色（こぶ k は光をいちばん明るい色に）
     draw(c) {
       const P = [[3.4, 27.4], [22.6, 23.6], [8.6, 9.4], [28.6, 4.2]];
       const unit = (a) => { const l = Math.hypot(a[0], a[1]); return [a[0] / l, a[1] / l]; };

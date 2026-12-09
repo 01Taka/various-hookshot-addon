@@ -4,8 +4,9 @@
 # 形は src/dev/pixel-art/hookshot-shapes.mjs で計算した（pnpm icons:shapes bone_hookshot）。直接直してもよいが、もう一度計算すると上書きされる
 # 説明の「左」「右」は計算したときの向き。書き出すときに左右を反転したので、下の絵では逆になっている
 base: hookshot-pole
-S: #f6f3e6 #d8d2bb #a8a28a
-k: #fffdf2 #e6e0c8 #b4ae96
+outline: #7b7e6b
+S: #fcfbed #e8e5d2 #cbc6a5
+k: #fffffd #e8e5d2 #cbc6a5
 ---
 ................................
 ..kk............................
