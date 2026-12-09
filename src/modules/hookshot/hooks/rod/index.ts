@@ -5,7 +5,7 @@ import {
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { EPSILON, HOOKSHOT_AIR_DRAG, HOOKSHOT_AIR_DRAG_SPEC } from "../../constants";
-import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { getAnchoredState } from "../../system/active-state";
 import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import {
   applyPoleSnap,
@@ -26,30 +26,18 @@ const rodConfigsById = new Map<
   HookshotId,
   RodHookshotDefinition<HookshotId>
 >();
-let motionRegistered = false;
 
 export function initRodHookshot(): void {
-  if (motionRegistered) return;
-  motionRegistered = true;
   registerVanillaElytraCheck("rod", (player) => {
-    const state = getActiveState(player);
-    const config = state ? rodConfigsById.get(state.hookshotId) : undefined;
-    return !(
-      state &&
-      config &&
-      isStateAnchored(state) &&
-      player.dimension.id === state.anchor.dimensionId
-    );
+    const state = getAnchoredState(player);
+    return !(state && rodConfigsById.has(state.hookshotId));
   });
   motionSystem.register(MOTION_OWNERS.rod, {
     order: 0,
     contribute: (player, snapshot, out) => {
-      const state = getActiveState(player);
+      const state = getAnchoredState(player);
       const config = state ? rodConfigsById.get(state.hookshotId) : undefined;
-      if (!state || !config || !isStateAnchored(state)) {
-        return;
-      }
-      if (player.dimension.id !== state.anchor.dimensionId) return;
+      if (!state || !config) return;
       out.drag(HOOKSHOT_AIR_DRAG_SPEC, "active");
 
       const { insideStrength, outsideStrength, staticFriction, kineticFriction } =

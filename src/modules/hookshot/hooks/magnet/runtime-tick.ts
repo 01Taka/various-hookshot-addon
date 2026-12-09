@@ -30,7 +30,7 @@ import {
   magnetHookshotConfig,
 } from "./config";
 import { registerVanillaElytraCheck } from "../../system/glide-boost";
-import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { getAnchoredState } from "../../system/active-state";
 import { MAGNET_HOOKSHOT_ID } from "./type";
 import { contributeMagnetStick, endMagnetStick, startMagnetStick } from "./hold-stick";
 import { copyVector, magnetStickProbe } from "./stick-probe";
@@ -342,23 +342,11 @@ function contributeMagnetMotion(
   );
 }
 
-let motionRegistered = false;
-
 /** マグネットの MotionSystem への登録を行います */
 export function registerMagnetMotion(): void {
-  if (motionRegistered) return;
-  motionRegistered = true;
   registerVanillaElytraCheck(MAGNET_HOOKSHOT_ID, (player, snapshot) => {
-    const raw = getActiveState(player);
-    if (
-      !raw ||
-      raw.hookshotId !== MAGNET_HOOKSHOT_ID ||
-      !isStateAnchored(raw) ||
-      player.dimension.id !== raw.anchor.dimensionId
-    ) {
-      return true;
-    }
-    const state = raw as MagnetHookshotState;
+    const state = getAnchoredState<MagnetHookshotState>(player, MAGNET_HOOKSHOT_ID);
+    if (!state) return true;
     if (state.isStuck) return false;
     const mode = resolveDesiredMagnetMode(player, state);
     if (mode === "none") return true;

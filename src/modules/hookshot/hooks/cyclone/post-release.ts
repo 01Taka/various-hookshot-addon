@@ -3,7 +3,7 @@ import { Player, Vector3 } from "@minecraft/server";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
-import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { getAnchoredState } from "../../system/active-state";
 import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import { HookshotContext, UnhookOptions, UnhookReason } from "../../types";
 import { cycloneHookshotConfig } from "./config";
@@ -119,15 +119,10 @@ let isCycloneTrackingInitialized = false;
 export function initCycloneHookshotTracking(): void {
   if (isCycloneTrackingInitialized) return;
   isCycloneTrackingInitialized = true;
-  registerVanillaElytraCheck(CYCLONE_HOOKSHOT_ID, (player) => {
-    const raw = getActiveState(player);
-    return !(
-      raw &&
-      raw.hookshotId === CYCLONE_HOOKSHOT_ID &&
-      isStateAnchored(raw) &&
-      player.dimension.id === raw.anchor.dimensionId
-    );
-  });
+  registerVanillaElytraCheck(
+    CYCLONE_HOOKSHOT_ID,
+    (player) => !getAnchoredState(player, CYCLONE_HOOKSHOT_ID),
+  );
 
   HookshotSystem.registerAfterEffect<CycloneLaunchState>({
     id: CYCLONE_LAUNCH_EFFECT_ID,

@@ -36,6 +36,7 @@ import {
 } from "../../../../core/render";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
+import { playSoundSafe } from "../../system/active-state";
 import { refreshMiningHaste as refreshSharedMiningHaste } from "../../system/mining-haste";
 import { antiGravityHoverProbe } from "./hover-probe";
 import { calculatePreciseNormalTarget } from "./hover-target";
@@ -96,12 +97,6 @@ function spawnParticleSafe(
 ): void {
   try {
     player.dimension.spawnParticle(particleId, location, molangVariables);
-  } catch {}
-}
-
-function playSoundSafe(player: Player, soundId: string, pitch?: number): void {
-  try {
-    player.playSound(soundId, pitch !== undefined ? { pitch } : undefined);
   } catch {}
 }
 
@@ -330,13 +325,6 @@ function isHovering(body: AntiGravityBody): boolean {
   );
 }
 
-/**
- * Jump・Shift で浮く高さを変えます（§6.4）。反重力フックショット、またはフックショット以外のアイテム（素手含む）を持ち、ホバー中のときに効く。
- * - Jump を押している間: heightMax まで上がる
- * - Shift を押している間: heightMin まで下がる。下げきってから一定間隔で予告音を鳴らし、
- *   cancelHoldTicks 押し続けたら true（すべて解除する）
- * - どちらも押していない（またはホバー中でない・他のフックショットを持っている）: 基準の高さへ戻る
- */
 function isWearingElytra(player: Player): boolean {
   try {
     const equip = player.getComponent(EntityComponentTypes.Equippable);
@@ -357,6 +345,13 @@ function effectiveHoverConfig(player: Player) {
   };
 }
 
+/**
+ * Jump・Shift で浮く高さを変えます（§6.4）。反重力フックショット、またはフックショット以外のアイテム（素手含む）を持ち、ホバー中のときに効く。
+ * - Jump を押している間: heightMax まで上がる
+ * - Shift を押している間: heightMin まで下がる。下げきってから一定間隔で予告音を鳴らし、
+ *   cancelHoldTicks 押し続けたら true（すべて解除する）
+ * - どちらも押していない（またはホバー中でない・他のフックショットを持っている）: 基準の高さへ戻る
+ */
 function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
   const { effects } = antiGravityHookshotConfig;
   const hover = effectiveHoverConfig(player);
@@ -802,6 +797,43 @@ const pendingHoverProbeSamples = new Map<
   }
 >();
 
+/** 各軸の空気抵抗 drag の、ワールド座標軸に沿った向き axis での値 */
+function dragAlong(drag: Vector3, axis: Vector3): number {
+  return (
+    Math.abs(axis.x) * drag.x +
+    Math.abs(axis.y) * drag.y +
+    Math.abs(axis.z) * drag.z
+  );
+}
+
+/** 重力を向きと大きさに分けます（大きさがほぼ 0 ならバニラの向き） */
+function splitGravity(gravity: Vector3): { dir: Vector3; magnitude: number } {
+  const magnitude = Vector3Utils.magnitude(gravity);
+  const dir =
+    magnitude > EPSILON
+      ? Vector3Utils.scale(gravity, 1 / magnitude)
+      : VANILLA_GRAVITY_DIR;
+  return { dir, magnitude };
+}
+
+/**
+ * 体の重力と空気抵抗を、反重力が主導する（active）要求として出します。
+ * 空気抵抗は空中か、自前の移動を使うときだけ置き換える。
+ */
+function outputActiveBodyPhysics(
+  out: MotionOutput,
+  physics: { gravity: Vector3; drag: Vector3 },
+  onGround: boolean,
+  customMove: boolean,
+): void {
+  const { dir, magnitude } = splitGravity(physics.gravity);
+  out.gravityDirection(dir, "active");
+  out.gravity({ value: magnitude, method: "override", gliding: "cancel" }, "active");
+  if (!onGround || customMove) {
+    out.drag({ value: physics.drag, method: "override", worldAxis: true, gliding: "cancel" }, "active");
+  }
+}
+
 function contributeAntiGravityMotion(
   player: Player,
   snapshot: MotionSnapshot,
@@ -860,11 +892,7 @@ function contributeAntiGravityMotion(
       g,
       hoverConfig,
     );
-    const gLen = Vector3Utils.magnitude(physics.gravity);
-    const gDir =
-      gLen > EPSILON
-        ? Vector3Utils.scale(physics.gravity, 1 / gLen)
-        : VANILLA_GRAVITY_DIR;
+    const { dir: gDir, magnitude: gLen } = splitGravity(physics.gravity);
     out.gravityDirection(gDir, "ambient");
     out.gravity({ value: gLen, method: "override" }, "ambient");
     out.addAcceleration(
@@ -872,26 +900,14 @@ function contributeAntiGravityMotion(
     );
   } else if (redirect) {
     if (!alwaysEffect) hoverLevitation.clear(player);
-    const gLen = Vector3Utils.magnitude(physics.gravity);
-    const gDir =
-      gLen > EPSILON
-        ? Vector3Utils.scale(physics.gravity, 1 / gLen)
-        : VANILLA_GRAVITY_DIR;
-    out.gravityDirection(gDir, "active");
-    out.gravity({ value: gLen, method: "override", gliding: "cancel" }, "active");
-    if (!snapshot.onGround || customMove) {
-      out.drag({ value: physics.drag, method: "override", worldAxis: true, gliding: "cancel" }, "active");
-    }
+    outputActiveBodyPhysics(out, physics, snapshot.onGround, customMove);
     const speed = Vector3Utils.magnitude(snapshot.velocity);
     out.target({
       axes: "xyz",
       approach: () => Vector3Utils.scale(n, speed),
     });
   } else {
-    const dragN =
-      Math.abs(n.x) * physics.drag.x +
-      Math.abs(n.y) * physics.drag.y +
-      Math.abs(n.z) * physics.drag.z;
+    const dragN = dragAlong(physics.drag, n);
     const gravityN = Vector3Utils.dot(physics.gravity, n);
     const hoverConfig = effectiveHoverConfig(player);
     const hovering =
@@ -928,16 +944,7 @@ function contributeAntiGravityMotion(
       : false;
     const useEffect = alwaysEffect || (lagActive && useEffectCandidate);
 
-    const gLen = Vector3Utils.magnitude(physics.gravity);
-    const gDir =
-      gLen > EPSILON
-        ? Vector3Utils.scale(physics.gravity, 1 / gLen)
-        : VANILLA_GRAVITY_DIR;
-    out.gravityDirection(gDir, "active");
-    out.gravity({ value: gLen, method: "override", gliding: "cancel" }, "active");
-    if (!snapshot.onGround || customMove) {
-      out.drag({ value: physics.drag, method: "override", worldAxis: true, gliding: "cancel" }, "active");
-    }
+    outputActiveBodyPhysics(out, physics, snapshot.onGround, customMove);
 
     // Shift を押していて通常高度以下の間、および最初のカウントダウン音後に Shift を離してから edgeHoldGraceTicks の間は段差から落ちないようにする
     if (
@@ -952,82 +959,32 @@ function contributeAntiGravityMotion(
         maxCheckDist,
       );
       if (Number.isFinite(currentCornerDist)) {
-        const [axisA, axisB] = getTangentWorldAxes(n);
-        const dragA =
-          Math.abs(axisA.x) * physics.drag.x +
-          Math.abs(axisA.y) * physics.drag.y +
-          Math.abs(axisA.z) * physics.drag.z;
-        const dragB =
-          Math.abs(axisB.x) * physics.drag.x +
-          Math.abs(axisB.y) * physics.drag.y +
-          Math.abs(axisB.z) * physics.drag.z;
-        const stepA =
-          (Vector3Utils.dot(snapshot.velocity, axisA) +
-            Vector3Utils.dot(moveAccel, axisA)) *
-          dragA;
-        const stepB =
-          (Vector3Utils.dot(snapshot.velocity, axisB) +
-            Vector3Utils.dot(moveAccel, axisB)) *
-          dragB;
+        // 床に沿った2軸を順に調べ、次の tick にその向きへ進むと段差を降りてしまう軸の動きを止める。
+        // 2軸目は、1軸目で止めなかったなら1軸目へ進んだ後の位置から調べる
         const dropLimit = currentCornerDist + EDGE_DROP_THRESHOLD;
-
-        let blockA = false;
-        if (Math.abs(stepA) > EPSILON) {
-          const posA = Vector3Utils.add(
-            snapshot.position,
-            Vector3Utils.scale(axisA, stepA),
+        let basePos = snapshot.position;
+        for (const axis of getTangentWorldAxes(n)) {
+          const axisDrag = dragAlong(physics.drag, axis);
+          const axisSpeed = Vector3Utils.dot(snapshot.velocity, axis);
+          const step =
+            (axisSpeed + Vector3Utils.dot(moveAccel, axis)) * axisDrag;
+          const nextPos = Vector3Utils.add(
+            basePos,
+            Vector3Utils.scale(axis, step),
           );
-          if (
-            measureCornerFloorDistance(player, posA, n, maxCheckDist) >
-            dropLimit
-          ) {
-            blockA = true;
+          const drops =
+            Math.abs(step) > EPSILON &&
+            measureCornerFloorDistance(player, nextPos, n, maxCheckDist) >
+              dropLimit;
+          if (!drops) {
+            basePos = nextPos;
+            continue;
           }
-        }
-
-        let blockB = false;
-        if (Math.abs(stepB) > EPSILON) {
-          const basePosB = blockA
-            ? snapshot.position
-            : Vector3Utils.add(
-                snapshot.position,
-                Vector3Utils.scale(axisA, stepA),
-              );
-          const posB = Vector3Utils.add(
-            basePosB,
-            Vector3Utils.scale(axisB, stepB),
-          );
-          if (
-            measureCornerFloorDistance(player, posB, n, maxCheckDist) >
-            dropLimit
-          ) {
-            blockB = true;
-          }
-        }
-
-        if (blockA) {
           moveAccel = Vector3Utils.subtract(
             moveAccel,
-            Vector3Utils.scale(axisA, Vector3Utils.dot(moveAccel, axisA)),
+            Vector3Utils.scale(axis, Vector3Utils.dot(moveAccel, axis)),
           );
-          out.addVelocity(
-            Vector3Utils.scale(
-              axisA,
-              -Vector3Utils.dot(snapshot.velocity, axisA) * dragA,
-            ),
-          );
-        }
-        if (blockB) {
-          moveAccel = Vector3Utils.subtract(
-            moveAccel,
-            Vector3Utils.scale(axisB, Vector3Utils.dot(moveAccel, axisB)),
-          );
-          out.addVelocity(
-            Vector3Utils.scale(
-              axisB,
-              -Vector3Utils.dot(snapshot.velocity, axisB) * dragB,
-            ),
-          );
+          out.addVelocity(Vector3Utils.scale(axis, -axisSpeed * axisDrag));
         }
       }
     }

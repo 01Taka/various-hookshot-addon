@@ -5,7 +5,7 @@ import {
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { AeroVestSystem } from "../../../sub-items/aero-vest";
 import { readHookInput } from "../../system/hook-input";
-import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { getAnchoredState } from "../../system/active-state";
 import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import { ziplineHookshotConfig } from "./config";
 import { contributeZiplineMotion } from "./math";
@@ -22,22 +22,10 @@ export * from "./type";
 export * from "./config";
 export * from "./math";
 
-let motionRegistered = false;
-
 export function initZiplineHookshot(): void {
-  if (motionRegistered) return;
-  motionRegistered = true;
   registerVanillaElytraCheck(ZIPLINE_HOOKSHOT_ID, (player, snapshot) => {
-    const raw = getActiveState(player);
-    if (
-      !raw ||
-      raw.hookshotId !== ZIPLINE_HOOKSHOT_ID ||
-      !isStateAnchored(raw) ||
-      player.dimension.id !== raw.anchor.dimensionId
-    ) {
-      return true;
-    }
-    const state = raw as ZiplineHookshotState;
+    const state = getAnchoredState<ZiplineHookshotState>(player, ZIPLINE_HOOKSHOT_ID);
+    if (!state) return true;
     const propelInput = readHookInput(
       player,
       ziplineHookshotConfig,
@@ -52,12 +40,8 @@ export function initZiplineHookshot(): void {
   motionSystem.register(MOTION_OWNERS.zipline, {
     order: 0,
     contribute: (player, snapshot, out) => {
-      const raw = getActiveState(player);
-      if (!raw || raw.hookshotId !== ZIPLINE_HOOKSHOT_ID || !isStateAnchored(raw)) {
-        return;
-      }
-      if (player.dimension.id !== raw.anchor.dimensionId) return;
-      const state = raw as ZiplineHookshotState;
+      const state = getAnchoredState<ZiplineHookshotState>(player, ZIPLINE_HOOKSHOT_ID);
+      if (!state) return;
       const hasVest = AeroVestSystem.isEquipped(player);
       const { physics, steering, baumgarteFactor } = ziplineHookshotConfig;
       const railDir =

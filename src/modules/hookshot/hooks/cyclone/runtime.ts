@@ -12,7 +12,7 @@ import {
   motionSystem,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
-import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { getAnchoredState } from "../../system/active-state";
 import {
   BlockOutlineRenderer,
   CYCLONE_BLOCK_OUTLINE_STYLE,
@@ -311,11 +311,7 @@ export function onCycloneTick(
   ctx.setActiveState(player, state);
 }
 
-let motionRegistered = false;
-
 export function registerCycloneMotion(): void {
-  if (motionRegistered) return;
-  motionRegistered = true;
   motionSystem.register(MOTION_OWNERS.cyclone, {
     order: 0,
     contribute: (player, snapshot, out) => {
@@ -334,12 +330,8 @@ export function registerCycloneMotion(): void {
         return;
       }
 
-      const raw = getActiveState(player);
-      if (!raw || raw.hookshotId !== CYCLONE_HOOKSHOT_ID || !isStateAnchored(raw)) {
-        return;
-      }
-      if (player.dimension.id !== raw.anchor.dimensionId) return;
-      const state = raw as CycloneHookshotState;
+      const state = getAnchoredState<CycloneHookshotState>(player, CYCLONE_HOOKSHOT_ID);
+      if (!state) return;
       const target = calculateCycloneTargetVelocity(
         state,
         evaluateStateFrame(player, state),
