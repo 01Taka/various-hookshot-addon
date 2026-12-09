@@ -39,7 +39,7 @@
 ## 5. 描画・サウンド・HUD
 
 * **ワイヤー描画（`runtime-render.ts`）**: 飛行中（`REDSTONE_FLYING_WIRE_STYLE`）、確定後（`REDSTONE_CONFIRMED_WIRE_STYLE`）、通電通過済み区間（`REDSTONE_CHARGED_WIRE_STYLE`）でスタイルを切り替えて描画する。
-* **デバッグコマンド（`debug.ts`）**: `/various_hookshot_addon:rsdebug` が定義されている。
+* **デバッグコマンド（`debug.ts`）**: `/various_hookshot_addon:rsdebug` があったが、どこからも登録されていなかったので 2026-12 に消した（中身は [removed-code-notes-2026-12.md](../system/removed-code-notes-2026-12.md) の 5 章）。
 * **HUD（`formatRedstoneHudText`）**: 飛行中（距離と反射回数）、確定待機（総延長とテザー長）、テザー通電中、導線通電中（加速時は `⚡` 表示）の 4 状態で表示を切り替える。
 
 ## 6. 実装ファイル一覧

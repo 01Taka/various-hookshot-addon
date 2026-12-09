@@ -44,7 +44,7 @@ main の motiontest が v1.0.485 で区切られた（全テストを確かめ�
 * 0-3：`motionSystem.teleported(player, owner, { velocity? })`。予測の状態を捨てる。`velocity` は次の tick に、次の速度がそれになるように加える。
 * 0-4：tick の順番。システムの interval は最初の `addImpulse` で作るので、起動時に作られる機能の interval より後に回る（同じ tick に 1 回で加わる）。
   後から interval を作る機能は late になる（その場で加わるので、tick はずれない）。
-* 0-5：`createShadowMotionSystem()`。加えないシステムを作り、その `probe` で結果を受ける（今の方式で動かしながら、system 版のインパルスを記録して比べる）。
+* 0-5：`createShadowMotionSystem()`。加えないシステムを作り、その `probe` で結果を受ける（今の方式で動かしながら、system 版のインパルスを記録して比べる）。（2026-12 に関数は消した。`new MotionSystem(options, { apply: false })` で同じものを作れる）
 * 0-6：`src/dev/check-direct-impulse.mjs`（`--strict` で 1 か所でも残っていれば失敗。`npm run all` の前に走る）。
 * 1：9 か所を `addImpulse`・`teleported` に置き換えた（owner は `src/modules/motion-owners.ts`）。
   * hookshot-system（全部のフックの `calculateImpulse`）・anti-gravity（ホバー・ワープ）・cyclone（落下のブレーキ・外した後）・elastic（解放）・
