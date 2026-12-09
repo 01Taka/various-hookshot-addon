@@ -36,3 +36,6 @@ Thumbs.db
 .env.local
 .env.*.local
 *.local
+
+# Claude Code のセッション用 worktree
+.claude/worktrees/
