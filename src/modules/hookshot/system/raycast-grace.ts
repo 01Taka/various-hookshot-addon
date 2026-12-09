@@ -8,6 +8,15 @@ import { logUseDebug } from "./use-debug";
 
 const PENDING_RAYCAST_KEY = "hookshotPendingRaycast";
 const HOLD_BLOCK_KEY = "hookshotHoldRightClickBlock";
+/**
+ * 押しっぱなしで itemCompleteUse を迎えたとき、次の itemStartUse が来るまでの最大遅延（Tick）。
+ * 実機では 1〜2 Tick 後に来るため、これより遅い itemStartUse は離してからの新しい押下とみなします。
+ * （note/docs/system/bedrock-item-hold-use-events.md の 1-2 節の実測値）
+ * itemCompleteUse 直後に離すと itemReleaseUse は来ないため、押し直しを区別できるのはこの間隔だけです。
+ */
+const HOLD_RESTART_MAX_DELAY_TICKS = 2;
+/** itemCompleteUse 後に itemStartUse が来なければ、離したとみなしてブロックを解除するまでの Tick 数 */
+const HOLD_COMPLETE_RELEASE_TIMEOUT_TICKS = 5;
 
 interface HoldRightClickBlockState {
   hookshotId: HookshotId;
@@ -44,6 +53,31 @@ export function clearHoldRightClickBlock(
  */
 export function onHoldItemStartUse(player: Player): void {
   const block = getHoldBlock(player);
+  if (
+    block?.blocked &&
+    !block.isUseActive &&
+    block.lastCompleteUseTick !== null &&
+    system.currentTick - block.lastCompleteUseTick >
+      HOLD_RESTART_MAX_DELAY_TICKS
+  ) {
+    // itemCompleteUse の直後に離した場合、itemReleaseUse は来ずブロックが残る。
+    // 押しっぱなしの再開より遅れて来た itemStartUse は、離してからの新しい押下とみなす。
+    logUseDebug(
+      player,
+      "holdStart.newPress",
+      `sinceComplete=${system.currentTick - block.lastCompleteUseTick}`,
+    );
+    clearHoldRightClickBlock(player, "itemStartUse_afterComplete");
+    PlayerStateManager.set(player.id, HOLD_BLOCK_KEY, {
+      hookshotId: "",
+      dimensionId: player.dimension.id,
+      blocked: false,
+      isUseActive: true,
+      blockedTick: system.currentTick,
+      lastCompleteUseTick: null,
+    } satisfies HoldRightClickBlockState);
+    return;
+  }
   if (block) {
     PlayerStateManager.set(player.id, HOLD_BLOCK_KEY, {
       ...block,
@@ -176,7 +210,8 @@ export function tickHoldRightClickBlock(
   if (!block.isUseActive) {
     if (
       block.lastCompleteUseTick !== null &&
-      system.currentTick - block.lastCompleteUseTick >= 5
+      system.currentTick - block.lastCompleteUseTick >=
+        HOLD_COMPLETE_RELEASE_TIMEOUT_TICKS
     ) {
       clearHoldRightClickBlock(player, "tick_completeTimeout");
       return;
