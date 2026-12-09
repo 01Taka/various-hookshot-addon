@@ -1,0 +1,9 @@
+{
+  // テストと vitest の設定ファイル用。Node の型はここでだけ使う（アドオン本体の src では使えないようにする）
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "allowImportingTsExtensions": true
+  },
+  "include": ["tests/**/*", "vitest.config.ts", "vitest.slow.config.ts"]
+}

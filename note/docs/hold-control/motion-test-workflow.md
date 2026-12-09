@@ -26,7 +26,7 @@
    そのテストに `settled` を付けて `all` から外す（まだ説明のつかない部分が残るテストは外さない。その旨を書く）。
    設計が変わったら `motion-system.md` の該当の 1〜2 行も直す（`grep -n` で探す）。
 4. **システム側の問題の可能性が高いものを直す**：`src/lib/addon-utils/physics/motion/`（solver・constraints・predict・core）。
-   直したら `npx tsx src/dev/verify-motion-system.ts`（ホールド・ホバーの等価。"all equivalence checks passed" が出ること）。
+   直したら `pnpm check`（型チェックとテスト。ホールド・ホバーの等価も含む。すべて通ること）。
 5. **テスト側の問題を直す（調整も）**：判定の基準・計測の式・比べる相手が誤っていそうなもの。
    まず「理想のエンジンでも同じ値になるか」を見る（`simulate: true` のケースは判定がシミュレーターと比べる。そうでなければ `hypothesis.ts`）。
    理想でも同じ値 → 予想・判定の誤り（テスト側）。理想と実機が違う → エンジンの見込み違い（システム側か、物理モデル）。
@@ -55,7 +55,7 @@ node <scratchpad>/mt.cjs t2_5
 npx tsx src/dev/motiontest-sim/hypothesis.ts
 
 # ホールド・ホバーの等価の確認（solver・制約を変えたら）
-npx tsx src/dev/verify-motion-system.ts
+pnpm check
 
 # 直接の applyImpulse が残っていないか（移す計画の終わりの条件。0 か所のはず）
 node src/dev/check-direct-impulse.mjs
@@ -112,4 +112,4 @@ node src/dev/check-direct-impulse.mjs
 
 **v1.0.485 で区切った（`all` は空。走らせると「走らせるテストはありません」と出る）。**
 全部 settled にしたら `all` は空になり、motiontest の繰り返しは終わり。以後は `feature-check.md`（実際の機能で確かめる）に移る。
-MotionSystem を直したときの確かめは `npx tsx src/dev/verify-motion-system.ts` と、関係するテストの単独実行（`motiontest t2_4` など）だけにする。
+MotionSystem を直したときの確かめは `pnpm check` と、関係するテストの単独実行（`motiontest t2_4` など）だけにする。

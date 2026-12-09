@@ -402,7 +402,7 @@ out.constraint({
    **済み（v1.0.10052）**：純粋な部分は `physics/motion/`（`solver.ts` の `solveMotion`、`core.ts` の `MotionCore`、
    `approach.ts`・`constraints.ts`・`resolve.ts`・`predict.ts`、シミュレーターは `engine-simulator.ts`）、実行の部分は
    `physics/motion-system.ts`（`motionSystem`・`motionProbe`。登録があるときだけ runInterval を回す）。
-   `npx tsx src/dev/verify-motion-system.ts` で確かめる：点保持 3600 通り・precise のホバー 3600 通り（媒質 9 種 × 接地の有無）で
+   `pnpm test`（tests/motion/solver-equivalence.test.ts）で確かめる：点保持 3600 通り・precise のホバー 3600 通り（媒質 9 種 × 接地の有無）で
    インパルスが一致（差 ≤ 2.2e-16）。シミュレーターでは、空中の点保持（古い読み取りが 4 tick に 1 回でも）・ホバーが誤差 1e-12 以下で止まる。
    水中の点保持は 0.032 下がる（シミュレーターは水中にも続けて加えたときの損失 0.0032 を入れているが、補正は空中の縦だけのため。
    水中で損失があるかは未計測）。

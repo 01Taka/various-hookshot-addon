@@ -18,7 +18,12 @@
     "pack": "minecraft-cli pack",
     "pack:bp": "minecraft-cli pack -b",
     "pack:rp": "minecraft-cli pack -r",
-    "all": "node src/dev/check-direct-impulse.mjs --strict && minecraft-cli all"
+    "all": "node src/dev/check-direct-impulse.mjs --strict && minecraft-cli all",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run --reporter=dot",
+    "test:slow": "vitest run --config vitest.slow.config.ts --reporter=dot",
+    "test:watch": "vitest",
+    "check": "pnpm typecheck && pnpm test"
   },
   "keywords": [],
   "author": "",
@@ -29,8 +34,10 @@
     "@minecraft/server-ui": "^2.1.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
     "archiver": "^8.0.0",
     "esbuild": "^0.28.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
