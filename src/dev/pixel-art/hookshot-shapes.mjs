@@ -329,6 +329,22 @@ const BAMBOO_LEAVES = [
   [[17.5, 5.8], [20.0, 13.5], 3.4],
 ];
 
+/** スライムの玉：[軸方向の半径（潰れる向き）, 横方向の半径]。下（手前）から順に */
+// 潰しすぎると、45° に傾いた長い辺がまっすぐな段々になって角ばって見えるので、縦横の比は 0.75 くらいまでにする
+const SLIME_BLOBS = [[7.2, 7.2], [5.4, 6.4], [4.2, 5.6]];
+/** 隣り合う玉を、軸の向きにどれだけ重ねるか */
+const SLIME_OVERLAP = 0.8;
+/** 玉の中心と半径。上（奥）の玉から順に返すので、後から描く下の玉が手前に重なる */
+function slimeBlobs() {
+  const out = [];
+  let u = 1.6 + SLIME_BLOBS[0][0];
+  SLIME_BLOBS.forEach(([a, b], i) => {
+    if (i > 0) u += SLIME_BLOBS[i - 1][0] + a - SLIME_OVERLAP;
+    out.push({ p: D(u, 0), a, b });
+  });
+  return out.reverse();
+}
+
 // ---- 作るもの ----
 
 const IRON = "#f2f2f2 #c4c4c4 #8a8a8a";
@@ -397,7 +413,7 @@ const SHAPES = {
     kind: "items",
     base: "hookshot-wire",
     note: ["伸縮ロープフック（レシピ：鉄の槍・リード・ディスペンサー）", "革巻きの握り → 大きな輪を作ってたるんだリード（L）→ 鉄の槍の穂先"],
-    palette: { L: "#ae734b #85461b #5e2f10" }, // バニラのリードの色
+    palette: { L: "#ae734b #a6673d #85461b" }, // バニラのリードの色（いちばん暗い #5e2f10 は、バニラでは縁取りに使われているので、縁取り（auto）に任せる）
     draw(c) {
       sketch(c, ELASTIC_SKETCH, (ch, x, y) => (inElasticGrip(x, y) ? "G" : "L"));
       wrapGrip(c);
@@ -492,16 +508,28 @@ const SHAPES = {
   spring_hookshot: {
     kind: "items",
     base: "hookshot-pole",
-    note: ["スライムバネフック（レシピ：スライムボール ×3）", "下から 丸 → 少し潰れた丸 → さらに潰れた丸 と連なる。i は中の芯、h は光"],
-    palette: { S: "#a3ef7f #6cc94a #3f8f2a", i: "#5fb83e", h: "#eaffdf" },
+    note: [
+      "スライムバネフック（レシピ：スライムボール ×3）",
+      "下から 丸 → 少し潰れた丸 → さらに潰れた丸 と、すき間なく少し重ねて連なる（下の玉が手前）",
+      "玉は球として光を当てて塗り分ける（左上が明るく、右下へ暗く）。色はバニラのスライムボール：h 光 / a〜d 明→暗 / 縁取りもバニラと同じ",
+    ],
+    outline: "#34532f",
+    palette: { h: "#c9fece", a: "#8cd782", b: "#76be6d", m: "#71ac63", c: "#57914f", d: "#477a42" },
     draw(c) {
-      // [中心, 軸方向の半径（潰れる向き）, 横方向の半径]
-      const blobs = [[[8.6, 22.4], 6.2, 6.2], [[16.6, 14.3], 3.7, 6.0], [[23.0, 7.9], 2.4, 5.6]];
-      for (const [p, a, b] of blobs) {
-        c.ellipse(p, a, b, AXIS, "S");
-        c.ellipse([p[0] + 0.6, p[1] + 0.6], a * 0.5, b * 0.5, AXIS, "i");
-        const off = Math.min(a, b) * 0.55;
-        c.disc([p[0] - off * 0.75 - (b - a) * 0.25, p[1] - off * 0.75 - (b - a) * 0.25], 1.1, "h");
+      for (const { p, a, b } of slimeBlobs()) {
+        // 楕円の中の位置から球の面の向きを出し、光（反転した後の左上・手前から）との角度で塗り分ける。
+        // 書き出すときに左右反転するので、計算の向きでは右上から当てる
+        const ax = [Math.cos(AXIS), Math.sin(AXIS)], bx = [-ax[1], ax[0]];
+        const L = [0.5, -0.6, 0.62], ln = Math.hypot(...L);
+        c.paint((x, y, ix, iy, cur) => {
+          const dx = x - p[0], dy = y - p[1];
+          const nu = (dx * ax[0] + dy * ax[1]) / a, nv = (dx * bx[0] + dy * bx[1]) / b, r2 = nu * nu + nv * nv;
+          // 手前の玉のすぐ外側に見えている奥の玉は、影（d）にして玉の境目を分ける
+          if (r2 > 1) return cur !== "." && Math.sqrt(r2) < 1 + 1.2 / Math.min(a, b) ? "d" : null;
+          const n = [nu * ax[0] + nv * bx[0], nu * ax[1] + nv * bx[1], Math.sqrt(1 - r2)];
+          const I = (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) / ln;
+          return I > 0.95 ? "h" : I > 0.8 ? "a" : I > 0.6 ? "b" : I > 0.38 ? "m" : I > 0.12 ? "c" : "d";
+        });
       }
     },
   },
