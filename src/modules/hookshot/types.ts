@@ -106,6 +106,11 @@ export interface BaseHookshotState<TId extends HookshotId = HookshotId> {
   isReelingIn?: boolean;
   /** このフックの着弾を空中使用記録へ追加済みかどうか（コアが管理する） */
   airUseRecorded?: boolean;
+  /**
+   * 待機中（着弾して置いてあるが、まだ効果を与えていない。例: 範囲外に置いたサイクロン）。
+   * 待機中はエリトラのジャンプ制限・空中使用記録・解除時の耐久値消費をしない
+   */
+  dormant?: boolean;
 }
 
 /**

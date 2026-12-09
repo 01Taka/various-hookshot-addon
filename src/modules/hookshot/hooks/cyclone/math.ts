@@ -43,6 +43,7 @@ export type CycloneDynamics = Pick<
   | "startupCounterSwirl"
   | "startupRadialVel"
   | "startupAxialVel"
+  | "startupFallVel"
   | "startupTicks"
   | "spinStartSwirl"
   | "bottomAxial"
@@ -99,6 +100,37 @@ export function computeCycloneAxis(
     y: Math.cos(theta),
     z: -Math.sin(theta) * hHat.z,
   });
+}
+
+/**
+ * 単位ベクトル from を to へ、1回に最大 maxAngle（ラジアン）だけ回します（球面線形補間）。
+ * 待機中のサイクロンの軸を、真上・真下を通ったときに急に倒れないよう、なめらかに追いかけさせるために使います。
+ */
+export function rotateAxisToward(
+  from: Vector3,
+  to: Vector3,
+  maxAngle: number,
+): Vector3 {
+  const cos = Math.max(-1, Math.min(1, Vector3Utils.dot(from, to)));
+  const angle = Math.acos(cos);
+  if (angle <= maxAngle || angle < 1e-6) return to;
+  const sin = Math.sin(angle);
+  if (sin < 1e-6) {
+    // 真逆：to と直交する向きを経由して回す
+    const perp = getFallbackPerpDir(from);
+    return Vector3Utils.normalize(
+      Vector3Utils.add(
+        Vector3Utils.scale(from, Math.cos(maxAngle)),
+        Vector3Utils.scale(perp, Math.sin(maxAngle)),
+      ),
+    );
+  }
+  const t = maxAngle / angle;
+  const a = Math.sin((1 - t) * angle) / sin;
+  const b = Math.sin(t * angle) / sin;
+  return Vector3Utils.normalize(
+    Vector3Utils.add(Vector3Utils.scale(from, a), Vector3Utils.scale(to, b)),
+  );
 }
 
 /**
@@ -193,10 +225,15 @@ export function calculateInitialSpeed(
 }
 
 /** 刺した瞬間の速度を、接線・半径（外向きが正）・軸の3方向に分けたもの */
+/**
+ * 刺した瞬間の速度。tangent は全体の速度の接線方向の成分（回り続ける速さ）。
+ * radial・axial は水平方向の速度（y を 0 にしたもの）の成分、fallY は y 方向の速度（立ち上げで別々に減速する）
+ */
 export interface CycloneEntryVelocity {
   tangent: number;
   radial: number;
   axial: number;
+  fallY: number;
 }
 
 /**
@@ -233,6 +270,7 @@ export function createCycloneDynamics(
     startupCounterSwirl: entryCounterSpeed,
     startupRadialVel: entry.radial,
     startupAxialVel: entry.axial,
+    startupFallVel: entry.fallY,
     startupTicks: 0,
     spinStartSwirl: 0,
     bottomAxial: Math.min(0, axialDist),
@@ -268,6 +306,7 @@ export function beginCycloneSpin(
   );
   state.startupRadialVel = 0;
   state.startupAxialVel = 0;
+  state.startupFallVel = 0;
   state.radialErrorIntegral = 0;
   state.phase = "spinup";
   state.startupTicks = 0;
@@ -582,9 +621,20 @@ function brakeStartupVelocity(
   return next;
 }
 
+/** 立ち上げ中の y 方向の速度を1tick分「速度 × (1 − 割合)」まで下げ、下げた後の速さを返します */
+function brakeStartupFall(
+  state: CycloneDynamics,
+  physics: CyclonePhysicsConfig,
+): number {
+  state.startupFallVel *= 1 - physics.startupFallBrakeRatio;
+  return Math.abs(state.startupFallVel);
+}
+
 /**
  * 立ち上げを1tick進めます。
- * - brake: 半径方向・軸方向の速度を減速する。最初に startupStopSpeed 未満になったら settle へ。
+ * - brake: 半径方向・軸方向の速度を減速し、y 方向の速度も別に startupFallBrakeRatio で減速する。
+ *   最初に「半径・軸方向が startupStopSpeed 未満、かつ y 方向が startupFallStopSpeed 以下」になったら settle へ
+ *   （呼び出し側で落下距離をリセットする）。
  *   startupBrakeMaxTicks 以内に一度も届かなければ強制解除。
  * - settle: 減速を続けながら startupSettleTicks 待つ（速度が戻っても数え直さない）。終わったら回転を起動する。
  * - spinup: startupSpinUpTicks かけて目標の回転速度へ近づけ、半径の縮小と上昇を行う。終わったら旋回へ。
@@ -600,7 +650,11 @@ function stepCycloneStartup(
 
   if (state.phase === "brake") {
     const speed = brakeStartupVelocity(state, physics);
-    if (speed < physics.startupStopSpeed) {
+    const fall = brakeStartupFall(state, physics);
+    if (
+      speed < physics.startupStopSpeed &&
+      fall <= physics.startupFallStopSpeed
+    ) {
       state.phase = "settle";
       state.startupTicks = 0;
     } else if (state.startupTicks >= physics.startupBrakeMaxTicks) {
@@ -611,6 +665,7 @@ function stepCycloneStartup(
 
   if (state.phase === "settle") {
     brakeStartupVelocity(state, physics);
+    brakeStartupFall(state, physics);
     if (state.startupTicks >= physics.startupSettleTicks) {
       beginCycloneSpin(state, frame, physics);
     }
@@ -711,13 +766,15 @@ export function calculateCycloneTargetVelocity(
       Math.abs(keepSwirl),
       physics,
     );
-    return composeVelocity(
+    const v = composeVelocity(
       frame,
       axisNormal,
       keepSwirl,
       keepRadius + state.startupRadialVel,
       state.startupAxialVel,
     );
+    // y 方向の速度は別に減速した値を足す（radial・axial は水平方向の速度の成分だけを持つ）
+    return { x: v.x, y: v.y + state.startupFallVel, z: v.z };
   }
 
   let swirl = Math.min(

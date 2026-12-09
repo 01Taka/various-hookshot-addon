@@ -11,7 +11,7 @@ export type CyclonePhase = "brake" | "settle" | "spinup" | "swirl" | "cannon";
 
 export interface CyclonePhysicsConfig {
   // ---- 接続 ----
-  /** 底面半径の上限。アンカーからこれより遠ければ接続しない（射程） */
+  /** 底面半径の上限。アンカーからこれより遠い所に置いたら待機中になり、これより近づいた瞬間に起動する */
   captureMaxRadius: number;
   /** 突入時の接線速度がこの値以下なら視線方向で回転方向を決める */
   tangentSpinDeadzone: number;
@@ -35,6 +35,16 @@ export interface CyclonePhysicsConfig {
   startupBrakeMaxTicks: number;
   /** 半径方向・軸方向の速さがこれ未満になったら止まったとみなす（b/t） */
   startupStopSpeed: number;
+  /**
+   * 減速: y 方向（上下）の速度は、半径方向・軸方向とは別に、毎tick「速度 × (1 − これ)」まで下げる
+   * （落下ダメージ対策。減速の対象は水平方向の速度を分けた残り）
+   */
+  startupFallBrakeRatio: number;
+  /**
+   * y 方向の速さがこれ以下になって（かつ半径方向・軸方向が止まって）初めて止まったとみなす（b/t）。
+   * 止まったとみなした時に落下距離をリセットする。startupBrakeMaxTicks 以内に届かなければ強制解除
+   */
+  startupFallStopSpeed: number;
   /** 最初に止まったとみなしてから回転を起動するまでの待ち（tick）。速度が戻っても数え直さない */
   startupSettleTicks: number;
   /** 回転の起動から目標の回転速度に達するまで（tick）。この間に半径の縮小と上昇を行う */
@@ -203,8 +213,11 @@ export interface CyclonePostReleaseState {
  * アンカーがプレイヤーと同じか高い場合は、エフェクトだけ一瞬出して消える。どちらでもクールタイムは付く。
  */
 export interface CycloneFallBrakeConfig {
-  /** 刺した瞬間の下向き速度がこれを超えたら立ち上げずに強制解除し、受け止めサイクロンを出す（b/t） */
-  fallCatchSpeed: number;
+  /**
+   * 起動した瞬間、プレイヤーがアンカーより上にいて、アンカーから見たプレイヤーの仰角がこれ以上（度）なら、
+   * 立ち上げずに強制解除し、受け止めサイクロン（縦向きの台風）を出す。落下の速さは見ない
+   */
+  minElevationDeg: number;
   /** 台風の高さ（ブロック、アンカーの y から上へ）。この間だけ減速し、漏斗もこの高さまで描く */
   height: number;
   /** 台風の中（アンカーの y から height まで）にいる間、毎tick下向きの速度から差し引く量（b/t） */
@@ -279,6 +292,8 @@ export interface CycloneColorStop {
 }
 
 export interface CycloneRenderConfig {
+  /** 待機中（範囲外に置いた）の軸をプレイヤーへ向けるとき、1 tick に回す最大の角度（ラジアン） */
+  dormantAxisMaxTurnPerTick: number;
   /** 漏斗パーティクル（色は Molang の variable.color_r/g/b/a で渡す） */
   vortexParticleId: string;
   /**
@@ -369,10 +384,12 @@ export interface CycloneHookshotState
   startupSwirl: number;
   /** 刺した瞬間の、回転方向と逆向きの接線方向の速さ。立ち上げの減速で半径方向・軸方向と一緒に打ち消す */
   startupCounterSwirl: number;
-  /** 立ち上げ中の半径方向の速度（刺した瞬間の値から毎tick減速する。外向きが正） */
+  /** 立ち上げ中の半径方向の速度（刺した瞬間の水平方向の速度の分。毎tick減速する。外向きが正） */
   startupRadialVel: number;
-  /** 立ち上げ中の軸方向の速度（刺した瞬間の値から毎tick減速する） */
+  /** 立ち上げ中の軸方向の速度（刺した瞬間の水平方向の速度の分。毎tick減速する） */
   startupAxialVel: number;
+  /** 立ち上げ中の y 方向の速度（刺した瞬間の値から毎tick startupFallBrakeRatio で減速する） */
+  startupFallVel: number;
   /** 立ち上げの現在の段階（brake / settle / spinup）の経過tick */
   startupTicks: number;
   /** 加速を始めた時の回転速度 */

@@ -1,6 +1,12 @@
 import { ROD_WIRE_STYLE } from "../../../../core/render";
 import { CYCLONE_HOOKSHOT_ID, CycloneHookshotDefinition } from "./type";
 
+/**
+ * 落下を止めたとみなす速さ（b/t）。受け止めサイクロン（fallBrake.successSpeed）と、
+ * 通常の起動の y 方向の減速（physics.startupFallStopSpeed）で同じ値を使う
+ */
+const CYCLONE_FALL_STOP_SPEED = 0.7;
+
 export const cycloneHookshotConfig: Omit<
   CycloneHookshotDefinition,
   | "customShot"
@@ -15,7 +21,32 @@ export const cycloneHookshotConfig: Omit<
   itemTypeId: "various_hookshot_addon:cyclone_hookshot",
   // フックブレースで持ち替え中: 持ち替え中は旋回を操作しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
+  // 山なり発射（ballistic）では使わない。射程は ballistic.maxFlightTicks で決まる
   maxDistance: 60,
+  // 山なり発射。飛び方は magnet と同じ（最初の 16m はまっすぐ、その先は R = 100m の放物線、最大 2 秒）。
+  // 底面半径（physics.captureMaxRadius）の外に着弾したら、待機中として置き、範囲に入った瞬間に起動する
+  ballistic: {
+    speed: 8,
+    curvatureRange: 100,
+    straightDistance: 16,
+    pathTolerance: 0.25,
+    maxSegmentLength: 32,
+    maxFlightTicks: 40,
+    missSoundId: "mob.breeze.deflect",
+    // cyclone は設置と回収が分かれていて、手元へ戻す回収は使わない
+    returnSpeed: 6,
+    maxReturnTicks: 8,
+    trail: {
+      particleId: "various_hookshot_addon:ballistic_trail",
+      color: { r: 0.78, g: 0.95, b: 0.86, a: 0.9 },
+      pointSpacing: 0.5,
+      trailLifetimeSeconds: 1.2,
+      trailSize: 0.1,
+      headSize: 0.3,
+      headLifetimeSeconds: 0.1,
+      nearSize: { nearScale: 0.25, nearDistance: 2, fullSizeDistance: 12 },
+    },
+  },
   wireStyle: ROD_WIRE_STYLE,
   shotSoundId: "mob.breeze.shoot",
   detachSoundId: "mob.breeze.slide",
@@ -33,6 +64,12 @@ export const cycloneHookshotConfig: Omit<
     startupBrakeFixed: 0.25,
     startupBrakeMaxTicks: 10,
     startupStopSpeed: 0.05,
+    // 落ちながら起動したら、y 方向の速さを毎tick 11% ずつ落とし、受け止めサイクロンと同じ 0.7 b/t 以下で止まったとみなす。
+    // startupBrakeMaxTicks（10 tick）以内に届くのは 2.24 b/t まで = 静止から約 54m 落ちた速さまで。
+    // 約 55m 以上（60m なら 2.34 b/t）落ちてからでは止めきれずに解除する。
+    // 止めるまでに沈む距離：20m 落下で約 7m、50m 落下で約 12m
+    startupFallBrakeRatio: 0.11,
+    startupFallStopSpeed: CYCLONE_FALL_STOP_SPEED,
     startupSettleTicks: 3,
     startupSpinUpTicks: 10,
     autoShrinkRatio: 0.9,
@@ -94,7 +131,8 @@ export const cycloneHookshotConfig: Omit<
     slingMaxRetentionXZ: 0.985,
   },
   fallBrake: {
-    fallCatchSpeed: 1.0,
+    // アンカーの真上寄り（仰角 60°以上）で起動したら、縦向きの台風にする（この角度では渦の軸がほぼ横倒しになるため）
+    minElevationDeg: 60,
     // どこに撃っても、アンカーから高さ 50 までの間だけ減速する（以前の仕様で真下に撃った時と同じ）
     height: 50,
     // 止めるのに必要な距離（底+15 より上）: 2.0 b/t で約 7、3.0 b/t で約 15、終端速度（約 3.9 b/t）で約 25.5 ブロック
@@ -102,7 +140,7 @@ export const cycloneHookshotConfig: Omit<
     // 底から 15 ブロック以下は 1 ブロックごとに 0 まで弱める（低い所で止まって無傷、を防ぐ）
     decelFadeHeight: 15,
     // 0.5 では境目のすぐ外側の失敗がほぼ止まりかけた速さで着地して違和感があったため 0.7 にした
-    successSpeed: 0.7,
+    successSpeed: CYCLONE_FALL_STOP_SPEED,
     lifetimeTicks: 60,
     cooldownTicks: 60,
     funnelTopRadius: 2.5,
@@ -126,6 +164,8 @@ export const cycloneHookshotConfig: Omit<
     successSoundId: "wind_charge.burst",
   },
   cycloneRender: {
+    // 待機中の軸はプレイヤーへ毎 tick 向け直す。真上・真下を通ったときだけ、1 tick 約 8.6°までで追いかける
+    dormantAxisMaxTurnPerTick: 0.15,
     vortexParticleId: "various_hookshot_addon:cyclone_vortex",
     // 閾値までの近さ（HUD の閾値%）: 余裕（灰）→ 通常（水色）→ 注意（黄）→ 吹き飛ぶ直前（赤）
     vortexColorStops: [

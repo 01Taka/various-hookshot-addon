@@ -10,6 +10,7 @@ import {
 } from "../../../../lib/addon-utils";
 import {
   motionSystem,
+  resetFallDistance,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { getActiveState, isStateAnchored } from "../../system/active-state";
@@ -19,7 +20,11 @@ import {
 } from "../../../../core/render";
 import { HookshotSystem } from "../../hookshot-system";
 import { readHookInput } from "../../system/hook-input";
-import { HookshotContext } from "../../types";
+import {
+  AnchorPosition,
+  BallisticLandTarget,
+  HookshotContext,
+} from "../../types";
 import { cycloneHookshotConfig } from "./config";
 import {
   calculateCycloneLimitRatio,
@@ -36,12 +41,13 @@ import {
   isCycloneStartingUp,
   predictCycloneOutlook,
   resolveCycloneSpinSign,
+  rotateAxisToward,
   stepCycloneState,
 } from "./math";
 import { consumePendingCycloneTarget, startCycloneLaunch } from "./post-release";
 import {
   consumePendingCycloneFallBrake,
-  isFallingTooFastToCatch,
+  shouldStartVerticalTyphoon,
   startCycloneFallBrake,
 } from "./fall-brake";
 import {
@@ -85,7 +91,7 @@ function readStrafeDirection(
 }
 
 /**
- * 狙い先が渦の底面半径（captureMaxRadius）の内側かどうか（cyclone の validateTarget）。
+ * プレイヤーが渦の底面半径（captureMaxRadius）の内側にいるかどうか。内側なら起動し、外側なら待機中のまま。
  */
 export function isWithinCycloneCaptureRadius(
   player: Player,
@@ -98,29 +104,30 @@ export function isWithinCycloneCaptureRadius(
   );
 }
 
+/** 発射。山なりに飛ばし、着弾したら onCycloneBallisticLand で置く */
 export function customCycloneShot(
   player: Player,
-  ctx: HookshotContext,
+  _ctx: HookshotContext,
 ): boolean {
-  const { physics, sounds, shotSoundId, fallBrake } = cycloneHookshotConfig;
+  if (!player.isValid) return false;
+  HookshotSystem.launchBallisticShot(player, cycloneHookshotConfig);
+  return true;
+}
 
-  // 強制解除のクールタイム中かどうかはコアが撃つ前に確認する（cooldownCategory）
-
-  // 狙い先の判定（anchorMode・validateTarget）は登録済みの定義を使う（HUD と同じ判定）
-  const def = HookshotSystem.getDefinitionById(CYCLONE_HOOKSHOT_ID);
-  const target = def ? HookshotSystem.findShotTarget(player, def) : null;
-  if (!target) {
-    return false;
-  }
-  // ルール1: 底面半径の外なら接続しない（validateTarget: isWithinCycloneCaptureRadius）
-  if (!target.valid) {
-    ctx.playSound(player, sounds.missSoundId, 0.85);
-    return false;
-  }
-  const { hit, anchor, blockPos } = target;
+/**
+ * 今のプレイヤーの位置・速度・視線から、起動したときのサイクロンの状態を作ります（副作用なし）。
+ * 渦の傾き・回転の向き・初期速度・底面半径は、すべてこの瞬間の値で決まる。
+ */
+function buildCycloneState(
+  player: Player,
+  anchor: AnchorPosition,
+  blockPos: Vector3,
+  slotIndex: number,
+): CycloneHookshotState {
+  const { physics } = cycloneHookshotConfig;
   const rel = Vector3Utils.subtract(player.location, anchor);
 
-  // ルール2: 仰角 θ で傾ける（どの面に刺しても軸は常に上向き）
+  // 仰角 θ で傾ける（どの面に刺しても軸は常に上向き）
   const viewDir = player.getViewDirection();
   const axisNormal = computeCycloneAxis(rel, viewDir);
 
@@ -148,22 +155,24 @@ export function customCycloneShot(
     probe.radialDir,
   );
 
-  // 刺した瞬間の速度を接線・半径・軸に分けて記録する。接線方向はそのまま回り続け（初期速度の上乗せにも使う）、
-  // 半径方向・軸方向は立ち上げの減速で少しずつ打ち消す
+  // 起動した瞬間の速度を記録する。接線方向はそのまま回り続け（初期速度の上乗せにも使う）、
+  // 水平方向の速度の半径・軸方向の成分と、y 方向の速度は、立ち上げの減速で別々に打ち消す
+  const horizontal = { x: velocity.x, y: 0, z: velocity.z };
   const dynamics = createCycloneDynamics(
     frame.perpDist,
     frame.axialDist,
     {
       tangent: Vector3Utils.dot(velocity, frame.tangentDir),
-      radial: Vector3Utils.dot(velocity, frame.radialDir),
-      axial: Vector3Utils.dot(velocity, axisNormal),
+      radial: Vector3Utils.dot(horizontal, frame.radialDir),
+      axial: Vector3Utils.dot(horizontal, axisNormal),
+      fallY: velocity.y,
     },
     physics,
   );
 
-  const state: CycloneHookshotState = {
+  return {
     hookshotId: CYCLONE_HOOKSHOT_ID,
-    slotIndex: player.selectedSlotIndex,
+    slotIndex,
     anchor,
     blockPos,
     normal: axisNormal,
@@ -173,19 +182,93 @@ export function customCycloneShot(
     currentLength: Vector3Utils.distance(player.location, anchor),
     ...dynamics,
   };
+}
 
-  ctx.setActiveState(player, state);
-  ctx.playSound(player, shotSoundId, 1.05);
-
-  // 下向きに速く落ちながら刺した場合は立ち上げずに強制解除し、受け止めサイクロンを出す
-  // （どこに刺しても起動し、底の高さは着弾面に関わらずアンカーの y）
-  if (isFallingTooFastToCatch(velocity)) {
+/**
+ * サイクロンを起動します（state はアクティブな状態として登録済み）。起動で解除したら false を返します。
+ */
+function activateCyclone(
+  player: Player,
+  state: CycloneHookshotState,
+  ctx: HookshotContext,
+): boolean {
+  const { sounds, fallBrake } = cycloneHookshotConfig;
+  // アンカーの真上寄りで起動した場合は立ち上げずに強制解除し、受け止めサイクロン（縦向きの台風）を出す
+  // （落下の速さは見ない。底の高さは着弾面に関わらずアンカーの y）。
+  // それ以外で落ちていたら、立ち上げの減速で y 方向の速さを止めてから回る（stepCycloneStartup）
+  if (shouldStartVerticalTyphoon(player.location, state.anchor)) {
     ctx.unhook(player, { overrideSoundId: fallBrake.catchFailSoundId });
-    startCycloneFallBrake(player, { x: anchor.x, y: anchor.y, z: anchor.z }, ctx);
+    startCycloneFallBrake(
+      player,
+      { x: state.anchor.x, y: state.anchor.y, z: state.anchor.z },
+      ctx,
+    );
+    return false;
+  }
+  ctx.playSound(player, sounds.hitSoundId, 1.1);
+  return true;
+}
+
+/**
+ * 山なりに撃ったサイクロンの着弾。底面半径の内側にいれば、その瞬間に起動する（今までの「刺した瞬間」と同じ）。
+ * 外側なら待機中として置く：渦は描くが効果はなく、範囲に入った瞬間に起動する（tickDormantCyclone）。
+ */
+export function onCycloneBallisticLand(
+  player: Player,
+  target: BallisticLandTarget,
+  ctx: HookshotContext,
+): boolean {
+  const state = buildCycloneState(
+    player,
+    target.anchor,
+    target.blockPos,
+    target.slotIndex,
+  );
+  if (isWithinCycloneCaptureRadius(player, target.anchor)) {
+    ctx.setActiveState(player, state);
+    activateCyclone(player, state, ctx);
     return true;
   }
+  state.dormant = true;
+  ctx.setActiveState(player, state);
+  ctx.playSound(player, cycloneHookshotConfig.sounds.hitSoundId, 0.7);
+  return true;
+}
 
-  ctx.playSound(player, sounds.hitSoundId, 1.1);
+/**
+ * 待機中のサイクロンの1 tick。範囲に入ったら、その瞬間の値で起動する。
+ * 範囲外の間は、起動したときと同じ計算で毎 tick 作り直し、渦をプレイヤーへ向ける
+ * （起動の瞬間に傾きが飛ばないように。真上・真下を通ったときだけ、軸の回る速さに上限を付けて追いかける）。
+ * 解除したら false を返す。
+ */
+function tickDormantCyclone(
+  player: Player,
+  state: CycloneHookshotState,
+  ctx: HookshotContext,
+): boolean {
+  const fresh = buildCycloneState(
+    player,
+    state.anchor,
+    state.blockPos,
+    state.slotIndex ?? player.selectedSlotIndex,
+  );
+  // 状態のオブジェクトはそのまま使い続ける（コアが同じ tick の後の処理でも参照するため）
+  if (isWithinCycloneCaptureRadius(player, state.anchor)) {
+    Object.assign(state, fresh);
+    state.dormant = false;
+    ctx.setActiveState(player, state);
+    return activateCyclone(player, state, ctx);
+  }
+  const axisNormal = rotateAxisToward(
+    state.axisNormal,
+    fresh.axisNormal,
+    cycloneHookshotConfig.cycloneRender.dormantAxisMaxTurnPerTick,
+  );
+  Object.assign(state, fresh);
+  state.axisNormal = axisNormal;
+  state.normal = axisNormal;
+  state.dormant = true;
+  ctx.setActiveState(player, state);
   return true;
 }
 
@@ -245,6 +328,9 @@ export function onCycloneTick(
     ctx.unhook(player, { overrideSoundId: sounds.blockBrokenSoundId });
     return false;
   }
+  if (state.dormant) {
+    return tickDormantCyclone(player, state, ctx) ? undefined : false;
+  }
 
   const frame = evaluateStateFrame(player, state);
   state.lastPerpDir = frame.radialDir;
@@ -258,6 +344,7 @@ export function onCycloneTick(
         )
       : { jump: false, sneak: false };
 
+  const phaseBefore = state.phase;
   const event = stepCycloneState(
     state,
     frame,
@@ -267,6 +354,10 @@ export function onCycloneTick(
     physics,
   );
   if (handleCycloneEvent(player, state, event, ctx)) return false;
+  // 立ち上げの減速で止まった（y 方向の速さも落としきった）ら、落下距離をリセットする（落下ダメージ対策）
+  if (phaseBefore === "brake" && state.phase === "settle") {
+    resetFallDistance(player);
+  }
 
   // 風切り音: 閾値（内部速度 / 閾値速度）に近いほど高く・速く・大きく
   if (state.phase === "swirl") {
@@ -327,6 +418,8 @@ export function registerCycloneMotion(): void {
         return;
       }
       if (player.dimension.id !== raw.anchor.dimensionId) return;
+      // 待機中（範囲外に置いた）は効果を与えない
+      if (raw.dormant) return;
       const state = raw as CycloneHookshotState;
       const target = calculateCycloneTargetVelocity(
         state,
@@ -488,6 +581,10 @@ export function formatCycloneHudText(
   const { physics, cycloneRender } = cycloneHookshotConfig;
   const velocity = player.getVelocity();
 
+  if (state.dormant) {
+    const dist = Vector3Utils.distance(player.location, state.anchor);
+    return `§7待機中（範囲外） §f| 距離:${dist.toFixed(0)}m §7/ 起動:${physics.captureMaxRadius}m以内`;
+  }
   const frame = evaluateStateFrame(player, state);
   if (isCycloneStartingUp(state.phase)) {
     const stage =

@@ -7,16 +7,22 @@
 
 * **位置づけ**: 刺した場所を中心に渦を巻いて旋回し、**`Jump` で半径を絞って加速・上昇し、`Sneak` で速度を保持したまま中心の「目」に入って大砲のように射出**される旋回特化型フックショット。高速落下中は「受け止めサイクロン」になる。
 * **識別子**: Hookshot ID `"cyclone"`（`CYCLONE_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:cyclone_hookshot"`（`itemTypeId`）。
-* **射程**: 中〜長距離の射程（`config.ts` の `maxDistance` / `physics.captureMaxRadius`）。
+* **射程**: 山なり発射（`system/ballistic-shot.ts`、`ballistic`）の飛翔時間だけで決まる。`maxDistance` は使わない。起動する範囲は底面半径の上限 `physics.captureMaxRadius`。
 * **アンカー・破壊検知**: `"blockCenter"` モードでブロック中心に設置し、`onCycloneTick` 内で `isBlockGone` により毎 tick 破壊を監視する。
 * **クールダウン**: `"cyclone_hookshot"` カテゴリを使用（受け止めサイクロン発動時などに付与）。
-* **耐久消費**: 解除時に `1` 消費（`consumeDurabilityOnDetach: true`）。
+* **耐久消費**: 解除時に `1` 消費（`consumeDurabilityOnDetach: true`）。待機中のまま回収・解除したときは消費しない（`dormant`）。外れも消費しない。
 
 ## 2. 接続・受け止めサイクロン（Fall Brake）
 
-* **ターゲット検証（`validateTarget`）**: プレイヤーからアンカーまでの距離が `captureMaxRadius` 以内のみ着弾可能。
+* **発射（`customCycloneShot`）**: 山なりに発射する（即着弾しない）。飛んでいる間はクールタイムで撃てない。接続中の再使用は今までどおり回収（設置と回収は別の操作）。
+* **着弾（`onCycloneBallisticLand`）**: 着弾した瞬間に、プレイヤーがアンカーから `captureMaxRadius` 以内にいれば、その瞬間に起動する（今までの「刺した瞬間」と同じ）。
+* **待機中（範囲外に置いた）**: `captureMaxRadius` より遠ければ、待機中（`dormant`）として置く。
+  * 渦・枠線は描くが、効果はない（モーションを与えない、エリトラのジャンプ制限・空中使用記録もしない）。HUD は `待機中（範囲外）` と距離を表示する。
+  * 毎 tick、起動したときと同じ計算で状態を作り直し、渦をプレイヤーへ向ける。真上・真下を通って軸が急に倒れるときだけ、1 tick に `cycloneRender.dormantAxisMaxTurnPerTick` までで追いかける。
+  * `captureMaxRadius` 以内に入った瞬間に、その瞬間の位置・速度・視線（軸・回転方向・初期速度・底面半径）で起動する。地上・空中を問わない。アンカーの真上寄りなら受け止めサイクロンになる。
+  * 待機中のまま回収したときは、耐久値を消費せず、手動解除の余韻（風の余韻）もない。
 * **受け止めサイクロン（`fallBrake`）**:
-  * 発射時の下向き落下速度が `fallBrake.fallCatchSpeed` より速い場合、通常接続せず即解除し、`fallBrake.cooldownTicks` のクールダウンを付与して受け止めサイクロンを発動する。
+  * 起動した瞬間（着弾時、または待機中から範囲に入った時）に、プレイヤーがアンカーより上にいて、アンカーから見た仰角が `fallBrake.minElevationDeg` 以上なら、落下の速さに関わらず通常接続せず即解除し、`fallBrake.cooldownTicks` のクールダウンを付与して受け止めサイクロンを発動する。
   * プレイヤーがアンカー以下の高さにいる場合は短い不発エフェクト（`"cyclone.fallBrakeFizzle"`）のみ発生。
   * 上方にいる場合はアンカー上に垂直台風（`"cyclone.fallBrake"`）を生成し、範囲内で毎 tick 減速を与え、落下速度が `fallBrake.successSpeed` 以下になると落下距離をリセットして終了する。
 * **軸と回転方向**:
@@ -28,7 +34,10 @@
 起動フェーズ（`brake` → `settle` → `spinup`）の間は `Jump` / `Sneak` 入力が無視される。
 
 1. **起動フェーズ**:
-   * **`brake`**: 回転以外の速度を規定 tick 内に急減速させる（収まらなければ `"startupFail"` で解除）。
+   * **`brake`**: 回転以外の速度を `startupBrakeMaxTicks` 内に急減速させる（収まらなければ `"startupFail"` で解除）。
+     * 水平方向の速度の半径・軸方向の成分（と逆回りの成分）は「速さ × (1 − `startupBrakeRatio`) − `startupBrakeFixed`」で下げ、`startupStopSpeed` 未満で止まったとみなす。
+     * y 方向の速度は別に「速度 × (1 − `startupFallBrakeRatio`)」で下げ、`startupFallStopSpeed` 以下で止まったとみなす（落下ダメージ対策）。
+     * 両方止まったら `settle` へ進み、その時点で落下距離をリセットする。
    * **`settle`**: 短時間の待機後、現在位置から初期半径・目標半径（`autoShrinkRatio`）・初速・自動上昇高さ（`autoLiftHeight`）を確定する。
    * **`spinup`**: 目標半径へ縮めながら回転を立ち上げ、`swirl` フェーズへ移行する。
 2. **旋回フェーズ（`swirl`）**:

@@ -630,7 +630,7 @@ export class HookshotSystem {
       } else if (def.detachSoundId) {
         playSoundSafe(player, def.detachSoundId);
       }
-      if (def.consumeDurabilityOnDetach !== false) {
+      if (def.consumeDurabilityOnDetach !== false && !state.dormant) {
         consumeHookshotDurability(player, def.itemTypeId, state.slotIndex);
       }
     }
@@ -907,7 +907,7 @@ export class HookshotSystem {
     def?: HookshotDefinition,
   ): void {
     const mode = def?.elytraJumpLock ?? "none";
-    const anchored = state !== null && isStateAnchored(state);
+    const anchored = state !== null && isStateAnchored(state) && !state.dormant;
     const locked =
       anchored &&
       (mode === "allowDeploy"
@@ -951,7 +951,7 @@ export class HookshotSystem {
     this.updateElytraJumpLock(player, state, def);
 
     // customShot で独自に着弾するフックは、初めて着弾状態になったTickに空中使用記録へ追加する
-    if (!state.airUseRecorded && isStateAnchored(state)) {
+    if (!state.airUseRecorded && !state.dormant && isStateAnchored(state)) {
       recordAirAttach(player, state.hookshotId);
       state.airUseRecorded = true;
       saveActiveState(player, state);

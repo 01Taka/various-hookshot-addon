@@ -84,9 +84,16 @@ function onCycloneFallBrakeEnd(
   }
 }
 
-/** 刺した瞬間の下向き速度が、立ち上げずに強制解除する速さを超えているか */
-export function isFallingTooFastToCatch(velocity: Vector3): boolean {
-  return velocity.y < -cycloneHookshotConfig.fallBrake.fallCatchSpeed;
+/** 起動した瞬間に、縦向きの台風（受け止めサイクロン）にするか。アンカーより上にいて、仰角が minElevationDeg 以上 */
+export function shouldStartVerticalTyphoon(
+  playerLocation: Vector3,
+  anchor: Vector3,
+): boolean {
+  const dy = playerLocation.y - anchor.y;
+  if (dy <= 0) return false;
+  const horiz = Math.hypot(playerLocation.x - anchor.x, playerLocation.z - anchor.z);
+  const elevationDeg = (Math.atan2(dy, horiz) * 180) / Math.PI;
+  return elevationDeg >= cycloneHookshotConfig.fallBrake.minElevationDeg;
 }
 
 /**

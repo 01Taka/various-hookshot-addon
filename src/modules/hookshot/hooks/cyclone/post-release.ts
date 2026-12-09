@@ -180,6 +180,8 @@ export function onCycloneBeforeDetach(
   ctx: HookshotContext,
 ): void {
   const { physics, sounds } = cycloneHookshotConfig;
+  // 待機中（範囲外に置いた）の回収は、回っていないので余韻もない
+  if (state.dormant) return;
   if (!HookshotSystem.isManualRelease(options.reason)) return;
   if (player.dimension.id !== state.anchor.dimensionId) return;
   // 大砲フェーズの手動解除は法線方向の勢いのまま飛ぶだけ（余韻なし）
