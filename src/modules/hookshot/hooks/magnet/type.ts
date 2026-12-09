@@ -35,6 +35,15 @@ export interface MagnetHookshotState
   blockPos: Vector3;
   activeMode: MagnetForceMode;
   isModeEntryTick?: boolean;
+  /**
+   * 効果範囲の外か（効果の割合が activationEffectRatio 以下）。範囲外では入力しても色を変えない（runtime-render）
+   */
+  isOutOfRange?: boolean;
+  /**
+   * Shift の先行入力（飛翔中にフックショットが1つも接続されていない間に Shift を押した）の残り tick。
+   * この間は Shift を離していても反発を入れたことにする（初回インパルスを与え、その後に離していれば即時解除）
+   */
+  preInputRepelTicks?: number;
   /** 起動した効果（吸引・反発）。起動後にこの入力を離す・もう片方に変えると即時解除する。未起動なら undefined */
   activatedMode?: Exclude<MagnetForceMode, "none">;
   isStuck?: boolean;
@@ -56,6 +65,10 @@ export interface MagnetHookshotDefinition
   missSoundId: string;
   /** 今のマグネットを解除したらアイテムが壊れるので、次のマグネットを撃てなかったときの効果音 */
   breakBlockedSoundId: string;
+  /** 効果範囲の外で Shift・Jump を押したときの効果音（押した瞬間に1回） */
+  outOfRangeSound: { soundId: string; pitch: number };
+  /** Shift の先行入力で、着弾後に反発を入れたことにする tick 数（1 なら初回インパルスの直後に解除） */
+  preInputRepelTicks: number;
   detachSoundId: string;
   activeSound: {
     soundId: string;

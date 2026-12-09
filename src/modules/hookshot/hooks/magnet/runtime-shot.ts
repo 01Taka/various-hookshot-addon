@@ -43,12 +43,34 @@ function retrieveMagnet(player: Player, ctx: HookshotContext): void {
 }
 
 /**
+ * Shift の先行入力を受けたプレイヤー。飛翔中に、フックショットが1つも接続されていない間に Shift を押したら記録し、
+ * 着弾したときに反発の初回インパルスを与える（その後に離していれば即時解除）。発射のたびに消す
+ */
+const preInputRepelPlayers = new Set<string>();
+
+/** 山なりに撃ったマグネットが飛んでいる間の毎 tick。Shift の先行入力を記録する */
+export function onMagnetFlightTick(player: Player): void {
+  if (HookshotSystem.getActiveState(player)) return;
+  if (readHookInput(player, magnetHookshotConfig, player.selectedSlotIndex).sneak) {
+    preInputRepelPlayers.add(player.id);
+  }
+}
+
+function launchMagnet(
+  player: Player,
+  prediction?: ReturnType<typeof HookshotSystem.predictBallisticShot>,
+): void {
+  preInputRepelPlayers.delete(player.id);
+  HookshotSystem.launchBallisticShot(player, magnetHookshotConfig, prediction);
+}
+
+/**
  * 接続していないときの発射。マグネットを山なりに撃つ（外れても軌道を見せる）。
  * 飛んでいる間はクールタイムで撃てない。
  */
 export function onMagnetShot(player: Player, _ctx: HookshotContext): boolean {
   if (!player.isValid) return false;
-  HookshotSystem.launchBallisticShot(player, magnetHookshotConfig);
+  launchMagnet(player);
   return true;
 }
 
@@ -84,7 +106,7 @@ export function onMagnetToggleWhileActive(
     ctx.playSound(player, magnetHookshotConfig.breakBlockedSoundId);
     return true;
   }
-  HookshotSystem.launchBallisticShot(player, magnetHookshotConfig, prediction);
+  launchMagnet(player, prediction);
   return true;
 }
 
@@ -129,6 +151,9 @@ export function onMagnetBallisticLand(
     target.blockPos,
     target.slotIndex,
   );
+  if (preInputRepelPlayers.delete(player.id)) {
+    newState.preInputRepelTicks = magnetHookshotConfig.preInputRepelTicks;
+  }
   ctx.setActiveState(player, newState);
   ctx.playSound(player, magnetHookshotConfig.hitSoundId);
   return true;

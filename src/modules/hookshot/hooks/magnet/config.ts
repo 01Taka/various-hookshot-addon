@@ -37,6 +37,10 @@ export const magnetHookshotConfig: MagnetHookshotDefinition = {
   hitSoundId: "block.lodestone.place",
   missSoundId: "note.bass",
   breakBlockedSoundId: "random.break",
+  outOfRangeSound: { soundId: "note.bass", pitch: 0.5 },
+  // 飛翔中（何も接続していない間）に Shift を押していたら、着弾した次の tick に反発の初回インパルスを与え、
+  // その直後（離していれば）に解除する
+  preInputRepelTicks: 1,
   // 山なり発射。最初の 16m（2 tick）はまっすぐ飛び、その先から放物線になる。
   // 曲がり具合は R = 100m（v²/g）、速さ 8 blocks/tick（重力 0.64 blocks/tick²）。
   // 水平に撃つと 30m 先で約 1.0m、40m 先で約 2.9m、60m 先で約 9.7m 落ちる

@@ -23,10 +23,12 @@ export function renderMagnetHookshot(
   player: Player,
   state: MagnetHookshotState,
 ): void {
+  // 効果範囲の外では、入力していても無入力と同じ色のまま（効果が届いていないことがわかるように）
+  const displayMode = state.isOutOfRange ? "none" : state.activeMode;
   const guideParticleId =
-    state.activeMode === "attract"
+    displayMode === "attract"
       ? MAGNET_ATTRACT_WIRE_STYLE.particleId
-      : state.activeMode === "repel"
+      : displayMode === "repel"
         ? MAGNET_REPEL_WIRE_STYLE.particleId
         : MAGNET_GUIDE_WIRE_STYLE.particleId;
 
@@ -65,9 +67,9 @@ export function renderMagnetHookshot(
   }
 
   const outlineStyle =
-    state.activeMode === "attract"
+    displayMode === "attract"
       ? MAGNET_ATTRACT_OUTLINE_STYLE
-      : state.activeMode === "repel"
+      : displayMode === "repel"
         ? MAGNET_REPEL_OUTLINE_STYLE
         : MAGNET_NODE_OUTLINE_STYLE;
 
@@ -78,7 +80,7 @@ export function renderMagnetHookshot(
   );
 
   if (
-    state.activeMode !== "none" &&
+    displayMode !== "none" &&
     system.currentTick % MAGNET_CHARGE_INTERVAL_TICKS === 0
   ) {
     const color = outlineStyle.color;

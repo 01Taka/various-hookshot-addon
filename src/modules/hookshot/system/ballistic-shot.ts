@@ -586,6 +586,9 @@ function tickShot(player: Player, data: BallisticShotData): boolean {
   const def = resolveDefinition(data.hookshotId);
   const config = def?.ballistic;
   if (!def || !config || !hookContext) return false;
+  try {
+    def.onBallisticFlightTick?.(player);
+  } catch {}
   const tickEnd = data.drawnT === 0 ? 1 : Math.floor(data.drawnT + 1e-6) + 1;
 
   // この tick の間に起きることを処理する。着弾するブロックが壊されていたら、その先をたどり直す

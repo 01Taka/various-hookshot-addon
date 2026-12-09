@@ -397,6 +397,9 @@ export interface BaseHookshotDefinition<
     ctx: HookshotContext,
   ) => boolean;
 
+  /** 山なりに撃った装置が飛んでいる間、毎 tick 呼ぶ（着弾・外れの処理の前。先行入力の記録など） */
+  onBallisticFlightTick?: (player: Player) => void;
+
   // --- ライフサイクルフック（個別仕様の移譲先） ---
   /** 標準のレイキャスト発射を置き換えるカスタム発射処理 */
   customShot?: (player: Player, ctx: HookshotContext) => boolean;

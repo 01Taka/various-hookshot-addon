@@ -3,6 +3,7 @@ import { magnetHookshotConfig } from "./config";
 import { renderMagnetHookshot } from "./runtime-render";
 import {
   onMagnetBallisticLand,
+  onMagnetFlightTick,
   onMagnetShot,
   onMagnetToggleWhileActive,
   retrieveMagnetIfReleasedInFlight,
@@ -36,6 +37,7 @@ export const magnetHookshotDefinition: MagnetHookshotDefinition = {
   customShot: (player, ctx) => onMagnetShot(player, ctx),
   onBallisticLand: (player, target, ctx) =>
     onMagnetBallisticLand(player, target, ctx),
+  onBallisticFlightTick: (player) => onMagnetFlightTick(player),
   onToggleWhileActive: (player, state, ctx) =>
     onMagnetToggleWhileActive(player, state, ctx),
   onTick: (player, state, _info, ctx) => {

@@ -221,22 +221,31 @@ export function stepMagnetState(
     z: player.location.z,
   };
 
+  let desiredMode = resolveDesiredMagnetMode(player, state);
+  // Shift の先行入力：離していても、決めた tick 数だけ反発を入れたことにする（初回インパルスを与える）
+  if ((state.preInputRepelTicks ?? 0) > 0) {
+    if (desiredMode === "none") desiredMode = "repel";
+    state.preInputRepelTicks = (state.preInputRepelTicks ?? 0) - 1;
+  }
+
   // 一度効果を起動したら、その入力を離す（もう片方の入力に変えるのも含む）と即時解除する。
   // 起動とみなすのは、吸引・反発の効果を実際に受けたときだけ（効果範囲の外でジャンプ・Shift を押しても起動しない）
-  const desiredMode = resolveDesiredMagnetMode(player, state);
+  const effectRatio = calculateMagnetEffectRatio(
+    Vector3Utils.distance(chestPos, state.anchor),
+    def.physics,
+  );
+  state.isOutOfRange = effectRatio <= def.physics.activationEffectRatio;
   if (state.activatedMode) {
     if (desiredMode !== state.activatedMode) return false;
-  } else if (desiredMode !== "none") {
-    const effectRatio = calculateMagnetEffectRatio(
-      Vector3Utils.distance(chestPos, state.anchor),
-      def.physics,
-    );
-    if (effectRatio > def.physics.activationEffectRatio) {
-      state.activatedMode = desiredMode;
-    }
+  } else if (desiredMode !== "none" && !state.isOutOfRange) {
+    state.activatedMode = desiredMode;
   }
 
   const prevMode = state.activeMode;
+  // 効果範囲の外で Shift・Jump を押したら、押した瞬間に効果音で知らせる
+  if (desiredMode !== "none" && desiredMode !== prevMode && state.isOutOfRange) {
+    playSound(player, def.outOfRangeSound.soundId, def.outOfRangeSound.pitch);
+  }
   state.activeMode = desiredMode;
   if (desiredMode === "attract") {
     state.isModeEntryTick = prevMode !== "attract";
