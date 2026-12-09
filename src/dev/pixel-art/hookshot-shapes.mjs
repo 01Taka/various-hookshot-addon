@@ -73,6 +73,19 @@ class Canvas {
   recolor(pred, from, ch) {
     return this.paint((x, y, ix, iy, cur) => (cur === from && pred(x, y, ix, iy) ? ch : null));
   }
+  /** 描いた所全体を、上下・左右の空白がそろうように（割り切れないときは 1 ドット以内の差で）ずらす */
+  center() {
+    let x0 = N, y0 = N, x1 = -1, y1 = -1;
+    this.g.forEach((r, y) => r.forEach((ch, x) => {
+      if (ch === ".") return;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }));
+    if (x1 < 0) return this;
+    const dx = Math.floor((N - 1 - x1 - x0) / 2), dy = Math.floor((N - 1 - y1 - y0) / 2);
+    const old = this.g;
+    this.g = Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) => old[y - dy]?.[x - dx] ?? "."));
+    return this;
+  }
   rows() {
     return this.g.map((r) => r.join(""));
   }
@@ -531,6 +544,7 @@ const SHAPES = {
           return I > 0.95 ? "h" : I > 0.8 ? "a" : I > 0.6 ? "b" : I > 0.38 ? "m" : I > 0.12 ? "c" : "d";
         });
       }
+      c.center(); // 玉の並びの両端の空白をそろえる
     },
   },
   redstone_hookshot: {
