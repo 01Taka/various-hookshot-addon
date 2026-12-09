@@ -153,6 +153,15 @@ export const cycloneHookshotConfig: Omit<
     successSpeed: CYCLONE_FALL_STOP_SPEED,
     lifetimeTicks: 60,
     cooldownTicks: 60,
+    // 止まっている・ゆっくり落ちている（下向き 1.2 b/t 以下。約 10m 落下まで）ときは、減速の代わりに上昇気流で
+    // 真上へ 3 ブロック持ち上げる（地面で足元に撃つと浮き上がる。3 ブロックなら元の所へ落ちても落下ダメージなし）
+    updraftMaxFallSpeed: 1.2,
+    updraftHeight: 3,
+    updraftSpeed: 0.5,
+    updraftAccel: 0.3,
+    updraftTolerance: 0.2,
+    updraftMaxTicks: 30,
+    updraftSoundId: "mob.breeze.jump",
     funnelTopRadius: 2.5,
     // 真下に撃って見下ろした時に、アンカーの1点へ吸い込まれて見えるよう細くする
     funnelBottomRadius: 0.1,

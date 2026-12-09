@@ -47,6 +47,7 @@ import {
 import { consumePendingCycloneTarget, startCycloneLaunch } from "./post-release";
 import {
   consumePendingCycloneFallBrake,
+  consumePendingCycloneUpdraft,
   shouldStartVerticalTyphoon,
   startCycloneFallBrake,
 } from "./fall-brake";
@@ -412,6 +413,16 @@ export function registerCycloneMotion(): void {
         out.target({
           axes: pending.axes,
           approach: () => pending.target,
+        });
+        return;
+      }
+
+      // 上昇気流: 上下方向の速度だけを決める（水平方向は触らない）
+      const updraftVy = consumePendingCycloneUpdraft(player.id);
+      if (updraftVy !== null) {
+        out.target({
+          axes: "y",
+          approach: () => ({ x: 0, y: updraftVy, z: 0 }),
         });
         return;
       }

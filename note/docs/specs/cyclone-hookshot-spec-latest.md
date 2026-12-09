@@ -23,8 +23,9 @@
   * 待機中のまま回収したときは、耐久値を消費せず、手動解除の余韻（風の余韻）もない。
 * **受け止めサイクロン（`fallBrake`）**:
   * 起動した瞬間（着弾時、または待機中から範囲に入った時）に、プレイヤーがアンカーより上にいて、アンカーから見た仰角が `fallBrake.minElevationDeg` 以上なら、落下の速さに関わらず通常接続せず即解除し、`fallBrake.cooldownTicks` のクールダウンを付与して受け止めサイクロンを発動する。
-  * プレイヤーがアンカー以下の高さにいる場合は短い不発エフェクト（`"cyclone.fallBrakeFizzle"`）のみ発生。
+  * プレイヤーがアンカー以下の高さにいる場合は短い不発エフェクト（`"cyclone.fallBrakeFizzle"`）のみ発生（今の発動条件はアンカーより上なので、実際には起きない）。
   * 上方にいる場合はアンカー上に垂直台風（`"cyclone.fallBrake"`）を生成し、範囲内で毎 tick 減速を与え、落下速度が `fallBrake.successSpeed` 以下になると落下距離をリセットして終了する。
+  * **上昇気流**: 発動した瞬間の下向きの速さが `fallBrake.updraftMaxFallSpeed` 以下（止まっている・ゆっくり落ちている）なら、減速の代わりに上昇気流（`"cyclone.updraft"`）を出す。発動した時の足の高さから `updraftHeight` 上まで、`updraftSpeed`（上下方向の速度の変化は1tick `updraftAccel` まで）で真上へまっすぐ持ち上げる（水平方向は触らない、回転もしない）。目標との差が `updraftTolerance` 以下になったら落下距離をリセットして放す。着地では終わらず、水中・ディメンション移動・`updraftMaxTicks` の時間切れで終わる。クールタイムは受け止めと同じ。
 * **軸と回転方向**:
   * 渦軸 `axisNormal` はアンカーから見たプレイヤーの仰角に応じて傾き、着弾面に関わらず常に上向き Y 成分を持つ。
   * 回転方向は ① A/D 横入力（`strafeSpinDeadzone` 超）→ ② 接線速度（`tangentSpinDeadzone` 超）→ ③ 視線方向 → ④ `+1` の優先順で決まる。

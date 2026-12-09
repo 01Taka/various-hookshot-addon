@@ -14,6 +14,7 @@ import {
   CYCLONE_HOOKSHOT_ID,
   CycloneFallBrakeFizzleState,
   CycloneFallBrakeState,
+  CycloneUpdraftState,
 } from "./type";
 import {
   debugFallBrakeEnter,
@@ -34,6 +35,17 @@ export function consumePendingCycloneFallBrake(playerId: string): number | null 
 }
 
 export const CYCLONE_FALL_BRAKE_EFFECT_ID = "cyclone.fallBrake";
+/** 上昇気流の余韻エフェクトID */
+export const CYCLONE_UPDRAFT_EFFECT_ID = "cyclone.updraft";
+
+/** 上昇気流で、この tick に与える上下方向の速度（モーションの登録側で使う） */
+const pendingUpdraftVelY = new Map<string, number>();
+
+export function consumePendingCycloneUpdraft(playerId: string): number | null {
+  const vy = pendingUpdraftVelY.get(playerId) ?? null;
+  if (vy !== null) pendingUpdraftVelY.delete(playerId);
+  return vy;
+}
 /** アンカーが高い場合に一瞬出す漏斗の余韻エフェクトID */
 export const CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID = "cyclone.fallBrakeFizzle";
 
@@ -56,6 +68,19 @@ export function registerCycloneFallBrakeEffect(): void {
       water: true,
       dimension: true,
       timeoutTicks: fallBrake.lifetimeTicks,
+    },
+    onDuplicate: "replace",
+  });
+  // 上昇気流は地面から始まるので、着地では終わらない（水中・ディメンション移動・時間切れで終わる）
+  HookshotSystem.registerAfterEffect<CycloneUpdraftState>({
+    id: CYCLONE_UPDRAFT_EFFECT_ID,
+    hookshotId: CYCLONE_HOOKSHOT_ID,
+    onTick: (player, st) => processCycloneUpdraft(player, st),
+    render: (player, st) => renderCycloneUpdraft(player, st),
+    endOn: {
+      water: true,
+      dimension: true,
+      timeoutTicks: fallBrake.updraftMaxTicks,
     },
     onDuplicate: "replace",
   });
@@ -111,13 +136,28 @@ export function startCycloneFallBrake(
   const origin = { x: anchor.x, y: anchor.y, z: anchor.z };
   const fizzle = player.location.y <= anchor.y;
 
-  // 受け止めと一瞬の漏斗は合わせて1人1つ
-  HookshotSystem.endAfterEffect(
-    player,
-    fizzle ? CYCLONE_FALL_BRAKE_EFFECT_ID : CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID,
-    "replaced",
-  );
-  if (fizzle) {
+  // 止まっている・ゆっくり落ちているときは、減速の代わりに上昇気流で真上へ持ち上げる
+  const updraft =
+    !fizzle && -player.getVelocity().y <= fallBrake.updraftMaxFallSpeed;
+
+  // 受け止め・上昇気流・一瞬の漏斗は合わせて1人1つ
+  for (const id of [
+    CYCLONE_FALL_BRAKE_EFFECT_ID,
+    CYCLONE_UPDRAFT_EFFECT_ID,
+    CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID,
+  ]) {
+    HookshotSystem.endAfterEffect(player, id, "replaced");
+  }
+  if (updraft) {
+    HookshotSystem.startAfterEffect<CycloneUpdraftState>(
+      player,
+      CYCLONE_UPDRAFT_EFFECT_ID,
+      { origin, targetY: player.location.y + fallBrake.updraftHeight },
+    );
+    try {
+      player.dimension.playSound(fallBrake.updraftSoundId, player.location);
+    } catch {}
+  } else if (fizzle) {
     HookshotSystem.startAfterEffect<CycloneFallBrakeFizzleState>(
       player,
       CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID,
@@ -202,6 +242,45 @@ function processCycloneFallBrake(
   }
 
   return true;
+}
+
+/**
+ * 上昇気流を1tick進めます。false を返すと終了します。
+ * 目標の高さまで、updraftSpeed（加速は updraftAccel まで）でまっすぐ上げる。水平方向は触らない。
+ * 上がりきったら、落下距離をリセットして放す（そこから元の所へ落ちても、updraftHeight が 3 以下なら落下ダメージなし）。
+ */
+function processCycloneUpdraft(
+  player: Player,
+  st: CycloneUpdraftState,
+): boolean {
+  const { fallBrake } = cycloneHookshotConfig;
+  const remaining = st.targetY - player.location.y;
+  if (remaining <= fallBrake.updraftTolerance) {
+    resetFallDistance(player);
+    return false;
+  }
+  const vy = player.getVelocity().y;
+  const desired = Math.min(fallBrake.updraftSpeed, remaining);
+  const next =
+    vy +
+    Math.max(-fallBrake.updraftAccel, Math.min(fallBrake.updraftAccel, desired - vy));
+  pendingUpdraftVelY.set(player.id, next);
+  return true;
+}
+
+/** 上昇気流の漏斗：アンカーからプレイヤーの足元まで（受け止めと同じ形。減速が弱まる色分けはしない） */
+function renderCycloneUpdraft(player: Player, st: CycloneUpdraftState): void {
+  const { fallBrake } = cycloneHookshotConfig;
+  const loc = player.location;
+  const horizontalDist = Math.hypot(loc.x - st.origin.x, loc.z - st.origin.z);
+  renderFallBrakeFunnel(
+    player.dimension,
+    st.origin,
+    Math.min(loc.y - st.origin.y, fallBrake.height),
+    Math.max(fallBrake.funnelTopRadius, horizontalDist),
+    fallBrake.funnelBottomRadius,
+    false,
+  );
 }
 
 /**

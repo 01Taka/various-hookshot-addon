@@ -256,6 +256,23 @@ export interface CycloneFallBrakeConfig {
   lifetimeTicks: number;
   /** 発動した時にアイテムへ課すクールタイム（tick）。アンカーの高さに関わらず付く */
   cooldownTicks: number;
+  /**
+   * 上昇気流: 発動した瞬間の下向きの速さがこれ以下なら（止まっている・ゆっくり落ちている）、減速の代わりに
+   * 真上へまっすぐ updraftHeight だけ持ち上げる（b/t）
+   */
+  updraftMaxFallSpeed: number;
+  /** 上昇気流で持ち上げる高さ（ブロック、発動した時の足の高さから） */
+  updraftHeight: number;
+  /** 上昇気流で上がる速さ（b/t） */
+  updraftSpeed: number;
+  /** 上昇気流の上下方向の速度を1tickに変えられる量（b/t²）。落ちていた勢いを急に反転させないため */
+  updraftAccel: number;
+  /** 上昇気流で、目標の高さとの差がこれ以下なら上がりきったとみなす（ブロック） */
+  updraftTolerance: number;
+  /** 上昇気流の最大tick。天井に当たるなどで上がりきれなければ、ここで終わる */
+  updraftMaxTicks: number;
+  /** 上昇気流が始まったときの効果音 */
+  updraftSoundId: string;
   /** 描画: 漏斗の上端（プレイヤーの足元）の半径（ブロック）。Jump で絞った後のようにすぼめておく */
   funnelTopRadius: number;
   /** 描画: 漏斗の底（アンカー）の半径（ブロック） */
@@ -303,6 +320,14 @@ export interface CycloneFallBrakeState {
  * アンカーがプレイヤーと同じか高い場合に一瞬出す、すぼめずに展開しきった台風の状態。
  * 着地しても消えずに fizzleTicks まで出しておくため、受け止めサイクロンとは別の余韻エフェクトにしている。
  */
+/** 上昇気流（受け止めサイクロンを、止まっている・ゆっくり落ちているときに出した場合）の状態 */
+export interface CycloneUpdraftState {
+  /** 漏斗の底（アンカーの位置） */
+  origin: Vector3;
+  /** 持ち上げる目標の足の高さ（y） */
+  targetY: number;
+}
+
 export interface CycloneFallBrakeFizzleState {
   /** 漏斗の底（アンカーの位置） */
   origin: Vector3;
