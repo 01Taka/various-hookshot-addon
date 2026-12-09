@@ -53,6 +53,12 @@ describe("ドット絵の書き方", () => {
     expect([pixel(img, 1, 0), pixel(img, 0, 0)], "縁取りは上下左右だけ（斜めは塗らない）").toEqual([OUT, "透明"]);
   });
 
+  it("「,」は透明のままで縁取りされず、まわりの部品は「,」を別の部品として陰影を付ける", () => {
+    const img = build({ "items/a": `outline: ${OUT}\nK: ${LIGHT} ${MID} ${DARK}\n---\n` + grid("KKKKK", "KKKKK", "KK,KK", "KKKKK", "KKKKK") }, "items/a");
+    expect(pixel(img, 2, 2), "「,」（輪の穴）が縁取りの色で埋まった").toBe("透明");
+    expect([pixel(img, 2, 1), pixel(img, 1, 2)], "穴のすぐ上・すぐ左の部品は、穴に接する側なので暗になる").toEqual([DARK, DARK]);
+  });
+
   it("テンプレートの形と色を引き継ぎ、「-」の所はベースのまま・書いた所だけ変わる", () => {
     const sources = {
       "templates/t": `outline: none\nK: ${RED}\nS: ${MID}\n---\n` + grid("KS", "SK"),
@@ -119,10 +125,10 @@ describe("art フォルダ", () => {
     Object.values(textureJson.texture_data as Record<string, { textures: string }>).map((t) => path.basename(t.textures)),
   );
 
-  it.each(items)("art/items/%s.txt が 16×16 で、パックの画像と一致する", (name) => {
+  it.each(items)("art/items/%s.txt が 32×32 で、パックの画像と一致する", (name) => {
     expect(textures.has(name), `art/items/${name}.txt に対応する画像が item_texture.json にない（ファイル名の打ち間違い？）`).toBe(true);
     const made = loadArt(ART, `items/${name}`);
-    expect([made.w, made.h], `art/items/${name}.txt は 16×16 にする（アイテムのアイコンの大きさ）`).toEqual([16, 16]);
+    expect([made.w, made.h], `art/items/${name}.txt は 32×32 にする（アイテムのアイコンの大きさ）`).toEqual([32, 32]);
     const file = path.join(ITEM_TEXTURES, `${name}.png`);
     expect(fs.existsSync(file), `${name}.png がない。pnpm icons で作る`).toBe(true);
     const current = readPng(file);

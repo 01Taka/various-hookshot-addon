@@ -1,6 +1,6 @@
 // テキストのドット絵（art/）からアイテムの画像を作る。書き方は art/README.md。
 //   pnpm icons           … art/items/*.txt → packs/RP/textures/items/*.png（同じ名前のファイルを上書き）
-//   pnpm icons:preview   … パックには書かずに、8 倍に拡大した確認用の画像を output/art-preview/ に作る
+//   pnpm icons:preview   … パックには書かずに、6 倍に拡大した確認用の画像を output/art-preview/ に作る
 //                          items/<名前>.png は「左：テキストから作った絵 / 右：今パックに入っている絵」
 import fs from "node:fs";
 import path from "node:path";
@@ -12,7 +12,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 const ART = path.join(ROOT, "art");
 const ITEM_TEXTURES = path.join(ROOT, "packs/RP/textures/items");
 const PREVIEW = path.join(ROOT, "output/art-preview");
-const SCALE = 8;
+const SCALE = 6;
 const preview = process.argv.includes("--preview");
 
 const errors = [];

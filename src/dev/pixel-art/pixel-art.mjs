@@ -1,14 +1,17 @@
 // テキストで書いたドット絵を画像にする。書き方は art/README.md。
 //   ヘッダー（base・outline・色）→ "---" → グリッド（1 文字 = 1 ドット）
-//   "." 透明 / "-" ベース（テンプレート）のドットをそのまま使う / それ以外の 1 文字 = ヘッダーで色を付けた部品
+//   "." 透明 / "," 透明（縁取りもしない。鎖の輪の穴など、奥が見える所）
+//   "-" ベース（テンプレート）のドットをそのまま使う / それ以外の 1 文字 = ヘッダーで色を付けた部品
 // ファイルを読む部分（loadArt）と、文字列から作る部分（parseArt・compileArt・renderArt）を分けてあり、テストは後者を直接使う。
 import fs from "node:fs";
 import path from "node:path";
 
 export const TRANSPARENT = ".";
+export const HOLE = ",";
 export const INHERIT = "-";
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
-const RESERVED = new Set([TRANSPARENT, INHERIT, "#", ":", " "]);
+const RESERVED = new Set([TRANSPARENT, HOLE, INHERIT, "#", ":", " "]);
+const isEmpty = (c) => c === TRANSPARENT || c === HOLE;
 
 export class ArtError extends Error {}
 
@@ -129,7 +132,7 @@ const hex = (s) => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), pa
 /**
  * 形と色から画像（RGBA）を作る。
  * 色が 3 つの部品は、上か左が別の部品なら明、下か右が別の部品なら暗、それ以外（両方・どちらでもない）は中。
- * outline があれば、部品に上下左右で接する透明のドットを outline の色で塗る。
+ * outline があれば、部品に上下左右で接する透明のドット（"."）を outline の色で塗る。","は縁取りせず透明のまま。
  * @param {{id:string, grid:string[][], palette:Record<string,string[]>, outline:string|null}} art
  */
 export function renderArt(art) {
@@ -140,7 +143,7 @@ export function renderArt(art) {
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const c = grid[y][x];
-      if (c !== TRANSPARENT && !(c in palette) && !missing.has(c)) missing.set(c, `${x + 1} 列 ${y + 1} 行`);
+      if (!isEmpty(c) && !(c in palette) && !missing.has(c)) missing.set(c, `${x + 1} 列 ${y + 1} 行`);
     }
   }
   if (missing.size) {
@@ -152,8 +155,10 @@ export function renderArt(art) {
     for (let x = 0; x < w; x++) {
       const c = at(x, y);
       let color = null;
-      if (c === TRANSPARENT) {
-        if (outline && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy) !== TRANSPARENT)) {
+      if (c === HOLE) {
+        color = null;
+      } else if (c === TRANSPARENT) {
+        if (outline && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !isEmpty(at(x + dx, y + dy)))) {
           color = outline;
         }
       } else {

@@ -20,6 +20,7 @@
     "pack:rp": "minecraft-cli pack -r",
     "icons": "node src/dev/pixel-art/build-icons.mjs",
     "icons:preview": "node src/dev/pixel-art/build-icons.mjs --preview",
+    "icons:shapes": "node src/dev/pixel-art/hookshot-shapes.mjs",
     "all": "node src/dev/check-direct-impulse.mjs --strict && minecraft-cli all",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run --reporter=dot",

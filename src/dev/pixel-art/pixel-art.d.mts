@@ -9,6 +9,7 @@ export type ParsedArt = {
 };
 export type CompiledArt = { id: string; grid: string[][]; palette: Record<string, string[]>; outline: string | null };
 export declare const TRANSPARENT: ".";
+export declare const HOLE: ",";
 export declare const INHERIT: "-";
 export declare class ArtError extends Error {}
 export declare function parseArt(text: string, id: string): ParsedArt;
