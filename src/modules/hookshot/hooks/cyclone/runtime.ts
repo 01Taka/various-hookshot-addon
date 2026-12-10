@@ -93,7 +93,7 @@ function readStrafeDirection(
 /**
  * プレイヤーが渦の底面半径（captureMaxRadius）の内側にいるかどうか。内側なら起動し、外側なら外れ。
  */
-export function isWithinCycloneCaptureRadius(
+function isWithinCycloneCaptureRadius(
   player: Player,
   anchor: Vector3,
 ): boolean {

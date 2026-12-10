@@ -123,7 +123,6 @@ import { applyHitAnchor, attachFromHit, shot, tryAttachDuringHold } from "./syst
 import { clearUseDebug, logUseDebug } from "./system/use-debug";
 import {
   findPreviewAnchor,
-  findShotTarget,
   ShotTarget,
   TargetingDefinition,
 } from "./system/targeting";
@@ -514,18 +513,6 @@ export class HookshotSystem {
   /** 持ち主にかかわらず、プレイヤーの入力のロックをすべて外します */
   public static releaseAllInputLocks(player: Player): void {
     releaseAllInputLocks(player);
-  }
-
-  /**
-   * 視線の先から狙い先を求めます（anchorMode・validateTarget を反映）。
-   * customShot のフックも、レイキャストとアンカー計算はこれを使います。
-   */
-  public static findShotTarget(
-    player: Player,
-    def: TargetingDefinition,
-    maxDistance?: number,
-  ): ShotTarget | null {
-    return findShotTarget(player, def, maxDistance);
   }
 
   /**

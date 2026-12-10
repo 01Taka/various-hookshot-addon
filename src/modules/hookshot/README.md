@@ -64,14 +64,14 @@ src/modules/hookshot/
 | 定義の項目       | 役割                                                                                           |
 | ---------------- | ---------------------------------------------------------------------------------------------- |
 | `anchorMode`     | 刺す位置。`"surface"`（デフォルト。視線とブロック表面の交点）か `"blockCenter"`（ブロックの中心。cyclone・magnet・anti-gravity） |
-| `validateTarget` | 着弾できるかの追加条件。`false` なら空振り扱いで、HUD は `[着弾不可]` を付けて表示する（cyclone の底面半径）           |
+| `validateTarget` | 着弾できるかの追加条件。`false` なら空振り扱いで、HUD は `[着弾不可]` を付けて表示する（現在使っているフックはない）           |
 | `previewAnchor`  | HUD の距離表示用の狙い先を独自に返す（撃ち方そのものが独自なフック向け。未設定ならコアの判定）                        |
 
-`customShot` のフックは `HookshotSystem.findShotTarget(player, def)` で狙い先（`hit`・`anchor`・`blockPos`・`valid`）を受け取り、状態の作り方だけを独自に書きます。
+山なり発射のフックは、着弾先を `onBallisticLand` の `target`（`hit`・`anchor`・`blockPos`・`point`・`slotIndex`）で受け取ります。
 
 ## 山なり発射（装置系）
 
-装置系のフック（現在は magnet。cyclone・anti-gravity も移行予定）は、視線の先へ即着弾せず、放物線を描いて飛びます（`system/ballistic-shot.ts`・`math/ballistic-math.ts`）。
+装置系のフック（magnet・cyclone・anti_gravity）は、視線の先へ即着弾せず、放物線を描いて飛びます（`system/ballistic-shot.ts`・`math/ballistic-math.ts`）。
 
 - 定義に `ballistic`（`BallisticShotConfig`）を設定し、`customShot` などから `HookshotSystem.launchBallisticShot(player, def)` で撃ちます。着弾できるブロックに当たると `onBallisticLand` が呼ばれ、そのブロックへつないだのと同じ扱いにします（発射時の値を参照する処理は、ここで着弾時の値に置き換える）。
 - 最初の `straightDistance` (blocks) は重力を受けずにまっすぐ飛び、その先から放物線になります。
