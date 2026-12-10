@@ -635,6 +635,11 @@ export interface BallisticShotConfig extends BallisticFlightConfig {
   returnSpeed: number;
   /** 回収で戻るまでの時間（クールタイム）の上限 (ticks)。0 なら即時回収（見た目もクールタイムもなし） */
   maxReturnTicks: number;
+  /**
+   * true なら、着弾したときに「持ち替えていた」「別のフックショットを使っていた」を外れにしない
+   * （接続状態を作らず、持ち替えや他のフックショットと組み合わせても消えない装置向け。例: 反重力）
+   */
+  landRegardlessOfHookState?: boolean;
 }
 
 /** 山なりに撃った装置の着弾先 */

@@ -31,6 +31,7 @@ import {
 } from "../types";
 import { getActiveState } from "./active-state";
 import {
+  endAfterEffect,
   getAfterEffect,
   registerAfterEffect,
   startAfterEffect,
@@ -122,6 +123,16 @@ export function isBallisticInFlight(
   hookshotId: HookshotId,
 ): boolean {
   return getAfterEffect(player, shotEffectId(hookshotId)) !== null;
+}
+
+/**
+ * 飛んでいる装置を取り消します（何も起きずに消える。外れの音・見た目もない）。飛翔中のクールタイムも終える。
+ * 飛んでいなければ何もしない。
+ */
+export function cancelBallisticShot(player: Player, hookshotId: HookshotId): void {
+  if (!isBallisticInFlight(player, hookshotId)) return;
+  endAfterEffect(player, shotEffectId(hookshotId));
+  hookContext?.startCooldown(player, hookshotId, 0);
 }
 
 /** 発射時の予測 */
@@ -642,8 +653,10 @@ function land(
     return;
   }
 
+  const checkHookState = !def.ballistic?.landRegardlessOfHookState;
   // 持ち替えていたら、フックブレースで維持できるときだけつなぐ
   if (
+    checkHookState &&
     hasSwitchedItem(player, def.itemTypeId, data.slotIndex) &&
     !shouldKeepHookOnSwitch(
       player,
@@ -656,7 +669,7 @@ function land(
   }
 
   // 飛んでいる間に別のフックショットを使っていたら、そちらを優先する
-  const active = getActiveState(player);
+  const active = checkHookState ? getActiveState(player) : null;
   if (active && active.hookshotId !== def.id) {
     miss(player, def, target.point);
     return;

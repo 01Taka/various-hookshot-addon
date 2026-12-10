@@ -39,7 +39,7 @@ import { HookshotSystem } from "../../hookshot-system";
 import { refreshMiningHaste as refreshSharedMiningHaste } from "../../system/mining-haste";
 import { antiGravityHoverProbe } from "./hover-probe";
 import { calculatePreciseNormalTarget } from "./hover-target";
-import { HookshotContext } from "../../types";
+import { BallisticLandTarget, HookshotContext } from "../../types";
 import { ANTI_GRAVITY_ITEM_ID, antiGravityHookshotConfig } from "./config";
 import {
   applyApproachBrake,
@@ -125,12 +125,16 @@ function getEffectData(player: Player): AntiGravityFieldEffectData | null {
 // ---------------------------------------------------------------------------
 
 /**
- * 撃つ処理（定義の customShot）。
- * - ブロックに当たった: 視線の向きから向きを確定し（今受けている体の重力と同じ向きは除く）、
- *   今の重力場を解除して新しい展開待ちを置く（体の重力はそのまま）
- * - 今受けている体の重力の向きから bounceAngleDeg 以内を狙った: 弾かれる（何も変えない。耐久値も消費しない）
- * - 空振り: 弾かれたときと同じく、何も変えない（耐久値も消費しない）
- * どれでもクールダウン（固定）を始める。接続状態は作らない。
+ * 撃ったときの視線（重力の向きを決める）。着弾までの間、プレイヤーごとに持つ。撃つたびに上書きする
+ * （重力の向きは「この向きへ引かれたい」と狙った結果なので、着弾したときの視線ではなく撃ったときの視線で決める）
+ */
+const shotViews = new Map<string, Vector3>();
+
+/**
+ * 撃つ処理（定義の customShot）。山なりに飛ばし、着弾したら onAntiGravityBallisticLand で重力場を置く。
+ * - 今受けている体の重力の向きから bounceAngleDeg 以内を狙った: 撃たずに弾かれる（何も変えない。耐久値も消費しない）
+ * - それ以外は撃つ。今の重力場は、着弾するまでそのまま効いている
+ * クールダウンは固定の cooldownTicks と飛翔時間の長い方。接続状態は作らない。
  */
 export function shootAntiGravity(
   player: Player,
@@ -138,24 +142,39 @@ export function shootAntiGravity(
 ): boolean {
   const config = antiGravityHookshotConfig;
   ctx.startCooldown(player, ANTI_GRAVITY_HOOKSHOT_ID, config.cooldownTicks);
-  ctx.playSound(player, config.shotSoundId);
 
-  // 空振りは弾かれたときと同じく、何も変えない（解除は Shift の長押し。§6.4・§8.2）
-  const target = HookshotSystem.findShotTarget(player, config);
-  if (!target || !target.valid) {
+  const view = player.getViewDirection();
+  const excluded = getEffectData(player)?.body?.gravityDir ?? null;
+  if (excluded && isWithinAngle(view, excluded, config.field.bounceAngleDeg)) {
+    ctx.playSound(player, config.shotSoundId);
     ctx.playSound(player, config.effects.bounceSoundId);
     return true;
   }
+
+  shotViews.set(player.id, { x: view.x, y: view.y, z: view.z });
+  HookshotSystem.launchBallisticShot(player, config);
+  return true;
+}
+
+/**
+ * 山なりに撃った反重力の着弾。撃ったときの視線から、着弾したときに受けている体の重力の向きを除いた6方向で
+ * 重力の向きを決め、今の重力場を解除して新しい展開待ちを置く（体の重力はそのまま）。
+ * 弾かれる判定は撃った瞬間だけ（着弾したときはしない）。
+ * 耐久値は着弾したときに1消費する（外れは消費しない）。
+ */
+export function onAntiGravityBallisticLand(
+  player: Player,
+  target: BallisticLandTarget,
+  ctx: HookshotContext,
+): boolean {
+  const config = antiGravityHookshotConfig;
+  const view = shotViews.get(player.id) ?? player.getViewDirection();
+  shotViews.delete(player.id);
 
   // 今受けている体の重力（円柱から出て弱まっている間も含む）と同じ向きにはしない（§3.3）。
-  // 同じ向きをほぼまっすぐ狙ったら弾かれる
+  // 弾かれる判定は撃った瞬間だけなので、ここでは同じ向きを除いて最も近い向きにする
   const existing = getEffectData(player);
   const excluded = existing?.body?.gravityDir ?? null;
-  const view = player.getViewDirection();
-  if (excluded && isWithinAngle(view, excluded, config.field.bounceAngleDeg)) {
-    ctx.playSound(player, config.effects.bounceSoundId);
-    return true;
-  }
 
   const center: Vector3 = {
     x: target.anchor.x,
@@ -173,7 +192,7 @@ export function shootAntiGravity(
     elapsedTicks: 0,
   };
 
-  // 今の重力場をすぐ解除する。新しい円柱に入るまでは円柱の外なので、ワープしない（§6.10）
+  // 今の重力場を、着弾したこの瞬間に解除する。新しい円柱に入るまでは円柱の外なので、ワープしない（§6.10）
   if (existing) {
     existing.field = undefined;
     existing.pending = pending;
@@ -186,7 +205,7 @@ export function shootAntiGravity(
   }
 
   ctx.playSound(player, config.hitSoundId);
-  ctx.consumeDurability(player, config.itemTypeId, player.selectedSlotIndex);
+  ctx.consumeDurability(player, config.itemTypeId, target.slotIndex);
   return true;
 }
 
@@ -1468,8 +1487,11 @@ export function tickAntiGravityField(
   if (body) {
     const warped = stepWarp(player, data, body);
     if (stepHoverInput(player, body)) {
-      // Shift の長押しで、重力場・展開待ち・体の重力をすべて解除する（§8.2）。
+      // Shift の長押しで、重力場・展開待ち・体の重力をすべて解除する（§8.2）。飛んでいる反重力も取り消す
+      // （消した後に着弾して重力場が出ないように）。
       // false を返すと余韻エフェクトが終わり、onEnd で落下距離を消し、移動の許可を戻す
+      HookshotSystem.cancelBallisticShot(player, ANTI_GRAVITY_HOOKSHOT_ID);
+      shotViews.delete(player.id);
       playSoundSafe(player, config.effects.cancelSoundId);
       return false;
     }

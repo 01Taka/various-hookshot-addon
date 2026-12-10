@@ -113,6 +113,7 @@ import { registerPoleSnapBrakeEffect } from "./system/pole-snap";
 import {
   BallisticPrediction,
   configureBallisticShot,
+  cancelBallisticShot,
   isBallisticInFlight,
   launchBallisticShot,
   predictBallisticShot,
@@ -543,6 +544,14 @@ export class HookshotSystem {
     hookshotId: HookshotId,
   ): boolean {
     return isBallisticInFlight(player, hookshotId);
+  }
+
+  /** 飛んでいる装置を取り消します（何も起きずに消える）。飛翔中のクールタイムも終える */
+  public static cancelBallisticShot(
+    player: Player,
+    hookshotId: HookshotId,
+  ): void {
+    cancelBallisticShot(player, hookshotId);
   }
 
   /**
