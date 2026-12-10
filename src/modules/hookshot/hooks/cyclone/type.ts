@@ -477,7 +477,9 @@ export interface CycloneHookshotState
 export interface CycloneHookshotDefinition
   extends BaseHookshotDefinition<
     typeof CYCLONE_HOOKSHOT_ID,
-    CycloneHookshotState
+    CycloneHookshotState,
+    "ballistic",
+    "block"
   > {
   physics: CyclonePhysicsConfig;
   fallBrake: CycloneFallBrakeConfig;

@@ -27,8 +27,10 @@ export function detachesOnAnchorBroken(
 }
 
 /**
- * 発射タイプ・設置タイプと、それぞれに必要な項目がそろっているかを確かめます（register 時）。
- * 組み合わせが合わなければ例外を投げる（書き忘れ・書き間違いを起動時に見つけるため）。
+ * 発射タイプ・設置タイプと、それぞれに必要な項目がそろっているかを確かめます。組み合わせが合わなければ例外を投げる。
+ * 組み合わせはふつう型で確かめる（BaseHookshotDefinition に発射タイプ・設置タイプを渡す）。これは、型の変換
+ * （as unknown as など）で型の検査を通り抜けた定義を、テスト（tests/hookshot/shot-placement-types.test.ts）で見つけるためのもの。
+ * ゲームの中では呼ばない（見落としがあってもアドオン全体が起動しなくならないように）。
  */
 export function validateShotAndPlacement(def: HookshotDefinition): void {
   const fail = (message: string): never => {

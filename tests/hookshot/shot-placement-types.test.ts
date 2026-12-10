@@ -1,6 +1,6 @@
 // フックショットの発射タイプ（shotType）・設置タイプ（placementType）と、それぞれに必要な定義の項目がそろっているか。
 // 仕様：src/modules/hookshot/README.md「発射・設置・解除」
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { antiGravityHookshotDefinition } from "../../src/modules/hookshot/hooks/anti-gravity";
 import { bambooHookshotDefinition } from "../../src/modules/hookshot/hooks/bamboo";
 import { boneHookshotDefinition } from "../../src/modules/hookshot/hooks/bone";
@@ -18,7 +18,21 @@ import {
   resolveAnchorMode,
   validateShotAndPlacement,
 } from "../../src/modules/hookshot/system/hook-types";
-import type { HookshotDefinition } from "../../src/modules/hookshot/types";
+import type {
+  AirProbingConfig,
+  BallisticShotConfig,
+  BaseHookshotDefinition,
+  HookshotAnchorMode,
+  HookshotBallisticLand,
+  HookshotCustomShot,
+  HookshotDefinition,
+} from "../../src/modules/hookshot/types";
+
+/** 発射タイプ・設置タイプを決めた定義の型（項目の型だけを確かめるので、id と状態は何でもよい） */
+type Def<
+  S extends HookshotDefinition["shotType"],
+  P extends HookshotDefinition["placementType"],
+> = BaseHookshotDefinition<string, never, S, P>;
 
 const definitions = [
   antiGravityHookshotDefinition,
@@ -70,5 +84,32 @@ describe("発射タイプ・設置タイプ", () => {
     for (const [label, patch] of broken) {
       expect(() => validateShotAndPlacement({ ...base, ...patch } as HookshotDefinition), label).toThrow();
     }
+  });
+});
+
+// 型の検査（pnpm typecheck で確かめる。合わないと型エラーになる）
+describe("発射タイプ・設置タイプの型", () => {
+  it("タイプごとに必要な項目が必須になり、合わない項目は書けない（undefined だけ）", () => {
+    // 構え: airProbing が必須、customShot は書けない
+    expectTypeOf<Def<"stance", "point">["airProbing"]>().toEqualTypeOf<AirProbingConfig>();
+    expectTypeOf<Def<"stance", "point">["customShot"]>().toEqualTypeOf<undefined>();
+    // 山なり: ballistic・onBallisticLand が必須、customShot は任意、airProbing・holdRaycast は書けない
+    expectTypeOf<Def<"ballistic", "block">["ballistic"]>().toEqualTypeOf<BallisticShotConfig>();
+    expectTypeOf<Def<"ballistic", "block">["onBallisticLand"]>().toEqualTypeOf<HookshotBallisticLand>();
+    expectTypeOf<Def<"ballistic", "block">["customShot"]>().toEqualTypeOf<HookshotCustomShot | undefined>();
+    expectTypeOf<Def<"ballistic", "block">["airProbing"]>().toEqualTypeOf<undefined>();
+    expectTypeOf<Def<"ballistic", "block">["holdRaycast"]>().toEqualTypeOf<undefined>();
+    // カスタム発射: customShot が必須
+    expectTypeOf<Def<"custom", "custom">["customShot"]>().toEqualTypeOf<HookshotCustomShot>();
+    // 即着弾: customShot・ballistic は書けない
+    expectTypeOf<Def<"instant", "point">["customShot"]>().toEqualTypeOf<undefined>();
+    expectTypeOf<Def<"instant", "point">["ballistic"]>().toEqualTypeOf<undefined>();
+    // 設置: anchorMode は custom だけ書ける
+    expectTypeOf<Def<"instant", "point">["anchorMode"]>().toEqualTypeOf<undefined>();
+    expectTypeOf<Def<"ballistic", "block">["anchorMode"]>().toEqualTypeOf<undefined>();
+    expectTypeOf<Def<"ballistic", "custom">["anchorMode"]>().toEqualTypeOf<HookshotAnchorMode | undefined>();
+    // タイプの値そのものも、渡したタイプと一致しなければならない
+    expectTypeOf<Def<"stance", "point">["shotType"]>().toEqualTypeOf<"stance">();
+    expectTypeOf<Def<"stance", "point">["placementType"]>().toEqualTypeOf<"point">();
   });
 });

@@ -60,7 +60,9 @@ src/modules/hookshot/
 
 ## 発射・設置・解除
 
-フックショットの定義は、発射と設置の方法をそれぞれ1つ選びます（`shotType`・`placementType`。どちらも必須）。コアはこの2つで振る舞いを決め、定義の他の項目の有無からは決めません。登録時（`HookshotSystem.register`）に `system/hook-types.ts` の `validateShotAndPlacement` が組み合わせを確かめ、合わなければ例外を投げます（`tests/hookshot/shot-placement-types.test.ts` も同じことを確かめる）。
+フックショットの定義は、発射と設置の方法をそれぞれ1つ選びます（`shotType`・`placementType`。どちらも必須）。コアはこの2つで振る舞いを決め、定義の他の項目の有無からは決めません。
+
+組み合わせは型で確かめます。各フックショットの定義の型は `BaseHookshotDefinition<id, 状態, 発射タイプ, 設置タイプ>` で作り、タイプに必要な項目（下の表）が必須に、合わない項目が書けなく（`never`）なります。設定の `shotType`・`placementType` も、渡したタイプと一致しなければ型エラーです。設定（`config.ts`）は `customShot`・`onBallisticLand` などを `index.ts` で足すので、`Omit<定義の型, "customShot" | ...>` で型を付けます。型の変換（`as unknown as` など）で検査を通り抜けた定義は、`tests/hookshot/shot-placement-types.test.ts` が `system/hook-types.ts` の `validateShotAndPlacement` で見つけます（ゲームの中では呼ばない）。
 
 **発射**（`shotType`）は、右クリックしてから設置するまでを担当します。何をどう設置するかは担当しません。
 

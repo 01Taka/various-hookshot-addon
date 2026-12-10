@@ -120,10 +120,7 @@ import {
   updateHookshotLevitation,
 } from "./system/levitation";
 import { applyHitAnchor, shot, tryAttachDuringHold } from "./system/shot";
-import {
-  detachesOnAnchorBroken,
-  validateShotAndPlacement,
-} from "./system/hook-types";
+import { detachesOnAnchorBroken } from "./system/hook-types";
 import { clearUseDebug, logUseDebug } from "./system/use-debug";
 import {
   findPreviewAnchor,
@@ -346,7 +343,6 @@ export class HookshotSystem {
    * フックショットの定義を登録します。
    */
   public static register(def: HookshotDefinition): void {
-    validateShotAndPlacement(def);
     for (const validator of this.definitionValidators) {
       validator(def);
     }

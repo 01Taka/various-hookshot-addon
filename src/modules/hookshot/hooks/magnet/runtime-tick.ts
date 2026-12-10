@@ -187,7 +187,7 @@ function updateMagnetStickState(
 export function stepMagnetState(
   player: Player,
   state: MagnetHookshotState,
-  def: Omit<MagnetHookshotDefinition, "calculateImpulse">,
+  def: Omit<MagnetHookshotDefinition, "customShot" | "onBallisticLand">,
   playSound: MagnetSoundPlayer,
 ): boolean {
   if (state.anchor.dimensionId !== player.dimension.id) {

@@ -3,7 +3,7 @@ import { ZIPLINE_HOOKSHOT_ID, ZiplineHookshotDefinition } from "./type";
 
 export const ZIPLINE_ITEM_ID = "various_hookshot_addon:zipline_hookshot";
 
-export const ziplineHookshotConfig: ZiplineHookshotDefinition = {
+export const ziplineHookshotConfig: Omit<ZiplineHookshotDefinition, "customShot"> = {
   id: ZIPLINE_HOOKSHOT_ID,
   elytraJumpLock: "fixed",
   itemTypeId: ZIPLINE_ITEM_ID,

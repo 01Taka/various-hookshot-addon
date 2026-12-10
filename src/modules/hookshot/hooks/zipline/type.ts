@@ -71,7 +71,9 @@ export interface ZiplineHookshotState
 export interface ZiplineHookshotDefinition
   extends BaseHookshotDefinition<
     typeof ZIPLINE_HOOKSHOT_ID,
-    ZiplineHookshotState
+    ZiplineHookshotState,
+    "custom",
+    "custom"
   > {
   groundCheck: {
     halfWidth: number;

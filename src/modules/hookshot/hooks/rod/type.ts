@@ -32,7 +32,11 @@ export interface RodPhysicsConfig {
 
 export interface RodHookshotDefinition<
   TId extends HookshotId = typeof ROD_HOOKSHOT_ID,
-> extends BaseHookshotDefinition<TId, RodHookshotState<TId>>,
+> extends BaseHookshotDefinition<
+    TId, RodHookshotState<TId>,
+    "stance",
+    "point"
+  >,
     ReelCapable,
     AirProbingCapable,
     RetractCapable {

@@ -9,7 +9,7 @@ const CYCLONE_FALL_STOP_SPEED = 0.7;
 
 export const cycloneHookshotConfig: Omit<
   CycloneHookshotDefinition,
-  | "customShot"
+  | "onBallisticLand"
   | "onTick"
   | "render"
   | "formatHudText"

@@ -19,7 +19,7 @@ import { RedstoneHookshotDefinition, RedstoneHookshotState } from "./type";
 function advanceFlyingBullet(
   player: Player,
   state: RedstoneHookshotState,
-  def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
+  def: Omit<RedstoneHookshotDefinition, "customShot">,
   ctx: HookshotContext,
 ): void {
   let remainingBudget = def.bulletSpeed;
@@ -161,7 +161,7 @@ function resolveDynamicTeleportFootPosition(
 function performTeleportAt(
   player: Player,
   state: RedstoneHookshotState,
-  def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
+  def: Omit<RedstoneHookshotDefinition, "customShot">,
   ctx: HookshotContext,
   headPoint: Vector3,
   tangent: Vector3,
@@ -193,7 +193,7 @@ function performTeleportAt(
 function executeTeleport(
   player: Player,
   state: RedstoneHookshotState,
-  def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
+  def: Omit<RedstoneHookshotDefinition, "customShot">,
   ctx: HookshotContext,
 ): void {
   if (!state.tetherCompleted) {
@@ -228,7 +228,7 @@ function executeTeleport(
 export function onRedstoneTick(
   player: Player,
   state: RedstoneHookshotState,
-  def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
+  def: Omit<RedstoneHookshotDefinition, "customShot">,
   ctx: HookshotContext,
 ): boolean {
   if (!player.isValid) {
@@ -362,7 +362,7 @@ export function onRedstoneTick(
 export function onRedstoneBeforeDetach(
   player: Player,
   state: RedstoneHookshotState,
-  def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
+  def: Omit<RedstoneHookshotDefinition, "customShot">,
   ctx: HookshotContext,
 ): void {
   if (state.phase === "flying") {
@@ -377,7 +377,7 @@ export function onRedstoneBeforeDetach(
 export function formatRedstoneHudText(
   player: Player,
   state: RedstoneHookshotState,
-  def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
+  def: Omit<RedstoneHookshotDefinition, "customShot">,
 ): string {
   if (state.phase === "flying") {
     return `[跳弾飛行] ${state.displayLength.toFixed(1)}/${state.totalLength.toFixed(1)}m | 反射 ${state.bouncesUsed}/${def.maxBounces}`;

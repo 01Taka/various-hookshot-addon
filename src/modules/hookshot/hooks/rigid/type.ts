@@ -33,7 +33,11 @@ export interface RigidHookshotState
 }
 
 export interface RigidHookshotDefinition
-  extends BaseHookshotDefinition<typeof RIGID_HOOKSHOT_ID, RigidHookshotState>,
+  extends BaseHookshotDefinition<
+    typeof RIGID_HOOKSHOT_ID, RigidHookshotState,
+    "instant",
+    "point"
+  >,
     ReelCapable,
     HoldRaycastCapable,
     SteeringCapable {

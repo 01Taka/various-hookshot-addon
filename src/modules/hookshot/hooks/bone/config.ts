@@ -10,7 +10,7 @@ export const BONE_MAX_DISTANCE = 60;
 /** 基本の骨の本数 */
 export const BONE_COUNT = 3;
 
-export const boneHookshotConfig: BoneHookshotDefinition = {
+export const boneHookshotConfig: Omit<BoneHookshotDefinition, "customShot"> = {
   id: BONE_HOOKSHOT_ID,
   elytraJumpLock: "fixed",
   itemTypeId: BONE_ITEM_ID,

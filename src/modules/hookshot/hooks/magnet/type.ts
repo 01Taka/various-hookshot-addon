@@ -59,7 +59,9 @@ export interface MagnetHookshotState
 export interface MagnetHookshotDefinition
   extends BaseHookshotDefinition<
     typeof MAGNET_HOOKSHOT_ID,
-    MagnetHookshotState
+    MagnetHookshotState,
+    "ballistic",
+    "block"
   > {
   hitSoundId: string;
   missSoundId: string;

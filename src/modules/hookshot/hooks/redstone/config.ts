@@ -10,7 +10,7 @@ export const REDSTONE_ITEM_ID = "various_hookshot_addon:redstone_hookshot";
 /** 壁反射時の法線方向への微小押し出し距離 (blocks) */
 export const REDSTONE_RAY_EPSILON = 0.025;
 
-export const redstoneHookshotConfig: RedstoneHookshotDefinition = {
+export const redstoneHookshotConfig: Omit<RedstoneHookshotDefinition, "customShot"> = {
   id: REDSTONE_HOOKSHOT_ID,
   elytraJumpLock: "fixed",
   itemTypeId: REDSTONE_ITEM_ID,
