@@ -8,6 +8,7 @@
 
 * **位置づけ**: 撃ったブロックへ**6 方向のいずれかに引く重力場**を置き、**プレイヤーの体に重力を宿らせて面から浮遊しながら移動**し、他のフックショットとも組み合わせられるフックショット。
 * **識別子**: Hookshot ID `"anti_gravity"`（`ANTI_GRAVITY_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:anti_gravity_hookshot"`（`ANTI_GRAVITY_ITEM_ID`）。
+* **発射・設置タイプ**: 発射 `"ballistic"`（山なり）、設置 `"custom"`（カスタム）。タイプごとの共通の振る舞いは `src/modules/hookshot/README.md` の「発射・設置・解除」を参照。
 * **射程**: 山なり発射（`system/ballistic-shot.ts`、`ballistic`）の飛翔時間だけで決まり、magnet と同じ。`maxDistance` は使わない（着弾すれば、重力の向きへは無限に届く）。
 * **アンカーモード**: `"blockCenter"`。
 * **クールダウン**: `"anti_gravity_hookshot"` カテゴリを使用し、発射ごとに固定クールダウン（`cooldownTicks`）と飛翔時間の長い方。

@@ -70,7 +70,7 @@ export type SpringBendingMode = "shot_angle" | "surface_normal";
 export interface SpringHookshotDefinition
   extends BaseHookshotDefinition<
     typeof SPRING_HOOKSHOT_ID,
-      SpringHookshotState,
+    SpringHookshotState,
     "stance",
     "point"
   >,

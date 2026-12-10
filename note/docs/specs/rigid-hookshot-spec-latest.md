@@ -7,6 +7,7 @@
 
 * **位置づけ**: 長射程で汎用性の高い**非伸縮ワイヤー・スイング**型フックショット。巻き取り中の視線＋A/D ステアリングや振り子ポンプによる立体機動が可能。
 * **識別子**: Hookshot ID `"rigid"`（`RIGID_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:rigid_hookshot"`（`RIGID_ITEM_ID`）。
+* **発射・設置タイプ**: 発射 `"instant"`（即着弾）、設置 `"point"`（点）。タイプごとの共通の振る舞いは `src/modules/hookshot/README.md` の「発射・設置・解除」を参照。
 * **射程**: 長射程（`config.ts` の `maxDistance` / `minRopeLength`）。
 * **アンカー・猶予・破壊検知**: ブロック表面（`"surface"`）に刺さり、発射時のレイキャスト猶予（`raycastGraceTicks`）を持ち、設置タイプ `"point"`（`placementType`）なので支えが失われると自動で解除される。
 * **クールダウン**: なし。

@@ -93,7 +93,7 @@ export interface ElasticChargeSpeedBoostConfig {
 export interface ElasticHookshotDefinition
   extends BaseHookshotDefinition<
     typeof ELASTIC_HOOKSHOT_ID,
-      ElasticHookshotState,
+    ElasticHookshotState,
     "instant",
     "point"
   >,

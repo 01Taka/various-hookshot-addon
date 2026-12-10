@@ -83,11 +83,11 @@ export interface BoneHookshotState
 }
 
 export type BoneHookshotDefinition = BaseHookshotDefinition<
-    typeof BONE_HOOKSHOT_ID,
+  typeof BONE_HOOKSHOT_ID,
   BoneHookshotState,
-    "custom",
-    "point"
-  > &
+  "custom",
+  "point"
+> &
   RetractCapable &
   HoldRaycastCapable & {
     baumgarteFactor: number;

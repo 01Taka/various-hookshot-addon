@@ -8,6 +8,7 @@
 
 * **位置づけ**: 刺した場所を中心に渦を巻いて旋回し、**`Jump` で半径を絞って加速・上昇し、`Sneak` で速度を保持したまま中心の「目」に入って大砲のように射出**される旋回特化型フックショット。高速落下中は「受け止めサイクロン」になる。
 * **識別子**: Hookshot ID `"cyclone"`（`CYCLONE_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:cyclone_hookshot"`（`itemTypeId`）。
+* **発射・設置タイプ**: 発射 `"ballistic"`（山なり）、設置 `"block"`（ブロック）。タイプごとの共通の振る舞いは `src/modules/hookshot/README.md` の「発射・設置・解除」を参照。
 * **射程**: 山なり発射（`system/ballistic-shot.ts`、`ballistic`）の飛翔時間だけで決まる。`maxDistance` は使わない。起動する範囲は底面半径の上限 `physics.captureMaxRadius`。
 * **アンカー・破壊検知**: `"blockCenter"` モードでブロック中心に設置し、`onCycloneTick` 内で `isBlockGone` により毎 tick 破壊を監視する。
 * **クールダウン**: `"cyclone_hookshot"` カテゴリを使用。飛んでいる間（飛翔時間）、受け止めサイクロン・上昇気流の発動時、起動の減速に失敗したとき、大砲発射時（`cannonCooldownTicks`）に付与する。
@@ -15,7 +16,7 @@
 
 ## 2. 接続・受け止めサイクロン（Fall Brake）
 
-* **発射（`customCycloneShot`）**: 山なりに発射する（即着弾しない）。飛んでいる間はクールタイムで撃てない。接続中の再使用は今までどおり回収（設置と回収は別の操作）。
+* **発射（`shotType: "ballistic"`）**: コアが山なりに発射する（即着弾しない）。飛んでいる間はクールタイムで撃てない。接続中の再使用は今までどおり回収（設置と回収は別の操作）。
 * **着弾（`onCycloneBallisticLand`）**: 着弾した瞬間に、プレイヤーがアンカーから `captureMaxRadius` 以内にいれば、その瞬間に起動する（今までの「刺した瞬間」と同じ）。
 * **範囲外に着弾**: `captureMaxRadius` より遠ければ外れとして扱い、着弾と同時に外れの音（`ballistic.missSoundId`）を鳴らして消える（耐久値は消費しない）。
 * **受け止めサイクロン（`fallBrake`）**:
