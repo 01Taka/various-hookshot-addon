@@ -2,6 +2,7 @@
 
 > 実装コード（`src/modules/hookshot/hooks/cyclone/`）に基づく最新の仕様書です。
 > 調整可能なパラメータ（射程・速度・半径・閾値・時間・SE など）の具体値は記載せず、`config.ts` を参照する形で記述しています。
+> 装置を山なりに発射する前（即着弾していたとき）の仕様は [cyclone-hookshot-pre-ballistic-spec.md](../design/cyclone/cyclone-hookshot-pre-ballistic-spec.md) に残しています。
 
 ## 1. 基本仕様・定義
 
@@ -9,7 +10,7 @@
 * **識別子**: Hookshot ID `"cyclone"`（`CYCLONE_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:cyclone_hookshot"`（`itemTypeId`）。
 * **射程**: 山なり発射（`system/ballistic-shot.ts`、`ballistic`）の飛翔時間だけで決まる。`maxDistance` は使わない。起動する範囲は底面半径の上限 `physics.captureMaxRadius`。
 * **アンカー・破壊検知**: `"blockCenter"` モードでブロック中心に設置し、`onCycloneTick` 内で `isBlockGone` により毎 tick 破壊を監視する。
-* **クールダウン**: `"cyclone_hookshot"` カテゴリを使用（受け止めサイクロン発動時などに付与）。
+* **クールダウン**: `"cyclone_hookshot"` カテゴリを使用。飛んでいる間（飛翔時間）、受け止めサイクロン・上昇気流の発動時、起動の減速に失敗したとき、大砲発射時（`cannonCooldownTicks`）に付与する。
 * **耐久消費**: 解除時に `1` 消費（`consumeDurabilityOnDetach: true`）。外れ（範囲外の着弾を含む）は消費しない。
 
 ## 2. 接続・受け止めサイクロン（Fall Brake）
@@ -66,15 +67,16 @@
 
 ## 5. 描画・サウンド・HUD
 
+* **山なり発射の軌跡**: 飛んでいる装置は、通った順に点を残し、手前から描かれて手前から消える（予測線はない）。外れ（範囲外の着弾・何にも当たらない・奈落）では `ballistic.missSoundId` を鳴らす。
 * **描画**: `ROD_WIRE_STYLE` の接続線、`CYCLONE_BLOCK_OUTLINE_STYLE` のブロック枠線、および速度比に応じて色が変わる螺旋渦パーティクル（`cyclone_vortex`）と頂点パーティクル（`cyclone_column_top`）を描画。
 * **HUD（`formatCycloneHudText`）**: 起動中はフェーズと回転速度、旋回中は回転速度・閾値割合・予測結果（`吹飛` / `弱` / `大砲`）・速度保持状態（`保持中` / `通常`）を表示する。
 
 ## 6. 実装ファイル一覧
 
-* [type.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/cyclone/type.ts)
-* [config.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/cyclone/config.ts)
-* [math.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/cyclone/math.ts)
-* [runtime.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/cyclone/runtime.ts)
-* [fall-brake.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/cyclone/fall-brake.ts)
-* [post-release.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/cyclone/post-release.ts)
-* [index.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/cyclone/index.ts)
+* [type.ts](../../../src/modules/hookshot/hooks/cyclone/type.ts)
+* [config.ts](../../../src/modules/hookshot/hooks/cyclone/config.ts)
+* [math.ts](../../../src/modules/hookshot/hooks/cyclone/math.ts)
+* [runtime.ts](../../../src/modules/hookshot/hooks/cyclone/runtime.ts)
+* [fall-brake.ts](../../../src/modules/hookshot/hooks/cyclone/fall-brake.ts)
+* [post-release.ts](../../../src/modules/hookshot/hooks/cyclone/post-release.ts)
+* [index.ts](../../../src/modules/hookshot/hooks/cyclone/index.ts)

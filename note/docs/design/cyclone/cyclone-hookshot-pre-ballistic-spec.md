@@ -1,0 +1,69 @@
+# サイクロンフックショット（cyclone）山なり発射に変える前の仕様書
+
+> [!WARNING]
+> **これは古い仕様です。** 最新の実装仕様は [cyclone-hookshot-spec-latest.md](../../specs/cyclone-hookshot-spec-latest.md) を参照してください。
+
+> 装置を山なり（放物線）に発射する前の、即着弾していたときのサイクロンの実装仕様（`main` の `note/docs/specs/cyclone-hookshot-spec-latest.md` をそのまま残したもの）。
+
+> 実装コード（`src/modules/hookshot/hooks/cyclone/`）に基づく当時の仕様書です。
+> 調整可能なパラメータ（射程・速度・半径・閾値・時間・SE など）の具体値は記載せず、`config.ts` を参照する形で記述しています。
+
+## 1. 基本仕様・定義
+
+* **位置づけ**: 刺した場所を中心に渦を巻いて旋回し、**`Jump` で半径を絞って加速・上昇し、`Sneak` で速度を保持したまま中心の「目」に入って大砲のように射出**される旋回特化型フックショット。高速落下中は「受け止めサイクロン」になる。
+* **識別子**: Hookshot ID `"cyclone"`（`CYCLONE_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:cyclone_hookshot"`（`itemTypeId`）。
+* **射程**: 中〜長距離の射程（`config.ts` の `maxDistance` / `physics.captureMaxRadius`）。
+* **アンカー・破壊検知**: `"blockCenter"` モードでブロック中心に設置し、`onCycloneTick` 内で `isBlockGone` により毎 tick 破壊を監視する。
+* **クールダウン**: `"cyclone_hookshot"` カテゴリを使用（受け止めサイクロン発動時などに付与）。
+* **耐久消費**: 解除時に `1` 消費（`consumeDurabilityOnDetach: true`）。
+
+## 2. 接続・受け止めサイクロン（Fall Brake）
+
+* **ターゲット検証（`validateTarget`）**: プレイヤーからアンカーまでの距離が `captureMaxRadius` 以内のみ着弾可能。
+* **受け止めサイクロン（`fallBrake`）**:
+  * 発射時の下向き落下速度が `fallBrake.fallCatchSpeed` より速い場合、通常接続せず即解除し、`fallBrake.cooldownTicks` のクールダウンを付与して受け止めサイクロンを発動する。
+  * プレイヤーがアンカー以下の高さにいる場合は短い不発エフェクト（`"cyclone.fallBrakeFizzle"`）のみ発生。
+  * 上方にいる場合はアンカー上に垂直台風（`"cyclone.fallBrake"`）を生成し、範囲内で毎 tick 減速を与え、落下速度が `fallBrake.successSpeed` 以下になると落下距離をリセットして終了する。
+* **軸と回転方向**:
+  * 渦軸 `axisNormal` はアンカーから見たプレイヤーの仰角に応じて傾き、着弾面に関わらず常に上向き Y 成分を持つ。
+  * 回転方向は ① A/D 横入力（`strafeSpinDeadzone` 超）→ ② 接線速度（`tangentSpinDeadzone` 超）→ ③ 視線方向 → ④ `+1` の優先順で決まる。
+
+## 3. 起動・旋回・大砲フェーズ
+
+起動フェーズ（`brake` → `settle` → `spinup`）の間は `Jump` / `Sneak` 入力が無視される。
+
+1. **起動フェーズ**:
+   * **`brake`**: 回転以外の速度を規定 tick 内に急減速させる（収まらなければ `"startupFail"` で解除）。
+   * **`settle`**: 短時間の待機後、現在位置から初期半径・目標半径（`autoShrinkRatio`）・初速・自動上昇高さ（`autoLiftHeight`）を確定する。
+   * **`spinup`**: 目標半径へ縮めながら回転を立ち上げ、`swirl` フェーズへ移行する。
+2. **旋回フェーズ（`swirl`）**:
+   * 角運動量保存 `v = L / r`（角速度上限 `maxOmega`）で旋回する。
+   * **`Jump`**: 半径を少しずつ絞りつつ（最小 `minRadius`）、高さを上昇する（上限は初期半径に応じた台風の高さ `columnHeight`）。無入力時は `homeRadius` へ緩やかに戻る。
+   * **`Sneak`（Shift）**: 現在の回転速度 `holdSpeed` を保持する。離すとその時点の速度で角運動量を再計算する。
+   * **中心の目と大砲発射（`cannon`）**:
+     * 目標半径が目の半径（`eyeRadius`, `eyeRatio` に基づく）以下かつ実半径が `eyeRadius * eyeEntryTolerance` 以下に入ると大砲発射（`CYCLONE_LAUNCH_EFFECT_ID = "cyclone.launch"`）へ移行し、フックは解除される。
+     * 射出速度は `Sneak` 保持時等の回転速度と台風の大きさに応じて決まる（`launchSpeedCap` 上限）。
+
+## 4. 解除条件と余韻エフェクト（`post-release.ts`）
+
+* **吹っ飛び（`fling`）**: 目の外で回転速度が `critSpeed` に達すると強制解除。
+* **壁衝突減衰（`wallDrain`）**: 意図速度に対して実速度が大きく落ちた状態が続き、`wallDetachSpeed` 以下になると解除。
+* **底抜け（`bottomBreach`）**: 軸方向位置が底限（`bottomAxial - bottomBreachDepth`）を下回ると解除。
+* **余韻エフェクト**:
+  * **大砲飛行（`"cyclone.launch"`）**: Phase 1（`cannonHoldTicks`）は `axisNormal` 方向へ速度を維持し、終盤に旋回をフェードアウト（途中衝突で終了）。Phase 2 で抗重力と低空気抵抗を段階的に減衰させる。Phase 1 中は他フック使用をブロックし、全期間で慣性飛行を抑制する。
+  * **接線スリング（`"cyclone.sling"`）**: `swirl` 中に手動解除（`manual` / `burstCharge`）し、一定以上の速度比がある場合に発動。数 tick の間 XZ 空気抵抗を軽減する。
+
+## 5. 描画・サウンド・HUD
+
+* **描画**: `ROD_WIRE_STYLE` の接続線、`CYCLONE_BLOCK_OUTLINE_STYLE` のブロック枠線、および速度比に応じて色が変わる螺旋渦パーティクル（`cyclone_vortex`）と頂点パーティクル（`cyclone_column_top`）を描画。
+* **HUD（`formatCycloneHudText`）**: 起動中はフェーズと回転速度、旋回中は回転速度・閾値割合・予測結果（`吹飛` / `弱` / `大砲`）・速度保持状態（`保持中` / `通常`）を表示する。
+
+## 6. 実装ファイル一覧
+
+* [type.ts](../../../../src/modules/hookshot/hooks/cyclone/type.ts)
+* [config.ts](../../../../src/modules/hookshot/hooks/cyclone/config.ts)
+* [math.ts](../../../../src/modules/hookshot/hooks/cyclone/math.ts)
+* [runtime.ts](../../../../src/modules/hookshot/hooks/cyclone/runtime.ts)
+* [fall-brake.ts](../../../../src/modules/hookshot/hooks/cyclone/fall-brake.ts)
+* [post-release.ts](../../../../src/modules/hookshot/hooks/cyclone/post-release.ts)
+* [index.ts](../../../../src/modules/hookshot/hooks/cyclone/index.ts)

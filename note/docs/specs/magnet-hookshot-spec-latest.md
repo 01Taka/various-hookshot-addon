@@ -2,14 +2,15 @@
 
 > 実装コード（`src/modules/hookshot/hooks/magnet/`）に基づく最新の仕様書です。
 > 調整可能なパラメータ（射程・減衰距離・速度・クールダウン・SE など）の具体値は記載せず、`config.ts` を参照する形で記述しています。
+> 装置を山なりに発射する前（即着弾していたとき）の仕様は [magnet-hookshot-pre-ballistic-spec.md](../design/magnet/magnet-hookshot-pre-ballistic-spec.md) に残しています。
 
 ## 1. 基本仕様・定義
 
 * **位置づけ**: ブロック中心に磁化ノードを置き、**吸引・ブロック吸着固定・反発**を切り替えて立体的に移動する中〜長距離フックショット。
 * **識別子**: Hookshot ID `"magnet"`（`MAGNET_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:magnet_hookshot"`（`MAGNET_ITEM_ID`）。
-* **射程**: 長射程（`config.ts` の `maxDistance`）。ただし一定距離以遠は磁力が減衰し、限界距離以上で効果ゼロになる。
+* **射程**: 山なり発射（`config.ts` の `ballistic`）の飛翔時間（`maxFlightTicks`）だけで決まる。`maxDistance` は使わない。設置はできても、一定距離以遠は磁力が減衰し、限界距離以上で効果ゼロになる。
 * **アンカー・破壊検知**: `"blockCenter"` モードでブロック中心に設置し、`stepMagnetState` 内で `isBlockGone` により毎 tick 破壊を監視する。
-* **クールダウン**: なし。
+* **クールダウン**: `"magnet_hookshot"` カテゴリ。ノードが飛んでいる間だけ付く（山なり発射の飛翔時間）。解除・回収そのものにはクールタイムはない（空振りで回収したときは、ノードが手元へ戻るまでの短いクールタイム `ballistic.maxReturnTicks` まで）。
 * **耐久消費**: 他のフックショットと同じく**解除時に** `1` 消費する（`consumeDurabilityOnDetach: true`。入力を離した・次のノードの着弾や飛翔中の入力解除で回収した・空振りで回収したなど）。外れたノードは消費しない。
 * **壊れるときは次を撃てない**: 接続中に、今のノードを解除したらアイテムが壊れる（耐久値が残り1回）ときは、次のノードを撃たない（`breakBlockedSoundId` を鳴らす）。撃つと前のノードの回収でアイテムが壊れ、次のノードが持ち主のないまま着弾するため。空振りでの回収だけはできる。
 * **モーションシステム**: `registerMagnetMotion()` で `motionSystem` に登録（`order: 20`）。
@@ -42,11 +43,11 @@
 ### 3.3 吸着固定（`stick`）
 * `attract` 中に頭・足元がアンカー付近（`MAGNET_HEAD_STICK_RADIUS`）に入るか、胸位置から接触主軸方向へのレイキャストでアンカーブロックに接触すると吸着状態（`isStuck = true`）になる。
 * 吸着中は **Jump のバニラ入力をロック**（`"magnet.stick"`）し、非接地時は一時浮遊（`TemporaryLevitationManager`）を付与して、最初の tick で速度をゼロにしたのち `keepToward` で空間固定する。
-* 固定位置から `MAGNET_HOLD_RELEASE_RADIUS` 以上離れて非接触になるか、`attract` を離すと吸着を解除する。
+* 固定位置から `MAGNET_HOLD_RELEASE_RADIUS` 以上離れて非接触になると吸着を解除し、吸引へ戻る。`attract`（`Jump`）を離すと、吸着ごとノードを即時解除する（§2「入力を離したら即時解除」）。
 
 ### 3.4 反発（`repel`）
 * 距離に応じた逆比スケーリング（`repelRefDistance` 基準）で力を計算する。
-* **反発バースト（モード突入 tick）**: クールダウン（`repelBurstCooldownTicks`）経過済みなら強い押し出し速度を加算する。上向きインパルスが `repelSlowFallMinImpulseY` 以上の場合は落下距離をリセットする。
+* **反発バースト（モード突入 tick）**: クールダウン（`repelBurstCooldownTicks`）経過済みなら強い押し出し速度を加算する（起動後に入力を離すと解除されるので、実際には最初に反発を入れた tick の1回）。上向きインパルスが `repelSlowFallMinImpulseY` 以上の場合は落下距離をリセットする。
 * **持続反発**: `repelSustainDelayTicks` 経過後、距離の逆二乗に比例した持続加速を加える。
 
 ## 4. 解除条件
@@ -55,17 +56,18 @@
 
 ## 5. 描画・サウンド・HUD
 
-* **ガイド点・枠線・帯電**: 手元〜アンカー間の 4 点ガイド（待機/吸引/反発で粒子切替）、ブロック枠線（薄水色/青/赤）、および発動中の帯電パーティクルを描画する。
+* **山なり発射の軌跡**: 飛んでいるノードは、通った順に水色の点を残し、手前から描かれて手前から消える（予測線はない）。プレイヤーの近くの点は小さくする（`ballistic.trail.nearSize`）。外れたときは消える印と `ballistic.missSoundId` を出す。
+* **ガイド点・枠線・帯電**: 手元〜アンカー間の 4 点ガイド（待機/吸引/反発で粒子切替）、ブロック枠線（薄水色/青/赤）、および発動中の帯電パーティクルを描画する。効果範囲外では、入力していても待機の色のまま。
 * **HUD（`formatMagnetHudText`）**: 距離・磁力効果率（%）と現在の状態（`吸着:保持(Jump)` / `吸引(Jump)` / `反発(Shift)` / `待機ゾーン` / `待機`）を表示する。
 
 ## 6. 実装ファイル一覧
 
-* [type.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/type.ts)
-* [config.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/config.ts)
-* [math.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/math.ts)
-* [hold-stick.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/hold-stick.ts)
-* [stick-probe.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/stick-probe.ts)
-* [runtime-shot.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/runtime-shot.ts)
-* [runtime-tick.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/runtime-tick.ts)
-* [runtime-render.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/runtime-render.ts)
-* [index.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/magnet/index.ts)
+* [type.ts](../../../src/modules/hookshot/hooks/magnet/type.ts)
+* [config.ts](../../../src/modules/hookshot/hooks/magnet/config.ts)
+* [math.ts](../../../src/modules/hookshot/hooks/magnet/math.ts)
+* [hold-stick.ts](../../../src/modules/hookshot/hooks/magnet/hold-stick.ts)
+* [stick-probe.ts](../../../src/modules/hookshot/hooks/magnet/stick-probe.ts)
+* [runtime-shot.ts](../../../src/modules/hookshot/hooks/magnet/runtime-shot.ts)
+* [runtime-tick.ts](../../../src/modules/hookshot/hooks/magnet/runtime-tick.ts)
+* [runtime-render.ts](../../../src/modules/hookshot/hooks/magnet/runtime-render.ts)
+* [index.ts](../../../src/modules/hookshot/hooks/magnet/index.ts)

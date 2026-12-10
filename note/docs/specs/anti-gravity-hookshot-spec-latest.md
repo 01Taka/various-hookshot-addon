@@ -2,6 +2,7 @@
 
 > 実装コード（`src/modules/hookshot/hooks/anti-gravity/`）に基づく最新の仕様書です。
 > 調整可能なパラメータ（射程・半径・速度・高さ・時間・SE など）の具体値は記載せず、`config.ts` を参照する形で記述しています。
+> 装置を山なりに発射する前（即着弾していたとき）の仕様は [anti-gravity-hookshot-pre-ballistic-spec.md](../design/anti-gravity/anti-gravity-hookshot-pre-ballistic-spec.md) に残しています。
 
 ## 1. 基本仕様・定義
 
@@ -48,16 +49,17 @@
 
 ## 4. 描画・HUD
 
+* **山なり発射の軌跡**: 飛んでいる反重力は、通った順に紫の点を残し、手前から描かれて手前から消える（予測線はない）。外れでは `ballistic.missSoundId` を鳴らす。
 * **枠線・空間エフェクト**: 展開待ち（薄紫）と展開後（濃紫）のブロック枠線、重力線・流れるリング・アンカーリング・足元インジケーターを描画する。
 * **HUD ヘルパー**: `getAntiGravityStrength`（体の重力強さ）と `getAntiGravityWarpStatus`（ワープ速度比と警告フラグ）を `hookshot-hud-system` へ提供する。
 
 ## 5. 実装ファイル一覧
 
-* [type.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/type.ts)
-* [config.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/config.ts)
-* [math.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/math.ts)
-* [movement.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/movement.ts)
-* [hover-target.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/hover-target.ts)
-* [hover-probe.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/hover-probe.ts)
-* [runtime.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/runtime.ts)
-* [index.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/anti-gravity/index.ts)
+* [type.ts](../../../src/modules/hookshot/hooks/anti-gravity/type.ts)
+* [config.ts](../../../src/modules/hookshot/hooks/anti-gravity/config.ts)
+* [math.ts](../../../src/modules/hookshot/hooks/anti-gravity/math.ts)
+* [movement.ts](../../../src/modules/hookshot/hooks/anti-gravity/movement.ts)
+* [hover-target.ts](../../../src/modules/hookshot/hooks/anti-gravity/hover-target.ts)
+* [hover-probe.ts](../../../src/modules/hookshot/hooks/anti-gravity/hover-probe.ts)
+* [runtime.ts](../../../src/modules/hookshot/hooks/anti-gravity/runtime.ts)
+* [index.ts](../../../src/modules/hookshot/hooks/anti-gravity/index.ts)
