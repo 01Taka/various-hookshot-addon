@@ -9,7 +9,7 @@
 * **位置づけ**: ブロック中心に磁化ノードを置き、**吸引・ブロック吸着固定・反発**を切り替えて立体的に移動する中〜長距離フックショット。
 * **識別子**: Hookshot ID `"magnet"`（`MAGNET_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:magnet_hookshot"`（`MAGNET_ITEM_ID`）。
 * **発射・設置タイプ**: 発射 `"ballistic"`（山なり）、設置 `"block"`（ブロック）。タイプごとの共通の振る舞いは `src/modules/hookshot/README.md` の「発射・設置・解除」を参照。
-* **射程**: 山なり発射（`config.ts` の `ballistic`）の飛翔時間（`maxFlightTicks`）だけで決まる。`maxDistance` は使わない。設置はできても、一定距離以遠は磁力が減衰し、限界距離以上で効果ゼロになる。
+* **射程**: 山なり発射（`config.ts` の `ballistic`）の飛翔時間（`maxFlightTicks`）だけで決まる。`maxDistance` は持たない（山なりタイプには書けない）。HUD に狙い先までの距離は出さない。設置はできても、一定距離以遠は磁力が減衰し、限界距離以上で効果ゼロになる。
 * **アンカー・破壊検知**: `"blockCenter"` モードでブロック中心に設置し、`stepMagnetState` 内で `isBlockGone` により毎 tick 破壊を監視する。
 * **クールダウン**: `"magnet_hookshot"` カテゴリ。ノードが飛んでいる間だけ付く（山なり発射の飛翔時間）。解除・回収そのものにはクールタイムはない（空振りで回収したときは、ノードが手元へ戻るまでの短いクールタイム `ballistic.maxReturnTicks` まで）。
 * **耐久消費**: 他のフックショットと同じく**解除時に** `1` 消費する（`consumeDurabilityOnDetach: true`。入力を離した・次のノードの着弾や飛翔中の入力解除で回収した・空振りで回収したなど）。外れたノードは消費しない。

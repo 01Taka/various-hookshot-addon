@@ -361,8 +361,6 @@ export interface HookshotDefinitionCommon<
   id: TId;
   /** 使用するアイテムの typeId */
   itemTypeId: string;
-  /** Raycast の最大射程距離 (blocks) */
-  maxDistance: number;
   /** 剛体・限界長拘束における Baumgarte 位置誤差安定化係数 */
   baumgarteFactor?: number;
   /** ワイヤーの描画スタイル（パーティクル、形状モードなど） */
@@ -390,15 +388,6 @@ export interface HookshotDefinitionCommon<
     unlock: (player: Player, state: TState, ctx: HookshotContext) => void;
   };
 
-  // --- 狙い先（発射と HUD の距離表示で共通） ---
-  /** 着弾できるかの追加条件。false なら空振り扱い（HUD は着弾できない表示になる） */
-  validateTarget?: (
-    player: Player,
-    hit: BlockRaycastHit,
-    anchor: AnchorPosition,
-  ) => boolean;
-  /** HUD の距離表示用に、狙い先のアンカーを返す（独自の撃ち方のフック向け。省略時はコアの判定を使う） */
-  previewAnchor?: (player: Player) => Vector3 | null;
 
   // --- ライフサイクルフック（個別仕様の移譲先） ---
   /** 既に同じフックショットが接続中のときに再使用された場合のフック（true を返すと標準トグル解除をスキップ） */
@@ -566,6 +555,8 @@ export type HookshotBallisticLand = (
 /** 発射タイプごとに、必須の項目と書けない項目（never） */
 interface InstantShotFields {
   shotType: "instant";
+  /** レイキャストの最大射程距離 (blocks) */
+  maxDistance: number;
   customShot?: never;
   airProbing?: never;
   ballistic?: never;
@@ -574,6 +565,8 @@ interface InstantShotFields {
 }
 interface StanceShotFields {
   shotType: "stance";
+  /** 構えて伸ばせる最大の長さ (blocks) */
+  maxDistance: number;
   /** 未着弾構え・自動伸長の設定 */
   airProbing: AirProbingConfig;
   customShot?: never;
@@ -584,8 +577,10 @@ interface StanceShotFields {
 }
 interface BallisticShotFields {
   shotType: "ballistic";
-  /** 山なり発射の設定（system/ballistic-shot.ts） */
+  /** 山なり発射の設定（system/ballistic-shot.ts）。射程は飛んでいられる時間（maxFlightTicks）だけで決まる */
   ballistic: BallisticShotConfig;
+  /** 射程は持たない（HUD にも狙い先までの距離を出さない） */
+  maxDistance?: never;
   onBallisticLand: HookshotBallisticLand;
   /** 山なりに撃った装置が飛んでいる間、毎 tick 呼ぶ（着弾・外れの処理の前。先行入力の記録など） */
   onBallisticFlightTick?: (player: Player) => void;
@@ -596,6 +591,8 @@ interface BallisticShotFields {
 }
 interface CustomShotFields {
   shotType: "custom";
+  /** 最大射程距離 (blocks)。使い方は各フックショット */
+  maxDistance: number;
   customShot: HookshotCustomShot;
   airProbing?: never;
   ballistic?: never;
@@ -605,6 +602,8 @@ interface CustomShotFields {
 /** タイプを決めない（コアが全フックショットをまとめて扱う）ときの形 */
 interface AnyShotFields {
   shotType: HookshotShotType;
+  /** 山なり（ballistic）以外は必ずある。読むときは shotMaxDistance（system/hook-types.ts）を使う */
+  maxDistance?: number;
   customShot?: HookshotCustomShot;
   ballistic?: BallisticShotConfig;
   onBallisticLand?: HookshotBallisticLand;
@@ -767,10 +766,10 @@ export interface BallisticShotConfig extends BallisticFlightConfig {
   trail: BallisticTrailStyle;
   /** 外れた（何にも当たらず消えた・着弾できなかった）ときの効果音 */
   missSoundId?: string;
-  /** 回収で手元へまっすぐ戻る速さ (blocks/tick) */
-  returnSpeed: number;
-  /** 回収で戻るまでの時間（クールタイム）の上限 (ticks)。0 なら即時回収（見た目もクールタイムもなし） */
-  maxReturnTicks: number;
+  /** 回収で手元へまっすぐ戻る速さ (blocks/tick)。回収（startBallisticReturn）を使うフックだけ（省略時は即時回収） */
+  returnSpeed?: number;
+  /** 回収で戻るまでの時間（クールタイム）の上限 (ticks)。0 なら即時回収（見た目もクールタイムもなし）。省略時も即時回収 */
+  maxReturnTicks?: number;
   /**
    * true なら、着弾したときに「持ち替えていた」「別のフックショットを使っていた」を外れにしない
    * （接続状態を作らず、持ち替えや他のフックショットと組み合わせても消えない装置向け。例: 反重力）

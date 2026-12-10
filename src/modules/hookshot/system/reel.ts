@@ -16,6 +16,7 @@ import {
   playSoundSafe,
   saveActiveState,
 } from "./active-state";
+import { shotMaxDistance } from "./hook-types";
 
 /**
  * キー入力に応じたロープの伸縮処理を実行します。
@@ -372,7 +373,7 @@ function applyLengthDelta(
 
   const prevLength = state.currentLength;
   const minLength = def.minRopeLength ?? 0;
-  const maxLength = def.maxDistance;
+  const maxLength = shotMaxDistance(def);
   let nextLength =
     mode === "extend"
       ? Math.min(prevLength + delta, maxLength)

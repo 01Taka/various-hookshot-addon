@@ -17,14 +17,13 @@ import {
 } from "../hookshot";
 import { formatHookshotDistanceText } from "./formatters";
 import { appendPoleStressHud, clearPoleStressHud } from "./pole-stress-hud";
+import { shotMaxDistance } from "../hookshot/system/hook-types";
 
 const UI_ACTIVE_KEY = "hookshotUiActive";
 
 /** 構え前プレビュー距離UIの最小レイキャスト距離 (blocks) */
 const PREVIEW_MIN_RAYCAST_DISTANCE = 250;
 
-/** 狙い先が validateTarget を満たさない（撃っても着弾しない）ときの表示の接頭辞 */
-const PREVIEW_INVALID_PREFIX = "§c[着弾不可]§r ";
 
 /**
  * フックショットのアクションバーHUD表示を独立して管理するシステム。
@@ -139,7 +138,7 @@ export class HookshotHudSystem {
 
     this.showActionBar(
       player,
-      `[探索中] ${def.maxDistance.toFixed(1)}m`,
+      `[探索中] ${shotMaxDistance(def).toFixed(1)}m`,
     );
   }
 
@@ -156,10 +155,10 @@ export class HookshotHudSystem {
       return;
     }
 
-    const maxDistance = def.maxDistance;
+    const maxDistance = shotMaxDistance(def);
     const raycastDistance = Math.max(maxDistance, PREVIEW_MIN_RAYCAST_DISTANCE);
 
-    // 発射と同じ判定（anchorMode・validateTarget・previewAnchor）で狙い先を求める
+    // 発射と同じ判定（設置タイプで決まる刺す位置）で狙い先を求める。山なりは視線の先と着弾点が一致しないので出さない
     const preview = HookshotSystem.findPreviewAnchor(
       player,
       def,
@@ -173,12 +172,11 @@ export class HookshotHudSystem {
 
     const distance = Vector3Utils.distance(
       player.getHeadLocation(),
-      preview.anchor,
+      preview,
     );
-    const prefix = preview.valid ? "" : PREVIEW_INVALID_PREFIX;
     this.showActionBar(
       player,
-      `${prefix}${distance.toFixed(1)}m / ${maxDistance.toFixed(1)}m`,
+      `${distance.toFixed(1)}m / ${maxDistance.toFixed(1)}m`,
     );
   }
 
@@ -188,7 +186,7 @@ export class HookshotHudSystem {
     def: HookshotDefinition,
   ): void {
     if (!HookshotSystem.isStateAnchored(state)) {
-      const baseText = `[構え] ${state.currentLength.toFixed(1)}m / ${def.maxDistance.toFixed(1)}m`;
+      const baseText = `[構え] ${state.currentLength.toFixed(1)}m / ${shotMaxDistance(def).toFixed(1)}m`;
       this.showActionBar(player, appendPoleStressHud(player, def, state, baseText));
       return;
     }

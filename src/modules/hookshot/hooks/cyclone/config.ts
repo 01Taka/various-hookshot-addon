@@ -22,8 +22,6 @@ export const cycloneHookshotConfig: Omit<
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
   shotType: "ballistic",
   placementType: "block",
-  // 山なり発射（ballistic）では使わない。射程は ballistic.maxFlightTicks で決まる
-  maxDistance: 60,
   // 山なり発射。飛び方は magnet と同じ（最初の 16m はまっすぐ、その先は R = 100m の放物線、最大 2 秒）。
   // 底面半径（physics.captureMaxRadius）の外に着弾したら、外れ（着弾と同時に外れの音を鳴らして消える）
   ballistic: {
@@ -34,9 +32,6 @@ export const cycloneHookshotConfig: Omit<
     maxSegmentLength: 32,
     maxFlightTicks: 40,
     missSoundId: "mob.breeze.deflect",
-    // cyclone は設置と回収が分かれていて、手元へ戻す回収は使わない
-    returnSpeed: 6,
-    maxReturnTicks: 8,
     trail: {
       particleId: "various_hookshot_addon:ballistic_trail",
       color: { r: 0.78, g: 0.95, b: 0.86, a: 0.9 },

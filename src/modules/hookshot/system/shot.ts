@@ -48,6 +48,7 @@ export function shot(
   }
 
   if (def.shotType === "custom" && def.customShot) {
+    // 型で custom には customShot が必ずある（def は全フックショットをまとめた型なので、ここでも確かめる）
     clearPendingRaycast(player);
     const hit = def.customShot(player, ctx);
     logUseDebug(player, "shot.custom", `id=${def.id} hit=${hit}`);
@@ -72,7 +73,7 @@ export function shot(
   }
 
   const target = findShotTarget(player, def);
-  if (!target || !target.valid) {
+  if (!target) {
     if (startPendingRaycast(player, def)) {
       logUseDebug(player, "shot.startHold", `id=${def.id}`);
       return true;
@@ -106,7 +107,7 @@ export function tryAttachDuringHold(
   }
 
   const target = findShotTarget(player, def);
-  if (!target || !target.valid) {
+  if (!target) {
     return false;
   }
 

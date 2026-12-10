@@ -19,6 +19,16 @@ export function resolveAnchorMode(
   }
 }
 
+/**
+ * 射程 (blocks)。山なり（ballistic）以外は型で必ずあるので、その値を返す。
+ * 山なりは射程を持たない（飛んでいられる時間で決まる）ので 0 を返す（山なりでは呼ばない）。
+ */
+export function shotMaxDistance(
+  def: Pick<HookshotDefinition, "maxDistance">,
+): number {
+  return def.maxDistance ?? 0;
+}
+
 /** アンカー点に接するブロックがすべてなくなったら、コアが reason: "anchorBroken" で解除するか（設置タイプ point） */
 export function detachesOnAnchorBroken(
   def: Pick<HookshotDefinition, "placementType">,
@@ -53,6 +63,11 @@ export function validateShotAndPlacement(def: HookshotDefinition): void {
       break;
     default:
       fail(`unknown shotType "${String(def.shotType)}".`);
+  }
+  if (def.shotType === "ballistic") {
+    if (def.maxDistance !== undefined) fail('shotType "ballistic" has no maxDistance.');
+  } else if (!(typeof def.maxDistance === "number" && def.maxDistance > 0)) {
+    fail(`shotType "${def.shotType}" needs maxDistance.`);
   }
   if (def.shotType !== "stance" && def.airProbing) {
     fail("airProbing is only for shotType \"stance\".");

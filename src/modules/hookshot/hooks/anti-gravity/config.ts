@@ -23,9 +23,6 @@ export const antiGravityHookshotConfig: Omit<
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
   shotType: "ballistic",
   placementType: "custom",
-  // 山なり発射（ballistic）では使わない。射程は ballistic.maxFlightTicks で決まる。
-  // 着弾すれば、重力の向きへは無限に届くので、射程は magnet と同じにする
-  maxDistance: 220,
   ballistic: {
     speed: 8,
     curvatureRange: 100,
@@ -34,9 +31,6 @@ export const antiGravityHookshotConfig: Omit<
     maxSegmentLength: 32,
     maxFlightTicks: 40,
     missSoundId: "note.bass",
-    // 反重力は回収（手元へ戻す）を使わない
-    returnSpeed: 6,
-    maxReturnTicks: 8,
     // 接続状態を作らず、持ち替えや他のフックショットと組み合わせても消えないので、着弾したときにそれらを外れにしない
     landRegardlessOfHookState: true,
     trail: {

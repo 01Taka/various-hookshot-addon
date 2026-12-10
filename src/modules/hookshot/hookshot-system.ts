@@ -571,13 +571,13 @@ export class HookshotSystem {
   }
 
   /**
-   * HUD の距離表示用に、狙い先のアンカーと着弾できるかを求めます（previewAnchor があればそれを使う）。
+   * HUD の距離表示用に、狙い先のアンカーを求めます（山なりは null）。
    */
   public static findPreviewAnchor(
     player: Player,
     def: TargetingDefinition,
     maxDistance: number,
-  ): { anchor: Vector3; valid: boolean } | null {
+  ): Vector3 | null {
     return findPreviewAnchor(player, def, maxDistance);
   }
 
