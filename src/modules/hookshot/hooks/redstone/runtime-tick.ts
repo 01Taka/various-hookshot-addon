@@ -14,7 +14,7 @@ import { traceRedstoneSegment } from "./runtime-shot";
 import { RedstoneHookshotDefinition, RedstoneHookshotState } from "./type";
 
 /**
- * 飛行中の表示長を1Tick分（bulletSpeed）進め、反射点に到達したタイミングで次の60mレイを探索します。
+ * 飛行中の表示長を1Tick分（bulletSpeed）進め、反射点に到達したタイミングで次のセグメント（maxSegmentDistance）を探索します。
  */
 function advanceFlyingBullet(
   player: Player,
@@ -357,7 +357,7 @@ export function onRedstoneTick(
 }
 
 /**
- * 解除直前に確定前キャンセル／圏外だった場合は 18 ticks の硬直ペナルティを付与します。
+ * 飛行中（確定前）に解除された場合は、cancelPenaltyTicks のクールダウンをペナルティとして付与します。
  */
 export function onRedstoneBeforeDetach(
   player: Player,

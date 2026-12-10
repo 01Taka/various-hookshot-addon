@@ -19,23 +19,37 @@ src/modules/hookshot/
 │   ├── targeting.ts        # 視線の先の狙い先（設置タイプで決まる刺す位置）。即着弾の発射と HUD の距離表示で共通
 │   ├── hook-types.ts       # 発射タイプ・設置タイプから決まる振る舞い（刺す位置・アンカー消失での解除）と、定義の整合性の確認
 │   ├── anchor.ts           # アンカー座標の計算・アンカー点の支えの判定
-│   ├── raycast-grace.ts    # 発射時のレイキャスト猶予
+│   ├── raycast-grace.ts    # 外れたときに右クリックの長押しの間レイキャストを続ける処理（holdRaycast）と、長押しの押し直しの区別
+│   ├── ballistic-shot.ts   # 山なり発射（装置系）の飛翔・着弾・軌跡・回収
+│   ├── hook-input.ts       # フックショット用の Jump / Sneak の読み取り（readHookInput。フックブレースなどのフィルタを通す）
+│   ├── usage-gate.ts       # 使えるか・解除できるか・持ち替えで残すかのルール（格納中の使用禁止・フックブレースなどが登録）
+│   ├── usage-cooldown-sync.ts # 使えないフックショットのアイテムにクールタイム表示を同期する
+│   ├── levitation.ts       # 定義の levitation による浮遊（ラグ補償）の付与・解除
+│   ├── glide-boost.ts      # 滑空中にバニラのエリトラ挙動へ戻すかの判定（registerVanillaElytraCheck）と W 加速
+│   ├── glide-boost-state.ts # 滑空中の W 加速の切り替え（ヒステリシス）
+│   ├── pole-snap.ts        # 棒系（rod・bamboo・bone）の高速着弾による折れ・負荷の警告・折れた後の減速
+│   ├── mining-haste.ts     # 空中での採掘速度の低下を補う採掘速度上昇
+│   ├── use-debug.ts        # 使用イベントのデバッグログ
 │   ├── air-probing.ts      # 構え（未着弾・自動伸長）
 │   ├── reel.ts             # 巻き取り（入力・連続式・ステップ式・長さの適用）
 │   ├── retract.ts          # 格納アニメーション（余韻エフェクト core.retract）・長さを時間で進める共通処理
 │   └── durability.ts       # 耐久値の消費・持ち替えの判定
 ├── math/                   # 共通の物理・ステアリング計算ユーティリティ
 │   ├── physics-utils.ts    # 空気抵抗・予測物理・ベクトル分解・インパルス変換
+│   ├── ballistic-math.ts   # 山なり発射の軌道（放物線と当たり判定の折れ線）
 │   └── steering-math.ts    # 視線ステアリング・振り子ポンプ・減衰計算
 └── hooks/                  # 個別フックショット実装（プラグイン群）
     ├── anti-gravity/       # 反重力（刺したブロックから自分の側へ押し出す重力場がラグの後に切り替わる）フックショット
     ├── rod/                # 棒（剛体ロッド）フックショット
+    ├── rod-tutorial/       # チュートリアル用の棒フックショット（rod と同じ設定・挙動）
     ├── bamboo/             # 竹（しなる弾性ポール）フックショット
     ├── rigid/              # 糸（剛体ロープ・スリングショット）フックショット
     ├── spring/             # スライムボール（双方向バネ）フックショット
     ├── elastic/            # リード（伸縮ゴム・チャージ射出）フックショット
     ├── magnet/             # マグネット（吸引・反発・吸着）フックショット
     ├── redstone/           # レッドストーン（跳弾・通電TP）フックショット
+    ├── bone/               # 骨（多関節・固定と回転・振り子）フックショット
+    ├── cyclone/            # サイクロン（渦の旋回・大砲射出・受け止めサイクロン）フックショット
     └── zipline/            # ジップライン（支柱レール滑走）フックショット
 ```
 
@@ -46,10 +60,10 @@ src/modules/hookshot/
 | ファイル             | 役割                                                                                                                                                                                                                          |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `constants.ts`       | 許容誤差 `EPSILON`、空気抵抗・重力補正、格納距離閾値、効果音間隔などの共通定数。                                                                                                                                              |
-| `types.ts`           | `BaseHookshotState` / `BaseHookshotDefinition` などの最小共通型、`ReelCapable` / `AirProbingCapable` / `RetractCapable` / `RaycastGraceCapable` ケーパビリティ、および `HookshotContext`・解除理由 `UnhookReason` と各種ライフサイクルフックの型定義。 |
+| `types.ts`           | `BaseHookshotState` / `BaseHookshotDefinition` などの最小共通型、`ReelCapable` / `AirProbingCapable` / `RetractCapable` / `HoldRaycastCapable` / `SteeringCapable` ケーパビリティ、および `HookshotContext`・解除理由 `UnhookReason` と各種ライフサイクルフックの型定義。 |
 | `hookshot-system.ts` | フック定義の登録、使用入力とトグル、解除（死亡時の強制解除と後片付けを含む）、毎Tickの更新ループを受け持つ調整役。発射・巻き取り・構え・格納などは `system/` の関数へ委譲する。公開メソッドは `system/` への委譲として残している。 |
 | `system/*.ts`        | `HookshotSystem` の private メソッドだった処理を機能ごとに分けた関数群。状態の保存は `active-state.ts`、定義側へ渡す操作は引数の `HookshotContext` で受け取る。 |
-| `index.ts`           | 7種類のフックショットを `HookshotSystem` へ登録する `initHookshotSystem()` と、外部モジュール向けの再エクスポートを提供。                                                                                                     |
+| `index.ts`           | 全フックショット（`hooks/` の12種類。rod-tutorial を含む）を `HookshotSystem` へ登録する `initHookshotSystem()` と、外部モジュール向けの再エクスポートを提供。                                                                                                     |
 
 ## 共通計算 (`math/`)
 
@@ -216,27 +230,34 @@ src/modules/hookshot/
 | `config.ts`                                                 | アイテム ID、射程、物理定数、効果音 ID などの純粋な設定値オブジェクト（バランス調整用）。                    |
 | `math.ts`                                                   | プレイヤーやワールドを変更しない純粋な物理・幾何計算関数。                                                   |
 | `runtime.ts`                                                | 毎Tick更新・装着/解除フック・HUD整形など、`Player` や `Dimension` を扱う副作用処理。                         |
-| `runtime-shot.ts` / `runtime-tick.ts` / `runtime-render.ts` | 規模が大きいフックショット（`elastic`, `magnet`, `zipline`）で `runtime.ts` をフェーズ別に分割したファイル。 |
+| `runtime-shot.ts` / `runtime-tick.ts` / `runtime-render.ts` | 規模が大きいフックショット（`magnet`, `redstone`, `zipline`。`elastic` は `runtime-tick.ts` のみ）で `runtime.ts` をフェーズ別に分割したファイル。 |
 | `index.ts`                                                  | `config`・`math`・`runtime`（または各フェーズ）を組み合わせて `HookshotDefinition` をエクスポートする窓口。  |
 
 ### 各フックショット固有ファイル
 
 - **`hooks/rod/`**（最小構成）
-  - `type.ts`, `config.ts`, `math.ts`, `index.ts` — 固有ランタイム処理を持たない双方向剛体棒。
+  - `type.ts`, `config.ts`, `index.ts` — 固有ランタイム処理を持たない双方向剛体棒。拘束・摩擦は `index.ts` で `motionSystem` に登録し、折れる処理は `system/pole-snap.ts` を使う。`hooks/rod-tutorial/` は同じ設定（`createRodHookshotConfig`）と挙動（`createRodHookshotDefinition`）を使う。
 - **`hooks/bamboo/`**（標準構成）
   - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `index.ts` — `runtime.ts` で着弾時の速度しなりボーナス（空中使用記録の bamboo の着弾回数で弱める）、ピン張り SE を管理。
   - rod・bamboo 共通: アンカーへ近づく向きの動径方向の速さが `snap.radialSpeedThreshold` 以上なら折れる（`system/pole-snap.ts`）。格納アニメーションなしで即時解除し、破片パーティクル・クールタイム・低速落下1tick（落下ダメージの蓄積リセット）を適用する。
     - rod: 着弾時に判定する。折れた後、着弾時の近づく速さを4tickで25%ずつ打ち消す（余韻エフェクト `core.poleSnapBrake`、`snap.brake`）。
     - bamboo: 着弾時には判定せず、通常どおりしならせて、底打ち（圧縮が `maxCompression` を超えた）時点で判定する。減速はしなりで済んでいるので、折れた後の減速はしない。
+    - bone も同じ仕組みを使い、rod と同じく着弾時に判定して折れた後に減速する（`BONE_CONFIG.snap`）。
 - **`hooks/rigid/`**（標準構成）
-  - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `index.ts` — `runtime.ts` で着弾直後の高速自動巻き取り（`autoTakeUp`）、失速停止（`stallReelStop`）、アンカー上滞在減衰、HUD 整形を管理。
+  - `type.ts`, `config.ts`, `runtime.ts`, `index.ts` — `runtime.ts` で着弾直後の高速自動巻き取り（`autoTakeUp`）、失速停止（`stallReelStop`）、アンカー上滞在減衰、HUD 整形、`motionSystem` への出力（`contributeRigidMotion`）を管理。
 - **`hooks/spring/`**（標準構成）
   - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `index.ts` — `runtime.ts` で `minRopeLength` 未満着弾時の自動伸長、圧縮ブレーキ、外向き追従伸長、曲げ基準軸解決、HUD 整形を管理。
 - **`hooks/elastic/`**（フェーズ分割）
   - `type.ts`, `config.ts`, `math.ts`, `runtime-tick.ts`, `index.ts` — `runtime-tick.ts` で空中使用記録への射出の記録（`elastic.airLaunch`）、パチンコ射出ステートマシン、追加チャージ、マイルストーン SE、HUD 整形を管理。
 - **`hooks/magnet/`**（フェーズ分割）
-  - `type.ts`, `config.ts`, `math.ts`, `runtime-shot.ts`, `runtime-tick.ts`, `runtime-render.ts`, `index.ts` — 発射磁化（`runtime-shot.ts`）、ブロック破断監視・吸引/反発・吸着固定・HUD 整形（`runtime-tick.ts`）、ガイド点・ブロック枠線・帯電パーティクル描画（`runtime-render.ts`）に分割。
+  - `type.ts`, `config.ts`, `math.ts`, `hold-stick.ts`, `stick-probe.ts`, `runtime-shot.ts`, `runtime-tick.ts`, `runtime-render.ts`, `index.ts` — 山なり発射・着弾時の状態生成・回収・Shift の先行入力（`runtime-shot.ts`）、ブロック破断監視・吸引/反発・吸着固定・HUD 整形（`runtime-tick.ts`）、ガイド点・ブロック枠線・帯電パーティクル描画（`runtime-render.ts`）に分割。吸着の保持は `hold-stick.ts`、吸着の計測用の値の受け渡しは `stick-probe.ts`。
 - **`hooks/redstone/`**（フェーズ分割）
-  - `type.ts`, `config.ts`, `math.ts`, `runtime-shot.ts`, `runtime-tick.ts`, `runtime-render.ts`, `index.ts` — 発射起点・目線記録（`runtime-shot.ts`）、跳弾レイキャスト・3m制限・通電TP・18tick硬直ペナルティ・HUD 整形（`runtime-tick.ts`）、折れ線導線・通電ハイライト描画（`runtime-render.ts`）に分割。
+  - `type.ts`, `config.ts`, `math.ts`, `runtime-shot.ts`, `runtime-tick.ts`, `runtime-render.ts`, `index.ts` — 発射起点・目線記録（`runtime-shot.ts`）、跳弾の飛行・テザー距離と上下移動の制限・通電TP・飛行中の中断ペナルティ（`cancelPenaltyTicks` のクールダウン）・HUD 整形（`runtime-tick.ts`）、折れ線導線・通電ハイライト描画（`runtime-render.ts`）に分割。
 - **`hooks/zipline/`**（フェーズ分割）
   - `type.ts`, `config.ts`, `math.ts`, `runtime-shot.ts`, `runtime-tick.ts`, `runtime-render.ts`, `index.ts` — 4点接地判定と支柱・レール生成（`runtime-shot.ts`）、レール上1次元移動・支持ブロック破壊検知・落下ダメージ保護・HUD 整形（`runtime-tick.ts`）、レールと鎖の専用描画（`runtime-render.ts`）に分割。
+- **`hooks/bone/`**（標準構成）
+  - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `mode.ts`, `index.ts` — `runtime.ts` で即着弾の発射（`customShot`）、骨の段階展開と詰まりによる骨折れ、関節の固定・回転・振り子の切り替え、描画、HUD 整形を管理。`math.ts` は関節の配置と回転の計算。`mode.ts` の設定はどこからも使われていない。
+- **`hooks/cyclone/`**（標準構成＋分割）
+  - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `fall-brake.ts`, `post-release.ts`, `index.ts` — `runtime.ts` で着弾・起動フェーズ・旋回・描画・HUD 整形、`fall-brake.ts` で受け止めサイクロン・上昇気流・不発の余韻エフェクト、`post-release.ts` で解除時の大砲飛行・接線スリングの余韻エフェクトを管理。
+- **`hooks/anti-gravity/`**（標準構成＋分割）
+  - `type.ts`, `config.ts`, `math.ts`, `runtime.ts`, `movement.ts`, `hover-target.ts`, `hover-probe.ts`, `index.ts` — 接続状態を作らず、余韻エフェクト `antiGravity.field` で重力場・体の重力を管理（`runtime.ts`）。`movement.ts` は重力面に沿った WASD 移動、`hover-target.ts` はホバーの目標速度（床へ向かう成分）の純粋計算、`hover-probe.ts` は体の重力で与えた力の値を計測コマンド（hoverstat）へ渡す。

@@ -10,7 +10,7 @@
 * **識別子**: Hookshot ID `"anti_gravity"`（`ANTI_GRAVITY_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:anti_gravity_hookshot"`（`ANTI_GRAVITY_ITEM_ID`）。
 * **発射・設置タイプ**: 発射 `"ballistic"`（山なり）、設置 `"custom"`（カスタム）。タイプごとの共通の振る舞いは `src/modules/hookshot/README.md` の「発射・設置・解除」を参照。
 * **射程**: 山なり発射（`system/ballistic-shot.ts`、`ballistic`）の飛翔時間だけで決まり、magnet と同じ。`maxDistance` は持たない。HUD に狙い先までの距離は出さない（着弾すれば、重力の向きへは無限に届く）。
-* **アンカーモード**: `"blockCenter"`。
+* **アンカーモード**: 設置タイプ `"custom"` の `anchorMode: "blockCenter"`（着弾したブロックの中心）。
 * **クールダウン**: `"anti_gravity_hookshot"` カテゴリを使用し、発射ごとに固定クールダウン（`cooldownTicks`）と飛翔時間の長い方。
 * **耐久消費**: `consumeDurabilityOnDetach: false`（**有効ブロック着弾時のみ** `1` 消費。外れ・弾かれ時は消費しない）。
 * **状態管理方式**: アクティブ状態を持たず、余韻エフェクト `"antiGravity.field"` のみで管理するため、持ち替えや他フック使用でも消えない。
@@ -20,7 +20,7 @@
 
 * **発射（`shootAntiGravity`）**:
   * 発射時点でクールダウンを開始し、山なりに撃つ（即着弾しない）。撃ったときの視線を覚えておく。
-  * 現在の体の重力方向から `field.bounceAngleDeg` 以内を狙った場合は、撃たずに弾かれ、既存状態を維持する。
+  * 現在の体の重力方向から `field.bounceAngleDeg` 以内を狙った場合は、撃たずに弾かれ、既存状態を維持する（弾かれたときも `cooldownTicks` のクールダウンは付く。耐久値は消費しない）。
   * 今の重力場は、着弾するまでそのまま効いている。
 * **着弾（`onAntiGravityBallisticLand`）**:
   * **撃ったときの視線**から、着弾したときの体の重力方向を除いた **6 軸**（東西南北上下、同率時は Y 優先）へ重力方向 `gravityDir` を決定する（「着弾時の値に置き換える」ルールの例外）。

@@ -10,9 +10,10 @@
 * **識別子**: Hookshot ID `"cyclone"`（`CYCLONE_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:cyclone_hookshot"`（`itemTypeId`）。
 * **発射・設置タイプ**: 発射 `"ballistic"`（山なり）、設置 `"block"`（ブロック）。タイプごとの共通の振る舞いは `src/modules/hookshot/README.md` の「発射・設置・解除」を参照。
 * **射程**: 山なり発射（`system/ballistic-shot.ts`、`ballistic`）の飛翔時間だけで決まる。`maxDistance` は持たない（山なりタイプには書けない）。HUD に狙い先までの距離は出さない。起動する範囲は底面半径の上限 `physics.captureMaxRadius`。
-* **アンカー・破壊検知**: `"blockCenter"` モードでブロック中心に設置し、`onCycloneTick` 内で `isBlockGone` により毎 tick 破壊を監視する。
+* **アンカー・破壊検知**: 設置タイプ `"block"` なので着弾したブロックの中心に設置し、`onCycloneTick` 内で `isBlockGone` により毎 tick 破壊を監視する（コアのアンカー消失判定は使わない）。
 * **クールダウン**: `"cyclone_hookshot"` カテゴリを使用。飛んでいる間（飛翔時間）、受け止めサイクロン・上昇気流の発動時、起動の減速に失敗したとき、大砲発射時（`cannonCooldownTicks`）に付与する。
 * **耐久消費**: 解除時に `1` 消費（`consumeDurabilityOnDetach: true`）。外れ（範囲外の着弾を含む）は消費しない。
+* **フックブレース・滑空**: 持ち替え中は Jump・Sneak を受け付けず、Shift 長押しで解除する（`brace`）。接続中はバニラのエリトラ展開を許可しない。
 
 ## 2. 接続・受け止めサイクロン（Fall Brake）
 
@@ -23,7 +24,7 @@
   * 起動した瞬間（着弾時）に、次のどちらかなら、落下の速さに関わらず通常接続せず即解除し、受け止めサイクロンを発動する（クールダウンは減速なら `fallBrake.cooldownTicks`、上昇気流は下記）。
     * プレイヤーがアンカーより上にいて、アンカーから見た仰角が `fallBrake.minElevationDeg` 以上
     * 足元に撃った：足の高さがアンカーの高さ − `footMaxBelow` より上で、アンカーまでの距離が `footMaxDistance` 以下（ブロックの端に立って足元を撃っても通常のサイクロンにならないように）
-  * プレイヤーがアンカー以下の高さにいる場合は短い不発エフェクト（`"cyclone.fallBrakeFizzle"`）のみ発生する。通常のサイクロンと同じくプレイヤーへ傾けた渦を `fizzleTicks` だけ描き、`fizzleDecelTicks` かけて下向き速度を `fizzleDecelRatio` 減らす（落下距離はリセットしない）。今の発動条件はアンカーより上なので、実際には起きない。
+  * 足の高さがアンカーの高さ − `footMaxBelow` 以下の場合は短い不発エフェクト（`"cyclone.fallBrakeFizzle"`）のみ発生する。通常のサイクロンと同じくプレイヤーへ傾けた渦を `fizzleTicks` だけ描き、`fizzleDecelTicks` かけて下向き速度を `fizzleDecelRatio` 減らす（落下距離はリセットしない）。今の発動条件（上の2つ）はどちらも足がそれより上にあるので、実際には起きない。
   * 上方にいる場合はアンカー上に垂直台風（`"cyclone.fallBrake"`）を生成し、範囲内で毎 tick 減速を与え、落下速度が `fallBrake.successSpeed` 以下になると落下距離をリセットして終了する。
   * **上昇気流**: 発動した瞬間の下向きの速さが `fallBrake.updraftMaxFallSpeed` 以下（止まっている・ゆっくり落ちている）なら、減速の代わりに上昇気流（`"cyclone.updraft"`）を出す。
     * 上がる高さは「今の足の高さ + `updraftMinHeight`」と「真下の地面 + `updraftGroundHeight`」の高い方（真下 `updraftGroundHeight` 以内に地面がなければ前者）。`updraftSpeed`（上下方向の速度の変化は1tick `updraftAccel` まで）で真上へまっすぐ持ち上げる（水平方向は触らない、回転もしない）。目標との差が `updraftTolerance` 以下になったら放す（頂点から落ちる分の落下ダメージは受ける）。

@@ -10,11 +10,12 @@
 * **識別子**: Hookshot ID `"magnet"`（`MAGNET_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:magnet_hookshot"`（`MAGNET_ITEM_ID`）。
 * **発射・設置タイプ**: 発射 `"ballistic"`（山なり）、設置 `"block"`（ブロック）。タイプごとの共通の振る舞いは `src/modules/hookshot/README.md` の「発射・設置・解除」を参照。
 * **射程**: 山なり発射（`config.ts` の `ballistic`）の飛翔時間（`maxFlightTicks`）だけで決まる。`maxDistance` は持たない（山なりタイプには書けない）。HUD に狙い先までの距離は出さない。設置はできても、一定距離以遠は磁力が減衰し、限界距離以上で効果ゼロになる。
-* **アンカー・破壊検知**: `"blockCenter"` モードでブロック中心に設置し、`stepMagnetState` 内で `isBlockGone` により毎 tick 破壊を監視する。
+* **アンカー・破壊検知**: 設置タイプ `"block"` なので着弾したブロックの中心に設置し、`stepMagnetState` 内で `isBlockGone` により毎 tick 破壊を監視する（コアのアンカー消失判定は使わない）。
 * **クールダウン**: `"magnet_hookshot"` カテゴリ。ノードが飛んでいる間だけ付く（山なり発射の飛翔時間）。解除・回収そのものにはクールタイムはない（空振りで回収したときは、ノードが手元へ戻るまでの短いクールタイム `ballistic.maxReturnTicks` まで）。
 * **耐久消費**: 他のフックショットと同じく**解除時に** `1` 消費する（`consumeDurabilityOnDetach: true`。入力を離した・次のノードの着弾や飛翔中の入力解除で回収した・空振りで回収したなど）。外れたノードは消費しない。
 * **壊れるときは次を撃てない**: 接続中に、今のノードを解除したらアイテムが壊れる（耐久値が残り1回）ときは、次のノードを撃たない（`breakBlockedSoundId` を鳴らす）。撃つと前のノードの回収でアイテムが壊れ、次のノードが持ち主のないまま着弾するため。空振りでの回収だけはできる。
 * **モーションシステム**: `registerMagnetMotion()` で `motionSystem` に登録（`order: 20`）。
+* **フックブレース**: 持ち替え中も Jump・Sneak（吸引・反発）を操作でき、Shift では解除しない（`brace.release: "none"`）。
 
 ## 2. 操作・入力
 
@@ -43,17 +44,17 @@
 
 ### 3.3 吸着固定（`stick`）
 * `attract` 中に頭・足元がアンカー付近（`MAGNET_HEAD_STICK_RADIUS`）に入るか、胸位置から接触主軸方向へのレイキャストでアンカーブロックに接触すると吸着状態（`isStuck = true`）になる。
-* 吸着中は **Jump のバニラ入力をロック**（`"magnet.stick"`）し、非接地時は一時浮遊（`TemporaryLevitationManager`）を付与して、最初の tick で速度をゼロにしたのち `keepToward` で空間固定する。
+* 吸着中は **Jump のバニラ入力をロック**（共通の入力ロック、持ち主 `"magnet.stick"`＝`MAGNET_JUMP_LOCK_OWNER`）し、最初の tick で速度をゼロにしたのち `keepToward` で空間固定する。浮遊はコア共通の `levitation`（`mode: "whenLaggy"`、`shouldApply` で吸着中に限る。空中・ラグいときだけ）で付与する。
 * 固定位置から `MAGNET_HOLD_RELEASE_RADIUS` 以上離れて非接触になると吸着を解除し、吸引へ戻る。`attract`（`Jump`）を離すと、吸着ごとノードを即時解除する（§2「入力を離したら即時解除」）。
 
 ### 3.4 反発（`repel`）
 * 距離に応じた逆比スケーリング（`repelRefDistance` 基準）で力を計算する。
-* **反発バースト（モード突入 tick）**: クールダウン（`repelBurstCooldownTicks`）経過済みなら強い押し出し速度を加算する（起動後に入力を離すと解除されるので、実際には最初に反発を入れた tick の1回）。上向きインパルスが `repelSlowFallMinImpulseY` 以上の場合は落下距離をリセットする。
+* **反発バースト（モード突入 tick）**: クールダウン（`repelBurstCooldownTicks`）経過済みなら強い押し出し速度を加算する（起動後に入力を離すと解除されるので、実際には最初に反発を入れた tick の1回）。落下中に反発を入れ、反発後の上下速度が `repelSlowFallMinPostVelY` 以上（落下がほぼ止まった）なら落下距離をリセットする。
 * **持続反発**: `repelSustainDelayTicks` 経過後、距離の逆二乗に比例した持続加速を加える。
 
 ## 4. 解除条件
 
-* アンカーブロック破壊、ディメンション不一致、起動後に入力を離した・切り替えた、空振りトグル、次のノードの着弾・飛翔中の入力解除による回収、持ち替え、死亡により解除し、Jump 入力ロックと一時浮遊を確実に解除する。
+* アンカーブロック破壊、ディメンション不一致、起動後に入力を離した・切り替えた、空振りトグル、次のノードの着弾・飛翔中の入力解除による回収、持ち替え、死亡により解除し、Jump の入力ロックと浮遊を確実に解除する。
 
 ## 5. 描画・サウンド・HUD
 

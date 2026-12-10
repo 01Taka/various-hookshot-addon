@@ -32,14 +32,16 @@
 
 ## 4. 物理・移動仕様
 
-`calculateSpringVelocity`（`math.ts`）により、**動径方向の双方向バネ**と**接線方向の曲げ復元バネ**の両方を計算する。
+`contributeSpringMotion`（`math.ts`）で `motionSystem` へ出力し、**動径方向の双方向バネ**と**接線方向の曲げ復元バネ**の両方を計算する。
 
 * **動径方向バネ**: 自然長との差 `stretch = r - naturalLength` に応じて引っ張り・押し出し力を発生させ、`physics.damping` で減衰する。
 * **接線方向曲げ復元バネ**:
   * 基準軸（`bendingMode: "shot_angle"` により着弾時の初期方向 `initialDirection`、未設定時は面法線）からの角度 `theta` に応じて曲げひずみを算出し、基準軸へ戻す接線力を発生させる（`physics.bendingStiffness`, `bendingPower`）。
   * 横倒し時は過度な横加速を抑えるため最大加速度が `horizontalBendingMaxAccel` 側へ補間される。
-  * 基準軸へ戻る向きの運動には `bendingReturnDampingMultiplier` で強い減衰がかかり、さらに短縮入力中は `shortenBendingDamping` により数 tick かけて減衰が強化される（暴れ防止）。
-* **めり込み押し返し & 最大拘束長**: 基準軸・面法線の裏側に入り込んだ場合は `surfacePenetrationMultiplier` で押し返し、最大拘束長（`max(minConstraintLength, currentLength * constraintLengthMultiplier)`）を超えた場合は `baumgarteFactor` でクランプする。
+  * 基準軸へ戻る向きの運動には `bendingReturnDampingMultiplier` で強い減衰がかかり、さらに短縮入力中は `shortenBendingDamping` により曲げ減衰が `rampUpTicks` かけて `boostedDamping` まで強まり、短縮をやめると `rampDownTicks` かけて戻る（暴れ防止）。
+* **めり込み押し返し & 最大拘束長**: 基準軸・面法線の裏側に入り込んだ場合は `surfacePenetrationMultiplier` で押し返し、最大拘束長（`max(minConstraintLength, currentLength * constraintLengthMultiplier)`）を超えないよう `sphereInside` 拘束（強さ `baumgarteFactor`）をかける。
+* **滑空との関係**: 着弾中はバニラのエリトラ展開を許可しない（`registerVanillaElytraCheck`）。
+* **フックブレース**: 持ち替え中は伸縮入力を受け付けず、Shift 長押しで解除する（`brace`）。
 
 ## 5. 描画・サウンド・HUD
 
@@ -48,8 +50,8 @@
 
 ## 6. 実装ファイル一覧
 
-* [type.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/spring/type.ts)
-* [config.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/spring/config.ts)
-* [math.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/spring/math.ts)
-* [runtime.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/spring/runtime.ts)
-* [index.ts](file:///C:/Users/user/.gemini/antigravity/worktrees/various-hookshot-addon/hookshot_design_docs_migration/src/modules/hookshot/hooks/spring/index.ts)
+* [type.ts](../../../src/modules/hookshot/hooks/spring/type.ts)
+* [config.ts](../../../src/modules/hookshot/hooks/spring/config.ts)
+* [math.ts](../../../src/modules/hookshot/hooks/spring/math.ts)
+* [runtime.ts](../../../src/modules/hookshot/hooks/spring/runtime.ts)
+* [index.ts](../../../src/modules/hookshot/hooks/spring/index.ts)

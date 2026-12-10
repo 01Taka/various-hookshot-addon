@@ -28,7 +28,7 @@ export interface RedstoneSegmentTraceResult {
 }
 
 /**
- * 1セグメント分（最大 maxSegmentDistance = 80m）のレイキャストを実行し、
+ * 1セグメント分（最大 maxSegmentDistance）のレイキャストを実行し、
  * 終点座標・区間長・次区間への反射情報（または3回目着弾判定）を返します。
  */
 export function traceRedstoneSegment(

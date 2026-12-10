@@ -14,8 +14,8 @@ import { copyVector, magnetStickProbe } from "./stick-probe";
  *
  * - center（既定）：胸の高さ（足元 + PLAYER_CHEST_HEIGHT_OFFSET）をブロックの中心に合わせる点を目標にして、
  *   最初の tick に速度 0、以降 keepToward(contactDir, proportional(controlTarget)) で保持する。
- * - levitation が有効かつ空中（!onGround）の間は、TemporaryLevitationManager で浮遊 I を付与し、
- *   毎 tick の重力打ち消しインパルスを小さく抑えてラグ耐性を高める。
+ * - levitation が有効な吸着中は、コア共通の浮遊（定義の levitation、ラグいとき・空中だけ）で浮遊を付与し、
+ *   毎 tick の重力打ち消しインパルスを小さく抑えてラグ耐性を高める（isMagnetStickLevitationActive）。
  * - 計測（magstick・magsettle・MagTrace）は physics-debug にあり、stick-probe.ts の magnetStickProbe で
  *   値を受け取る。ここは計測のことを知らない。
  */
