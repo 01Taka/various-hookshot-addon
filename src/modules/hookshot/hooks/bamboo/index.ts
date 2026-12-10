@@ -2,7 +2,7 @@ import {
   motionSystem,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
-import { getActiveState, isStateAnchored } from "../../system/active-state";
+import { getAnchoredState } from "../../system/active-state";
 import { registerVanillaElytraCheck } from "../../system/glide-boost";
 import {
   applyPoleSnap,
@@ -25,29 +25,16 @@ export * from "./type";
 export * from "./config";
 export * from "./math";
 
-let motionRegistered = false;
-
 export function initBambooHookshot(): void {
-  if (motionRegistered) return;
-  motionRegistered = true;
-  registerVanillaElytraCheck(BAMBOO_HOOKSHOT_ID, (player) => {
-    const raw = getActiveState(player);
-    return !(
-      raw &&
-      raw.hookshotId === BAMBOO_HOOKSHOT_ID &&
-      isStateAnchored(raw) &&
-      player.dimension.id === raw.anchor.dimensionId
-    );
-  });
+  registerVanillaElytraCheck(
+    BAMBOO_HOOKSHOT_ID,
+    (player) => !getAnchoredState(player, BAMBOO_HOOKSHOT_ID),
+  );
   motionSystem.register(MOTION_OWNERS.bamboo, {
     order: 0,
     contribute: (player, snapshot, out) => {
-      const raw = getActiveState(player);
-      if (!raw || raw.hookshotId !== BAMBOO_HOOKSHOT_ID || !isStateAnchored(raw)) {
-        return;
-      }
-      if (player.dimension.id !== raw.anchor.dimensionId) return;
-      const state = raw as BambooHookshotState;
+      const state = getAnchoredState<BambooHookshotState>(player, BAMBOO_HOOKSHOT_ID);
+      if (!state) return;
       const profile = state.isFirstVault
         ? bambooHookshotConfig.airUse.first
         : bambooHookshotConfig.airUse.repeat;

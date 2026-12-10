@@ -1,4 +1,3 @@
-import { Vector3 } from "@minecraft/server";
 import { RigidSteeringConfig } from "../../math/steering-math";
 import {
   BaseHookshotDefinition,
@@ -22,18 +21,6 @@ export interface RigidPhysicsConfig {
   reelGravityScaleVest?: number;
   swingPumpAccelNormal: number;
   swingPumpAccelVest: number;
-}
-
-export interface RigidHookshotOptions {
-  isReelingIn?: boolean;
-  enableSteering?: boolean;
-  hasAeroVest?: boolean;
-  aboveAnchorTicks?: number;
-  baumgarteFactor: number;
-  physics: RigidPhysicsConfig;
-  steering: RigidSteeringConfig;
-  swingPumpAccel: number;
-  suppressPumpParallelDir?: Vector3;
 }
 
 export interface RigidHookshotState

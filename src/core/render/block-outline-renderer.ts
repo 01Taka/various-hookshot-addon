@@ -21,7 +21,6 @@ export interface BlockOutlineStyle {
 const DEFAULT_PARTICLE_ID = "various_hookshot_addon:block_outline";
 const DEFAULT_STEP_DISTANCE = 0.25;
 const DEFAULT_PADDING = 0.03;
-const DEFAULT_PARTICLE_SIZE = 0.08;
 
 /**
  * 任意のブロックの12辺（ワイヤーフレーム枠線）をパーティクルで囲んで描画する汎用レンダラー

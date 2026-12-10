@@ -130,7 +130,6 @@ export const cycloneHookshotConfig: Omit<
     heightIntegralLeak: 0.98,
     heightIntegralMaxSpeed: 0.3,
     axialAccel: 0.15,
-    swirlImpulseGain: 0.1,
 
     wallContactRatio: 0.6,
     wallDrainRate: 0.15,
@@ -178,11 +177,9 @@ export const cycloneHookshotConfig: Omit<
     funnelBlocksPerTurn: 5,
     funnelPointsPerTurn: 8,
     funnelMaxPoints: 96,
-    // 上に撃った場合は、起動したことだけ伝えるために、すぼめずに展開しきった平たい台風を一瞬出す。
-    // 撃った距離に合わせて広げると下から見て螺旋の間隔が広すぎたので、半径は固定にする
-    fizzleRadius: 15,
-    fizzleFunnelHeight: 2,
     fizzleTicks: 8,
+    fizzleDecelTicks: 5,
+    fizzleDecelRatio: 0.8,
     // 通常時の漏斗の「水色」（vortexColorStops の ratio 0.4）
     color: { r: 0.22, g: 0.85, b: 1.0, a: 0.9 },
     // 底から 15 以下で減速が弱まる所を、白っぽい水色へ近づけて示す（底で減速 0）
@@ -209,9 +206,6 @@ export const cycloneHookshotConfig: Omit<
     funnelFlowSpeed: 0.025,
     vortexTopFlare: 1.3,
     columnTopParticleId: "various_hookshot_addon:cyclone_column_top",
-  },
-  debug: {
-    fallBrakeReadout: false,
   },
   sounds: {
     hitSoundId: "mob.breeze.inhale",

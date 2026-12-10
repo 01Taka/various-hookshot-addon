@@ -22,7 +22,7 @@ export interface MagnetPhysicsConfig {
   repelRefDistance: number;
   repelBurstCooldownTicks: number;
   repelSustainDelayTicks: number;
-  repelSlowFallMinImpulseY: number;
+  repelSlowFallMinPostVelY: number;
 }
 
 export interface MagnetContactAxis {

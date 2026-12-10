@@ -1,10 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Player, system } from "@minecraft/server";
-import {
-  isBlockGone,
-  isInputButtonPressed,
-  isSneakButtonPressed,
-} from "../../../../lib/addon-utils";
+import { isBlockGone } from "../../../../lib/addon-utils";
 import {
   resetFallDistance,
 } from "../../../../core";

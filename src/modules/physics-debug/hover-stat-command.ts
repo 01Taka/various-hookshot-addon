@@ -67,9 +67,6 @@ interface Tick {
   braking: boolean;
   additive: boolean;
   staleRatio: number;
-  hoverMode: string;
-  bobPhase: "up" | "down" | null;
-  stepOut: boolean;
 }
 
 interface HoverSession {
@@ -146,18 +143,6 @@ function countFlips(vn: number[]): number {
   return flips;
 }
 
-function shortMode(hoverMode: string, method: string): string {
-  if (hoverMode === "normal") return method === "system" ? "sys" : method;
-  return hoverMode;
-}
-
-function summarizePhaseCompact(label: string, subset: Tick[]): string {
-  if (subset.length === 0) return `${label}0`;
-  const vn = subset.map((t) => t.normalSpeed);
-  const imp = subset.map((t) => t.impulseN);
-  return `${label}${subset.length}(${cm(std(vn))}/f${countFlips(vn)}/i${milli(std(imp))})`;
-}
-
 function report(player: Player, session: HoverSession, partial: boolean): void {
   const ticks = session.ticks;
   session.ticks = [];
@@ -167,7 +152,6 @@ function report(player: Player, session: HoverSession, partial: boolean): void {
   const flips = countFlips(vn);
   const count = (f: (t: Tick) => boolean) => ticks.filter(f).length;
   const last = ticks[ticks.length - 1];
-  const modeStr = shortMode(last.hoverMode, session.method);
   const dy = (last.y - ticks[0].y) / (ticks.length - 1);
   const vtMean = mean(ticks.map((t) => t.tangentSpeed));
   const stCount = count((t) => t.stale);
@@ -180,20 +164,17 @@ function report(player: Player, session: HoverSession, partial: boolean): void {
   if (additive > 0) extras.push(`add${additive}`);
 
   const line1Parts = [
-    `${modeStr} ${session.shortLabel}`,
+    session.shortLabel,
     `${ticks.length}t${partial ? "*" : ""}`,
     `e${signedCm(mean(e))}/s${cm(std(e))}/p${cm(Math.max(...e) - Math.min(...e))}/x${cm(Math.max(...e.map(Math.abs)))}`,
     `vn${cm(std(vn))}/f${flips}`,
     `iN${milli(mean(ticks.map((t) => t.impulseN)))}`,
     `pr${count((t) => t.predicted)}/l${Math.round(mean(ticks.map((t) => t.staleRatio)) * 100)}`,
-    `so${count((t) => t.stepOut)}`,
     `y${cm(mean(ticks.map((t) => t.vy)))}/${cm(dy)}`,
     ...extras,
   ];
   player.sendMessage(`${CHAT_HEAD}[HS]${CHAT_BODY} ${line1Parts.join(" ")}`);
 
-  const upTicks = ticks.filter((t) => t.bobPhase === "up");
-  const dnTicks = ticks.filter((t) => t.bobPhase === "down");
   const afterPrImp: number[] = [];
   const afterPrDvn: number[] = [];
   const normImp: number[] = [];
@@ -209,9 +190,6 @@ function report(player: Player, session: HoverSession, partial: boolean): void {
     }
   }
   const line2Parts: string[] = [];
-  if (upTicks.length > 0 || dnTicks.length > 0) {
-    line2Parts.push(summarizePhaseCompact("u", upTicks), summarizePhaseCompact("d", dnTicks));
-  }
   if (afterPrImp.length > 0) {
     line2Parts.push(
       `ap${afterPrImp.length}(i${milli(std(afterPrImp))}/dv${cm(std(afterPrDvn))})`,
@@ -288,9 +266,6 @@ function onSample(sample: AntiGravityHoverSample): void {
     braking: sample.braking,
     additive: sample.additive,
     staleRatio: sample.staleRatio,
-    hoverMode: sample.hoverMode,
-    bobPhase: sample.bobPhase,
-    stepOut: sample.stepOut,
   });
   if (session.ticks.length >= session.window) {
     report(player, session, false);

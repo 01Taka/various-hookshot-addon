@@ -10,8 +10,6 @@ export const MAGNET_HEAD_STICK_RADIUS = 1.0;
  * 吸引のためにジャンプを押し続けるので、床に吸着すると着地のたびにジャンプして跳ねていた。
  */
 export const MAGNET_JUMP_LOCK_OWNER = "magnet.stick";
-/** center の吸着：目標との差がこれより大きく位置が変わらない軸を、面に当たっているとみなす (blocks) */
-export const MAGNET_CENTER_CONTACT_ERROR = 0.3;
 /** 点保持（center）での吸着：誤差の基準の点からこれ以上離れ、くっつく条件も外れたら吸着をやめる (blocks) */
 export const MAGNET_HOLD_RELEASE_RADIUS = 1.5;
 export const MAGNET_ARRIVAL_STOP_OFFSET = 0.8;
@@ -92,6 +90,6 @@ export const magnetHookshotConfig: MagnetHookshotDefinition = {
     repelRefDistance: 10.0,
     repelBurstCooldownTicks: 10,
     repelSustainDelayTicks: 5,
-    repelSlowFallMinImpulseY: 0.4,
+    repelSlowFallMinPostVelY: -0.1,
   },
 };

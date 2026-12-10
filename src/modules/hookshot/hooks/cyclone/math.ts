@@ -47,7 +47,6 @@ export type CycloneDynamics = Pick<
   | "startupTicks"
   | "spinStartSwirl"
   | "bottomAxial"
-  | "lastAppliedVel"
   | "radialErrorIntegral"
   | "heightErrorIntegral"
 >;
@@ -283,7 +282,7 @@ export function beginCycloneSpin(
   );
   state.spinStartSwirl = Math.min(
     state.startupSwirl,
-    physics.maxOmega * calcRadius(frame.perpDist, physics),
+    physics.maxOmega * calcRadius(frame.perpDist),
   );
   state.startupRadialVel = 0;
   state.startupAxialVel = 0;
@@ -298,7 +297,7 @@ export function beginCycloneSpin(
 // 派生量
 // ---------------------------------------------------------------------------
 
-function calcRadius(perpDist: number, physics: CyclonePhysicsConfig): number {
+function calcRadius(perpDist: number): number {
   return Math.max(MIN_CALC_RADIUS, perpDist);
 }
 
@@ -306,9 +305,8 @@ function calcRadius(perpDist: number, physics: CyclonePhysicsConfig): number {
 export function calculateInternalSpeed(
   momentum: number,
   radius: number,
-  physics: CyclonePhysicsConfig,
 ): number {
-  return momentum / calcRadius(radius, physics);
+  return momentum / calcRadius(radius);
 }
 
 /** 実際にプレイヤーを動かす回転速度 = min(内部速度, 角速度上限 × 半径)。 */
@@ -317,7 +315,7 @@ export function calculateAppliedSwirl(
   radius: number,
   physics: CyclonePhysicsConfig,
 ): number {
-  const r = calcRadius(radius, physics);
+  const r = calcRadius(radius);
   return Math.min(momentum / r, physics.maxOmega * r);
 }
 
@@ -336,11 +334,10 @@ export function calculateEyeRadius(
 export function calculateCurrentSpeed(
   state: CycloneDynamics,
   perpDist: number,
-  physics: CyclonePhysicsConfig,
 ): number {
   return state.holdSpeed > 0
     ? state.holdSpeed
-    : calculateInternalSpeed(state.angularMomentum, perpDist, physics);
+    : calculateInternalSpeed(state.angularMomentum, perpDist);
 }
 
 /** 閾値までの近さ（現在の回転速度 / 閾値速度）。 */
@@ -349,7 +346,7 @@ export function calculateCycloneLimitRatio(
   perpDist: number,
   physics: CyclonePhysicsConfig,
 ): number {
-  return calculateCurrentSpeed(state, perpDist, physics) / physics.critSpeed;
+  return calculateCurrentSpeed(state, perpDist) / physics.critSpeed;
 }
 
 /**
@@ -369,7 +366,6 @@ export function predictCycloneOutlook(
       : calculateInternalSpeed(
           state.angularMomentum,
           Math.min(perpDist, eyeRadius),
-          physics,
         );
   if (speedAtEye >= physics.critSpeed) return "fling";
   if (speedAtEye < physics.critSpeed * weakSpeedRatio) return "weak";
@@ -445,7 +441,7 @@ function enterCycloneCannonIfInEye(
   ) {
     return false;
   }
-  const speed = calculateCurrentSpeed(state, frame.perpDist, physics);
+  const speed = calculateCurrentSpeed(state, frame.perpDist);
   state.phase = "cannon";
   state.cannonRadius = r;
   state.cannonSwirlSpeed = speed;
@@ -478,7 +474,7 @@ export function stepCycloneState(
     return "bottomBreach";
   }
 
-  const r = calcRadius(frame.perpDist, physics);
+  const r = calcRadius(frame.perpDist);
   const columnHeight = calculateColumnHeight(state, physics);
 
   // 壁がエネルギーを奪う: 実際の回転速度が意図より大きく遅ければ、回転速度を実速度の側へ引き下げる。
@@ -493,7 +489,7 @@ export function stepCycloneState(
     state.lastIntendedSwirl > WALL_MIN_INTENDED_SWIRL &&
     actualSwirl < state.lastIntendedSwirl * physics.wallContactRatio
   ) {
-    let v = calculateCurrentSpeed(state, frame.perpDist, physics);
+    let v = calculateCurrentSpeed(state, frame.perpDist);
     v += (Math.max(0, actualSwirl) - v) * physics.wallDrainRate;
     state.angularMomentum = v * r;
     if (state.holdSpeed > 0) state.holdSpeed = v;
@@ -518,7 +514,6 @@ export function stepCycloneState(
       state.holdSpeed = calculateInternalSpeed(
         state.angularMomentum,
         r,
-        physics,
       );
     }
   } else if (state.holdSpeed > 0) {
@@ -558,7 +553,7 @@ export function stepCycloneState(
   if (state.holdSpeed > 0) {
     state.angularMomentum = state.holdSpeed * r;
   }
-  const speed = calculateCurrentSpeed(state, frame.perpDist, physics);
+  const speed = calculateCurrentSpeed(state, frame.perpDist);
 
   // 目に入った瞬間に大砲化
   if (enterCycloneCannonIfInEye(state, frame, r, physics)) {
@@ -663,7 +658,7 @@ function stepCycloneStartup(
       state.phase = "swirl";
       state.lastIntendedSwirl = calculateAppliedSwirl(
         state.angularMomentum,
-        calcRadius(frame.perpDist, physics),
+        calcRadius(frame.perpDist),
         physics,
       );
       return "none";
@@ -782,7 +777,7 @@ export function calculateCycloneTargetVelocity(
   physics: CyclonePhysicsConfig,
 ): Vector3 {
   const vAxial = Vector3Utils.dot(velocity, axisNormal);
-  const r = calcRadius(frame.perpDist, physics);
+  const r = calcRadius(frame.perpDist);
 
   if (state.phase === "brake" || state.phase === "settle") {
     const keepSwirl =
@@ -806,7 +801,7 @@ export function calculateCycloneTargetVelocity(
   }
 
   let swirl = Math.min(
-    calculateCurrentSpeed(state, frame.perpDist, physics),
+    calculateCurrentSpeed(state, frame.perpDist),
     physics.maxOmega * r,
   );
   if (state.phase === "spinup") {
@@ -881,7 +876,7 @@ export function createCycloneLaunch(
   lastPerpDir: Vector3,
   physics: CyclonePhysicsConfig,
 ): CycloneLaunchState {
-  const radius = calcRadius(state.cannonRadius, physics);
+  const radius = calcRadius(state.cannonRadius);
   return {
     dimensionId,
     anchor: { x: anchor.x, y: anchor.y, z: anchor.z },

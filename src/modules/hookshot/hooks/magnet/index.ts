@@ -1,5 +1,5 @@
-import { Vector3 } from "@minecraft/server";
 import { magnetHookshotConfig } from "./config";
+import { isMagnetStickLevitationActive } from "./hold-stick";
 import { renderMagnetHookshot } from "./runtime-render";
 import {
   onMagnetBallisticLand,
@@ -34,6 +34,10 @@ export const magnetHookshotDefinition: MagnetHookshotDefinition = {
   ...magnetHookshotConfig,
   // 山なり発射なので、視線の先までの距離は着弾点と一致しない。HUD には出さない
   previewAnchor: () => null,
+  levitation: {
+    mode: "whenLaggy",
+    shouldApply: (player) => isMagnetStickLevitationActive(player),
+  },
   customShot: (player, ctx) => onMagnetShot(player, ctx),
   onBallisticLand: (player, target, ctx) =>
     onMagnetBallisticLand(player, target, ctx),

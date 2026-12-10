@@ -11,12 +11,8 @@ import {
   getDirectionVector,
   isItemOnCooldown,
 } from "../../lib/addon-utils";
-import {
-  motionSystem,
-  PlayerStateManager,
-} from "../../core";
+import { PlayerStateManager } from "../../core";
 import { HookRenderManager } from "../../core/render";
-import { MOTION_OWNERS } from "../../core/motion-owners";
 import { InertiaFlightSystem } from "../inertia-flight";
 import {
   AfterEffectEndReason,
@@ -119,7 +115,11 @@ import {
   predictBallisticShot,
   startBallisticReturn,
 } from "./system/ballistic-shot";
-import { applyHitAnchor, attachFromHit, shot, tryAttachDuringHold } from "./system/shot";
+import {
+  clearHookshotLevitation,
+  updateHookshotLevitation,
+} from "./system/levitation";
+import { applyHitAnchor, shot, tryAttachDuringHold } from "./system/shot";
 import { clearUseDebug, logUseDebug } from "./system/use-debug";
 import {
   findPreviewAnchor,
@@ -619,6 +619,7 @@ export class HookshotSystem {
       } catch {}
     }
     def?.onDetach?.(player, state, this.context, reason);
+    clearHookshotLevitation(player);
 
     if (def && isStateAnchored(state)) {
       if (options?.overrideSoundId) {
@@ -666,6 +667,7 @@ export class HookshotSystem {
     try {
       def?.onDetach?.(player, state, this.context, "death");
     } catch {}
+    clearHookshotLevitation(player);
 
     deleteActiveState(player);
     setInputLocked(
@@ -988,6 +990,8 @@ export class HookshotSystem {
         applyHitAnchor(player, state, def, hit, origin, direction, this.context),
       );
     }
+
+    updateHookshotLevitation(player, state, def);
 
     if (isStateAnchored(state)) {
       if (def.detachOnAnchorBroken && !isAnchorSupported(player, state.anchor)) {

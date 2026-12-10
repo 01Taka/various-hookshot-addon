@@ -1,6 +1,6 @@
 /**
  * 反重力のホバー目標速度（床へ向かう成分）の純粋計算。
- * オフライン検証（verify-motion-system.ts）からも読み込めるよう、@minecraft/server・@minecraft/math には依存しません。
+ * オフラインのテスト（tests/motion）からも読み込めるよう、@minecraft/server・@minecraft/math には依存しません。
  */
 
 const HOVER_POSITION_GAIN = 0.2;

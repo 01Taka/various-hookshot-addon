@@ -99,7 +99,6 @@ export const antiGravityHookshotConfig: AntiGravityHookshotDefinition = {
     disableVanillaMovement: true,
     // ホバー・反重力移動の加速度（空気抵抗 0.91 で、最高速度は約 0.40 blocks/tick）
     accel: 0.04,
-    vanillaGroundFriction: 0.546,
     // ゲーム内で確かめる（左右が逆なら false にする）
     inputXIsLeft: true,
   },

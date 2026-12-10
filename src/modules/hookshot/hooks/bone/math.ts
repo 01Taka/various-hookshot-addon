@@ -36,6 +36,7 @@ function computeArcAxisAndAngle(
   from: Vector3,
   to: Vector3,
   maxAngleRad?: number,
+  clampToFullAngle: boolean = true,
 ): { axis: Vector3; angle: number } | null {
   const rawCos = Math.max(-1, Math.min(1, Vector3Utils.dot(from, to)));
   let axis = Vector3Utils.cross(from, to);
@@ -55,7 +56,11 @@ function computeArcAxisAndAngle(
   axis = Vector3Utils.scale(axis, 1 / rawSin);
   const fullAngle = Math.acos(rawCos);
   const angle =
-    maxAngleRad !== undefined ? Math.min(fullAngle, maxAngleRad) : fullAngle;
+    maxAngleRad === undefined
+      ? fullAngle
+      : clampToFullAngle
+        ? Math.min(fullAngle, maxAngleRad)
+        : maxAngleRad;
   return angle > EPSILON ? { axis, angle } : null;
 }
 
@@ -191,7 +196,8 @@ export function planLockedJointRotation(
   const from = Vector3Utils.scale(toTip, 1 / tipDist);
   const to = Vector3Utils.scale(targetDir, 1 / dirLen);
   const distanceAngle = Math.min(maxAngleRad, targetDistance / tipDist);
-  const rot = computeArcAxisAndAngle(from, to, distanceAngle);
+  // 球の外側を向いているときも目標弧長分だけしっかり回転させるため fullAngle で上限キャップしない
+  const rot = computeArcAxisAndAngle(from, to, distanceAngle, false);
   if (!rot) return null;
 
   const ticks = Math.max(1, Math.round(durationTicks));

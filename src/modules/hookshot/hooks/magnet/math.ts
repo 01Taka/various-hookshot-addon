@@ -1,10 +1,9 @@
 import { Vector3Utils } from "@minecraft/math";
-import { Player, Vector3 } from "@minecraft/server";
+import { Vector3 } from "@minecraft/server";
 import {
   MotionOutput,
   MotionSnapshot,
   predictPlayerFreeVelocity,
-  resetFallDistance,
 } from "../../../../core";
 import { getPlayerAxisModels } from "../../../../core/physics/player-axis-model";
 import { EPSILON, PLAYER_CHEST_HEIGHT_OFFSET } from "../../constants";
@@ -108,7 +107,6 @@ export function calculateMagnetFixedStickLocation(
  * - repel: 初回バースト (1/r) ＋ 5tick後から持続反発 (1/r²)
  */
 export function contributeMagnetHookshotMotion(
-  player: Player,
   snapshot: MotionSnapshot,
   out: MotionOutput,
   mode: MagnetForceMode,
@@ -183,9 +181,6 @@ export function contributeMagnetHookshotMotion(
     const burstFactor = inverseDistScale * effectRatio;
     const delta = Vector3Utils.scale(outDir, config.repelBurstSpeed * burstFactor);
     out.addVelocity(delta);
-    if (delta.y >= config.repelSlowFallMinImpulseY) {
-      resetFallDistance(player);
-    }
   } else if (repelHoldTicks >= config.repelSustainDelayTicks) {
     const sustainFactor = inverseDistScale * inverseDistScale * effectRatio;
     const delta = Vector3Utils.scale(outDir, config.repelSustainAccel * sustainFactor);

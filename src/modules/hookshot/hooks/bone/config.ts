@@ -1,4 +1,5 @@
 import { BONE_WIRE_STYLE } from "../../../../core/render";
+import { PoleSnapConfig } from "../../system/pole-snap";
 import { BONE_HOOKSHOT_ID, BoneHookshotDefinition } from "./type";
 
 export const BONE_ITEM_ID = "various_hookshot_addon:bone_hookshot";
@@ -19,6 +20,7 @@ export const boneHookshotConfig: BoneHookshotDefinition = {
   maxDistance: BONE_MAX_DISTANCE,
   baumgarteFactor: 0.2,
   wireStyle: BONE_WIRE_STYLE,
+  levitation: { mode: "whenLaggy" },
   detachOnAnchorBroken: true,
   holdRaycast: true,
   shotSoundId: "place.bone_block",
@@ -42,6 +44,8 @@ export const BONE_CONFIG = {
   fourBoneMinDistance: 40,
   /** 設置中、次の骨を伸ばすまでの間隔 (ticks) */
   deployIntervalTicks: 5,
+  /** 着弾時に即展開した骨の本数分の展開音を鳴らす間隔 (ticks) */
+  instantDeploySoundIntervalTicks: 2,
   /** 「未到達」とみなすロッド長と実距離の差 (m) */
   stuckGap: 0.5,
   /** 「前進なし」とみなす1tickあたりの実距離の増加量 (m) */
@@ -54,12 +58,14 @@ export const BONE_CONFIG = {
   minChord: 1.5,
   /** 完全固定時の位置保持ゲイン */
   holdGain: 0.5,
+  /** 骨の先端位置からこの距離 (m) 以上離れたら強制解除する（回転中は無効） */
+  maxTipDistance: 2.0,
   /** 固定状態中の 1 回の操作で先端を回転移動させる目標弧長 (m) */
   lockedRotateDistance: 7.5,
   /** 固定状態中の 1 回の回転の最大角度 (rad, 135°) */
   lockedRotateMaxAngleRad: (135 * Math.PI) / 180,
   /** 固定状態中の 1 回の回転にかける時間 (ticks) */
-  lockedRotateDurationTicks: 6,
+  lockedRotateDurationTicks: 10,
   /** 回転中の追従：今の先端との誤差を詰めるゲイン（先読みに足す） */
   rotateTrackGain: 0.8,
   /** 回転中の追従：速さの上限 (blocks/tick)。開始 tick は 2 ステップ分を詰めるため余裕を持たせる */
@@ -88,4 +94,28 @@ export const BONE_CONFIG = {
   unlockSoundId: "step.bone_block",
   /** 骨折れ時の効果音 */
   breakSoundId: "random.break",
+  /** 高速着弾による破損（rod / bamboo と共通の pole-snap） */
+  snap: {
+    radialSpeedThreshold: 1.8,
+    cooldownTicks: 24,
+    brake: { ticks: 4, ratioPerTick: 0.25 },
+    breakSoundId: "random.break",
+    materialSoundId: "dig.bone_block",
+    fragment: {
+      particleId: "various_hookshot_addon:pole_fragment",
+      color: { r: 0.94, g: 0.91, b: 0.8 },
+      maxLength: 12,
+      perBlock: 2,
+    },
+    stressWarning: {
+      minRatio: 0.5,
+      criticalColor: { r: 1.0, g: 0.06, b: 0.06, a: 1.0 },
+      maxColorWeight: 0.65,
+      fadeTicks: 8,
+      soundId: "hit.bone_block",
+      minPitch: 0.7,
+      maxPitch: 1.3,
+      volume: 1.5,
+    },
+  } satisfies PoleSnapConfig,
 } as const;

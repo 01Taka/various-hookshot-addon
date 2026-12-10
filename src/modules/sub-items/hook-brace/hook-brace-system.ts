@@ -19,6 +19,7 @@ import {
 import { HookshotSystem } from "../../hookshot/hookshot-system";
 import { ANTI_GRAVITY_FIELD_EFFECT_ID } from "../../hookshot/hooks/anti-gravity/type";
 import { getAfterEffect } from "../../hookshot/system/after-effect";
+import { playSoundSafe } from "../../hookshot/system/active-state";
 import { hasSwitchedItem } from "../../hookshot/system/durability";
 import {
   HookInputAllowance,
@@ -80,11 +81,8 @@ function getOrCreateRuntime(playerId: string): SwitchedPlayerRuntime {
   return rt;
 }
 
-function playSoundSafe(player: Player, soundId: string, pitch = 1.0): void {
-  try {
-    player.playSound(soundId, { pitch, volume: 0.7 });
-  } catch {}
-}
+/** フックブレースの効果音の音量 */
+const HOOK_BRACE_SOUND_VOLUME = 0.7;
 
 /**
  * オフハンド用フック固定サブアイテム（フックブレース）システム
@@ -175,7 +173,7 @@ export class HookBraceSystem {
         if (system.currentTick <= startTick) return;
         const heldId = event.heldItemStack?.typeId;
         if (heldId && HookshotSystem.isHookshotItem(heldId)) {
-          playSoundSafe(event.player, HOOK_BRACE_RELEASE_SOUND_ID, 1.0);
+          playSoundSafe(event.player, HOOK_BRACE_RELEASE_SOUND_ID, 1.0, HOOK_BRACE_SOUND_VOLUME);
           HookshotSystem.unhook(event.player, { reason: "manual" });
         }
         return;
@@ -256,7 +254,7 @@ export class HookBraceSystem {
     braceLockedPlayers.add(player.id);
     braceLockStartTickByPlayer.set(player.id, system.currentTick);
     switchedRuntimeByPlayer.delete(player.id);
-    playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 1.25);
+    playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 1.25, HOOK_BRACE_SOUND_VOLUME);
     HookshotSystem.syncUsageCooldowns(player);
     return true;
   }
@@ -346,10 +344,10 @@ export class HookBraceSystem {
         remainingHoldTicks,
       )
     ) {
-      playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 1.5);
+      playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 1.5, HOOK_BRACE_SOUND_VOLUME);
     }
     if (remainingHoldTicks <= 0) {
-      playSoundSafe(player, HOOK_BRACE_RELEASE_SOUND_ID, 1.0);
+      playSoundSafe(player, HOOK_BRACE_RELEASE_SOUND_ID, 1.0, HOOK_BRACE_SOUND_VOLUME);
       this.resetSwitchedRuntime(player);
       unhook(player, { reason: "manual" });
       return false;
@@ -450,7 +448,7 @@ export class HookBraceSystem {
     rt.isReleasingCountdown = true;
     rt.shiftHoldTicks += 1;
     if (rt.shiftHoldTicks >= HOOK_BRACE_SHIFT_RELEASE_TICKS) {
-      playSoundSafe(player, HOOK_BRACE_RELEASE_SOUND_ID, 1.0);
+      playSoundSafe(player, HOOK_BRACE_RELEASE_SOUND_ID, 1.0, HOOK_BRACE_SOUND_VOLUME);
       this.resetSwitchedRuntime(player);
       unhook(player, { reason: "manual" });
       return false;
@@ -493,9 +491,9 @@ export class HookBraceSystem {
       if (lockedNow) {
         stage?.unlock(player, state, ctx);
         rt.stagedReleaseLocked = true;
-        playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 1.0);
+        playSoundSafe(player, HOOK_BRACE_SIGNAL_SOUND_ID, 1.0, HOOK_BRACE_SOUND_VOLUME);
       } else if (!rt.stagedReleaseLocked) {
-        playSoundSafe(player, HOOK_BRACE_RELEASE_SOUND_ID, 1.0);
+        playSoundSafe(player, HOOK_BRACE_RELEASE_SOUND_ID, 1.0, HOOK_BRACE_SOUND_VOLUME);
         this.resetSwitchedRuntime(player);
         ctx.unhook(player, { reason: "manual" });
         return false;
@@ -572,7 +570,7 @@ export class HookBraceSystem {
       getEquippableComponent(player)?.setEquipment(EquipmentSlot.Offhand, item);
 
       if (durabilityComp.damage >= maxStopDamage) {
-        playSoundSafe(player, "random.break", 1.0);
+        playSoundSafe(player, "random.break", 1.0, HOOK_BRACE_SOUND_VOLUME);
         return false;
       }
       return true;
