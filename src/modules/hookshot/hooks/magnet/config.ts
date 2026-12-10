@@ -30,8 +30,6 @@ export const magnetHookshotConfig: Omit<
   brace: { input: { jump: true, sneak: true }, release: "none" },
   shotType: "ballistic",
   placementType: "block",
-  // 山なり発射（ballistic）では使わない。射程は ballistic.maxFlightTicks で決まる
-  maxDistance: 70,
   // 耐久値は他のフックショットと同じく解除時に消費する（入力を離した・次のノードの着弾で回収した・空振りで回収したなど）
   consumeDurabilityOnDetach: true,
   wireStyle: MAGNET_GUIDE_WIRE_STYLE,

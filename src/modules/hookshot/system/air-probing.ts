@@ -10,6 +10,7 @@ import {
 } from "../types";
 import { saveActiveState } from "./active-state";
 import { advanceTimedLength } from "./retract";
+import { shotMaxDistance } from "./hook-types";
 
 /**
  * 構え（未着弾・平行移動）状態の初期値を設定します。
@@ -25,7 +26,7 @@ export function enterProbingState(
 
   const head = player.getHeadLocation();
   const dir = Vector3Utils.normalize(player.getViewDirection());
-  const initialLength = Math.min(probing.initialLength, def.maxDistance);
+  const initialLength = Math.min(probing.initialLength, shotMaxDistance(def));
   const tip = Vector3Utils.add(head, Vector3Utils.scale(dir, initialLength));
   const anchor: AnchorPosition = {
     dimensionId: player.dimension.id,
@@ -99,7 +100,7 @@ function applyAutoExtend(
   def: HookshotDefinition,
   extend: AirProbingConfig["extend"],
 ): void {
-  const maxLength = def.maxDistance;
+  const maxLength = shotMaxDistance(def);
 
   const { nextLength, nextLastTick } = advanceTimedLength(
     player,

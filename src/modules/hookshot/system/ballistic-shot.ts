@@ -138,7 +138,7 @@ export function cancelBallisticShot(player: Player, hookshotId: HookshotId): voi
 
 /** 発射時の予測 */
 export interface BallisticPrediction {
-  /** 着弾できるブロックに届くか（validateTarget を含む） */
+  /** 着弾できるブロックに届くか */
   willLand: boolean;
   /** 着弾まで（届かなければ奈落・飛んでいられる最大時間まで）の tick 数 */
   flightTicks: number;
@@ -285,8 +285,6 @@ function resolveLandTarget(
           outcome.segmentDir,
           hit.raw,
         );
-  const valid = def.validateTarget?.(player, hit.raw, anchor) ?? true;
-  if (!valid) return null;
   return { hit: hit.raw, anchor, blockPos: hit.block, point: hit.point };
 }
 
@@ -503,14 +501,16 @@ export function startBallisticReturn(
   from: Vector3,
 ): number {
   const config = def.ballistic;
-  if (!config || config.maxReturnTicks <= 0 || config.returnSpeed <= 0) return 0;
+  const maxReturnTicks = config?.maxReturnTicks ?? 0;
+  const returnSpeed = config?.returnSpeed ?? 0;
+  if (maxReturnTicks <= 0 || returnSpeed <= 0) return 0;
   ensureRegistered(def.id);
 
   const hand = LineRenderer.getHandPosition(player);
   const distance = Vector3Utils.distance(from, hand);
   const ticks = Math.min(
-    config.maxReturnTicks,
-    Math.max(1, Math.ceil(distance / config.returnSpeed)),
+    maxReturnTicks,
+    Math.max(1, Math.ceil(distance / returnSpeed)),
   );
   startAfterEffect<BallisticReturnData>(player, returnEffectId(def.id), {
     hookshotId: def.id,

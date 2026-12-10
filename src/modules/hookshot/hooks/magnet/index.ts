@@ -32,8 +32,6 @@ export function initMagnetHookshot(): void {
 
 export const magnetHookshotDefinition: MagnetHookshotDefinition = {
   ...magnetHookshotConfig,
-  // 山なり発射なので、視線の先までの距離は着弾点と一致しない。HUD には出さない
-  previewAnchor: () => null,
   levitation: {
     mode: "whenLaggy",
     shouldApply: (player) => isMagnetStickLevitationActive(player),

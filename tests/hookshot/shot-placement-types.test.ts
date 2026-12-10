@@ -80,6 +80,7 @@ describe("発射タイプ・設置タイプ", () => {
       ["ballistic なのに ballistic がない", { shotType: "ballistic" }],
       ["custom なのに customShot がない", { shotType: "custom" }],
       ["point なのに anchorMode を指定", { anchorMode: "blockCenter" }],
+      ["即着弾なのに maxDistance がない", { maxDistance: undefined }],
     ];
     for (const [label, patch] of broken) {
       expect(() => validateShotAndPlacement({ ...base, ...patch } as HookshotDefinition), label).toThrow();
@@ -108,6 +109,11 @@ describe("発射タイプ・設置タイプの型", () => {
     expectTypeOf<Def<"instant", "point">["anchorMode"]>().toEqualTypeOf<undefined>();
     expectTypeOf<Def<"ballistic", "block">["anchorMode"]>().toEqualTypeOf<undefined>();
     expectTypeOf<Def<"ballistic", "custom">["anchorMode"]>().toEqualTypeOf<HookshotAnchorMode | undefined>();
+    // 射程: 山なり以外は必須、山なりは書けない（飛んでいられる時間で決まる）
+    expectTypeOf<Def<"instant", "point">["maxDistance"]>().toEqualTypeOf<number>();
+    expectTypeOf<Def<"stance", "point">["maxDistance"]>().toEqualTypeOf<number>();
+    expectTypeOf<Def<"custom", "custom">["maxDistance"]>().toEqualTypeOf<number>();
+    expectTypeOf<Def<"ballistic", "block">["maxDistance"]>().toEqualTypeOf<undefined>();
     // タイプの値そのものも、渡したタイプと一致しなければならない
     expectTypeOf<Def<"stance", "point">["shotType"]>().toEqualTypeOf<"stance">();
     expectTypeOf<Def<"stance", "point">["placementType"]>().toEqualTypeOf<"point">();

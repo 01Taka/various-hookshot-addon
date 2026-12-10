@@ -2,16 +2,12 @@ import { BlockRaycastHit, Player, Vector3 } from "@minecraft/server";
 import { raycastBlockFromView } from "../../../core";
 import { AnchorPosition, HookshotDefinition } from "../types";
 import { calculateAnchorPosition } from "./anchor";
-import { resolveAnchorMode } from "./hook-types";
+import { resolveAnchorMode, shotMaxDistance } from "./hook-types";
 
-/** 狙い先の判定に使う定義の項目（customShot のフックは設定オブジェクトをそのまま渡せる） */
+/** 狙い先の判定に使う定義の項目 */
 export type TargetingDefinition = Pick<
   HookshotDefinition,
-  | "maxDistance"
-  | "placementType"
-  | "anchorMode"
-  | "validateTarget"
-  | "previewAnchor"
+  "maxDistance" | "shotType" | "placementType" | "anchorMode"
 >;
 
 /** 視線の先の狙い先 */
@@ -21,8 +17,6 @@ export interface ShotTarget {
   anchor: AnchorPosition;
   /** 当たったブロックの整数座標 */
   blockPos: Vector3;
-  /** validateTarget を満たしたか（false なら空振り扱い） */
-  valid: boolean;
 }
 
 /**
@@ -68,13 +62,13 @@ export function resolveAnchorFromHit(
 }
 
 /**
- * 視線の先から狙い先を求めます。発射（shot・customShot）と HUD の距離表示で同じ判定を使います。
- * 何にも当たらなければ null。当たったが validateTarget を満たさなければ valid: false。
+ * 視線の先から狙い先を求めます。即着弾の発射と HUD の距離表示で同じ判定を使います。
+ * 何にも当たらなければ null。
  */
 export function findShotTarget(
   player: Player,
   def: TargetingDefinition,
-  maxDistance: number = def.maxDistance,
+  maxDistance: number = shotMaxDistance(def),
   scanMissed: boolean = maxDistance > 45,
 ): ShotTarget | null {
   const hit = raycastFromView(player, maxDistance, scanMissed);
@@ -86,23 +80,18 @@ export function findShotTarget(
     y: Math.floor(hit.block.y),
     z: Math.floor(hit.block.z),
   };
-  const valid = def.validateTarget?.(player, hit, anchor) ?? true;
-  return { hit, anchor, blockPos, valid };
+  return { hit, anchor, blockPos };
 }
 
 /**
- * HUD の距離表示用に、狙い先のアンカーを求めます。
- * 定義に previewAnchor があればそれを使い、なければ findShotTarget の判定を使います。
+ * HUD の距離表示用に、狙い先のアンカーを求めます（findShotTarget と同じ判定）。
+ * 山なり（ballistic）は、視線の先と着弾点が一致しないので null（距離を出さない）。
  */
 export function findPreviewAnchor(
   player: Player,
   def: TargetingDefinition,
   maxDistance: number,
-): { anchor: Vector3; valid: boolean } | null {
-  if (def.previewAnchor) {
-    const anchor = def.previewAnchor(player);
-    return anchor ? { anchor, valid: true } : null;
-  }
-  const target = findShotTarget(player, def, maxDistance, false);
-  return target ? { anchor: target.anchor, valid: target.valid } : null;
+): Vector3 | null {
+  if (def.shotType === "ballistic") return null;
+  return findShotTarget(player, def, maxDistance, false)?.anchor ?? null;
 }
