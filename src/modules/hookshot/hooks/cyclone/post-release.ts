@@ -53,8 +53,9 @@ export function startCycloneLaunch(
 
 /**
  * 発射後の効果を1tick進めます。false を返すと終了します。
- * - フェーズ1: 目による回転と法線方向の速度を維持。この間はフックショットを撃てない（blocksUse）。
- * - フェーズ2・3: 重力、続いて空気抵抗を元へ戻す。フックショットを撃てるが、撃ったら即終了する（endOn.newHook）。
+ * - フェーズ1: 目による回転と法線方向の速度を維持する。
+ * - フェーズ2・3: 重力、続いて空気抵抗を元へ戻す。
+ * 発射時に cannonCooldownTicks のクールタイムが付く。明けた後にフックショットを撃ったら、どのフェーズでも即終了する（endOn.newHook）。
  */
 function processCycloneLaunch(
   player: Player,
@@ -143,9 +144,9 @@ export function initCycloneHookshotTracking(): void {
       gliding: true,
       flying: true,
       dimension: true,
-      newHook: (launch) => launch.phase !== 1,
+      // クールタイム（physics.cannonCooldownTicks）が明けて次を撃ったら、第1段階の途中でも終わる
+      newHook: true,
     },
-    blocksUse: (_player, launch) => launch.phase === 1,
     suppressesInertia: true,
   });
 
@@ -180,8 +181,6 @@ export function onCycloneBeforeDetach(
   ctx: HookshotContext,
 ): void {
   const { physics, sounds } = cycloneHookshotConfig;
-  // 待機中（範囲外に置いた）の回収は、回っていないので余韻もない
-  if (state.dormant) return;
   if (!HookshotSystem.isManualRelease(options.reason)) return;
   if (player.dimension.id !== state.anchor.dimensionId) return;
   // 大砲フェーズの手動解除は法線方向の勢いのまま飛ぶだけ（余韻なし）

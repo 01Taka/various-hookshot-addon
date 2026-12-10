@@ -104,37 +104,6 @@ export function computeCycloneAxis(
 }
 
 /**
- * 単位ベクトル from を to へ、1回に最大 maxAngle（ラジアン）だけ回します（球面線形補間）。
- * 待機中のサイクロンの軸を、真上・真下を通ったときに急に倒れないよう、なめらかに追いかけさせるために使います。
- */
-export function rotateAxisToward(
-  from: Vector3,
-  to: Vector3,
-  maxAngle: number,
-): Vector3 {
-  const cos = Math.max(-1, Math.min(1, Vector3Utils.dot(from, to)));
-  const angle = Math.acos(cos);
-  if (angle <= maxAngle || angle < 1e-6) return to;
-  const sin = Math.sin(angle);
-  if (sin < 1e-6) {
-    // 真逆：to と直交する向きを経由して回す
-    const perp = getFallbackPerpDir(from);
-    return Vector3Utils.normalize(
-      Vector3Utils.add(
-        Vector3Utils.scale(from, Math.cos(maxAngle)),
-        Vector3Utils.scale(perp, Math.sin(maxAngle)),
-      ),
-    );
-  }
-  const t = maxAngle / angle;
-  const a = Math.sin((1 - t) * angle) / sin;
-  const b = Math.sin(t * angle) / sin;
-  return Vector3Utils.normalize(
-    Vector3Utils.add(Vector3Utils.scale(from, a), Vector3Utils.scale(to, b)),
-  );
-}
-
-/**
  * 中心軸 N に直交する任意の基準単位ベクトルを1つ生成します。
  */
 export function getFallbackPerpDir(axisNormal: Vector3): Vector3 {

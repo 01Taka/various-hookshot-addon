@@ -1,3 +1,4 @@
+import { Vector3Utils } from "@minecraft/math";
 import {
   Dimension,
   MolangVariableMap,
@@ -109,12 +110,24 @@ function onCycloneFallBrakeEnd(
   }
 }
 
-/** 起動した瞬間に、縦向きの台風（受け止めサイクロン）にするか。アンカーより上にいて、仰角が minElevationDeg 以上 */
+/**
+ * 起動した瞬間に、縦向きの台風（受け止めサイクロン）にするか。次のどちらかなら true。
+ * - アンカーより上にいて、仰角が minElevationDeg 以上
+ * - 足元に撃った：足の高さがアンカーの高さ − footMaxBelow より上で、アンカーまでの距離が footMaxDistance 以下
+ *   （ブロックの端に立って足元を撃つと仰角が 60° を下回り、通常のサイクロンになってしまうため）
+ */
 export function shouldStartVerticalTyphoon(
   playerLocation: Vector3,
   anchor: Vector3,
 ): boolean {
+  const { fallBrake } = cycloneHookshotConfig;
   const dy = playerLocation.y - anchor.y;
+  if (
+    dy > -fallBrake.footMaxBelow &&
+    Vector3Utils.distance(playerLocation, anchor) <= fallBrake.footMaxDistance
+  ) {
+    return true;
+  }
   if (dy <= 0) return false;
   const horiz = Math.hypot(playerLocation.x - anchor.x, playerLocation.z - anchor.z);
   const elevationDeg = (Math.atan2(dy, horiz) * 180) / Math.PI;
@@ -134,7 +147,8 @@ export function startCycloneFallBrake(
 ): void {
   const { fallBrake } = cycloneHookshotConfig;
   const origin = { x: anchor.x, y: anchor.y, z: anchor.z };
-  const fizzle = player.location.y <= anchor.y;
+  // 足元に撃った場合（足がアンカーより footMaxBelow 下まで）も、減速・上昇気流の側にする
+  const fizzle = player.location.y <= anchor.y - fallBrake.footMaxBelow;
 
   // 止まっている・ゆっくり落ちているときは、減速の代わりに上昇気流で真上へ持ち上げる
   const updraft =
@@ -149,15 +163,10 @@ export function startCycloneFallBrake(
     HookshotSystem.endAfterEffect(player, id, "replaced");
   }
   if (updraft) {
-    HookshotSystem.startAfterEffect<CycloneUpdraftState>(
-      player,
-      CYCLONE_UPDRAFT_EFFECT_ID,
-      { origin, targetY: player.location.y + fallBrake.updraftHeight },
-    );
-    try {
-      player.dimension.playSound(fallBrake.updraftSoundId, player.location);
-    } catch {}
-  } else if (fizzle) {
+    startCycloneUpdraft(player, origin, ctx);
+    return;
+  }
+  if (fizzle) {
     HookshotSystem.startAfterEffect<CycloneFallBrakeFizzleState>(
       player,
       CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID,
@@ -175,6 +184,99 @@ export function startCycloneFallBrake(
     player.dimension.playSound(fallBrake.spawnSoundId, anchor);
   } catch {}
   debugFallBrakeStart(player, anchor.y, player.getVelocity().y, fizzle);
+}
+
+/**
+ * 上昇気流で地面に着くまでの間、空中で続けて使ったかを見るための記録。
+ * 上昇気流を使ったら記録し、一度地面を離れた後（armed）に地面に着いたら消す。
+ * 記録が残ったまま空中で使ったら、続けて使ったとみなしてクールタイムを updraftChainCooldownTicks にする。
+ */
+const updraftAirChain = new Map<string, { player: Player; armed: boolean }>();
+let updraftAirChainWatcher: number | undefined;
+
+function watchUpdraftAirChain(): void {
+  if (updraftAirChainWatcher !== undefined) return;
+  updraftAirChainWatcher = system.runInterval(() => {
+    for (const [id, entry] of updraftAirChain) {
+      if (!entry.player.isValid) {
+        updraftAirChain.delete(id);
+      } else if (!entry.player.isOnGround) {
+        entry.armed = true;
+      } else if (entry.armed) {
+        updraftAirChain.delete(id);
+      }
+    }
+    if (updraftAirChain.size === 0 && updraftAirChainWatcher !== undefined) {
+      system.clearRun(updraftAirChainWatcher);
+      updraftAirChainWatcher = undefined;
+    }
+  }, 1);
+}
+
+/**
+ * 真下の地面（足元から下へ maxDistance までのブロックの上面）の y。見つからなければ undefined。
+ */
+function findGroundYBelow(player: Player, maxDistance: number): number | undefined {
+  const lift = 0.1;
+  try {
+    const hit = player.dimension.getBlockFromRay(
+      {
+        x: player.location.x,
+        y: player.location.y + lift,
+        z: player.location.z,
+      },
+      { x: 0, y: -1, z: 0 },
+      {
+        maxDistance: maxDistance + lift,
+        includeLiquidBlocks: false,
+        includePassableBlocks: false,
+      },
+    );
+    if (!hit) return undefined;
+    return hit.block.location.y + hit.faceLocation.y;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 上昇気流を始めます（受け止めサイクロンを、止まっている・ゆっくり落ちているときに出した場合）。
+ * - 上がる高さ: 今の高さ + updraftMinHeight と、真下の地面 + updraftGroundHeight の高い方。
+ *   真下 updraftGroundHeight 以内に地面がなければ、今の高さ + updraftMinHeight。
+ * - 発動した直後に落下距離をリセットする（上がりきれずに終わっても、それまでの落下は消える）。
+ * - クールタイム: updraftCooldownTicks。地面に着かずに空中で続けて使ったときは updraftChainCooldownTicks。
+ */
+function startCycloneUpdraft(
+  player: Player,
+  origin: Vector3,
+  ctx: HookshotContext,
+): void {
+  const { fallBrake } = cycloneHookshotConfig;
+  const y = player.location.y;
+  const groundY = findGroundYBelow(player, fallBrake.updraftGroundHeight);
+  const targetY = Math.max(
+    y + fallBrake.updraftMinHeight,
+    groundY === undefined ? -Infinity : groundY + fallBrake.updraftGroundHeight,
+  );
+  HookshotSystem.startAfterEffect<CycloneUpdraftState>(
+    player,
+    CYCLONE_UPDRAFT_EFFECT_ID,
+    { origin, targetY },
+  );
+  resetFallDistance(player);
+
+  const chained = updraftAirChain.has(player.id) && !player.isOnGround;
+  ctx.startCooldown(
+    player,
+    CYCLONE_HOOKSHOT_ID,
+    chained ? fallBrake.updraftChainCooldownTicks : fallBrake.updraftCooldownTicks,
+  );
+  updraftAirChain.set(player.id, { player, armed: !player.isOnGround });
+  watchUpdraftAirChain();
+
+  try {
+    player.dimension.playSound(fallBrake.updraftSoundId, player.location);
+  } catch {}
 }
 
 /**
@@ -247,7 +349,7 @@ function processCycloneFallBrake(
 /**
  * 上昇気流を1tick進めます。false を返すと終了します。
  * 目標の高さまで、updraftSpeed（加速は updraftAccel まで）でまっすぐ上げる。水平方向は触らない。
- * 上がりきったら、落下距離をリセットして放す（そこから元の所へ落ちても、updraftHeight が 3 以下なら落下ダメージなし）。
+ * 上がりきったら放す（落下距離は発動した直後にリセット済み。頂点から落ちる分のダメージは受ける）。
  */
 function processCycloneUpdraft(
   player: Player,
@@ -255,10 +357,7 @@ function processCycloneUpdraft(
 ): boolean {
   const { fallBrake } = cycloneHookshotConfig;
   const remaining = st.targetY - player.location.y;
-  if (remaining <= fallBrake.updraftTolerance) {
-    resetFallDistance(player);
-    return false;
-  }
+  if (remaining <= fallBrake.updraftTolerance) return false;
   const vy = player.getVelocity().y;
   const desired = Math.min(fallBrake.updraftSpeed, remaining);
   const next =

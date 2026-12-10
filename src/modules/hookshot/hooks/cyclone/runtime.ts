@@ -41,7 +41,6 @@ import {
   isCycloneStartingUp,
   predictCycloneOutlook,
   resolveCycloneSpinSign,
-  rotateAxisToward,
   stepCycloneState,
 } from "./math";
 import { consumePendingCycloneTarget, startCycloneLaunch } from "./post-release";
@@ -92,7 +91,7 @@ function readStrafeDirection(
 }
 
 /**
- * プレイヤーが渦の底面半径（captureMaxRadius）の内側にいるかどうか。内側なら起動し、外側なら待機中のまま。
+ * プレイヤーが渦の底面半径（captureMaxRadius）の内側にいるかどうか。内側なら起動し、外側なら外れ。
  */
 export function isWithinCycloneCaptureRadius(
   player: Player,
@@ -212,64 +211,22 @@ function activateCyclone(
 
 /**
  * 山なりに撃ったサイクロンの着弾。底面半径の内側にいれば、その瞬間に起動する（今までの「刺した瞬間」と同じ）。
- * 外側なら待機中として置く：渦は描くが効果はなく、範囲に入った瞬間に起動する（tickDormantCyclone）。
+ * 外側なら（範囲外に撃ってしまったら）外れとして扱う：着弾と同時に外れの音を鳴らして消える（耐久値は減らない）。
  */
 export function onCycloneBallisticLand(
   player: Player,
   target: BallisticLandTarget,
   ctx: HookshotContext,
 ): boolean {
+  if (!isWithinCycloneCaptureRadius(player, target.anchor)) return false;
   const state = buildCycloneState(
     player,
     target.anchor,
     target.blockPos,
     target.slotIndex,
   );
-  if (isWithinCycloneCaptureRadius(player, target.anchor)) {
-    ctx.setActiveState(player, state);
-    activateCyclone(player, state, ctx);
-    return true;
-  }
-  state.dormant = true;
   ctx.setActiveState(player, state);
-  ctx.playSound(player, cycloneHookshotConfig.sounds.hitSoundId, 0.7);
-  return true;
-}
-
-/**
- * 待機中のサイクロンの1 tick。範囲に入ったら、その瞬間の値で起動する。
- * 範囲外の間は、起動したときと同じ計算で毎 tick 作り直し、渦をプレイヤーへ向ける
- * （起動の瞬間に傾きが飛ばないように。真上・真下を通ったときだけ、軸の回る速さに上限を付けて追いかける）。
- * 解除したら false を返す。
- */
-function tickDormantCyclone(
-  player: Player,
-  state: CycloneHookshotState,
-  ctx: HookshotContext,
-): boolean {
-  const fresh = buildCycloneState(
-    player,
-    state.anchor,
-    state.blockPos,
-    state.slotIndex ?? player.selectedSlotIndex,
-  );
-  // 状態のオブジェクトはそのまま使い続ける（コアが同じ tick の後の処理でも参照するため）
-  if (isWithinCycloneCaptureRadius(player, state.anchor)) {
-    Object.assign(state, fresh);
-    state.dormant = false;
-    ctx.setActiveState(player, state);
-    return activateCyclone(player, state, ctx);
-  }
-  const axisNormal = rotateAxisToward(
-    state.axisNormal,
-    fresh.axisNormal,
-    cycloneHookshotConfig.cycloneRender.dormantAxisMaxTurnPerTick,
-  );
-  Object.assign(state, fresh);
-  state.axisNormal = axisNormal;
-  state.normal = axisNormal;
-  state.dormant = true;
-  ctx.setActiveState(player, state);
+  activateCyclone(player, state, ctx);
   return true;
 }
 
@@ -320,6 +277,8 @@ function handleCycloneEvent(
         ),
       );
       ctx.unhook(player, { overrideSoundId: sounds.cannonFireSoundId });
+      // 発射したら、決めた時間のクールタイムを付ける（第1段階の間ずっと撃てない、ではなく時間指定）
+      ctx.startCooldown(player, CYCLONE_HOOKSHOT_ID, physics.cannonCooldownTicks);
       return true;
     default:
       return false;
@@ -337,9 +296,6 @@ export function onCycloneTick(
   if (isBlockGone(player.dimension, state.blockPos)) {
     ctx.unhook(player, { overrideSoundId: sounds.blockBrokenSoundId });
     return false;
-  }
-  if (state.dormant) {
-    return tickDormantCyclone(player, state, ctx) ? undefined : false;
   }
 
   const frame = evaluateStateFrame(player, state);
@@ -438,8 +394,6 @@ export function registerCycloneMotion(): void {
         return;
       }
       if (player.dimension.id !== raw.anchor.dimensionId) return;
-      // 待機中（範囲外に置いた）は効果を与えない
-      if (raw.dormant) return;
       const state = raw as CycloneHookshotState;
       const target = calculateCycloneTargetVelocity(
         state,
@@ -601,10 +555,6 @@ export function formatCycloneHudText(
   const { physics, cycloneRender } = cycloneHookshotConfig;
   const velocity = player.getVelocity();
 
-  if (state.dormant) {
-    const dist = Vector3Utils.distance(player.location, state.anchor);
-    return `§7待機中（範囲外） §f| 距離:${dist.toFixed(0)}m §7/ 起動:${physics.captureMaxRadius}m以内`;
-  }
   const frame = evaluateStateFrame(player, state);
   if (isCycloneStartingUp(state.phase)) {
     const stage =

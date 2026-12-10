@@ -24,7 +24,7 @@ export const cycloneHookshotConfig: Omit<
   // 山なり発射（ballistic）では使わない。射程は ballistic.maxFlightTicks で決まる
   maxDistance: 60,
   // 山なり発射。飛び方は magnet と同じ（最初の 16m はまっすぐ、その先は R = 100m の放物線、最大 2 秒）。
-  // 底面半径（physics.captureMaxRadius）の外に着弾したら、待機中として置き、範囲に入った瞬間に起動する
+  // 底面半径（physics.captureMaxRadius）の外に着弾したら、外れ（着弾と同時に外れの音を鳴らして消える）
   ballistic: {
     speed: 8,
     curvatureRange: 100,
@@ -117,6 +117,8 @@ export const cycloneHookshotConfig: Omit<
     antiDragYHoldTicks: 0,
     antiDragYDecayTicks: 5,
     cannonCollisionRatio: 0.5,
+    // 大砲のクールタイム。第1段階（cannonHoldTicks）と同じ長さ。壁に当たって第1段階が早く終わっても、この時間は残る
+    cannonCooldownTicks: 25,
 
     columnMinHeight: 10,
     columnRadiusRatio: 1.25,
@@ -143,6 +145,10 @@ export const cycloneHookshotConfig: Omit<
   fallBrake: {
     // アンカーの真上寄り（仰角 60°以上）で起動したら、縦向きの台風にする（この角度では渦の軸がほぼ横倒しになるため）
     minElevationDeg: 60,
+    // 足元に撃った（足の高さ > アンカー − 0.1、かつアンカーまで 1m 以下）ときも縦向きの台風にする。
+    // 足元のブロックの上なら端に立っていても約 0.87m、足と同じ高さの隣のブロックはアンカーの方が 0.5 高いので含まない
+    footMaxDistance: 1,
+    footMaxBelow: 0.1,
     // どこに撃っても、アンカーから高さ 50 までの間だけ減速する（以前の仕様で真下に撃った時と同じ）
     height: 50,
     // 止めるのに必要な距離（底+15 より上）: 2.0 b/t で約 7、3.0 b/t で約 15、終端速度（約 3.9 b/t）で約 25.5 ブロック
@@ -154,9 +160,13 @@ export const cycloneHookshotConfig: Omit<
     lifetimeTicks: 60,
     cooldownTicks: 60,
     // 止まっている・ゆっくり落ちている（下向き 1.2 b/t 以下。約 10m 落下まで）ときは、減速の代わりに上昇気流で
-    // 真上へ 3 ブロック持ち上げる（地面で足元に撃つと浮き上がる。3 ブロックなら元の所へ落ちても落下ダメージなし）
+    // 真上へ持ち上げる。高さは「今の高さ + 4m」と「真下の地面 + 7m」の高い方（地面で使えば 7m 上がる。落ちたらダメージあり）。
+    // 落下距離は発動した直後にリセットする。クールタイムは 1 秒、地面に着かずに空中で続けて使ったら 3 秒
     updraftMaxFallSpeed: 1.2,
-    updraftHeight: 3,
+    updraftMinHeight: 4,
+    updraftGroundHeight: 7,
+    updraftCooldownTicks: 20,
+    updraftChainCooldownTicks: 60,
     updraftSpeed: 0.5,
     updraftAccel: 0.3,
     updraftTolerance: 0.2,
@@ -183,8 +193,6 @@ export const cycloneHookshotConfig: Omit<
     successSoundId: "wind_charge.burst",
   },
   cycloneRender: {
-    // 待機中の軸はプレイヤーへ毎 tick 向け直す。真上・真下を通ったときだけ、1 tick 約 8.6°までで追いかける
-    dormantAxisMaxTurnPerTick: 0.15,
     vortexParticleId: "various_hookshot_addon:cyclone_vortex",
     // 閾値までの近さ（HUD の閾値%）: 余裕（灰）→ 通常（水色）→ 注意（黄）→ 吹き飛ぶ直前（赤）
     vortexColorStops: [

@@ -17,7 +17,7 @@ export type CyclonePhase =
 
 export interface CyclonePhysicsConfig {
   // ---- 接続 ----
-  /** 底面半径の上限。アンカーからこれより遠い所に置いたら待機中になり、これより近づいた瞬間に起動する */
+  /** 底面半径の上限。着弾した瞬間にアンカーからこれより遠ければ外れ（射程） */
   captureMaxRadius: number;
   /** 突入時の接線速度がこの値以下なら視線方向で回転方向を決める */
   tangentSpinDeadzone: number;
@@ -145,6 +145,8 @@ export interface CyclonePhysicsConfig {
   antiDragYDecayTicks: number;
   /** フェーズ1中、実際の速さが意図した速さのこの割合を下回ったら衝突とみなして終了 */
   cannonCollisionRatio: number;
+  /** 大砲を発射した時にアイテムへ付けるクールタイム（tick）。明けたら、飛んでいる途中でも次を撃てる（撃つと発射後の効果は終わる） */
+  cannonCooldownTicks: number;
 
   // ---- 高さ ----
   /** 台風の高さ（Jump で上昇できる上限）の下限 */
@@ -244,6 +246,10 @@ export interface CycloneFallBrakeConfig {
    * 立ち上げずに強制解除し、受け止めサイクロン（縦向きの台風）を出す。落下の速さは見ない
    */
   minElevationDeg: number;
+  /** 足元に撃った判定: アンカーまでの距離がこれ以下（ブロック） */
+  footMaxDistance: number;
+  /** 足元に撃った判定: 足の高さがアンカーの高さからこれだけ下までなら含める（ブロック。誤差の余裕） */
+  footMaxBelow: number;
   /** 台風の高さ（ブロック、アンカーの y から上へ）。この間だけ減速し、漏斗もこの高さまで描く */
   height: number;
   /** 台風の中（アンカーの y から height まで）にいる間、毎tick下向きの速度から差し引く量（b/t） */
@@ -261,8 +267,14 @@ export interface CycloneFallBrakeConfig {
    * 真上へまっすぐ updraftHeight だけ持ち上げる（b/t）
    */
   updraftMaxFallSpeed: number;
-  /** 上昇気流で持ち上げる高さ（ブロック、発動した時の足の高さから） */
-  updraftHeight: number;
+  /** 上昇気流で持ち上げる最小の高さ（ブロック、発動した時の足の高さから） */
+  updraftMinHeight: number;
+  /** 上昇気流で、真下の地面からこの高さまでは持ち上げる（updraftMinHeight と高い方。地面はこの距離まで探す） */
+  updraftGroundHeight: number;
+  /** 上昇気流のクールタイム（tick） */
+  updraftCooldownTicks: number;
+  /** 上昇気流を、地面に着かずに空中で続けて使ったときのクールタイム（tick） */
+  updraftChainCooldownTicks: number;
   /** 上昇気流で上がる速さ（b/t） */
   updraftSpeed: number;
   /** 上昇気流の上下方向の速度を1tickに変えられる量（b/t²）。落ちていた勢いを急に反転させないため */
@@ -343,8 +355,6 @@ export interface CycloneColorStop {
 }
 
 export interface CycloneRenderConfig {
-  /** 待機中（範囲外に置いた）の軸をプレイヤーへ向けるとき、1 tick に回す最大の角度（ラジアン） */
-  dormantAxisMaxTurnPerTick: number;
   /** 漏斗パーティクル（色は Molang の variable.color_r/g/b/a で渡す） */
   vortexParticleId: string;
   /**

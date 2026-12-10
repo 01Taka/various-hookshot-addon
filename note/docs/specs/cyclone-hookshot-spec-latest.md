@@ -10,22 +10,24 @@
 * **射程**: 山なり発射（`system/ballistic-shot.ts`、`ballistic`）の飛翔時間だけで決まる。`maxDistance` は使わない。起動する範囲は底面半径の上限 `physics.captureMaxRadius`。
 * **アンカー・破壊検知**: `"blockCenter"` モードでブロック中心に設置し、`onCycloneTick` 内で `isBlockGone` により毎 tick 破壊を監視する。
 * **クールダウン**: `"cyclone_hookshot"` カテゴリを使用（受け止めサイクロン発動時などに付与）。
-* **耐久消費**: 解除時に `1` 消費（`consumeDurabilityOnDetach: true`）。待機中のまま回収・解除したときは消費しない（`dormant`）。外れも消費しない。
+* **耐久消費**: 解除時に `1` 消費（`consumeDurabilityOnDetach: true`）。外れ（範囲外の着弾を含む）は消費しない。
 
 ## 2. 接続・受け止めサイクロン（Fall Brake）
 
 * **発射（`customCycloneShot`）**: 山なりに発射する（即着弾しない）。飛んでいる間はクールタイムで撃てない。接続中の再使用は今までどおり回収（設置と回収は別の操作）。
 * **着弾（`onCycloneBallisticLand`）**: 着弾した瞬間に、プレイヤーがアンカーから `captureMaxRadius` 以内にいれば、その瞬間に起動する（今までの「刺した瞬間」と同じ）。
-* **待機中（範囲外に置いた）**: `captureMaxRadius` より遠ければ、待機中（`dormant`）として置く。
-  * 渦・枠線は描くが、効果はない（モーションを与えない、エリトラのジャンプ制限・空中使用記録もしない）。HUD は `待機中（範囲外）` と距離を表示する。
-  * 毎 tick、起動したときと同じ計算で状態を作り直し、渦をプレイヤーへ向ける。真上・真下を通って軸が急に倒れるときだけ、1 tick に `cycloneRender.dormantAxisMaxTurnPerTick` までで追いかける。
-  * `captureMaxRadius` 以内に入った瞬間に、その瞬間の位置・速度・視線（軸・回転方向・初期速度・底面半径）で起動する。地上・空中を問わない。アンカーの真上寄りなら受け止めサイクロンになる。
-  * 待機中のまま回収したときは、耐久値を消費せず、手動解除の余韻（風の余韻）もない。
+* **範囲外に着弾**: `captureMaxRadius` より遠ければ外れとして扱い、着弾と同時に外れの音（`ballistic.missSoundId`）を鳴らして消える（耐久値は消費しない）。
 * **受け止めサイクロン（`fallBrake`）**:
-  * 起動した瞬間（着弾時、または待機中から範囲に入った時）に、プレイヤーがアンカーより上にいて、アンカーから見た仰角が `fallBrake.minElevationDeg` 以上なら、落下の速さに関わらず通常接続せず即解除し、`fallBrake.cooldownTicks` のクールダウンを付与して受け止めサイクロンを発動する。
+  * 起動した瞬間（着弾時）に、次のどちらかなら、落下の速さに関わらず通常接続せず即解除し、受け止めサイクロンを発動する（クールダウンは減速なら `fallBrake.cooldownTicks`、上昇気流は下記）。
+    * プレイヤーがアンカーより上にいて、アンカーから見た仰角が `fallBrake.minElevationDeg` 以上
+    * 足元に撃った：足の高さがアンカーの高さ − `footMaxBelow` より上で、アンカーまでの距離が `footMaxDistance` 以下（ブロックの端に立って足元を撃っても通常のサイクロンにならないように）
   * プレイヤーがアンカー以下の高さにいる場合は短い不発エフェクト（`"cyclone.fallBrakeFizzle"`）のみ発生（今の発動条件はアンカーより上なので、実際には起きない）。
   * 上方にいる場合はアンカー上に垂直台風（`"cyclone.fallBrake"`）を生成し、範囲内で毎 tick 減速を与え、落下速度が `fallBrake.successSpeed` 以下になると落下距離をリセットして終了する。
-  * **上昇気流**: 発動した瞬間の下向きの速さが `fallBrake.updraftMaxFallSpeed` 以下（止まっている・ゆっくり落ちている）なら、減速の代わりに上昇気流（`"cyclone.updraft"`）を出す。発動した時の足の高さから `updraftHeight` 上まで、`updraftSpeed`（上下方向の速度の変化は1tick `updraftAccel` まで）で真上へまっすぐ持ち上げる（水平方向は触らない、回転もしない）。目標との差が `updraftTolerance` 以下になったら落下距離をリセットして放す。着地では終わらず、水中・ディメンション移動・`updraftMaxTicks` の時間切れで終わる。クールタイムは受け止めと同じ。
+  * **上昇気流**: 発動した瞬間の下向きの速さが `fallBrake.updraftMaxFallSpeed` 以下（止まっている・ゆっくり落ちている）なら、減速の代わりに上昇気流（`"cyclone.updraft"`）を出す。
+    * 上がる高さは「今の足の高さ + `updraftMinHeight`」と「真下の地面 + `updraftGroundHeight`」の高い方（真下 `updraftGroundHeight` 以内に地面がなければ前者）。`updraftSpeed`（上下方向の速度の変化は1tick `updraftAccel` まで）で真上へまっすぐ持ち上げる（水平方向は触らない、回転もしない）。目標との差が `updraftTolerance` 以下になったら放す（頂点から落ちる分の落下ダメージは受ける）。
+    * 落下距離は発動した直後にリセットする。
+    * 着地では終わらず、水中・ディメンション移動・`updraftMaxTicks` の時間切れで終わる。
+    * クールタイムは `updraftCooldownTicks`。上昇気流を使った後、地面に着かずに空中でもう一度使ったときは `updraftChainCooldownTicks`（地面に着けば元に戻る）。
 * **軸と回転方向**:
   * 渦軸 `axisNormal` はアンカーから見たプレイヤーの仰角に応じて傾き、着弾面に関わらず常に上向き Y 成分を持つ。
   * 回転方向は ① A/D 横入力（`strafeSpinDeadzone` 超）→ ② 接線速度（`tangentSpinDeadzone` 超）→ ③ 視線方向 → ④ `+1` の優先順で決まる。
@@ -42,7 +44,7 @@
      * 止めきれずに `"startupFail"` で解除したとき（速度超過）は、受け止めサイクロンと同じクールタイム（`fallBrake.cooldownTicks`）を付ける。
    * **`settle`**: 短時間の待機後、現在位置から初期半径・目標半径（`autoShrinkRatio`）・初速・自動上昇高さ（`autoLiftHeight`）を確定する。
    * **`spinup`**: 目標半径へ縮めながら回転を立ち上げ、`rise` フェーズへ移行する。
-   * **`rise`**: 目標高度（台風の軸を基準にした高さ。起動した瞬間（着弾時・待機中から範囲に入った時）の高さ + `autoLiftHeight`。描画のリングの高さ。減速の間に沈んでも下げず、沈んだ分も上がって戻る）まで上がりきったら（差が `startupRiseTolerance` 以下）、`swirl` フェーズへ移行する。ここで初めて `Jump` / `Sneak` を受け付ける。
+   * **`rise`**: 目標高度（台風の軸を基準にした高さ。起動した瞬間（着弾時）の高さ + `autoLiftHeight`。描画のリングの高さ。減速の間に沈んでも下げず、沈んだ分も上がって戻る）まで上がりきったら（差が `startupRiseTolerance` 以下）、`swirl` フェーズへ移行する。ここで初めて `Jump` / `Sneak` を受け付ける。
      * `spinup`・`rise` の間は、`startupRiseSpeed` の一定の速さで目標高度へ上げる（旋回中はバネ `heightSpring` と、ずれの蓄積 `heightIntegralGain`・`heightIntegralLeak`・`heightIntegralMaxSpeed` で近づける。バネだけでは目標高度より下で安定するずれが残るため）。HUD の `高さ` は、実際の高さと目標高度（リング）の差。
      * 回転を起動してから `startupRiseMaxTicks` 以内に上がりきらなければ、`"startupFail"` で解除する（ブロックに引っ掛かって上がれない場合など）。
 2. **旋回フェーズ（`swirl`）**:
@@ -59,7 +61,7 @@
 * **壁衝突減衰（`wallDrain`）**: 意図速度に対して実速度が大きく落ちた状態が続き、`wallDetachSpeed` 以下になると解除。
 * **底抜け（`bottomBreach`）**: 軸方向位置が底限（`bottomAxial - bottomBreachDepth`）を下回ると解除。
 * **余韻エフェクト**:
-  * **大砲飛行（`"cyclone.launch"`）**: Phase 1（`cannonHoldTicks`）は `axisNormal` 方向へ速度を維持し、終盤に旋回をフェードアウト（途中衝突で終了）。Phase 2 で抗重力と低空気抵抗を段階的に減衰させる。Phase 1 中は他フック使用をブロックし、全期間で慣性飛行を抑制する。
+  * **大砲飛行（`"cyclone.launch"`）**: Phase 1（`cannonHoldTicks`）は `axisNormal` 方向へ速度を維持し、終盤に旋回をフェードアウト（途中衝突で終了）。Phase 2 で抗重力と低空気抵抗を段階的に減衰させる。発射時に `cannonCooldownTicks` のクールタイムを付け、明けた後にフックショットを撃ったら、どの Phase でも大砲飛行を終える。全期間で慣性飛行を抑制する。
   * **接線スリング（`"cyclone.sling"`）**: `swirl` 中に手動解除（`manual` / `burstCharge`）し、一定以上の速度比がある場合に発動。数 tick の間 XZ 空気抵抗を軽減する。
 
 ## 5. 描画・サウンド・HUD
