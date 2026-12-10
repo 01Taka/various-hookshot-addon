@@ -16,6 +16,7 @@ import {
 import { playSoundSafe, saveActiveState } from "./active-state";
 import { enterProbingState } from "./air-probing";
 import { recordAirAttach } from "./air-use";
+import { launchBallisticShot } from "./ballistic-shot";
 import { calculateAnchorPosition } from "./anchor";
 import {
   blockRightClickUntilRelease,
@@ -33,7 +34,20 @@ export function shot(
   def: HookshotDefinition,
   ctx: HookshotContext,
 ): boolean {
-  if (def.customShot) {
+  if (def.shotType === "ballistic") {
+    clearPendingRaycast(player);
+    // 撃つ前の確認が要るフックは customShot の中で launchBallisticShot を呼ぶ
+    if (def.customShot) {
+      const fired = def.customShot(player, ctx);
+      logUseDebug(player, "shot.ballistic", `id=${def.id} custom fired=${fired}`);
+      return fired;
+    }
+    launchBallisticShot(player, def);
+    logUseDebug(player, "shot.ballistic", `id=${def.id}`);
+    return true;
+  }
+
+  if (def.shotType === "custom" && def.customShot) {
     clearPendingRaycast(player);
     const hit = def.customShot(player, ctx);
     logUseDebug(player, "shot.custom", `id=${def.id} hit=${hit}`);
@@ -48,7 +62,7 @@ export function shot(
     return false;
   }
 
-  if (def.airProbing) {
+  if (def.shotType === "stance" && def.airProbing) {
     clearPendingRaycast(player);
     enterProbingState(player, def, (anchor, currentLength) =>
       createBaseState(player, def, anchor, currentLength),
@@ -82,7 +96,7 @@ export function tryAttachDuringHold(
   def: HookshotDefinition,
   ctx: HookshotContext,
 ): boolean {
-  if (def.customShot) {
+  if (def.shotType === "custom" && def.customShot) {
     const hit = def.customShot(player, ctx);
     if (hit) {
       logUseDebug(player, "holdAttach.custom", `id=${def.id}`);

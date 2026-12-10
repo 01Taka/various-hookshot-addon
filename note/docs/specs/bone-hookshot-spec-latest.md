@@ -10,7 +10,7 @@
 * **識別子**: Hookshot ID `"bone"`（`BONE_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:bone_hookshot"`（`BONE_ITEM_ID`）。
 * **射程**: 中〜長距離の射程（`config.ts` の `BONE_MAX_DISTANCE` / `BONE_CONFIG.minRange`）。
 * **構造**: 距離に応じて **3 本**（`BONE_COUNT`）または遠距離（`fourBoneMinDistance` 以上）では **4 本**の骨節で構成される。
-* **アンカー・破壊検知**: ブロック表面（`"surface"`）に即着弾し、`detachOnAnchorBroken: true` により支えが失われると自動解除される。
+* **アンカー・破壊検知**: ブロック表面（`"surface"`）に即着弾し、設置タイプ `"point"`（`placementType`）により支えが失われると自動解除される。
 * **クールダウン**: なし。
 * **耐久消費**: 解除時に `1` 消費（`consumeDurabilityOnDetach: true`）。展開中の骨折れ時も同様に `1` 消費。
 * **ケーパビリティ**: `RetractCapable`（巻き取り入力は `canHandleReelInput: () => false` で無効）。

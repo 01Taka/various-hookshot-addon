@@ -1,6 +1,5 @@
 import { cycloneHookshotConfig } from "./config";
 import {
-  customCycloneShot,
   formatCycloneHudText,
   onCycloneBallisticLand,
   onCycloneTick,
@@ -28,8 +27,7 @@ export function initCycloneHookshotTracking(): void {
  */
 export const cycloneHookshotDefinition: CycloneHookshotDefinition = {
   ...cycloneHookshotConfig,
-  // 底面半径の外にも置ける（待機中になり、範囲に入った瞬間に起動する）ので、狙い先の距離では弾かない
-  customShot: (player, ctx) => customCycloneShot(player, ctx),
+  // 発射はコアが山なりに撃つ（shotType: "ballistic"）。着弾したら onCycloneBallisticLand で置く
   onBallisticLand: (player, target, ctx) =>
     onCycloneBallisticLand(player, target, ctx),
   onTick: (player, state, info, ctx) => onCycloneTick(player, state, info, ctx),

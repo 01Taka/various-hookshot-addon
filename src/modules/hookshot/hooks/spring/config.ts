@@ -13,6 +13,8 @@ export const springHookshotConfig: Omit<
   cooldownCategory: "spring_hookshot",
   // フックブレースで持ち替え中: 持ち替え中は伸縮しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
+  shotType: "stance",
+  placementType: "point",
   maxDistance: 40,
   reel: {
     mode: "continuous",
@@ -54,7 +56,6 @@ export const springHookshotConfig: Omit<
     horizontalBendingMaxAccel: 0.24,
     surfacePenetrationMultiplier: 1.5,
   },
-  detachOnAnchorBroken: true,
   shotSoundId: "mob.slime.jump",
   airProbing: {
     initialLength: 2.0,

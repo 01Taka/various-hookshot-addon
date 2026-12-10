@@ -16,7 +16,8 @@ src/modules/hookshot/
 │   ├── air-use.ts          # 空中使用記録（最後に着地してから刺したフックショットと出来事の順序付きの記録）
 │   ├── input-lock.ts       # 入力の許可（ジャンプ・移動など）の共通ロック（持ち主ごとに数え、全員が外すと戻す。死亡・再スポーン・読み込み直しで自動で戻す）
 │   ├── shot.ts             # 標準の発射・着弾（基本状態の作成・アンカー確定・onAttach）
-│   ├── targeting.ts        # 視線の先の狙い先（anchorMode・validateTarget）。発射と HUD の距離表示で共通
+│   ├── targeting.ts        # 視線の先の狙い先（設置タイプで決まる刺す位置・validateTarget）。発射と HUD の距離表示で共通
+│   ├── hook-types.ts       # 発射タイプ・設置タイプから決まる振る舞い（刺す位置・アンカー消失での解除）と、定義の整合性の確認
 │   ├── anchor.ts           # アンカー座標の計算・アンカー点の支えの判定
 │   ├── raycast-grace.ts    # 発射時のレイキャスト猶予
 │   ├── air-probing.ts      # 構え（未着弾・自動伸長）
@@ -57,13 +58,39 @@ src/modules/hookshot/
 | `math/physics-utils.ts` | 方向・距離取得、法線成分分解、1Tick自由運動予測、外向き速度クランプ、目標速度から `applyImpulse` 用ベクトルへの変換。  |
 | `math/steering-math.ts` | エアロベスト判定（`canUseGazeSteering`）、視線ステアリング加速度・遠心力による巻き取り減速・アンカー上滞在減衰の計算。 |
 
+## 発射・設置・解除
+
+フックショットの定義は、発射と設置の方法をそれぞれ1つ選びます（`shotType`・`placementType`。どちらも必須）。コアはこの2つで振る舞いを決め、定義の他の項目の有無からは決めません。登録時（`HookshotSystem.register`）に `system/hook-types.ts` の `validateShotAndPlacement` が組み合わせを確かめ、合わなければ例外を投げます（`tests/hookshot/shot-placement-types.test.ts` も同じことを確かめる）。
+
+**発射**（`shotType`）は、右クリックしてから設置するまでを担当します。何をどう設置するかは担当しません。
+
+| shotType    | 撃ち方                                                                                       | 必要な項目                         | フックショット            |
+| ----------- | -------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------- |
+| `instant`   | 視線の先へレイキャストして即着弾。`holdRaycast` なら、外れても長押しの間は探し続ける           | なし（`customShot` は不可）        | rigid・elastic            |
+| `stance`    | 着弾する前から構えて伸ばし、一部が当たったらそこへつなぐ                                     | `airProbing`                       | rod・spring・bamboo       |
+| `ballistic` | 山なりに飛ばし、着弾した瞬間につなぐ。コアが撃つ（撃つ前の確認が要るなら `customShot` の中で撃つ） | `ballistic`・`onBallisticLand`     | magnet・cyclone・anti_gravity |
+| `custom`    | 撃ち方が丸ごと独自。`holdRaycast` なら、外れても長押しの間 `customShot` を呼び直す           | `customShot`                       | bone・zipline・redstone   |
+
+**設置**（`placementType`）は、何をどこに置くかです。
+
+| placementType | 置き方                                                                                     | フックショット                 |
+| ------------- | ------------------------------------------------------------------------------------------ | ------------------------------ |
+| `point`       | ブロック表面の点につなぐ。点に接するブロックがすべてなくなったら、コアが解除する（下の「アンカーブロックの破壊による解除」） | rigid・elastic・bone・rod・spring・bamboo |
+| `block`       | 当たったブロックの中心につなぐ。ブロックが壊れたときの解除は各フックショットが行う           | magnet・cyclone                |
+| `custom`      | 独自（レールを作る・接続状態を作らないなど）。刺す位置は `anchorMode`（省略時は表面）で選べる | anti_gravity・zipline・redstone |
+
+**解除**はタイプに分けません。共通なのは次だけで、それ以外（入力・時間などによる解除）は各フックショットが行います。
+
+- もう一度使うと解除する（`onToggleWhileActive` で上書きできる。magnet は次を撃つ）
+- コアが必ず行う解除：死亡・ディメンション移動・持ち替え・設置タイプ `point` のアンカー消失
+
 ## 狙い先（発射と HUD の距離表示）
 
 視線の先から狙い先を求める判定は `system/targeting.ts` にまとめてあり、標準の発射・`customShot`・HUD の距離表示で同じものを使います。
 
 | 定義の項目       | 役割                                                                                           |
 | ---------------- | ---------------------------------------------------------------------------------------------- |
-| `anchorMode`     | 刺す位置。`"surface"`（デフォルト。視線とブロック表面の交点）か `"blockCenter"`（ブロックの中心。cyclone・magnet・anti-gravity） |
+| `anchorMode`     | 設置タイプ `custom` のときだけ指定できる刺す位置。`"surface"`（省略時。視線とブロック表面の交点）か `"blockCenter"`（ブロックの中心。anti_gravity）。`point` は表面、`block` は中心に決まっている |
 | `validateTarget` | 着弾できるかの追加条件。`false` なら空振り扱いで、HUD は `[着弾不可]` を付けて表示する（現在使っているフックはない）           |
 | `previewAnchor`  | HUD の距離表示用の狙い先を独自に返す（撃ち方そのものが独自なフック向け。未設定ならコアの判定）                        |
 
@@ -73,7 +100,7 @@ src/modules/hookshot/
 
 装置系のフック（magnet・cyclone・anti_gravity）は、視線の先へ即着弾せず、放物線を描いて飛びます（`system/ballistic-shot.ts`・`math/ballistic-math.ts`）。
 
-- 定義に `ballistic`（`BallisticShotConfig`）を設定し、`customShot` などから `HookshotSystem.launchBallisticShot(player, def)` で撃ちます。着弾できるブロックに当たると `onBallisticLand` が呼ばれ、そのブロックへつないだのと同じ扱いにします（発射時の値を参照する処理は、ここで着弾時の値に置き換える）。
+- 定義を `shotType: "ballistic"` にして `ballistic`（`BallisticShotConfig`）を設定すると、コアが撃ちます。撃つ前の確認が要るフック（magnet・anti_gravity）は、`customShot` の中で `HookshotSystem.launchBallisticShot(player, def)` を呼びます。着弾できるブロックに当たると `onBallisticLand` が呼ばれ、そのブロックへつないだのと同じ扱いにします（発射時の値を参照する処理は、ここで着弾時の値に置き換える）。
 - 最初の `straightDistance` (blocks) は重力を受けずにまっすぐ飛び、その先から放物線になります。
 - 軌道は放物線そのものではなく、放物線の上に頂点を置いた折れ線です（`buildBallisticPolyline`）。辺の長さは、本来の放物線から `pathTolerance` (blocks) より離れない範囲でできるだけ長くし、傾きが急な所ほど長くなります（上限 `maxSegmentLength`。最も高い点には必ず頂点を置く）。当たり判定のレイキャストは辺1本につき1回で、発射時にまとめて行います（magnet の 0.25m なら、平地で水平に撃って3本、45°で12本。折れ線は弧の内側＝下側を通るので、見た目では越えた壁の上の角に当たることがあり、そのずれの上限がこの値）。
 - 飛んでいる間はレイキャストし直さず、着弾する直前に着弾するブロックが残っているかだけを確かめます。壊されていたら、そこから先をたどり直します。飛んでいる間に軌道上へ置かれたブロックには当たりません。
@@ -135,7 +162,7 @@ src/modules/hookshot/
 
 ### アンカーブロックの破壊による解除
 
-定義で `detachOnAnchorBroken: true` にすると、着弾中に毎Tick `HookshotSystem.isAnchorSupported` でアンカー点を調べ、点に接するブロックがすべて空気・液体になったら `reason: "anchorBroken"` で解除します。
+設置タイプが `"point"` のフックショットは、着弾中に毎Tick `HookshotSystem.isAnchorSupported` でアンカー点を調べ、点に接するブロックがすべて空気・液体になったら `reason: "anchorBroken"` で解除します。
 
 - どのブロックに刺さっているかを1つに決めず、「点にまだ何か触れているか」で判定します。面の中央なら刺したブロック1つ、辺や角ならそこに接するすべてのブロックを壊すと外れます。
 - ハーフブロックやフェンスなどもアンカーは1ブロック分の立方体の面上に置かれ、残っている限り刺さったままです。ブロックを取得できない（チャンク未読み込みなど）場合も残っているとみなします。

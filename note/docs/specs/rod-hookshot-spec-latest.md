@@ -8,7 +8,7 @@
 * **位置づけ**: 最も基本的な近〜中距離向けの**双方向剛体棒**フックショット。伸び縮みを許さない剛体拘束と、勢いよく突っ込むと折れるリスクを持つ。
 * **識別子**: Hookshot ID `"rod"`（`ROD_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:rod_hookshot"`（`ROD_ITEM_ID`）。
 * **射程・長さ**: 近〜中距離の射程（`config.ts` の `maxDistance` / `minRopeLength`）。
-* **アンカー・破壊検知**: ブロック表面（`"surface"`）に刺さり、`detachOnAnchorBroken: true` により支えが失われると自動解除される。
+* **アンカー・破壊検知**: ブロック表面（`"surface"`）に刺さり、設置タイプ `"point"`（`placementType`）により支えが失われると自動解除される。
 * **クールダウン**: `"rod_hookshot"` カテゴリを使用（折れ発生時などにクールダウンを付与。ブロック中 SE は `cooldownBlockedSoundId`）。
 * **耐久消費**: 解除時に `1` 消費（コア規定）。
 * **ケーパビリティ**: `ReelCapable`, `AirProbingCapable`, `RetractCapable`。

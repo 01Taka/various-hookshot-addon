@@ -38,6 +38,7 @@ import {
 } from "./after-effect";
 import { calculateAnchorPosition } from "./anchor";
 import { hasSwitchedItem } from "./durability";
+import { resolveAnchorMode } from "./hook-types";
 import { shouldKeepHookOnSwitch } from "./usage-gate";
 
 /**
@@ -271,7 +272,7 @@ function resolveLandTarget(
   const hit = outcome.hit;
   if (outcome.kind !== "land" || !hit) return null;
   const anchor: AnchorPosition =
-    def.anchorMode === "blockCenter" || !outcome.segmentStart || !outcome.segmentDir
+    resolveAnchorMode(def) === "blockCenter" || !outcome.segmentStart || !outcome.segmentDir
       ? {
           dimensionId: player.dimension.id,
           x: hit.block.x + 0.5,

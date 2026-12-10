@@ -18,6 +18,8 @@ export const antiGravityHookshotConfig: AntiGravityHookshotDefinition = {
   itemTypeId: ANTI_GRAVITY_ITEM_ID,
   // フックブレースで持ち替え中: 持ち替え中は操作しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
+  shotType: "ballistic",
+  placementType: "custom",
   // 山なり発射（ballistic）では使わない。射程は ballistic.maxFlightTicks で決まる。
   // 着弾すれば、重力の向きへは無限に届くので、射程は magnet と同じにする
   maxDistance: 220,

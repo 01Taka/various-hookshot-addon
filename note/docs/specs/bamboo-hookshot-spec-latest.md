@@ -8,7 +8,7 @@
 * **位置づけ**: 圧縮時にしなって反発する**棒高跳び型**フックショット。ロッドに近い近〜中距離向けだが、折れ判定が着弾時ではなく「底打ち時」であり、空中使用記録に応じて初回と 2 回目以降の性能が変わる。
 * **識別子**: Hookshot ID `"bamboo"`（`BAMBOO_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:bamboo_hookshot"`（`BAMBOO_ITEM_ID`）。
 * **射程・長さ**: ロッドと同程度の近〜中距離（`config.ts` の `maxDistance` / `minRopeLength`）。
-* **アンカー・破壊検知**: ブロック表面（`"surface"`）に刺さり、`detachOnAnchorBroken: true` により支えが失われると自動解除される。
+* **アンカー・破壊検知**: ブロック表面（`"surface"`）に刺さり、設置タイプ `"point"`（`placementType`）により支えが失われると自動解除される。
 * **クールダウン**: `"bamboo_hookshot"` カテゴリを使用。
 * **耐久消費**: 解除時に `1` 消費（コア規定）。
 * **ケーパビリティ**: `ReelCapable`, `AirProbingCapable`, `RetractCapable`。

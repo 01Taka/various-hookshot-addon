@@ -16,11 +16,12 @@ export const cycloneHookshotConfig: Omit<
 > = {
   id: CYCLONE_HOOKSHOT_ID,
   elytraJumpLock: "fixed",
-  anchorMode: "blockCenter",
   cooldownCategory: "cyclone_hookshot",
   itemTypeId: "various_hookshot_addon:cyclone_hookshot",
   // フックブレースで持ち替え中: 持ち替え中は旋回を操作しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
+  shotType: "ballistic",
+  placementType: "block",
   // 山なり発射（ballistic）では使わない。射程は ballistic.maxFlightTicks で決まる
   maxDistance: 60,
   // 山なり発射。飛び方は magnet と同じ（最初の 16m はまっすぐ、その先は R = 100m の放物線、最大 2 秒）。

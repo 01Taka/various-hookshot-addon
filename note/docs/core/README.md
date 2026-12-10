@@ -88,4 +88,4 @@
 
 ## 対象外（別途検討）
 
-* **ブロック破壊判定と枠線表示の共通化（`anchorSupport`）**: 刺したブロックが壊れたら外れる判定（今は rigid・rod・spring・bamboo・elastic・bone が `detachOnAnchorBroken` で対応済み）を、cyclone・magnet・zipline の独自判定とまとめ、刺したブロックの枠線表示も共通化する案。このロードマップには含めていない。
+* **ブロック破壊判定と枠線表示の共通化（`anchorSupport`）**: 刺したブロックが壊れたら外れる判定（今は rigid・rod・spring・bamboo・elastic・bone が設置タイプ `"point"`（`placementType`）で対応済み）を、cyclone・magnet・zipline の独自判定とまとめ、刺したブロックの枠線表示も共通化する案。このロードマップには含めていない。

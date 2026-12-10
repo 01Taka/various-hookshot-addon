@@ -9,6 +9,8 @@ export const bambooHookshotConfig: BambooHookshotDefinition = {
   itemTypeId: BAMBOO_ITEM_ID,
   // フックブレースで持ち替え中: 持ち替え中は伸縮しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
+  shotType: "stance",
+  placementType: "point",
   maxDistance: 30,
   reel: {
     mode: "step",
@@ -20,7 +22,6 @@ export const bambooHookshotConfig: BambooHookshotDefinition = {
   },
   reelMode: "extend",
   minRopeLength: 2.0,
-  detachOnAnchorBroken: true,
   cooldownCategory: "bamboo_hookshot",
   cooldownBlockedSoundId: "random.break",
   shotSoundId: "block.bamboo.step",

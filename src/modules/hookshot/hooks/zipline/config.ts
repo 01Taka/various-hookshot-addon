@@ -10,6 +10,8 @@ export const ziplineHookshotConfig: ZiplineHookshotDefinition = {
   cooldownCategory: "zipline_hookshot",
   // フックブレースで持ち替え中: 推進・ブレーキを操作でき、Shift（Jump+Shift含む）長押しで解除する
   brace: { input: { jump: true, sneak: true }, release: "sneakHold" },
+  shotType: "custom",
+  placementType: "custom",
   maxDistance: 220,
   hangingRopeLength: 5.0,
   idleSlackOffset: 0.3,

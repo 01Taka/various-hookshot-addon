@@ -21,11 +21,12 @@ export const MAGNET_STICK_SOUND_ID = "random.click";
 export const magnetHookshotConfig: MagnetHookshotDefinition = {
   id: MAGNET_HOOKSHOT_ID,
   elytraJumpLock: "fixed",
-  anchorMode: "blockCenter",
   itemTypeId: MAGNET_ITEM_ID,
   cooldownCategory: "magnet_hookshot",
   // フックブレースで持ち替え中: 持ち替え中も吸引・反発を操作できる。Shift では解除しない
   brace: { input: { jump: true, sneak: true }, release: "none" },
+  shotType: "ballistic",
+  placementType: "block",
   // 山なり発射（ballistic）では使わない。射程は ballistic.maxFlightTicks で決まる
   maxDistance: 70,
   // 耐久値は他のフックショットと同じく解除時に消費する（入力を離した・次のノードの着弾で回収した・空振りで回収したなど）

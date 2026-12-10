@@ -2,11 +2,16 @@ import { BlockRaycastHit, Player, Vector3 } from "@minecraft/server";
 import { raycastBlockFromView } from "../../../core";
 import { AnchorPosition, HookshotDefinition } from "../types";
 import { calculateAnchorPosition } from "./anchor";
+import { resolveAnchorMode } from "./hook-types";
 
 /** 狙い先の判定に使う定義の項目（customShot のフックは設定オブジェクトをそのまま渡せる） */
 export type TargetingDefinition = Pick<
   HookshotDefinition,
-  "maxDistance" | "anchorMode" | "validateTarget" | "previewAnchor"
+  | "maxDistance"
+  | "placementType"
+  | "anchorMode"
+  | "validateTarget"
+  | "previewAnchor"
 >;
 
 /** 視線の先の狙い先 */
@@ -37,7 +42,7 @@ export function raycastFromView(
 }
 
 /**
- * レイキャストの衝突結果から、定義の anchorMode に従ってアンカーを求めます。
+ * レイキャストの衝突結果から、設置タイプで決まる刺す位置（resolveAnchorMode）に従ってアンカーを求めます。
  * - surface: 視線とブロック表面の交点（calculateAnchorPosition）
  * - blockCenter: 当たったブロックの中心
  */
@@ -46,7 +51,7 @@ export function resolveAnchorFromHit(
   def: TargetingDefinition,
   hit: BlockRaycastHit,
 ): AnchorPosition {
-  if (def.anchorMode === "blockCenter") {
+  if (resolveAnchorMode(def) === "blockCenter") {
     return {
       dimensionId: player.dimension.id,
       x: Math.floor(hit.block.x) + 0.5,

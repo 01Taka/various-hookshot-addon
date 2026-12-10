@@ -18,7 +18,6 @@ import {
   BlockOutlineRenderer,
   CYCLONE_BLOCK_OUTLINE_STYLE,
 } from "../../../../core/render";
-import { HookshotSystem } from "../../hookshot-system";
 import { readHookInput } from "../../system/hook-input";
 import {
   AnchorPosition,
@@ -102,16 +101,6 @@ function isWithinCycloneCaptureRadius(
     Vector3Utils.magnitude(rel) <=
     cycloneHookshotConfig.physics.captureMaxRadius
   );
-}
-
-/** 発射。山なりに飛ばし、着弾したら onCycloneBallisticLand で置く */
-export function customCycloneShot(
-  player: Player,
-  _ctx: HookshotContext,
-): boolean {
-  if (!player.isValid) return false;
-  HookshotSystem.launchBallisticShot(player, cycloneHookshotConfig);
-  return true;
 }
 
 /**

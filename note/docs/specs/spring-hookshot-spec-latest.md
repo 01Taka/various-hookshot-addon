@@ -8,7 +8,7 @@
 * **位置づけ**: 伸び縮みだけでなく**曲げ方向にも復元力が働く**近〜中距離向けの双方向バネフックショット。ジャンプ台やクッション、軌道復帰に使える。
 * **識別子**: Hookshot ID `"spring"`（`SPRING_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:spring_hookshot"`（`SPRING_ITEM_ID`）。
 * **射程・長さ**: 近〜中距離の射程（`config.ts` の `maxDistance` / `minRopeLength`）。
-* **アンカー・破壊検知**: ブロック表面（`"surface"`）に刺さり、`detachOnAnchorBroken: true` により支えが失われると自動解除される。
+* **アンカー・破壊検知**: ブロック表面（`"surface"`）に刺さり、設置タイプ `"point"`（`placementType`）により支えが失われると自動解除される。
 * **クールダウン**: なし。
 * **耐久消費**: 解除時に `1` 消費（コア規定）。
 * **ケーパビリティ**: `ReelCapable`, `AirProbingCapable`, `RetractCapable`。

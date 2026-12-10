@@ -8,7 +8,7 @@
 * **位置づけ**: 長射程で引っ張り力を溜め、離した瞬間に**パチンコのように高速射出**するゴム紐フックショット。
 * **識別子**: Hookshot ID `"elastic"`（`ELASTIC_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:elastic_hookshot"`（`ELASTIC_ITEM_ID`）。
 * **射程**: 長射程（`config.ts` の `maxDistance` / `minRopeLength`）。
-* **アンカー・猶予・破壊検知**: ブロック表面（`"surface"`）に刺さり、発射時のレイキャスト猶予（`raycastGraceTicks`）と `detachOnAnchorBroken: true` を持つ。
+* **アンカー・猶予・破壊検知**: ブロック表面（`"surface"`）に刺さり、発射時のレイキャスト猶予（`raycastGraceTicks`）を持ち、設置タイプ `"point"`（`placementType`）なので支えが失われると自動で解除される。
 * **クールダウン**: なし。
 * **耐久消費**: 解除時に `1` 消費（コア規定）。
 * **ケーパビリティ**: `ReelCapable`, `RaycastGraceCapable`。

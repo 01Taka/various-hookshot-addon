@@ -17,11 +17,12 @@ export const boneHookshotConfig: BoneHookshotDefinition = {
   cooldownCategory: "bone_hookshot",
   // フックブレースで持ち替え中: 持ち替え中も固定・回転を操作できる。Shift 長押しで固定解除→再度長押しで解除
   brace: { input: { jump: true, sneak: true }, release: "stagedSneakHold" },
+  shotType: "custom",
+  placementType: "point",
   maxDistance: BONE_MAX_DISTANCE,
   baumgarteFactor: 0.2,
   wireStyle: BONE_WIRE_STYLE,
   levitation: { mode: "whenLaggy" },
-  detachOnAnchorBroken: true,
   holdRaycast: true,
   shotSoundId: "place.bone_block",
   detachSoundId: "dig.bone_block",

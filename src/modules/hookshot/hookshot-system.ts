@@ -120,6 +120,10 @@ import {
   updateHookshotLevitation,
 } from "./system/levitation";
 import { applyHitAnchor, shot, tryAttachDuringHold } from "./system/shot";
+import {
+  detachesOnAnchorBroken,
+  validateShotAndPlacement,
+} from "./system/hook-types";
 import { clearUseDebug, logUseDebug } from "./system/use-debug";
 import {
   findPreviewAnchor,
@@ -342,6 +346,7 @@ export class HookshotSystem {
    * フックショットの定義を登録します。
    */
   public static register(def: HookshotDefinition): void {
+    validateShotAndPlacement(def);
     for (const validator of this.definitionValidators) {
       validator(def);
     }
@@ -994,7 +999,7 @@ export class HookshotSystem {
     updateHookshotLevitation(player, state, def);
 
     if (isStateAnchored(state)) {
-      if (def.detachOnAnchorBroken && !isAnchorSupported(player, state.anchor)) {
+      if (detachesOnAnchorBroken(def) && !isAnchorSupported(player, state.anchor)) {
         this.unhook(player, { reason: "anchorBroken" });
         // onBeforeDetach で拒否された場合は通常どおり更新を続け、次Tickで再判定する
         if (!getActiveState(player)) return;

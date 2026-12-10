@@ -219,7 +219,7 @@ export interface HookshotContext {
  * - dimension: ディメンション移動による解除
  * - hook: フックショット定義側の条件（shouldDetach / ctx.unhook）による解除
  * - anchorBroken: アンカー点に接するブロックがすべて空気・液体になったことによる解除
- *   （detachOnAnchorBroken を有効にした定義のみ）
+ *   （設置タイプ point の定義のみ）
  * - burstCharge: バーストチャージによる解除。解除時アクションは手動解除と同じ扱い
  *   （HookshotSystem.isManualRelease が true を返す）
  * - death: プレイヤー死亡による強制解除。onBeforeDetach（解除拒否・解除時アクション）、
@@ -323,7 +323,34 @@ export interface HookBraceBehavior {
 }
 
 /**
+ * 発射の方法。右クリックしてから設置するまでを担当する（何をどう設置するかは担当しない。それは placementType）。
+ * - instant: 視線の先へレイキャストして即着弾する。holdRaycast なら、外れても長押しの間は探し続ける
+ * - stance: 着弾する前から構えて伸ばし、一部が当たったらそこへつなぐ（airProbing が必須）
+ * - ballistic: 山なり（放物線）に飛ばし、着弾した瞬間につなぐ（ballistic と onBallisticLand が必須。
+ *   customShot があれば、撃つ前の確認などのために、コアの発射の代わりにそれを呼ぶ。中で launchBallisticShot を呼ぶ）
+ * - custom: 撃ち方が丸ごと独自（customShot が必須）。false を返して holdRaycast なら、長押しの間 customShot を呼び直す
+ */
+/** 刺す位置 */
+export type HookshotAnchorMode = "surface" | "blockCenter";
+
+export type HookshotShotType = "instant" | "stance" | "ballistic" | "custom";
+
+/**
+ * 設置の方法。何をどこに置くか。
+ * - point: ブロック表面の点（視線・軌道との交点）につなぐ。点に接するブロックがすべて空気・液体になったら
+ *   コアが reason: "anchorBroken" で解除する
+ * - block: 当たったブロックの中心につなぐ。ブロックが壊れたときの解除は各フックショットが行う
+ * - custom: 独自（レールを作る・接続状態を作らないなど）。アンカーの位置は anchorMode（省略時は "surface"）、
+ *   壊れたときの解除は各フックショットが行う
+ */
+export type HookshotPlacementType = "point" | "block" | "custom";
+
+/**
  * 全フックショットで共通の最小限定義プロパティ＋ライフサイクルフック
+ *
+ * 解除はタイプに分けない。共通なのは、もう一度使うと解除すること（onToggleWhileActive で上書きできる）と、
+ * コアが必ず行う解除（死亡・ディメンション移動・持ち替え・設置タイプ point のアンカー消失）だけで、
+ * それ以外の解除（入力・時間など）は各フックショットが行う。
  */
 export interface BaseHookshotDefinition<
   TId extends HookshotId = HookshotId,
@@ -352,14 +379,12 @@ export interface BaseHookshotDefinition<
   cooldownBlockedSoundId?: string;
   /** 解除時に耐久値を消費するかどうか（デフォルト: true） */
   consumeDurabilityOnDetach?: boolean;
-  /**
-   * 着弾中、アンカー点に接するブロック（辺・角では複数）がすべて空気・液体になったら
-   * reason: "anchorBroken" で解除するかどうか（デフォルト: false）。
-   * アンカーをブロック表面に置くフック向け。独自に破壊判定するフックや空中に固定するフックでは無効のままにする。
-   */
-  detachOnAnchorBroken?: boolean;
   /** フックブレースで持ち替え中の挙動（必須） */
   brace: HookBraceBehavior;
+  /** 発射の方法（必須。HookshotShotType） */
+  shotType: HookshotShotType;
+  /** 設置の方法（必須。HookshotPlacementType） */
+  placementType: HookshotPlacementType;
   /**
    * brace.release が "stagedSneakHold" のときに必須。固定状態の判定と、固定を外す処理。
    */
@@ -370,11 +395,12 @@ export interface BaseHookshotDefinition<
 
   // --- 狙い先（発射と HUD の距離表示で共通） ---
   /**
-   * 刺す位置（デフォルト: "surface"）。
+   * 設置タイプ custom のときだけ指定できる、刺す位置（省略時は "surface"）。
+   * point は "surface"、block は "blockCenter" に決まっている（resolveAnchorMode）。
    * - surface: 視線とブロック表面の交点
    * - blockCenter: 当たったブロックの中心
    */
-  anchorMode?: "surface" | "blockCenter";
+  anchorMode?: HookshotAnchorMode;
   /** 着弾できるかの追加条件。false なら空振り扱い（HUD は着弾できない表示になる） */
   validateTarget?: (
     player: Player,
@@ -401,7 +427,7 @@ export interface BaseHookshotDefinition<
   onBallisticFlightTick?: (player: Player) => void;
 
   // --- ライフサイクルフック（個別仕様の移譲先） ---
-  /** 標準のレイキャスト発射を置き換えるカスタム発射処理 */
+  /** 発射タイプ custom の発射処理（必須）。ballistic では、撃つ前の確認をしてから launchBallisticShot を呼ぶ処理（任意） */
   customShot?: (player: Player, ctx: HookshotContext) => boolean;
   /** 既に同じフックショットが接続中のときに再使用された場合のフック（true を返すと標準トグル解除をスキップ） */
   onToggleWhileActive?: (
