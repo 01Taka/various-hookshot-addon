@@ -365,6 +365,45 @@ const STEEL = "#9aa3ad #6d757e #4a5058";
 const WOOD = "#8a6a44 #664c2f #4a361f";
 
 /** @type {Record<string, {kind: "templates"|"items", note: string[], base?: string, outline?: string, palette: Record<string,string>, draw: (c: Canvas) => void}>} */
+// 装置型の玉（サイクロン）：左上から光を当てた球。detail(nx, ny, nz) が文字を返したら、そこはその文字にする
+const BALL = [16, 16], BALL_R = 11.5;
+function ball(c, detail = () => null) {
+  const L = [-0.5, -0.6, 0.62], ln = Math.hypot(...L);
+  c.paint((x, y) => {
+    const nx = (x - BALL[0]) / BALL_R, ny = (y - BALL[1]) / BALL_R, r2 = nx * nx + ny * ny;
+    if (r2 > 1) return null;
+    const nz = Math.sqrt(1 - r2);
+    const d = detail(nx, ny, nz);
+    if (d) return d;
+    const I = (nx * L[0] + ny * L[1] + nz * L[2]) / ln;
+    return I > 0.93 ? "h" : I > 0.75 ? "a" : I > 0.55 ? "b" : I > 0.33 ? "c" : I > 0.1 ? "d" : "e";
+  });
+}
+
+// マグネットの色：新しい銅と酸化した銅（明るい順に 3 つと巻き線の暗い色）、点灯した銅の電球の光（芯・まわり）、磁力線
+const COPPER = ["#f2a07a", "#d47048", "#9c4a2a", "#6e301a"];
+const OXIDIZED = ["#86dcbc", "#4fa88a", "#2e6e5a", "#1f4a3e"];
+const BULB_GLOW = [["#fffbe0", "#f8dc8c"], ["#ffd27a", "#f0962e"]];
+const FIELD_LINE = ["#ffc8a4", "#b8f4dc"];
+/** 色を混ぜて使うので、使った色ごとに 1 文字を割り当てる。pal は描き終わったときにそろう */
+const MAGNET = (() => {
+  const pool = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"];
+  const pal = {}, key = new Map();
+  const hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
+  return {
+    pal,
+    mix: (p, q, t) => "#" + hex(p).map((v, i) => Math.round(v + (hex(q)[i] - v) * t).toString(16).padStart(2, "0")).join(""),
+    ch(col) {
+      if (!key.has(col)) {
+        if (key.size >= pool.length) throw new Error("マグネットの色が多すぎて文字が足りない");
+        key.set(col, pool[key.size]);
+        pal[pool[key.size - 1]] = col;
+      }
+      return key.get(col);
+    },
+  };
+})();
+
 const SHAPES = {
   // ===== テンプレート =====
   "hookshot-wire": {
@@ -550,90 +589,166 @@ const SHAPES = {
   },
   redstone_hookshot: {
     kind: "items",
-    base: "hookshot-pole",
-    note: ["レッドストーン跳弾フック（レシピ：レッドストーン ×3・アメジストの欠片 ×2）", "レッドストーンの軸（r は粉の粒）の真ん中から、両側にアメジスト（A）が生えている。フックもアメジスト"],
-    palette: { K: "#ecd6ff #b98ae8 #7a4fb5", A: "#ecd6ff #b98ae8 #7a4fb5", R: "#ff5a4a #d01a1a #7a0a0a", r: "#ff9a8a" },
+    note: [
+      "レッドストーン跳弾フック（レシピ：レッドストーン ×3・アメジストの欠片 ×2）",
+      "手元から撃ったレッドストーンのビームが、アメジストの結晶 2 本で跳ね返って先へ届く。どの区間もまっすぐで、奥へ行くほど細い",
+      "ビームは芯から c（白っぽい）・r（明るい赤）・R（赤）・e（縁の暗い赤）。結晶は A、稜線 b・a、ビームが当たった所は g で光る",
+      "この絵は書き出したときの向き（先が左上）で描き、最後に左右を反転しておく（書き出すときにもう一度反転されて戻る）",
+    ],
+    palette: { c: "#fff4f0", r: "#ff6a50", R: "#e01e12", e: "#9a0c06", A: "#e6b8ff #a274da #6a44a8", a: "#fdf0ff", b: "#cf9ef5", g: "#ffd8f4" },
     draw(c) {
-      c.seg(D(0.3, 0), D(28, 0), 3.0, "R");
-      c.recolor((x, y, ix, iy) => (ix * 7 + iy * 13) % 11 === 0, "R", "r");
-      for (const s of [-1, 1]) {
-        for (const [bu, du, len, w] of [[14, -2.2, 5.2, 1.7], [16.5, 0.4, 7.0, 2.1], [19, 2.4, 5.0, 1.6]]) {
-          const tip = D(bu + du, s * len);
-          c.poly([D(bu - w, s * 0.8), D(bu + w, s * 0.8), tip], "A");
-        }
+      // ビーム：手元 → 左の結晶で反射 → 右の結晶で反射 → 先
+      const path = [[28.6, 30.2], [6.2, 14.8], [15.6, 7.3], [5.6, 1.2]];
+      const segs = [];
+      let total = 0;
+      for (let i = 0; i + 1 < path.length; i++) {
+        const [a, b] = [path[i], path[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        segs.push({ a, b, l, s0: total });
+        total += l;
       }
-      jHook(c, "K", 27.5);
+      c.paint((x, y) => {
+        let d = Infinity, t = 0; // いちばん近い所までの距離と、手元からの割合
+        for (const g of segs) {
+          const dx = g.b[0] - g.a[0], dy = g.b[1] - g.a[1];
+          const u = Math.max(0, Math.min(1, ((x - g.a[0]) * dx + (y - g.a[1]) * dy) / (g.l * g.l)));
+          const dd = Math.hypot(x - (g.a[0] + dx * u), y - (g.a[1] + dy * u));
+          if (dd < d) { d = dd; t = (g.s0 + u * g.l) / total; }
+        }
+        const h = (3.8 - 2.0 * t) / 2; // 太さ：手元 3.8 → 先 1.8（奥行き）
+        if (d > h) return null;
+        const f = d / h;
+        return f < 0.3 ? "c" : f < 0.6 ? "r" : f > 0.85 && h > 1.1 ? "e" : "R";
+      });
+      // アメジストの結晶 2 本（縦長で上下がとがる）。ビームの上に描いて、ビームが結晶の面で折れ返るように見せる
+      const crystal = { 2: [17, 17], 3: [16, 17], 4: [16, 18], 5: [16, 18], 6: [16, 18], 7: [16, 18], 8: [16, 18], 9: [16, 18], 10: [17, 18], 11: [17, 17] };
+      const crystalL = { 8: [3, 3], 9: [3, 4], 10: [2, 4], 20: [3, 4], 19: [3, 5], 21: [4, 4] };
+      for (let y = 11; y <= 18; y++) crystalL[y] = [2, 5];
+      for (const rows of [crystal, crystalL]) for (const [y, [x0, x1]] of Object.entries(rows)) c.rect(x0, +y, x1, +y, "A");
+      for (let y = 10; y <= 19; y++) c.g[y][3] = "b";
+      for (let y = 4; y <= 10; y++) c.g[y][17] = "b";
+      c.g[9][3] = "a";
+      c.g[4][17] = "a";
+      for (const [x, y] of [[5, 13], [5, 14], [5, 15], [5, 16], [4, 14], [4, 15], [16, 6], [16, 7], [16, 8], [17, 7]]) c.g[y][x] = "g";
+      c.g = c.g.map((r) => r.reverse()); // 書き出しの反転で、描いた向きに戻す
     },
   },
 
-  // ===== 装置型 =====
+  // ===== 装置型：投げると着いた所で働く装置そのもの（杖ではない）。3 つとも絵の真ん中に、ほぼ同じ大きさで =====
   magnet_hookshot: {
     kind: "items",
-    base: "hookshot-device",
-    note: ["マグネットフック（レシピ：錆止めした銅の鎖 ×4・銅の電球）", "銅の爪・銅の鎖の軸・光る窓の付いた銅の電球（r は鋲、b は窓の枠）"],
-    palette: {
-      K: "#f5a878 #cf7a4f #8f4a2e", S: "#f5a878 #cf7a4f #8f4a2e", s: "#a85a36",
-      B: "#e88a5c #b8603d #7a3c24", b: "#6a3520", r: "#4a2414",
-      C: "#fff0a0 #ffc94a #d68a1a", c: "#ffffff", G: "#b86a44 #8a4a2e #5a2e1c",
-    },
+    note: [
+      "マグネットフック（レシピ：錆止めした銅の鎖 ×4・銅の電球）",
+      "電磁石の筒。巻き線は左下の新しい銅から右上の酸化した青緑へ、少しずつ色が変わる（N と S が入れ替わる）",
+      "巻き線のすき間は点灯した銅の電球のように光る。まわりの点線は磁力線。形は筒の真ん中を通る斜めの線で対称",
+    ],
+    palette: MAGNET.pal,
     draw(c) {
-      grip(c, "G");
-      chain(c, 7, 11, "S", "s");
-      chain(c, 22.5, 30, "S", "s");
-      c.rect(9, 12, 20, 23, "B");
-      for (const [x, y] of [[10, 13], [19, 13], [10, 22], [19, 22]]) c.rect(x, y, x, y, "r");
-      c.ring([15, 18], 3.6, 4.6, "b");
-      c.disc([15, 18], 3.6, "C");
-      c.disc([13.7, 16.7], 1.2, "c");
-      smallClaw(c, "K");
+      const { ch, mix } = MAGNET;
+      const L = 13.6, HALF = L / 2, STEPS = 8;
+      const d = [Math.SQRT1_2, -Math.SQRT1_2], n = [Math.SQRT1_2, Math.SQRT1_2];
+      // su：筒の真ん中からの、軸に沿った距離（右上が +）。v：軸に直交（右下が +）
+      const suv = (x, y) => [(x - 16) * d[0] + (y - 16) * d[1], (x - 16) * n[0] + (y - 16) * n[1]];
+      const colorT = (su) => Math.min(1, Math.max(0, Math.round(((su + HALF) / L) * (STEPS - 1)) / (STEPS - 1)));
+      // 形は |su| だけで決めるので、両端が対称になる
+      const kind = (au, v) => {
+        if (au < HALF + 0.5) {
+          if (Math.abs(v) >= 4.7) return null;
+          if (au % 1.6 < 0.55) return "wind";
+          return Math.abs(v) < 2.4 ? (Math.abs(v) < 1.0 ? "glow2" : "glow") : "body";
+        }
+        return au <= HALF + 3.4 && Math.abs(v) < 6.4 ? "cap" : null;
+      };
+      c.paint((x, y) => {
+        const [su, v] = suv(x, y);
+        const k = kind(Math.abs(su), v);
+        if (!k) return null;
+        const t = k === "cap" ? (su < 0 ? 0 : 1) : colorT(su);
+        const tone = (i) => mix(COPPER[i], OXIDIZED[i], t);
+        if (k === "wind") return ch(tone(3));
+        if (k === "glow2") return ch(mix(BULB_GLOW[0][0], BULB_GLOW[1][0], t));
+        if (k === "glow") return ch(mix(BULB_GLOW[0][1], BULB_GLOW[1][1], t));
+        const lim = k === "cap" ? [-1.6, 2] : [-1.3, 1.5];
+        return ch(tone(v < lim[0] ? 0 : v < lim[1] ? 1 : 2));
+      });
+      // 磁力線：左下の半分だけ点を打ち、y = x の線で鏡写しにする（色は鏡写しの先の位置で決める）
+      for (const s of [1, -1]) {
+        for (let i = 0; i <= 50; i++) {
+          if (i % 16 > 4) continue;
+          const tt = i / 100, u = -HALF - 4 + tt * (L + 8), vv = s * (6.2 + Math.sin(tt * Math.PI) * 6.0);
+          const ix = Math.floor(16 + d[0] * u + n[0] * vv), iy = Math.floor(16 + d[1] * u + n[1] * vv);
+          for (const [qx, qy, t] of [[ix, iy, tt], [iy, ix, 1 - tt]]) if (c.g[qy][qx] === ".") c.g[qy][qx] = ch(mix(FIELD_LINE[0], FIELD_LINE[1], t));
+        }
+      }
     },
   },
   cyclone_hookshot: {
     kind: "items",
-    base: "hookshot-device",
-    note: ["サイクロンフックショット（レシピ：ウィンドチャージ ×4・ソウルキャンプファイヤー）", "風の渦（B・b）の中に、青い魂の炎（C・c）。軸とグリップはキャンプファイヤーの丸太（g は樹皮の筋）"],
-    palette: {
-      K: "#eef8ff #bcd8f0 #86a7c8", B: "#eef8ff #bcd8f0 #86a7c8", b: "#6f8fb3",
-      C: "#b8fbff #3fd8e6 #1a8fa3", c: "#ffffff",
-      S: "#8a6842 #5f4429 #3a2817", G: "#8a6842 #5f4429 #3a2817", g: "#3a2817",
-    },
+    note: [
+      "サイクロンフックショット（レシピ：ウィンドチャージ ×4・ソウルキャンプファイヤー）",
+      "風の玉。3 本の渦の腕（w）のすき間は透けている（,）。外周は閉じて輪郭を丸く保つ。真ん中に青い魂の炎（S・s）",
+    ],
+    palette: { h: "#ffffff", a: "#e6f2ff", b: "#c4dcf4", c: "#a2c0e6", d: "#7a9ccc", e: "#56779e", w: "#ffffff", S: "#4fdcec", s: "#eaffff" },
     draw(c) {
-      c.seg(D(6, 0), D(31, 0), 2.6, "S");
-      grip(c, "G");
-      c.recolor((x, y) => { const [u] = UV(x, y); return u < 7.5 && (u % 2.6) < 0.7; }, "G", "g");
-      const [cx, cy] = D(17, 0);
-      c.disc([cx, cy], 6.8, "B");
-      const spiral = [];
-      for (let i = 0; i <= 120; i++) {
-        const th = (i / 120) * 3.2 * Math.PI, r = 1.4 + 0.55 * th;
-        spiral.push([cx + r * Math.cos(th), cy + r * Math.sin(th)]);
-      }
-      c.path(spiral, 1.0, "b");
-      c.disc([cx, cy + 1.2], 2.6, "C");
-      c.poly([[cx - 2.4, cy + 0.8], [cx + 0.3, cy - 5], [cx + 2.4, cy + 0.8]], "C");
-      c.disc([cx, cy + 1.5], 1.1, "c");
-      smallClaw(c, "K");
+      ball(c, (nx, ny) => {
+        const rr = Math.hypot(nx, ny), a = Math.atan2(ny, nx);
+        if (rr < 0.26) return rr < 0.12 ? "s" : "S";
+        if (rr < 0.34) return "d";
+        const per = (2 * Math.PI) / 3, ph = ((((a + rr * 7.5) % per) + per) % per) / per;
+        if (ph < 0.32 && rr > 0.38 && rr < 0.86) return ",";
+        if (ph < 0.39 && rr < 0.93) return "w";
+        return null;
+      });
     },
   },
   anti_gravity_hookshot: {
     kind: "items",
-    base: "hookshot-device",
-    note: ["反重力フックショット（レシピ：シュルカーの殻 ×4・エンダーアイ）", "シュルカーの殻（上の蓋 B・下の箱 L）の中に、エンダーアイ（緑の目 C と黒い瞳 p）"],
+    note: [
+      "反重力フックショット（レシピ：シュルカーの殻 ×4・エンダーアイ）",
+      "エンダーアイ（T・G と瞳 P・p）を、上下左右 4 つのシュルカーの殻（U）が囲む。殻は凹の形で口を目に向け、同じ回りの向きに少しずつずれて風車のよう",
+      "目から出る紫のオーラ（明るい順に 1〜5）は殻の口の中まで満ちるが、殻の外へは出ない（殻が閉じ込めている）。殻は縁にだけ模様（m・s）",
+    ],
     palette: {
-      K: "#c9a0d6 #9b6bab #6a4378", S: "#7a5288 #5a3a66 #3c2545",
-      B: "#c49ad2 #9465a4 #643f70", L: "#a47cb3 #7a5089 #4f3059",
-      C: "#8fe6b4 #3fae78 #1f6e4c", p: "#0f2a20", c: "#e0fff0", G: "#6a4378 #4c2f57 #321e3a",
+      U: "#c49ccc #a87aaa #8a5f8e", m: "#a27aa8", s: "#86608c",
+      1: "#f6dcff", 2: "#e6a4ff", 3: "#c07ae8", 4: "#9a4fd0", 5: "#7432a8",
+      T: "#5fb39a #3a8a72 #26604f", G: "#c8f08a #94cc4e #5f9a30", P: "#2f5a26", p: "#0e2410", h: "#e8ffd0",
     },
     draw(c) {
-      c.seg(D(6, 0), D(31, 0), 2.6, "S");
-      grip(c, "G");
-      c.rect(9, 11, 20, 16, "B");
-      c.rect(9, 17, 20, 24, "L");
-      for (const [x, y] of [[9, 11], [20, 11], [9, 24], [20, 24]]) c.rect(x, y, x, y, ".");
-      c.disc([15, 19], 3.5, "C");
-      c.ellipse([15, 19], 2.0, 0.75, Math.PI / 2, "p");
-      c.disc([13.6, 17.6], 0.75, "c");
-      smallClaw(c, "K");
+      // 殻 1 つ：外の端から板 3 段、その内側に口の深さ 3 段（壁の厚さ 4）。幅 16。frame で向きごとに (幅の向き a, 深さ b) に直す
+      const frames = [
+        (ix, iy) => [ix - 15.5, iy - 1], (ix, iy) => [15.5 - ix, 30 - iy],
+        (ix, iy) => [15.5 - iy, ix - 1], (ix, iy) => [iy - 15.5, 30 - ix],
+      ];
+      for (const fr of frames) {
+        c.paint((x, y, ix, iy) => {
+          const [a0, b] = fr(ix, iy), a = a0 - 3; // 風車：同じ回りの向きに 3 ずらす
+          if (b < 0 || b >= 6 || Math.abs(a) > 8) return null;
+          return b < 3 || Math.abs(a) >= 4 ? "U" : b < 5 ? "q" : null; // q：殻の口の奥（後でオーラで満たす）
+        });
+      }
+      // 縁にだけ模様：殻の縁から 1 段目は中間色と暗い色、2 段目はところどころ中間色（殻は板が薄いので、暗くしすぎない）。口の奥（q）に面した側は縁として数えない
+      const shell = (x, y) => c.g[y]?.[x] === "U";
+      const out = c.g.map((r) => [...r]);
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        if (!shell(x, y)) continue;
+        let d = 3;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (!shell(x + dx, y + dy) && c.g[y + dy]?.[x + dx] !== "q") d = Math.min(d, Math.max(Math.abs(dx), Math.abs(dy)));
+        const n = (x * 7 + y * 13) % 5;
+        out[y][x] = d === 1 ? (n < 2 ? "s" : "m") : d === 2 ? (n === 0 ? "m" : "U") : "U";
+      }
+      c.g = out;
+      // オーラ：目を中心に、殻の口の奥まで届く円。外ほど暗い。ところどころに光の粒、目のすぐまわりは明るく
+      c.paint((x, y, ix, iy, cur) => {
+        const f = Math.hypot(x - 16, y - 16) / 11.5;
+        if (cur === "q" && f > 1) return "5"; // 口の奥は、円の外でもいちばん暗いオーラ
+        if ((cur !== "." && cur !== "q") || f > 1) return null;
+        return f < 0.45 ? (f < 0.4 ? "1" : "2") : f < 0.65 ? "3" : f < 0.85 ? "4" : "5";
+      });
+      for (const [x, y] of [[9, 10], [22, 9], [21, 22], [10, 21], [16, 8], [8, 16], [23, 16], [16, 24]]) if ("2345".includes(c.g[y][x])) c.g[y][x] = "1";
+      // エンダーアイ（本家に寄せる）：角を落とした 8×8。青緑の輪、黄緑の虹彩、縦長の瞳、左上の光
+      c.rect(13, 12, 18, 19, "T"); c.rect(12, 13, 19, 18, "T");
+      c.rect(14, 13, 17, 18, "G"); c.rect(13, 14, 18, 17, "G");
+      c.rect(15, 14, 16, 17, "P"); c.rect(15, 15, 16, 16, "p");
+      c.rect(14, 13, 14, 14, "h");
     },
   },
 };
@@ -647,10 +762,10 @@ function toText(name, spec) {
   if (spec.base) lines.push(`base: ${spec.base}`);
   if (spec.outline) lines.push(`outline: ${spec.outline}`);
   else if (!spec.base) lines.push(`outline: ${OUTLINE}`);
+  const c = new Canvas();
+  spec.draw(c); // 先に描く：マグネットは描きながら色に文字を割り当てるので、色の一覧は描いた後にそろう
   for (const [k, v] of Object.entries(spec.palette)) lines.push(`${k}: ${v}`);
   lines.push("---");
-  const c = new Canvas();
-  spec.draw(c);
   lines.push(...c.rows().map((r) => (MIRROR ? [...r].reverse().join("") : r)));
   return lines.join("\n") + "\n";
 }
