@@ -36,7 +36,7 @@ export function traceRedstoneSegment(
   rayOrigin: Vector3,
   dir: Vector3,
   bounceIndex: number,
-  def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
+  def: Omit<RedstoneHookshotDefinition, "customShot">,
 ): RedstoneSegmentTraceResult {
   const { result, safeDistance, endPoint } = raycastBlockWithSafeDistance(
     player.dimension,
@@ -90,7 +90,7 @@ export function traceRedstoneSegment(
  */
 export function shotRedstone(
   player: Player,
-  def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
+  def: Omit<RedstoneHookshotDefinition, "customShot">,
   ctx: HookshotContext,
 ): boolean {
   if (!player.isValid) return false;

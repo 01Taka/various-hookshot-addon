@@ -21,6 +21,8 @@ export const elasticHookshotConfig: ElasticHookshotDefinition = {
   cooldownCategory: "elastic_hookshot",
   // フックブレースで持ち替え中: 持ち替え中も Jump で巻き取れる。Shift で即解除
   brace: { input: { jump: true, sneak: false }, release: "sneakTap" },
+  shotType: "instant",
+  placementType: "point",
   maxDistance: 180,
   reel: {
     mode: "continuous",
@@ -45,7 +47,6 @@ export const elasticHookshotConfig: ElasticHookshotDefinition = {
     airChainMaxSpeed: 5.2,
   },
   holdRaycast: true,
-  detachOnAnchorBroken: true,
   shotSoundId: "armor.equip_leather",
   hitSoundId: "leashknot.place",
   missSoundId: "leashknot.break",

@@ -134,9 +134,11 @@ export interface BambooHookshotState
 
 export interface BambooHookshotDefinition
   extends BaseHookshotDefinition<
-      typeof BAMBOO_HOOKSHOT_ID,
-      BambooHookshotState
-    >,
+    typeof BAMBOO_HOOKSHOT_ID,
+    BambooHookshotState,
+    "stance",
+    "point"
+  >,
     ReelCapable,
     AirProbingCapable,
     RetractCapable {

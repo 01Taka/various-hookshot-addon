@@ -10,6 +10,8 @@ export const rigidHookshotConfig: RigidHookshotDefinition = {
   cooldownCategory: "rigid_hookshot",
   // フックブレースで持ち替え中: 持ち替え中は伸縮しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
+  shotType: "instant",
+  placementType: "point",
   maxDistance: 150,
   reel: {
     mode: "continuous",
@@ -29,7 +31,6 @@ export const rigidHookshotConfig: RigidHookshotDefinition = {
     restoreDiff: 4.0,
   },
   holdRaycast: true,
-  detachOnAnchorBroken: true,
   shotSoundId: "crossbow.shoot",
   hitSoundId: "place.chain",
   missSoundId: "dig.chain",

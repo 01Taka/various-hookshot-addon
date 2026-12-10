@@ -10,7 +10,10 @@ const VANILLA_GRAVITY = 0.08;
 export const ANTI_GRAVITY_ITEM_ID =
   "various_hookshot_addon:anti_gravity_hookshot";
 
-export const antiGravityHookshotConfig: AntiGravityHookshotDefinition = {
+export const antiGravityHookshotConfig: Omit<
+  AntiGravityHookshotDefinition,
+  "customShot" | "onBallisticLand"
+> = {
   id: ANTI_GRAVITY_HOOKSHOT_ID,
   anchorMode: "blockCenter",
   cooldownCategory: "anti_gravity_hookshot",
@@ -18,7 +21,35 @@ export const antiGravityHookshotConfig: AntiGravityHookshotDefinition = {
   itemTypeId: ANTI_GRAVITY_ITEM_ID,
   // フックブレースで持ち替え中: 持ち替え中は操作しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
+  shotType: "ballistic",
+  placementType: "custom",
+  // 山なり発射（ballistic）では使わない。射程は ballistic.maxFlightTicks で決まる。
+  // 着弾すれば、重力の向きへは無限に届くので、射程は magnet と同じにする
   maxDistance: 220,
+  ballistic: {
+    speed: 8,
+    curvatureRange: 100,
+    straightDistance: 16,
+    pathTolerance: 0.25,
+    maxSegmentLength: 32,
+    maxFlightTicks: 40,
+    missSoundId: "note.bass",
+    // 反重力は回収（手元へ戻す）を使わない
+    returnSpeed: 6,
+    maxReturnTicks: 8,
+    // 接続状態を作らず、持ち替えや他のフックショットと組み合わせても消えないので、着弾したときにそれらを外れにしない
+    landRegardlessOfHookState: true,
+    trail: {
+      particleId: "various_hookshot_addon:ballistic_trail",
+      color: { r: 0.72, g: 0.45, b: 1.0, a: 0.9 },
+      pointSpacing: 0.5,
+      trailLifetimeSeconds: 1.2,
+      trailSize: 0.1,
+      headSize: 0.3,
+      headLifetimeSeconds: 0.1,
+      nearSize: { nearScale: 0.25, nearDistance: 2, fullSizeDistance: 12 },
+    },
+  },
   wireStyle: ANTI_GRAVITY_WIRE_STYLE,
   shotSoundId: "crossbow.shoot",
   hitSoundId: "place.chain",

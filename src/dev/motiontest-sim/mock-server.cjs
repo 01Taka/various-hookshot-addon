@@ -23,7 +23,9 @@ function advance() {
   for (const p of pending.splice(0).filter((p) => { if (p.at <= system.currentTick) return true; pending.push(p); return false; })) p.fn();
   for (const fn of [...intervals.values()]) fn();
 }
-const base = { system, world: deep(), Player, __intervals: intervals, __pending: pending, __advance: advance };
+// 名前付きの import は、モジュールを読み込んだ時点の自身のキーしか見えないので、モジュールの最上位で使う列挙型などはここに並べる
+const namedStubs = Object.fromEntries(["InputPermissionCategory"].map((name) => [name, deep()]));
+const base = { system, world: deep(), Player, ...namedStubs, __intervals: intervals, __pending: pending, __advance: advance };
 module.exports = new Proxy(base, {
   get(t, p) { if (p in t) return t[p]; if (p === "__esModule") return false; return deep(); },
 });

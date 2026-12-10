@@ -3,13 +3,15 @@ import { ZIPLINE_HOOKSHOT_ID, ZiplineHookshotDefinition } from "./type";
 
 export const ZIPLINE_ITEM_ID = "various_hookshot_addon:zipline_hookshot";
 
-export const ziplineHookshotConfig: ZiplineHookshotDefinition = {
+export const ziplineHookshotConfig: Omit<ZiplineHookshotDefinition, "customShot"> = {
   id: ZIPLINE_HOOKSHOT_ID,
   elytraJumpLock: "fixed",
   itemTypeId: ZIPLINE_ITEM_ID,
   cooldownCategory: "zipline_hookshot",
   // フックブレースで持ち替え中: 推進・ブレーキを操作でき、Shift（Jump+Shift含む）長押しで解除する
   brace: { input: { jump: true, sneak: true }, release: "sneakHold" },
+  shotType: "custom",
+  placementType: "custom",
   maxDistance: 220,
   hangingRopeLength: 5.0,
   idleSlackOffset: 0.3,

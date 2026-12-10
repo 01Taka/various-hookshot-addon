@@ -7,6 +7,7 @@
 
 * **位置づけ**: 足元と視線先の間に**支柱とレールを張り、鎖にぶら下がって滑走する**長距離移動向けフックショット。
 * **識別子**: Hookshot ID `"zipline"`（`ZIPLINE_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:zipline_hookshot"`（`ZIPLINE_ITEM_ID`）。
+* **発射・設置タイプ**: 発射 `"custom"`（カスタム）、設置 `"custom"`（カスタム）。タイプごとの共通の振る舞いは `src/modules/hookshot/README.md` の「発射・設置・解除」を参照。
 * **射程**: 超長距離の射程（`config.ts` の `maxDistance` / `groundCheck.minRailLength`）。
 * **アンカー・破壊検知**: カスタム発射（`customShot`）により始点・終点の支持ブロックを構築し、`onZiplineTick` 内で毎 tick 破壊を監視する。
 * **クールダウン**: なし。

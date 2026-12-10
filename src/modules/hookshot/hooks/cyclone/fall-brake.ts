@@ -1,3 +1,4 @@
+import { Vector3Utils } from "@minecraft/math";
 import {
   Dimension,
   MolangVariableMap,
@@ -15,6 +16,7 @@ import {
   CYCLONE_HOOKSHOT_ID,
   CycloneFallBrakeFizzleState,
   CycloneFallBrakeState,
+  CycloneUpdraftState,
 } from "./type";
 
 /** 受け止めサイクロンの余韻エフェクトID */
@@ -27,6 +29,17 @@ export function consumePendingCycloneFallBrake(playerId: string): number | null 
 }
 
 export const CYCLONE_FALL_BRAKE_EFFECT_ID = "cyclone.fallBrake";
+/** 上昇気流の余韻エフェクトID */
+export const CYCLONE_UPDRAFT_EFFECT_ID = "cyclone.updraft";
+
+/** 上昇気流で、この tick に与える上下方向の速度（モーションの登録側で使う） */
+const pendingUpdraftVelY = new Map<string, number>();
+
+export function consumePendingCycloneUpdraft(playerId: string): number | null {
+  const vy = pendingUpdraftVelY.get(playerId) ?? null;
+  if (vy !== null) pendingUpdraftVelY.delete(playerId);
+  return vy;
+}
 /** アンカーが高い場合に一瞬出す漏斗の余韻エフェクトID */
 export const CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID = "cyclone.fallBrakeFizzle";
 
@@ -51,6 +64,19 @@ export function registerCycloneFallBrakeEffect(): void {
     },
     onDuplicate: "replace",
   });
+  // 上昇気流は地面から始まるので、着地では終わらない（水中・ディメンション移動・時間切れで終わる）
+  HookshotSystem.registerAfterEffect<CycloneUpdraftState>({
+    id: CYCLONE_UPDRAFT_EFFECT_ID,
+    hookshotId: CYCLONE_HOOKSHOT_ID,
+    onTick: (player, st) => processCycloneUpdraft(player, st),
+    render: (player, st) => renderCycloneUpdraft(player, st),
+    endOn: {
+      water: true,
+      dimension: true,
+      timeoutTicks: fallBrake.updraftMaxTicks,
+    },
+    onDuplicate: "replace",
+  });
   HookshotSystem.registerAfterEffect<CycloneFallBrakeFizzleState>({
     id: CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID,
     hookshotId: CYCLONE_HOOKSHOT_ID,
@@ -64,9 +90,28 @@ export function registerCycloneFallBrakeEffect(): void {
   });
 }
 
-/** 刺した瞬間の下向き速度が、立ち上げずに強制解除する速さを超えているか */
-export function isFallingTooFastToCatch(velocity: Vector3): boolean {
-  return velocity.y < -cycloneHookshotConfig.fallBrake.fallCatchSpeed;
+/**
+ * 起動した瞬間に、縦向きの台風（受け止めサイクロン）にするか。次のどちらかなら true。
+ * - アンカーより上にいて、仰角が minElevationDeg 以上
+ * - 足元に撃った：足の高さがアンカーの高さ − footMaxBelow より上で、アンカーまでの距離が footMaxDistance 以下
+ *   （ブロックの端に立って足元を撃つと仰角が 60° を下回り、通常のサイクロンになってしまうため）
+ */
+export function shouldStartVerticalTyphoon(
+  playerLocation: Vector3,
+  anchor: Vector3,
+): boolean {
+  const { fallBrake } = cycloneHookshotConfig;
+  const dy = playerLocation.y - anchor.y;
+  if (
+    dy > -fallBrake.footMaxBelow &&
+    Vector3Utils.distance(playerLocation, anchor) <= fallBrake.footMaxDistance
+  ) {
+    return true;
+  }
+  if (dy <= 0) return false;
+  const horiz = Math.hypot(playerLocation.x - anchor.x, playerLocation.z - anchor.z);
+  const elevationDeg = (Math.atan2(dy, horiz) * 180) / Math.PI;
+  return elevationDeg >= cycloneHookshotConfig.fallBrake.minElevationDeg;
 }
 
 /**
@@ -93,14 +138,25 @@ export function startCycloneFallBrake(
 ): void {
   const { fallBrake } = cycloneHookshotConfig;
   const origin = { x: anchor.x, y: anchor.y, z: anchor.z };
-  const fizzle = player.location.y <= anchor.y;
+  // 足元に撃った場合（足がアンカーより footMaxBelow 下まで）も、減速・上昇気流の側にする
+  const fizzle = player.location.y <= anchor.y - fallBrake.footMaxBelow;
 
-  // 受け止めと一瞬の漏斗は合わせて1人1つ
-  HookshotSystem.endAfterEffect(
-    player,
-    fizzle ? CYCLONE_FALL_BRAKE_EFFECT_ID : CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID,
-    "replaced",
-  );
+  // 止まっている・ゆっくり落ちているときは、減速の代わりに上昇気流で真上へ持ち上げる
+  const updraft =
+    !fizzle && -player.getVelocity().y <= fallBrake.updraftMaxFallSpeed;
+
+  // 受け止め・上昇気流・一瞬の漏斗は合わせて1人1つ
+  for (const id of [
+    CYCLONE_FALL_BRAKE_EFFECT_ID,
+    CYCLONE_UPDRAFT_EFFECT_ID,
+    CYCLONE_FALL_BRAKE_FIZZLE_EFFECT_ID,
+  ]) {
+    HookshotSystem.endAfterEffect(player, id, "replaced");
+  }
+  if (updraft) {
+    startCycloneUpdraft(player, origin, ctx);
+    return;
+  }
   if (fizzle) {
     HookshotSystem.startAfterEffect<CycloneFallBrakeFizzleState>(
       player,
@@ -121,6 +177,99 @@ export function startCycloneFallBrake(
   ctx.startCooldown(player, CYCLONE_HOOKSHOT_ID, fallBrake.cooldownTicks);
   try {
     player.dimension.playSound(fallBrake.spawnSoundId, anchor);
+  } catch {}
+}
+
+/**
+ * 上昇気流で地面に着くまでの間、空中で続けて使ったかを見るための記録。
+ * 上昇気流を使ったら記録し、一度地面を離れた後（armed）に地面に着いたら消す。
+ * 記録が残ったまま空中で使ったら、続けて使ったとみなしてクールタイムを updraftChainCooldownTicks にする。
+ */
+const updraftAirChain = new Map<string, { player: Player; armed: boolean }>();
+let updraftAirChainWatcher: number | undefined;
+
+function watchUpdraftAirChain(): void {
+  if (updraftAirChainWatcher !== undefined) return;
+  updraftAirChainWatcher = system.runInterval(() => {
+    for (const [id, entry] of updraftAirChain) {
+      if (!entry.player.isValid) {
+        updraftAirChain.delete(id);
+      } else if (!entry.player.isOnGround) {
+        entry.armed = true;
+      } else if (entry.armed) {
+        updraftAirChain.delete(id);
+      }
+    }
+    if (updraftAirChain.size === 0 && updraftAirChainWatcher !== undefined) {
+      system.clearRun(updraftAirChainWatcher);
+      updraftAirChainWatcher = undefined;
+    }
+  }, 1);
+}
+
+/**
+ * 真下の地面（足元から下へ maxDistance までのブロックの上面）の y。見つからなければ undefined。
+ */
+function findGroundYBelow(player: Player, maxDistance: number): number | undefined {
+  const lift = 0.1;
+  try {
+    const hit = player.dimension.getBlockFromRay(
+      {
+        x: player.location.x,
+        y: player.location.y + lift,
+        z: player.location.z,
+      },
+      { x: 0, y: -1, z: 0 },
+      {
+        maxDistance: maxDistance + lift,
+        includeLiquidBlocks: false,
+        includePassableBlocks: false,
+      },
+    );
+    if (!hit) return undefined;
+    return hit.block.location.y + hit.faceLocation.y;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 上昇気流を始めます（受け止めサイクロンを、止まっている・ゆっくり落ちているときに出した場合）。
+ * - 上がる高さ: 今の高さ + updraftMinHeight と、真下の地面 + updraftGroundHeight の高い方。
+ *   真下 updraftGroundHeight 以内に地面がなければ、今の高さ + updraftMinHeight。
+ * - 発動した直後に落下距離をリセットする（上がりきれずに終わっても、それまでの落下は消える）。
+ * - クールタイム: updraftCooldownTicks。地面に着かずに空中で続けて使ったときは updraftChainCooldownTicks。
+ */
+function startCycloneUpdraft(
+  player: Player,
+  origin: Vector3,
+  ctx: HookshotContext,
+): void {
+  const { fallBrake } = cycloneHookshotConfig;
+  const y = player.location.y;
+  const groundY = findGroundYBelow(player, fallBrake.updraftGroundHeight);
+  const targetY = Math.max(
+    y + fallBrake.updraftMinHeight,
+    groundY === undefined ? -Infinity : groundY + fallBrake.updraftGroundHeight,
+  );
+  HookshotSystem.startAfterEffect<CycloneUpdraftState>(
+    player,
+    CYCLONE_UPDRAFT_EFFECT_ID,
+    { origin, targetY },
+  );
+  resetFallDistance(player);
+
+  const chained = updraftAirChain.has(player.id) && !player.isOnGround;
+  ctx.startCooldown(
+    player,
+    CYCLONE_HOOKSHOT_ID,
+    chained ? fallBrake.updraftChainCooldownTicks : fallBrake.updraftCooldownTicks,
+  );
+  updraftAirChain.set(player.id, { player, armed: !player.isOnGround });
+  watchUpdraftAirChain();
+
+  try {
+    player.dimension.playSound(fallBrake.updraftSoundId, player.location);
   } catch {}
 }
 
@@ -180,6 +329,41 @@ function processCycloneFallBrake(
   }
 
   return true;
+}
+
+/**
+ * 上昇気流を1tick進めます。false を返すと終了します。
+ * 目標の高さまで、updraftSpeed（加速は updraftAccel まで）でまっすぐ上げる。水平方向は触らない。
+ * 上がりきったら放す（落下距離は発動した直後にリセット済み。頂点から落ちる分のダメージは受ける）。
+ */
+function processCycloneUpdraft(
+  player: Player,
+  st: CycloneUpdraftState,
+): boolean {
+  const { fallBrake } = cycloneHookshotConfig;
+  const remaining = st.targetY - player.location.y;
+  if (remaining <= fallBrake.updraftTolerance) return false;
+  const vy = player.getVelocity().y;
+  const desired = Math.min(fallBrake.updraftSpeed, remaining);
+  const next =
+    vy +
+    Math.max(-fallBrake.updraftAccel, Math.min(fallBrake.updraftAccel, desired - vy));
+  pendingUpdraftVelY.set(player.id, next);
+  return true;
+}
+
+/** 上昇気流の漏斗：アンカーからプレイヤーの足元まで（受け止めと同じ形。減速が弱まる色分けはしない） */
+function renderCycloneUpdraft(player: Player, st: CycloneUpdraftState): void {
+  const { fallBrake } = cycloneHookshotConfig;
+  const loc = player.location;
+  const horizontalDist = Math.hypot(loc.x - st.origin.x, loc.z - st.origin.z);
+  renderFallBrakeFunnel(
+    player.dimension,
+    st.origin,
+    Math.min(loc.y - st.origin.y, fallBrake.height),
+    Math.max(fallBrake.funnelTopRadius, horizontalDist),
+    false,
+  );
 }
 
 /**
@@ -280,7 +464,7 @@ function getFunnelColorVars(strength: number): MolangVariableMap {
  * 中心軸は base を通る垂直線。底（base）から高さ height の上端まで、半径を funnelBottomRadius から topRadius へ広げる。
  * 1周で上がる高さは funnelBlocksPerTurn と上端の半径の大きい方（細い漏斗は高さに比例して多く巻き、
  * 広い漏斗は通常時と同じくらいの巻き数にする）。1tick に回る量は通常時の漏斗と同じにする。
- * 各点の色は、その高さでの減速の強さに合わせて水色から白っぽい水色へ近づける
+ * fadeLowerPart が true（既定）なら、各点の色をその高さでの減速の強さに合わせて水色から白っぽい水色へ近づける
  * （底から decelFadeHeight 以下で減速が弱まることを示す）。
  */
 function renderFallBrakeFunnel(
@@ -288,6 +472,7 @@ function renderFallBrakeFunnel(
   base: Vector3,
   height: number,
   topRadius: number,
+  fadeLowerPart = true,
 ): void {
   const { fallBrake, cycloneRender } = cycloneHookshotConfig;
   if (height <= 0 || topRadius <= 0) return;
@@ -323,7 +508,9 @@ function renderFallBrakeFunnel(
     const radius = topRadius + (bottomRadius - topRadius) * s;
     const phi = s * turns * 2 * Math.PI;
     const h = height * (1 - s);
-    const vars = getFunnelColorVars(decelAt(h) / fallBrake.decelPerTick);
+    const vars = fadeLowerPart
+      ? getFunnelColorVars(decelAt(h) / fallBrake.decelPerTick)
+      : getFunnelColorVars(1);
     try {
       dim.spawnParticle(
         cycloneRender.vortexParticleId,

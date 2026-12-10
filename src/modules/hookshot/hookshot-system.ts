@@ -107,14 +107,23 @@ import {
 } from "./system/retract";
 import { registerPoleSnapBrakeEffect } from "./system/pole-snap";
 import {
+  BallisticPrediction,
+  configureBallisticShot,
+  cancelBallisticShot,
+  isBallisticInFlight,
+  launchBallisticShot,
+  predictBallisticShot,
+  startBallisticReturn,
+} from "./system/ballistic-shot";
+import {
   clearHookshotLevitation,
   updateHookshotLevitation,
 } from "./system/levitation";
 import { applyHitAnchor, shot, tryAttachDuringHold } from "./system/shot";
+import { detachesOnAnchorBroken } from "./system/hook-types";
 import { clearUseDebug, logUseDebug } from "./system/use-debug";
 import {
   findPreviewAnchor,
-  findShotTarget,
   ShotTarget,
   TargetingDefinition,
 } from "./system/targeting";
@@ -508,15 +517,57 @@ export class HookshotSystem {
   }
 
   /**
-   * 視線の先から狙い先を求めます（anchorMode・validateTarget を反映）。
-   * customShot のフックも、レイキャストとアンカー計算はこれを使います。
+   * 山なり発射（def.ballistic）で、今の視線で撃ったときに着弾できるかと飛翔時間を予測します。
    */
-  public static findShotTarget(
+  public static predictBallisticShot(
     player: Player,
-    def: TargetingDefinition,
-    maxDistance?: number,
-  ): ShotTarget | null {
-    return findShotTarget(player, def, maxDistance);
+    def: HookshotDefinition,
+  ): BallisticPrediction | null {
+    return predictBallisticShot(player, def);
+  }
+
+  /** そのフックショットの装置が山なりに飛んでいる最中か */
+  public static isBallisticInFlight(
+    player: Player,
+    hookshotId: HookshotId,
+  ): boolean {
+    return isBallisticInFlight(player, hookshotId);
+  }
+
+  /** 飛んでいる装置を取り消します（何も起きずに消える）。飛翔中のクールタイムも終える */
+  public static cancelBallisticShot(
+    player: Player,
+    hookshotId: HookshotId,
+  ): void {
+    cancelBallisticShot(player, hookshotId);
+  }
+
+  /**
+   * 装置を山なりに発射します（飛翔時間ぶんのクールタイム・発射音）。着弾すると def.onBallisticLand を呼ぶ。
+   * 返り値は飛翔時間 (ticks)。def.ballistic がなければ null。
+   */
+  public static launchBallisticShot(
+    player: Player,
+    def: HookshotDefinition,
+    prediction?: BallisticPrediction | null,
+  ): number | null {
+    return launchBallisticShot(
+      player,
+      def,
+      prediction === undefined ? predictBallisticShot(player, def) : prediction,
+    );
+  }
+
+  /**
+   * 回収: 装置が from からまっすぐ手元へ戻る見た目と、戻るまでのクールタイムを始めます。
+   * つながりの解除は呼び出し側で行う。返り値は戻るまでの tick 数（0 なら即時回収）。
+   */
+  public static startBallisticReturn(
+    player: Player,
+    def: HookshotDefinition,
+    from: Vector3,
+  ): number {
+    return startBallisticReturn(player, def, from);
   }
 
   /**
@@ -736,6 +787,7 @@ export class HookshotSystem {
     this.registerDeathCleanup((player) => InertiaFlightSystem.stop(player));
     registerRetractEffect((id) => this.definitionsById.get(id));
     registerPoleSnapBrakeEffect();
+    configureBallisticShot((id) => this.definitionsById.get(id), this.context);
     registerUsageRule({
       id: "core.afterEffect",
       canUse: (player) => !isUseBlockedByAfterEffects(player),
@@ -943,7 +995,7 @@ export class HookshotSystem {
     updateHookshotLevitation(player, state, def);
 
     if (isStateAnchored(state)) {
-      if (def.detachOnAnchorBroken && !isAnchorSupported(player, state.anchor)) {
+      if (detachesOnAnchorBroken(def) && !isAnchorSupported(player, state.anchor)) {
         this.unhook(player, { reason: "anchorBroken" });
         // onBeforeDetach で拒否された場合は通常どおり更新を続け、次Tickで再判定する
         if (!getActiveState(player)) return;

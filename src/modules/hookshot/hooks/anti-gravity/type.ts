@@ -277,7 +277,9 @@ export type AntiGravityHookshotState = BaseHookshotState<
 export interface AntiGravityHookshotDefinition
   extends BaseHookshotDefinition<
     typeof ANTI_GRAVITY_HOOKSHOT_ID,
-    AntiGravityHookshotState
+    AntiGravityHookshotState,
+    "ballistic",
+    "custom"
   > {
   /** 着弾時の効果音ID */
   hitSoundId: string;

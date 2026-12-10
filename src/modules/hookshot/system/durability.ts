@@ -36,6 +36,38 @@ export function hasSwitchedItem(
 }
 
 /**
+ * 次に耐久値を1消費したら、そのフックショットアイテムが壊れるか（残り1回）を判定します。
+ * 耐久力のエンチャントで消費されないこともあるが、壊れうるなら true（安全側）。
+ * クリエイティブモード・アイテムがない・耐久値がないときは false。
+ */
+export function wouldBreakOnNextDurabilityUse(
+  player: Player,
+  expectedItemTypeId: string,
+  slotIndex?: number,
+): boolean {
+  if (!player.isValid) return false;
+  try {
+    if (player.getGameMode() === GameMode.Creative) return false;
+    let item: ItemStack | undefined;
+    if (slotIndex === undefined || slotIndex === player.selectedSlotIndex) {
+      item = player
+        .getComponent(EntityComponentTypes.Equippable)
+        ?.getEquipment(EquipmentSlot.Mainhand);
+    } else {
+      item = player
+        .getComponent(EntityComponentTypes.Inventory)
+        ?.container?.getItem(slotIndex);
+    }
+    if (!item || item.typeId !== expectedItemTypeId) return false;
+    const durability = item.getComponent(ItemComponentTypes.Durability);
+    if (!durability) return false;
+    return durability.damage + 1 >= durability.maxDurability;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 解除時に使用していたフックショットアイテムの耐久値を1消費します。
  * クリエイティブモードでは消費しません。
  */

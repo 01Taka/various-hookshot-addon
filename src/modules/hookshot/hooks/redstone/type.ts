@@ -55,7 +55,9 @@ export interface RedstoneHookshotState
 export interface RedstoneHookshotDefinition
   extends BaseHookshotDefinition<
     typeof REDSTONE_HOOKSHOT_ID,
-    RedstoneHookshotState
+    RedstoneHookshotState,
+    "custom",
+    "custom"
   > {
   /** 弾速 (blocks/tick) */
   bulletSpeed: number;

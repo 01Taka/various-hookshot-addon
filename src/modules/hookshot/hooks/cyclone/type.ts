@@ -7,11 +7,17 @@ export const CYCLONE_HOOKSHOT_ID = "cyclone";
  * 接続直後の立ち上げ（brake: 減速 → settle: 待ち → spinup: 加速）、
  * 旋回フェーズ（段階A）、大砲フェーズ（段階B: 目の範囲に入って発射確定）
  */
-export type CyclonePhase = "brake" | "settle" | "spinup" | "swirl" | "cannon";
+export type CyclonePhase =
+  | "brake"
+  | "settle"
+  | "spinup"
+  | "rise"
+  | "swirl"
+  | "cannon";
 
 export interface CyclonePhysicsConfig {
   // ---- 接続 ----
-  /** 底面半径の上限。アンカーからこれより遠ければ接続しない（射程） */
+  /** 底面半径の上限。着弾した瞬間にアンカーからこれより遠ければ外れ（射程） */
   captureMaxRadius: number;
   /** 突入時の接線速度がこの値以下なら視線方向で回転方向を決める */
   tangentSpinDeadzone: number;
@@ -35,10 +41,31 @@ export interface CyclonePhysicsConfig {
   startupBrakeMaxTicks: number;
   /** 半径方向・軸方向の速さがこれ未満になったら止まったとみなす（b/t） */
   startupStopSpeed: number;
+  /**
+   * 減速: y 方向（上下）の速度は、半径方向・軸方向とは別に、毎tick「速度 × (1 − これ)」まで下げる
+   * （落下ダメージ対策。減速の対象は水平方向の速度を分けた残り）
+   */
+  startupFallBrakeRatio: number;
+  /**
+   * y 方向の速さがこれ以下になって（かつ半径方向・軸方向が止まって）初めて止まったとみなす（b/t）。
+   * 止まったとみなした時に落下距離をリセットする。startupBrakeMaxTicks 以内に届かなければ強制解除
+   */
+  startupFallStopSpeed: number;
   /** 最初に止まったとみなしてから回転を起動するまでの待ち（tick）。速度が戻っても数え直さない */
   startupSettleTicks: number;
   /** 回転の起動から目標の回転速度に達するまで（tick）。この間に半径の縮小と上昇を行う */
   startupSpinUpTicks: number;
+  /**
+   * 起動時の上昇の速さ（b/t、台風の軸の向き）。回転を起動してから目標高度（軸方向の高さ）まで、この速さで上げる。
+   * 加速（spinup）が終わっても上がりきっていなければ、上昇（rise）を続け、上がりきるまで Jump／Shift を受け付けない
+   */
+  startupRiseSpeed: number;
+  /** 目標高度との差がこれ以下なら上がりきったとみなす（ブロック） */
+  startupRiseTolerance: number;
+  /**
+   * 回転を起動してから上がりきるまでの制限時間（tick）。超えたら強制解除する（ブロックに引っ掛かって上がれない場合など）
+   */
+  startupRiseMaxTicks: number;
   /** 自動で縮める目標半径の割合（初期半径に対する比。帰着半径になる） */
   autoShrinkRatio: number;
   /** 帰着半径へ自動で縮める速さの上限（ブロック/tick）。大きい台風で一度に縮めすぎない */
@@ -118,6 +145,8 @@ export interface CyclonePhysicsConfig {
   antiDragYDecayTicks: number;
   /** フェーズ1中、実際の速さが意図した速さのこの割合を下回ったら衝突とみなして終了 */
   cannonCollisionRatio: number;
+  /** 大砲を発射した時にアイテムへ付けるクールタイム（tick）。明けたら、飛んでいる途中でも次を撃てる（撃つと発射後の効果は終わる） */
+  cannonCooldownTicks: number;
 
   // ---- 高さ ----
   /** 台風の高さ（Jump で上昇できる上限）の下限 */
@@ -130,6 +159,15 @@ export interface CyclonePhysicsConfig {
   maxRiseSpeed: number;
   /** 最高下降速度 */
   maxSinkSpeed: number;
+  /**
+   * 高さのずれ（目標高度 − 実際の高さ、軸方向）の蓄積に掛けて軸方向速度へ足す係数。
+   * バネだけでは一定のずれ（目標より下で安定する）が残るため、蓄積で打ち消して目標高度（描画のリング）に合わせる
+   */
+  heightIntegralGain: number;
+  /** 高さのずれの蓄積を毎tick残す割合（1 未満で古いずれを少しずつ忘れ、溜まりすぎを防ぐ） */
+  heightIntegralLeak: number;
+  /** 蓄積による軸方向速度の補正の上限（b/t） */
+  heightIntegralMaxSpeed: number;
   /** 軸方向の加速度 */
   axialAccel: number;
 
@@ -198,8 +236,15 @@ export interface CyclonePostReleaseState {
  * アンカーがプレイヤーと同じか高い場合は、エフェクトだけ一瞬出して消える。どちらでもクールタイムは付く。
  */
 export interface CycloneFallBrakeConfig {
-  /** 刺した瞬間の下向き速度がこれを超えたら立ち上げずに強制解除し、受け止めサイクロンを出す（b/t） */
-  fallCatchSpeed: number;
+  /**
+   * 起動した瞬間、プレイヤーがアンカーより上にいて、アンカーから見たプレイヤーの仰角がこれ以上（度）なら、
+   * 立ち上げずに強制解除し、受け止めサイクロン（縦向きの台風）を出す。落下の速さは見ない
+   */
+  minElevationDeg: number;
+  /** 足元に撃った判定: アンカーまでの距離がこれ以下（ブロック） */
+  footMaxDistance: number;
+  /** 足元に撃った判定: 足の高さがアンカーの高さからこれだけ下までなら含める（ブロック。誤差の余裕） */
+  footMaxBelow: number;
   /** 台風の高さ（ブロック、アンカーの y から上へ）。この間だけ減速し、漏斗もこの高さまで描く */
   height: number;
   /** 台風の中（アンカーの y から height まで）にいる間、毎tick下向きの速度から差し引く量（b/t） */
@@ -212,6 +257,29 @@ export interface CycloneFallBrakeConfig {
   lifetimeTicks: number;
   /** 発動した時にアイテムへ課すクールタイム（tick）。アンカーの高さに関わらず付く */
   cooldownTicks: number;
+  /**
+   * 上昇気流: 発動した瞬間の下向きの速さがこれ以下なら（止まっている・ゆっくり落ちている）、減速の代わりに
+   * 真上へまっすぐ updraftHeight だけ持ち上げる（b/t）
+   */
+  updraftMaxFallSpeed: number;
+  /** 上昇気流で持ち上げる最小の高さ（ブロック、発動した時の足の高さから） */
+  updraftMinHeight: number;
+  /** 上昇気流で、真下の地面からこの高さまでは持ち上げる（updraftMinHeight と高い方。地面はこの距離まで探す） */
+  updraftGroundHeight: number;
+  /** 上昇気流のクールタイム（tick） */
+  updraftCooldownTicks: number;
+  /** 上昇気流を、地面に着かずに空中で続けて使ったときのクールタイム（tick） */
+  updraftChainCooldownTicks: number;
+  /** 上昇気流で上がる速さ（b/t） */
+  updraftSpeed: number;
+  /** 上昇気流の上下方向の速度を1tickに変えられる量（b/t²）。落ちていた勢いを急に反転させないため */
+  updraftAccel: number;
+  /** 上昇気流で、目標の高さとの差がこれ以下なら上がりきったとみなす（ブロック） */
+  updraftTolerance: number;
+  /** 上昇気流の最大tick。天井に当たるなどで上がりきれなければ、ここで終わる */
+  updraftMaxTicks: number;
+  /** 上昇気流が始まったときの効果音 */
+  updraftSoundId: string;
   /** 描画: 漏斗の上端（プレイヤーの足元）の半径（ブロック）。Jump で絞った後のようにすぼめておく */
   funnelTopRadius: number;
   /** 描画: 漏斗の底（アンカー）の半径（ブロック） */
@@ -257,6 +325,14 @@ export interface CycloneFallBrakeState {
  * アンカーがプレイヤーと同じか高い場合に一瞬出す、すぼめずに展開しきった台風の状態。
  * 着地しても消えずに fizzleTicks まで出しておくため、受け止めサイクロンとは別の余韻エフェクトにしている。
  */
+/** 上昇気流（受け止めサイクロンを、止まっている・ゆっくり落ちているときに出した場合）の状態 */
+export interface CycloneUpdraftState {
+  /** 漏斗の底（アンカーの位置） */
+  origin: Vector3;
+  /** 持ち上げる目標の足の高さ（y） */
+  targetY: number;
+}
+
 export interface CycloneFallBrakeFizzleState {
   /** 漏斗の底（アンカーの位置） */
   origin: Vector3;
@@ -378,10 +454,12 @@ export interface CycloneHookshotState
   startupSwirl: number;
   /** 刺した瞬間の、回転方向と逆向きの接線方向の速さ。立ち上げの減速で半径方向・軸方向と一緒に打ち消す */
   startupCounterSwirl: number;
-  /** 立ち上げ中の半径方向の速度（刺した瞬間の値から毎tick減速する。外向きが正） */
+  /** 立ち上げ中の半径方向の速度（刺した瞬間の水平方向の速度の分。毎tick減速する。外向きが正） */
   startupRadialVel: number;
-  /** 立ち上げ中の軸方向の速度（刺した瞬間の値から毎tick減速する） */
+  /** 立ち上げ中の軸方向の速度（刺した瞬間の水平方向の速度の分。毎tick減速する） */
   startupAxialVel: number;
+  /** 立ち上げ中の y 方向の速度（刺した瞬間の値から毎tick startupFallBrakeRatio で減速する） */
+  startupFallVel: number;
   /** 立ち上げの現在の段階（brake / settle / spinup）の経過tick */
   startupTicks: number;
   /** 加速を始めた時の回転速度 */
@@ -390,6 +468,8 @@ export interface CycloneHookshotState
   bottomAxial: number;
   /** 半径のずれ（目標半径 − 実際の半径）の蓄積。回転を起動した時に 0 へ戻す */
   radialErrorIntegral?: number;
+  /** 高さのずれ（目標高度 − 実際の高さ）の蓄積。旋回に入るまで 0 */
+  heightErrorIntegral?: number;
   /** 風切りSEの直近再生Tick */
   lastWhirlSoundTick?: number;
 }
@@ -397,7 +477,9 @@ export interface CycloneHookshotState
 export interface CycloneHookshotDefinition
   extends BaseHookshotDefinition<
     typeof CYCLONE_HOOKSHOT_ID,
-    CycloneHookshotState
+    CycloneHookshotState,
+    "ballistic",
+    "block"
   > {
   physics: CyclonePhysicsConfig;
   fallBrake: CycloneFallBrakeConfig;

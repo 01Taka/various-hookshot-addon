@@ -43,7 +43,7 @@ function renderPolylineParticles(
 export function renderRedstoneHookshot(
   player: Player,
   state: RedstoneHookshotState,
-  def: Omit<RedstoneHookshotDefinition, "calculateImpulse">,
+  def: Omit<RedstoneHookshotDefinition, "customShot">,
 ): void {
   const baseStyle =
     state.phase === "flying" ? def.flyingWireStyle : def.wireStyle;

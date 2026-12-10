@@ -43,10 +43,12 @@ export type CycloneDynamics = Pick<
   | "startupCounterSwirl"
   | "startupRadialVel"
   | "startupAxialVel"
+  | "startupFallVel"
   | "startupTicks"
   | "spinStartSwirl"
   | "bottomAxial"
   | "radialErrorIntegral"
+  | "heightErrorIntegral"
 >;
 
 export type CycloneTickEvent =
@@ -192,10 +194,15 @@ export function calculateInitialSpeed(
 }
 
 /** 刺した瞬間の速度を、接線・半径（外向きが正）・軸の3方向に分けたもの */
+/**
+ * 刺した瞬間の速度。tangent は全体の速度の接線方向の成分（回り続ける速さ）。
+ * radial・axial は水平方向の速度（y を 0 にしたもの）の成分、fallY は y 方向の速度（立ち上げで別々に減速する）
+ */
 export interface CycloneEntryVelocity {
   tangent: number;
   radial: number;
   axial: number;
+  fallY: number;
 }
 
 /**
@@ -232,6 +239,7 @@ export function createCycloneDynamics(
     startupCounterSwirl: entryCounterSpeed,
     startupRadialVel: entry.radial,
     startupAxialVel: entry.axial,
+    startupFallVel: entry.fallY,
     startupTicks: 0,
     spinStartSwirl: 0,
     bottomAxial: Math.min(0, axialDist),
@@ -240,11 +248,17 @@ export function createCycloneDynamics(
 
 /** 立ち上げ中（減速・待ち・加速）かどうか */
 export function isCycloneStartingUp(phase: CycloneDynamics["phase"]): boolean {
-  return phase === "brake" || phase === "settle" || phase === "spinup";
+  return (
+    phase === "brake" ||
+    phase === "settle" ||
+    phase === "spinup" ||
+    phase === "rise"
+  );
 }
 
 /**
- * 回転を起動します。この時点の実際の位置から軌道（初期半径・帰着半径・角運動量・目標高度・底面）を決める。
+ * 回転を起動します。この時点の実際の位置から軌道（初期半径・帰着半径・角運動量・底面）を決める。
+ * 目標高度だけは、起動した瞬間に決めた高さを下回らない（減速の間に沈んだ分は rise で上がって戻る）。
  * 減速の間に位置がずれていても、ずれた位置から始まるので軌道とのずれは生まれない。
  */
 export function beginCycloneSpin(
@@ -260,14 +274,21 @@ export function beginCycloneSpin(
   state.holdSpeed = 0;
   state.targetRadius = initialRadius;
   state.bottomAxial = Math.min(0, frame.axialDist);
-  state.targetHeight = frame.axialDist + physics.autoLiftHeight;
+  // 目標高度は、起動した瞬間の高さ + autoLiftHeight（createCycloneDynamics で決めた値。描画のリングもこの高さ）を下回らせない。
+  // 勢いを付けて起動すると減速の間に沈むので、沈んだ位置から決め直すと、リングより下で旋回してしまうため
+  state.targetHeight = Math.max(
+    state.targetHeight,
+    frame.axialDist + physics.autoLiftHeight,
+  );
   state.spinStartSwirl = Math.min(
     state.startupSwirl,
     physics.maxOmega * calcRadius(frame.perpDist),
   );
   state.startupRadialVel = 0;
   state.startupAxialVel = 0;
+  state.startupFallVel = 0;
   state.radialErrorIntegral = 0;
+  state.heightErrorIntegral = 0;
   state.phase = "spinup";
   state.startupTicks = 0;
 }
@@ -577,12 +598,26 @@ function brakeStartupVelocity(
   return next;
 }
 
+/** 立ち上げ中の y 方向の速度を1tick分「速度 × (1 − 割合)」まで下げ、下げた後の速さを返します */
+function brakeStartupFall(
+  state: CycloneDynamics,
+  physics: CyclonePhysicsConfig,
+): number {
+  state.startupFallVel *= 1 - physics.startupFallBrakeRatio;
+  return Math.abs(state.startupFallVel);
+}
+
 /**
  * 立ち上げを1tick進めます。
- * - brake: 半径方向・軸方向の速度を減速する。最初に startupStopSpeed 未満になったら settle へ。
+ * - brake: 半径方向・軸方向の速度を減速し、y 方向の速度も別に startupFallBrakeRatio で減速する。
+ *   最初に「半径・軸方向が startupStopSpeed 未満、かつ y 方向が startupFallStopSpeed 以下」になったら settle へ
+ *   （呼び出し側で落下距離をリセットする）。
  *   startupBrakeMaxTicks 以内に一度も届かなければ強制解除。
  * - settle: 減速を続けながら startupSettleTicks 待つ（速度が戻っても数え直さない）。終わったら回転を起動する。
- * - spinup: startupSpinUpTicks かけて目標の回転速度へ近づけ、半径の縮小と上昇を行う。終わったら旋回へ。
+ * - spinup: startupSpinUpTicks かけて目標の回転速度へ近づけ、半径の縮小と上昇を行う。終わったら rise へ。
+ * - rise: 目標高度まで上がりきったら旋回へ（ここから Jump／Shift を受け付ける）。
+ *   回転の起動から startupRiseMaxTicks 以内に上がりきらなければ強制解除（ブロックに引っ掛かった場合など）。
+ * spinup・rise の間は、startupRiseSpeed の一定の速さで目標高度へ上げる。
  * 減速と待ちの間は、刺した瞬間の接線方向の速さで「今の位置を通る円」の上を回り続ける（軌道は固定しない）。
  * 減速する速度はラグの影響を受けないよう、読み取った速度ではなく刺した瞬間の値から計画どおりに下げる。
  */
@@ -595,7 +630,11 @@ function stepCycloneStartup(
 
   if (state.phase === "brake") {
     const speed = brakeStartupVelocity(state, physics);
-    if (speed < physics.startupStopSpeed) {
+    const fall = brakeStartupFall(state, physics);
+    if (
+      speed < physics.startupStopSpeed &&
+      fall <= physics.startupFallStopSpeed
+    ) {
       state.phase = "settle";
       state.startupTicks = 0;
     } else if (state.startupTicks >= physics.startupBrakeMaxTicks) {
@@ -606,9 +645,30 @@ function stepCycloneStartup(
 
   if (state.phase === "settle") {
     brakeStartupVelocity(state, physics);
+    brakeStartupFall(state, physics);
     if (state.startupTicks >= physics.startupSettleTicks) {
       beginCycloneSpin(state, frame, physics);
     }
+    return "none";
+  }
+
+  if (state.phase === "rise") {
+    // 上がりきったら旋回へ（ここから Jump／Shift を受け付ける）。制限時間を超えたら強制解除
+    if (hasRisenToTarget(state, frame, physics)) {
+      state.phase = "swirl";
+      state.lastIntendedSwirl = calculateAppliedSwirl(
+        state.angularMomentum,
+        calcRadius(frame.perpDist),
+        physics,
+      );
+      return "none";
+    }
+    if (state.startupTicks >= physics.startupRiseMaxTicks) return "startupFail";
+    // 帰着半径へ縮めきれていなければ続ける
+    state.targetRadius = Math.max(
+      state.homeRadius,
+      state.targetRadius - physics.autoShrinkMaxPerTick,
+    );
     return "none";
   }
 
@@ -621,14 +681,37 @@ function stepCycloneStartup(
     state.targetRadius - physics.autoShrinkMaxPerTick,
   );
   if (state.startupTicks >= physics.startupSpinUpTicks) {
-    state.phase = "swirl";
-    state.lastIntendedSwirl = calculateAppliedSwirl(
-      state.angularMomentum,
-      calcRadius(frame.perpDist),
-      physics,
-    );
+    state.phase = "rise";
   }
   return "none";
+}
+
+/** 旋回中の高さのずれの蓄積を1tick分更新して返します（補正の速さが heightIntegralMaxSpeed を超えない範囲） */
+function updateHeightErrorIntegral(
+  state: CycloneDynamics,
+  heightGap: number,
+  physics: CyclonePhysicsConfig,
+): number {
+  const limit =
+    physics.heightIntegralMaxSpeed /
+    Math.max(EPSILON, physics.heightIntegralGain);
+  state.heightErrorIntegral = Math.max(
+    -limit,
+    Math.min(
+      limit,
+      (state.heightErrorIntegral ?? 0) * physics.heightIntegralLeak + heightGap,
+    ),
+  );
+  return state.heightErrorIntegral;
+}
+
+/** 目標高度（軸方向の高さ）まで上がりきったか */
+function hasRisenToTarget(
+  state: CycloneDynamics,
+  frame: CycloneFrame,
+  physics: CyclonePhysicsConfig,
+): boolean {
+  return frame.axialDist >= state.targetHeight - physics.startupRiseTolerance;
 }
 
 // ---------------------------------------------------------------------------
@@ -706,13 +789,15 @@ export function calculateCycloneTargetVelocity(
       Math.abs(keepSwirl),
       physics,
     );
-    return composeVelocity(
+    const v = composeVelocity(
       frame,
       axisNormal,
       keepSwirl,
       keepRadius + state.startupRadialVel,
       state.startupAxialVel,
     );
+    // y 方向の速度は別に減速した値を足す（radial・axial は水平方向の速度の成分だけを持つ）
+    return { x: v.x, y: v.y + state.startupFallVel, z: v.z };
   }
 
   let swirl = Math.min(
@@ -741,13 +826,23 @@ export function calculateCycloneTargetVelocity(
     physics,
     state.radialErrorIntegral * physics.radiusIntegralGain,
   );
-  const goalAxial = Math.max(
-    -physics.maxSinkSpeed,
-    Math.min(
-      physics.maxRiseSpeed,
-      (state.targetHeight - frame.axialDist) * physics.heightSpring,
-    ),
-  );
+  const heightGap = state.targetHeight - frame.axialDist;
+  // 起動時の上昇（spinup・rise）は一定の速さで上げきる。旋回中はバネで目標高度へ近づける
+  const goalAxial =
+    state.phase === "spinup" || state.phase === "rise"
+      ? Math.max(
+          -physics.maxSinkSpeed,
+          Math.min(physics.startupRiseSpeed, heightGap),
+        )
+      : Math.max(
+          -physics.maxSinkSpeed,
+          Math.min(
+            physics.maxRiseSpeed,
+            heightGap * physics.heightSpring +
+              updateHeightErrorIntegral(state, heightGap, physics) *
+                physics.heightIntegralGain,
+          ),
+        );
   const delta = goalAxial - vAxial;
   const axial =
     vAxial +

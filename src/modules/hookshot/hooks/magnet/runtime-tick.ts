@@ -187,7 +187,7 @@ function updateMagnetStickState(
 export function stepMagnetState(
   player: Player,
   state: MagnetHookshotState,
-  def: Omit<MagnetHookshotDefinition, "calculateImpulse">,
+  def: Omit<MagnetHookshotDefinition, "customShot" | "onBallisticLand">,
   playSound: MagnetSoundPlayer,
 ): boolean {
   if (state.anchor.dimensionId !== player.dimension.id) {
@@ -211,14 +211,37 @@ export function stepMagnetState(
     magnetStickProbe.emit({ kind: "jumpLock", player, buttonPressed });
   }
 
-  const desiredMode = resolveDesiredMagnetMode(player, state);
-  if (desiredMode !== "none") {
-    state.canAutoDetachOnGround = true;
-  } else if (state.canAutoDetachOnGround && player.isOnGround) {
-    return false;
+  const chestPos: Vector3 = {
+    x: player.location.x,
+    y: player.location.y + PLAYER_CHEST_HEIGHT_OFFSET,
+    z: player.location.z,
+  };
+
+  let desiredMode = resolveDesiredMagnetMode(player, state);
+  // Shift の先行入力：離していても、決めた tick 数だけ反発を入れたことにする（初回インパルスを与える）
+  if ((state.preInputRepelTicks ?? 0) > 0) {
+    if (desiredMode === "none") desiredMode = "repel";
+    state.preInputRepelTicks = (state.preInputRepelTicks ?? 0) - 1;
+  }
+
+  // 一度効果を起動したら、その入力を離す（もう片方の入力に変えるのも含む）と即時解除する。
+  // 起動とみなすのは、吸引・反発の効果を実際に受けたときだけ（効果範囲の外でジャンプ・Shift を押しても起動しない）
+  const effectRatio = calculateMagnetEffectRatio(
+    Vector3Utils.distance(chestPos, state.anchor),
+    def.physics,
+  );
+  state.isOutOfRange = effectRatio <= def.physics.activationEffectRatio;
+  if (state.activatedMode) {
+    if (desiredMode !== state.activatedMode) return false;
+  } else if (desiredMode !== "none" && !state.isOutOfRange) {
+    state.activatedMode = desiredMode;
   }
 
   const prevMode = state.activeMode;
+  // 効果範囲の外で Shift・Jump を押したら、押した瞬間に効果音で知らせる
+  if (desiredMode !== "none" && desiredMode !== prevMode && state.isOutOfRange) {
+    playSound(player, def.outOfRangeSound.soundId, def.outOfRangeSound.pitch);
+  }
   state.activeMode = desiredMode;
   if (desiredMode === "attract") {
     state.isModeEntryTick = prevMode !== "attract";
@@ -242,12 +265,6 @@ export function stepMagnetState(
     state.attractHoldTicks = 0;
     state.repelHoldTicks = 0;
   }
-
-  const chestPos: Vector3 = {
-    x: player.location.x,
-    y: player.location.y + PLAYER_CHEST_HEIGHT_OFFSET,
-    z: player.location.z,
-  };
 
   updateMagnetStickState(player, state, chestPos, playSound);
   // 吸着中はジャンプの入力を止める（床で着地のたびにジャンプして跳ねないように）。

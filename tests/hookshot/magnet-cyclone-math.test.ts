@@ -63,7 +63,7 @@ describe("マグネットフック", () => {
 
 describe("サイクロンフック", () => {
   const physics = cycloneHookshotConfig.physics;
-  const dynamics = (perpDist: number) => createCycloneDynamics(perpDist, 0, { tangent: 0, radial: 0, axial: 0 }, physics);
+  const dynamics = (perpDist: number) => createCycloneDynamics(perpDist, 0, { tangent: 0, radial: 0, axial: 0, fallY: 0 }, physics);
 
   it("柱の軸は単位ベクトルで、いつも上向きの成分を持ち、底面がプレイヤーを含むように傾く", () => {
     const { rv } = seededRandom();

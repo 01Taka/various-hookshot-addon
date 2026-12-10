@@ -15,9 +15,10 @@ export function createRodHookshotConfig<TId extends HookshotId>(
     itemTypeId,
   // フックブレースで持ち替え中: 持ち替え中は伸縮しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
+  shotType: "stance",
+  placementType: "point",
   maxDistance: 30,
   minRopeLength: 2.0,
-  detachOnAnchorBroken: true,
 
   // クールダウン・効果音・見た目
   cooldownCategory: "rod_hookshot",

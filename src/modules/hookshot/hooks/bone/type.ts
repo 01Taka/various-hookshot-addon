@@ -84,7 +84,9 @@ export interface BoneHookshotState
 
 export type BoneHookshotDefinition = BaseHookshotDefinition<
   typeof BONE_HOOKSHOT_ID,
-  BoneHookshotState
+  BoneHookshotState,
+  "custom",
+  "point"
 > &
   RetractCapable &
   HoldRaycastCapable & {

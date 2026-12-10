@@ -8,6 +8,7 @@
 
 * **位置づけ**: 壁で**最大 2 回跳弾**する導線を発射し、導線上を**通電して任意の地点へテレポート**する長距離・遮蔽物越えフックショット。
 * **識別子**: Hookshot ID `"redstone"`（`REDSTONE_HOOKSHOT_ID`）、アイテム ID `"various_hookshot_addon:redstone_hookshot"`（`REDSTONE_ITEM_ID`）。
+* **発射・設置タイプ**: 発射 `"custom"`（カスタム）、設置 `"custom"`（カスタム）。タイプごとの共通の振る舞いは `src/modules/hookshot/README.md` の「発射・設置・解除」を参照。
 * **射程・構造**: 1 セグメントごとに射程上限（`maxSegmentDistance`）があり、最大 **2 回**反射（`maxBounces: 2`、計 3 セグメント・総延長上限 `maxDistance`）する。
 * **物理インパルス**: 接続中の牽引はなし（常に `{ x: 0, y: 0, z: 0 }`）。
 * **クールダウン**: `"redstone_hookshot"` カテゴリを使用（飛行中の中断ペナルティ時に付与。ブロック中 SE は `cooldownBlockedSoundId`）。

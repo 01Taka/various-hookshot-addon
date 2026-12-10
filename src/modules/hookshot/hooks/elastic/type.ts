@@ -92,9 +92,11 @@ export interface ElasticChargeSpeedBoostConfig {
 
 export interface ElasticHookshotDefinition
   extends BaseHookshotDefinition<
-      typeof ELASTIC_HOOKSHOT_ID,
-      ElasticHookshotState
-    >,
+    typeof ELASTIC_HOOKSHOT_ID,
+    ElasticHookshotState,
+    "instant",
+    "point"
+  >,
     ReelCapable,
     HoldRaycastCapable {
   baumgarteFactor: number;

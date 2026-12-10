@@ -1,5 +1,6 @@
 import { BlockRaycastHit, Player, Vector3 } from "@minecraft/server";
 import { WireStyle } from "../../core/render/types";
+import type { BallisticFlightConfig } from "./math/ballistic-math";
 
 export type HookshotId = string;
 
@@ -218,7 +219,7 @@ export interface HookshotContext {
  * - dimension: ディメンション移動による解除
  * - hook: フックショット定義側の条件（shouldDetach / ctx.unhook）による解除
  * - anchorBroken: アンカー点に接するブロックがすべて空気・液体になったことによる解除
- *   （detachOnAnchorBroken を有効にした定義のみ）
+ *   （設置タイプ point の定義のみ）
  * - burstCharge: バーストチャージによる解除。解除時アクションは手動解除と同じ扱い
  *   （HookshotSystem.isManualRelease が true を返す）
  * - death: プレイヤー死亡による強制解除。onBeforeDetach（解除拒否・解除時アクション）、
@@ -322,9 +323,37 @@ export interface HookBraceBehavior {
 }
 
 /**
- * 全フックショットで共通の最小限定義プロパティ＋ライフサイクルフック
+ * 発射の方法。右クリックしてから設置するまでを担当する（何をどう設置するかは担当しない。それは placementType）。
+ * - instant: 視線の先へレイキャストして即着弾する。holdRaycast なら、外れても長押しの間は探し続ける
+ * - stance: 着弾する前から構えて伸ばし、一部が当たったらそこへつなぐ（airProbing が必須）
+ * - ballistic: 山なり（放物線）に飛ばし、着弾した瞬間につなぐ（ballistic と onBallisticLand が必須。
+ *   customShot があれば、撃つ前の確認などのために、コアの発射の代わりにそれを呼ぶ。中で launchBallisticShot を呼ぶ）
+ * - custom: 撃ち方が丸ごと独自（customShot が必須）。false を返して holdRaycast なら、長押しの間 customShot を呼び直す
  */
-export interface BaseHookshotDefinition<
+/** 刺す位置 */
+export type HookshotAnchorMode = "surface" | "blockCenter";
+
+export type HookshotShotType = "instant" | "stance" | "ballistic" | "custom";
+
+/**
+ * 設置の方法。何をどこに置くか。
+ * - point: ブロック表面の点（視線・軌道との交点）につなぐ。点に接するブロックがすべて空気・液体になったら
+ *   コアが reason: "anchorBroken" で解除する
+ * - block: 当たったブロックの中心につなぐ。ブロックが壊れたときの解除は各フックショットが行う
+ * - custom: 独自（レールを作る・接続状態を作らないなど）。アンカーの位置は anchorMode（省略時は "surface"）、
+ *   壊れたときの解除は各フックショットが行う
+ */
+export type HookshotPlacementType = "point" | "block" | "custom";
+
+/**
+ * 全フックショットで共通の最小限定義プロパティ＋ライフサイクルフック
+ *
+ * 発射タイプ・設置タイプごとの項目は BaseHookshotDefinition（HookshotShotFields・HookshotPlacementFields）で決まる。
+ * 解除はタイプに分けない。共通なのは、もう一度使うと解除すること（onToggleWhileActive で上書きできる）と、
+ * コアが必ず行う解除（死亡・ディメンション移動・持ち替え・設置タイプ point のアンカー消失）だけで、
+ * それ以外の解除（入力・時間など）は各フックショットが行う。
+ */
+export interface HookshotDefinitionCommon<
   TId extends HookshotId = HookshotId,
   TState extends BaseHookshotState<TId> = BaseHookshotState<TId>,
 > {
@@ -351,12 +380,6 @@ export interface BaseHookshotDefinition<
   cooldownBlockedSoundId?: string;
   /** 解除時に耐久値を消費するかどうか（デフォルト: true） */
   consumeDurabilityOnDetach?: boolean;
-  /**
-   * 着弾中、アンカー点に接するブロック（辺・角では複数）がすべて空気・液体になったら
-   * reason: "anchorBroken" で解除するかどうか（デフォルト: false）。
-   * アンカーをブロック表面に置くフック向け。独自に破壊判定するフックや空中に固定するフックでは無効のままにする。
-   */
-  detachOnAnchorBroken?: boolean;
   /** フックブレースで持ち替え中の挙動（必須） */
   brace: HookBraceBehavior;
   /**
@@ -368,12 +391,6 @@ export interface BaseHookshotDefinition<
   };
 
   // --- 狙い先（発射と HUD の距離表示で共通） ---
-  /**
-   * 刺す位置（デフォルト: "surface"）。
-   * - surface: 視線とブロック表面の交点
-   * - blockCenter: 当たったブロックの中心
-   */
-  anchorMode?: "surface" | "blockCenter";
   /** 着弾できるかの追加条件。false なら空振り扱い（HUD は着弾できない表示になる） */
   validateTarget?: (
     player: Player,
@@ -384,8 +401,6 @@ export interface BaseHookshotDefinition<
   previewAnchor?: (player: Player) => Vector3 | null;
 
   // --- ライフサイクルフック（個別仕様の移譲先） ---
-  /** 標準のレイキャスト発射を置き換えるカスタム発射処理 */
-  customShot?: (player: Player, ctx: HookshotContext) => boolean;
   /** 既に同じフックショットが接続中のときに再使用された場合のフック（true を返すと標準トグル解除をスキップ） */
   onToggleWhileActive?: (
     player: Player,
@@ -535,6 +550,107 @@ export interface HookshotLevitationConfig<
 export type HookshotState = BaseHookshotState<any>;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+/** 発射タイプ custom の発射処理。ballistic では、撃つ前の確認をしてから launchBallisticShot を呼ぶ処理 */
+export type HookshotCustomShot = (player: Player, ctx: HookshotContext) => boolean;
+
+/**
+ * 山なりに撃った装置が、着弾できるブロックに当たったときのフック（そのブロックへつないだのと同じ扱いにする）。
+ * 発射時の値を参照していた処理は、ここで着弾時の値に置き換える。false を返すと外れ扱い。
+ */
+export type HookshotBallisticLand = (
+  player: Player,
+  target: BallisticLandTarget,
+  ctx: HookshotContext,
+) => boolean;
+
+/** 発射タイプごとに、必須の項目と書けない項目（never） */
+interface InstantShotFields {
+  shotType: "instant";
+  customShot?: never;
+  airProbing?: never;
+  ballistic?: never;
+  onBallisticLand?: never;
+  onBallisticFlightTick?: never;
+}
+interface StanceShotFields {
+  shotType: "stance";
+  /** 未着弾構え・自動伸長の設定 */
+  airProbing: AirProbingConfig;
+  customShot?: never;
+  holdRaycast?: never;
+  ballistic?: never;
+  onBallisticLand?: never;
+  onBallisticFlightTick?: never;
+}
+interface BallisticShotFields {
+  shotType: "ballistic";
+  /** 山なり発射の設定（system/ballistic-shot.ts） */
+  ballistic: BallisticShotConfig;
+  onBallisticLand: HookshotBallisticLand;
+  /** 山なりに撃った装置が飛んでいる間、毎 tick 呼ぶ（着弾・外れの処理の前。先行入力の記録など） */
+  onBallisticFlightTick?: (player: Player) => void;
+  /** 撃つ前の確認が要るときだけ。中で HookshotSystem.launchBallisticShot を呼ぶ（省略時はコアが撃つ） */
+  customShot?: HookshotCustomShot;
+  airProbing?: never;
+  holdRaycast?: never;
+}
+interface CustomShotFields {
+  shotType: "custom";
+  customShot: HookshotCustomShot;
+  airProbing?: never;
+  ballistic?: never;
+  onBallisticLand?: never;
+  onBallisticFlightTick?: never;
+}
+/** タイプを決めない（コアが全フックショットをまとめて扱う）ときの形 */
+interface AnyShotFields {
+  shotType: HookshotShotType;
+  customShot?: HookshotCustomShot;
+  ballistic?: BallisticShotConfig;
+  onBallisticLand?: HookshotBallisticLand;
+  onBallisticFlightTick?: (player: Player) => void;
+}
+
+export type HookshotShotFields<TShot extends HookshotShotType> = [
+  HookshotShotType,
+] extends [TShot]
+  ? AnyShotFields
+  : TShot extends "instant"
+    ? InstantShotFields
+    : TShot extends "stance"
+      ? StanceShotFields
+      : TShot extends "ballistic"
+        ? BallisticShotFields
+        : CustomShotFields;
+
+/**
+ * 設置タイプごとの項目。刺す位置 anchorMode は custom のときだけ書ける（省略時は "surface"）。
+ * point は "surface"、block は "blockCenter" に決まっている（resolveAnchorMode）。
+ * - surface: 視線とブロック表面の交点
+ * - blockCenter: 当たったブロックの中心
+ */
+export type HookshotPlacementFields<TPlacement extends HookshotPlacementType> = [
+  HookshotPlacementType,
+] extends [TPlacement]
+  ? { placementType: HookshotPlacementType; anchorMode?: HookshotAnchorMode }
+  : TPlacement extends "custom"
+    ? { placementType: "custom"; anchorMode?: HookshotAnchorMode }
+    : { placementType: TPlacement; anchorMode?: never };
+
+/**
+ * フックショットの定義の型。発射タイプ TShot と設置タイプ TPlacement を渡すと、
+ * それぞれに必要な項目が必須になり、合わない項目は書けなくなる（型チェックで組み合わせを確かめる）。
+ * 各フックショットの定義の型は、ここに自分のタイプを渡して作る。
+ */
+export type BaseHookshotDefinition<
+  TId extends HookshotId = HookshotId,
+  TState extends BaseHookshotState<TId> = BaseHookshotState<TId>,
+  TShot extends HookshotShotType = HookshotShotType,
+  TPlacement extends HookshotPlacementType = HookshotPlacementType,
+> = HookshotDefinitionCommon<TId, TState> &
+  HookshotShotFields<TShot> &
+  HookshotPlacementFields<TPlacement>;
+
 export type HookshotDefinition = BaseHookshotDefinition<string, any> &
   Partial<
     ReelCapable & AirProbingCapable & RetractCapable & HoldRaycastCapable
@@ -619,4 +735,58 @@ export interface AfterEffectType<TData> {
   blocksUse?: (player: Player, data: TData) => boolean;
   /** true の間は慣性飛行を止める */
   suppressesInertia?: boolean | ((player: Player, data: TData) => boolean);
+}
+
+/** 山なりの軌道の見た目（通過した順に出す、同じ寿命のパーティクル） */
+export interface BallisticTrailStyle {
+  /** various_hookshot_addon:ballistic_trail（variable.trail_size・trail_life・color_*） */
+  particleId: string;
+  color: { r: number; g: number; b: number; a: number };
+  /** 点の間隔 (blocks) */
+  pointSpacing: number;
+  /** 軌跡の点が消えるまでの時間 (秒)。出した順に消えるので、手前から消える */
+  trailLifetimeSeconds: number;
+  trailSize: number;
+  /** 飛んでいる装置（先頭）の点 */
+  headSize: number;
+  headLifetimeSeconds: number;
+  /**
+   * 撃ったプレイヤーの近くだけ点を小さくする（発射直後の点が視界をふさがないように）。
+   * 目から nearDistance 以内は nearScale 倍、fullSizeDistance から先は等倍で、その間はなめらかにつなぐ。
+   * 省略時はどこでも等倍
+   */
+  nearSize?: {
+    nearScale: number;
+    nearDistance: number;
+    fullSizeDistance: number;
+  };
+}
+
+/** 装置系フックの山なり発射の設定 */
+export interface BallisticShotConfig extends BallisticFlightConfig {
+  trail: BallisticTrailStyle;
+  /** 外れた（何にも当たらず消えた・着弾できなかった）ときの効果音 */
+  missSoundId?: string;
+  /** 回収で手元へまっすぐ戻る速さ (blocks/tick) */
+  returnSpeed: number;
+  /** 回収で戻るまでの時間（クールタイム）の上限 (ticks)。0 なら即時回収（見た目もクールタイムもなし） */
+  maxReturnTicks: number;
+  /**
+   * true なら、着弾したときに「持ち替えていた」「別のフックショットを使っていた」を外れにしない
+   * （接続状態を作らず、持ち替えや他のフックショットと組み合わせても消えない装置向け。例: 反重力）
+   */
+  landRegardlessOfHookState?: boolean;
+}
+
+/** 山なりに撃った装置の着弾先 */
+export interface BallisticLandTarget {
+  hit: BlockRaycastHit;
+  /** 刺す位置（anchorMode に従う） */
+  anchor: AnchorPosition;
+  /** 当たったブロックの整数座標 */
+  blockPos: Vector3;
+  /** 軌道とブロックの交点 */
+  point: Vector3;
+  /** 発射したときのスロット */
+  slotIndex: number;
 }

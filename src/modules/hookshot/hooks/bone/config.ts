@@ -10,18 +10,19 @@ export const BONE_MAX_DISTANCE = 60;
 /** 基本の骨の本数 */
 export const BONE_COUNT = 3;
 
-export const boneHookshotConfig: BoneHookshotDefinition = {
+export const boneHookshotConfig: Omit<BoneHookshotDefinition, "customShot"> = {
   id: BONE_HOOKSHOT_ID,
   elytraJumpLock: "fixed",
   itemTypeId: BONE_ITEM_ID,
   cooldownCategory: "bone_hookshot",
   // フックブレースで持ち替え中: 持ち替え中も固定・回転を操作できる。Shift 長押しで固定解除→再度長押しで解除
   brace: { input: { jump: true, sneak: true }, release: "stagedSneakHold" },
+  shotType: "custom",
+  placementType: "point",
   maxDistance: BONE_MAX_DISTANCE,
   baumgarteFactor: 0.2,
   wireStyle: BONE_WIRE_STYLE,
   levitation: { mode: "whenLaggy" },
-  detachOnAnchorBroken: true,
   holdRaycast: true,
   shotSoundId: "place.bone_block",
   detachSoundId: "dig.bone_block",

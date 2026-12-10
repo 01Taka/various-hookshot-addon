@@ -1,8 +1,7 @@
 import { cycloneHookshotConfig } from "./config";
 import {
-  customCycloneShot,
   formatCycloneHudText,
-  isWithinCycloneCaptureRadius,
+  onCycloneBallisticLand,
   onCycloneTick,
   registerCycloneMotion,
   renderCycloneVortex,
@@ -28,9 +27,9 @@ export function initCycloneHookshotTracking(): void {
  */
 export const cycloneHookshotDefinition: CycloneHookshotDefinition = {
   ...cycloneHookshotConfig,
-  validateTarget: (player, _hit, anchor) =>
-    isWithinCycloneCaptureRadius(player, anchor),
-  customShot: (player, ctx) => customCycloneShot(player, ctx),
+  // 発射はコアが山なりに撃つ（shotType: "ballistic"）。着弾したら onCycloneBallisticLand で置く
+  onBallisticLand: (player, target, ctx) =>
+    onCycloneBallisticLand(player, target, ctx),
   onTick: (player, state, info, ctx) => onCycloneTick(player, state, info, ctx),
   onBeforeDetach: (player, state, options, ctx) => {
     onCycloneBeforeDetach(player, state, options, ctx);
