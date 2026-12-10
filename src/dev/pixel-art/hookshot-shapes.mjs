@@ -366,7 +366,7 @@ const WOOD = "#8a6a44 #664c2f #4a361f";
 
 /** @type {Record<string, {kind: "templates"|"items", note: string[], base?: string, outline?: string, palette: Record<string,string>, draw: (c: Canvas) => void}>} */
 // 装置型の玉（サイクロン）：左上から光を当てた球。detail(nx, ny, nz) が文字を返したら、そこはその文字にする
-const BALL = [16, 16], BALL_R = 11.5;
+const BALL = [16, 16], BALL_R = 14;
 function ball(c, detail = () => null) {
   const L = [-0.5, -0.6, 0.62], ln = Math.hypot(...L);
   c.paint((x, y) => {
@@ -685,7 +685,7 @@ const SHAPES = {
     kind: "items",
     note: [
       "サイクロンフックショット（レシピ：ウィンドチャージ ×4・ソウルキャンプファイヤー）",
-      "風の玉。3 本の渦の腕（w）のすき間は透けている（,）。外周は閉じて輪郭を丸く保つ。真ん中に青い魂の炎（S・s）",
+      "風の玉。3 本の渦の腕のすき間は外までつながって透けている（外周の輪はなく、渦の形がそのまま輪郭になる）。w は腕の先の明るい縁。真ん中に青い魂の炎（S・s）",
     ],
     palette: { h: "#ffffff", a: "#e6f2ff", b: "#c4dcf4", c: "#a2c0e6", d: "#7a9ccc", e: "#56779e", w: "#ffffff", S: "#4fdcec", s: "#eaffff" },
     draw(c) {
@@ -694,8 +694,8 @@ const SHAPES = {
         if (rr < 0.26) return rr < 0.12 ? "s" : "S";
         if (rr < 0.34) return "d";
         const per = (2 * Math.PI) / 3, ph = ((((a + rr * 7.5) % per) + per) % per) / per;
-        if (ph < 0.32 && rr > 0.38 && rr < 0.86) return ",";
-        if (ph < 0.39 && rr < 0.93) return "w";
+        if (ph < 0.32 && rr > 0.38) return ".";
+        if (ph < 0.39) return "w";
         return null;
       });
     },
