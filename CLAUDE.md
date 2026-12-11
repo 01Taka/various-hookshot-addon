@@ -25,4 +25,5 @@ Minecraft Bedrock のアドオン（BP: `packs/BP`、RP: `packs/RP`、スクリ�
 
 - プレイヤーへのインパルスは `src/core/physics/motion-system.ts` だけが加える（MotionCore に contribute を登録する）。`tests/rules/direct-impulse.test.ts` が確かめる。
 - アイテムを足すときは、`packs/BP/items`・レシピ・`packs/RP/textures/item_texture.json`・画像・両方の `.lang` をそろえる。`tests/pack/pack-consistency.test.ts` が確かめる。
+- アイデアは `note/ideas/` に溜める。AI のアイデアは `ai/` に置き、採用・却下で動かすのは人の指示があったときだけ。流れは `note/ideas/README.md`。
 - アイテムのアイコンは `art/`（テキストのドット絵）から `pnpm icons` で作る。書き方は `art/README.md`。`art/items/` にあるアイコンの PNG を手で直さない（`tests/pack/pixel-art.test.ts` が食い違いを見つける）。
