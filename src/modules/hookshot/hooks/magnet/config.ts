@@ -61,7 +61,7 @@ export const magnetHookshotConfig: Omit<
     maxReturnTicks: 8,
     trail: {
       particleId: "various_hookshot_addon:ballistic_trail",
-      color: { r: 0.35, g: 0.78, b: 1.0, a: 0.9 },
+      color: { r: 0.88, g: 0.52, b: 0.35, a: 0.9 },
       pointSpacing: 0.5,
       trailLifetimeSeconds: 1.2,
       trailSize: 0.1,

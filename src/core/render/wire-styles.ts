@@ -157,7 +157,7 @@ export const ZIPLINE_SUPPORT_OUTLINE_STYLE: BlockOutlineStyle = {
 };
 
 /**
- * マグネットフックの待機・チャージ中の磁力ガイド線（薄灰青）
+ * マグネットフックの待機・チャージ中の磁力ガイド線（光っていない銅の電球の赤茶）
  */
 export const MAGNET_GUIDE_WIRE_STYLE: WireStyle = {
   particleId: "various_hookshot_addon:wire_magnet_guide",
@@ -167,7 +167,7 @@ export const MAGNET_GUIDE_WIRE_STYLE: WireStyle = {
 };
 
 /**
- * マグネットフックの吸引中（Shift）の磁力線（青系）
+ * マグネットフックの吸引中（Shift）の磁力線（酸化した銅の青緑）
  */
 export const MAGNET_ATTRACT_WIRE_STYLE: WireStyle = {
   particleId: "various_hookshot_addon:wire_magnet_attract",
@@ -177,7 +177,7 @@ export const MAGNET_ATTRACT_WIRE_STYLE: WireStyle = {
 };
 
 /**
- * マグネットフックの反発中（Jump）の磁力線（赤系）
+ * マグネットフックの反発中（Jump）の磁力線（光っている銅の電球の黄色）
  */
 export const MAGNET_REPEL_WIRE_STYLE: WireStyle = {
   particleId: "various_hookshot_addon:wire_magnet_repel",
@@ -194,7 +194,7 @@ export const MAGNET_NODE_OUTLINE_STYLE: BlockOutlineStyle = {
   stepDistance: 0.35,
   padding: 0.04,
   particleSize: 0.09,
-  color: { r: 0.65, g: 0.78, b: 0.9, a: 0.45 },
+  color: { r: 0.61, g: 0.35, b: 0.24, a: 0.45 },
 };
 
 /**
@@ -220,25 +220,25 @@ export const ANTI_GRAVITY_FIELD_OUTLINE_STYLE: BlockOutlineStyle = {
 };
 
 /**
- * マグネットフックの吸引中ブロック囲み枠線（青系・ガイドと同色）
+ * マグネットフックの吸引中ブロック囲み枠線（酸化した銅の青緑・磁力線と同色）
  */
 export const MAGNET_ATTRACT_OUTLINE_STYLE: BlockOutlineStyle = {
   particleId: "various_hookshot_addon:block_outline",
   stepDistance: 0.35,
   padding: 0.04,
   particleSize: 0.09,
-  color: { r: 0.2, g: 0.65, b: 1.0, a: 0.95 },
+  color: { r: 0.44, g: 0.88, b: 0.71, a: 0.95 },
 };
 
 /**
- * マグネットフックの反発中ブロック囲み枠線（赤系・ガイドと同色）
+ * マグネットフックの反発中ブロック囲み枠線（光っている銅の電球の黄色・磁力線と同色）
  */
 export const MAGNET_REPEL_OUTLINE_STYLE: BlockOutlineStyle = {
   particleId: "various_hookshot_addon:block_outline",
   stepDistance: 0.35,
   padding: 0.04,
   particleSize: 0.09,
-  color: { r: 1.0, g: 0.25, b: 0.25, a: 0.95 },
+  color: { r: 1.0, g: 0.78, b: 0.35, a: 0.95 },
 };
 
 /**
