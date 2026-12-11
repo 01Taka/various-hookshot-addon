@@ -60,17 +60,27 @@ export interface PlayerAxisModels {
   z: PlayerAxisModel;
 }
 
+/** 浮遊（外部・システム付与のどちらか）が付いているか */
+export function hasLevitation(medium: PlayerMedium): boolean {
+  return (medium.levitation ?? 0) > 0 || (medium.systemLevitation ?? 0) > 0;
+}
+
 /** 普通の空中・地面か（水・はしご以外のブロック・浮遊・氷でない） */
 function isPlain(medium: PlayerMedium): boolean {
   return !medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !medium.floor;
 }
 
-/** 縦に続けて加えたときの損失（VERTICAL_CONSECUTIVE_LOSS）が起きる媒質か（空中で、低速落下なし・滑空でない。はしごも空中と同じ） */
+/**
+ * 縦に続けて加えたときの損失（VERTICAL_CONSECUTIVE_LOSS）が起きる媒質か（空中で、低速落下・浮遊なし・滑空でない。はしごも空中と同じ）。
+ * システムが付けた低速落下・浮遊（反重力の effect モードなど）も、エンジンには同じ効果なので含める。
+ * （含めないと、浮遊中の下向きのインパルスに損失の分が足され、縦の位置を戻さない壁のホバーでゆっくり下がる）
+ */
 export function hasVerticalConsecutiveLoss(medium: PlayerMedium): boolean {
   return (
     !medium.inWater &&
     !medium.slowFalling &&
-    !(medium.levitation ?? 0) &&
+    !medium.systemSlowFalling &&
+    !hasLevitation(medium) &&
     !medium.gliding &&
     (!medium.surrounding || medium.surrounding === "ladder")
   );
