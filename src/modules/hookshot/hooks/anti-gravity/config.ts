@@ -84,10 +84,13 @@ export const antiGravityHookshotConfig: Omit<
     maxAccel: VANILLA_GRAVITY * 2,
     glidingMaxAccel: 0.6,
     probeExtra: 3,
-    lookAheadDistance: 0.6,
     stepMargin: 0.1,
-    // カウントダウン開始後に Shift を離してから段差を降りない時間
-    edgeHoldGraceTicks: 16,
+    // 床までの距離を測る正八角形の半径。Shift を押している間 min へ縮む（穴に入りやすくなる）
+    // max は 0.95 未満（体は壁から 0.3 より近づけないので、点が厚さ 1 の壁を突き抜けない）
+    // min は体の幅（0.6）の半分。1 マスの穴に、バニラで体が落ちるのと同じずれまで入れる
+    probeRadiusMax: 0.9,
+    probeRadiusMin: 0.3,
+    probeRadiusStep: 0.06,
   },
   mining: {
     // ゲーム内で調整した値（レベル 5）
@@ -172,5 +175,8 @@ export const antiGravityHookshotConfig: Omit<
     // 重力が横向きのとき、体（幅 0.6）に隠れないよう床の側へずらす
     indicatorSideOffset: 0.4,
     floorIndicatorLift: 0.05,
+    // 床の面の円に重ねる、床までの距離を測る八角形の点。床に乗っていない点は薄く描く
+    indicatorFaintParticleId: "various_hookshot_addon:anti_gravity_indicator_faint",
+    supportHoldTicks: 3,
   },
 };

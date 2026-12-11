@@ -50,6 +50,11 @@ import {
   getCylinderRadius,
   getPerpendicularBasis,
   getFloorFaceCenter,
+  getProbeOffsets,
+  getSupportedProbes,
+  nextProbeFaintTicks,
+  stepProbeRadius,
+  type ProbeHit,
   getProbeOrigins,
   isInsideCylinder,
   isWithinAngle,
@@ -359,7 +364,8 @@ function effectiveHoverConfig(player: Player) {
 /**
  * Jump・Shift で浮く高さを変えます（§6.4）。反重力フックショット、またはフックショット以外のアイテム（素手含む）を持ち、ホバー中のときに効く。
  * - Jump を押している間: heightMax まで上がる
- * - Shift を押している間: heightMin まで下がる。下げきってから一定間隔で予告音を鳴らし、
+ * - Shift を押している間: heightMin まで下がり、床までの距離を測る八角形が probeRadiusMin へ縮む
+ *   （離すと probeRadiusMax へ戻る）。下げきってから一定間隔で予告音を鳴らし、
  *   cancelHoldTicks 押し続けたら true（すべて解除する）
  * - どちらも押していない（またはホバー中でない・他のフックショットを持っている）: 基準の高さへ戻る
  */
@@ -378,16 +384,13 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
 
   const delay = Math.max(0, hover.cancelBeepDelayTicks);
   const interval = Math.max(1, hover.cancelBeepIntervalTicks);
-  if (!sneak) {
-    if ((body.shiftHoldTicks ?? 0) >= delay && !jump) {
-      body.edgeHoldTicks = hover.edgeHoldGraceTicks;
-    } else if (!jump && body.edgeHoldTicks && body.edgeHoldTicks > 0) {
-      body.edgeHoldTicks -= 1;
-    }
-    body.shiftHoldTicks = 0;
-  }
+  body.probeRadius = stepProbeRadius(
+    body.probeRadius ?? hover.probeRadiusMax,
+    sneak,
+    hover,
+  );
+  if (!sneak) body.shiftHoldTicks = 0;
   if (jump) {
-    body.edgeHoldTicks = 0;
     body.hoverHeight = Math.min(
       hover.heightMax,
       body.hoverHeight + hover.heightStep,
@@ -400,12 +403,10 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
       );
       if (body.hoverHeight <= hover.heightMin) {
         body.shiftHoldTicks = 0;
-        body.edgeHoldTicks = 0;
       }
     } else {
       const ticks = (body.shiftHoldTicks ?? 0) + 1;
       body.shiftHoldTicks = ticks;
-      body.edgeHoldTicks = 0;
       if (ticks >= delay && (ticks - delay) % interval === 0) {
         const beepIndex = (ticks - delay) / interval;
         if (beepIndex < hover.cancelBeepCount) {
@@ -418,8 +419,6 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
       }
       if (ticks >= hover.cancelHoldTicks) return true;
     }
-  } else if ((body.edgeHoldTicks ?? 0) > 0) {
-    body.hoverHeight = hover.heightMin;
   } else if (body.hoverHeight < hover.height) {
     body.hoverHeight = Math.min(
       hover.height,
@@ -431,7 +430,6 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
       body.hoverHeight - hover.heightStep,
     );
   }
-  body.sneakingEdgeHold = sneak && body.hoverHeight <= hover.height;
   return false;
 }
 
@@ -448,53 +446,6 @@ function shouldUseCustomMovement(player: Player): boolean {
 const STEP_HEIGHT_THRESHOLD = 0.2;
 /** 同じ床面とみなす軸座標の誤差 (blocks) */
 const SAME_FLOOR_EPSILON = 0.05;
-/** カウントダウン中の縁止まりで「段差を降りる」とみなす深さの差 (blocks) */
-const EDGE_DROP_THRESHOLD = 0.25;
-
-/** 重力の向き n に垂直なワールド座標軸の単位ベクトル2本を返します */
-function getTangentWorldAxes(gravityDir: Vector3): [Vector3, Vector3] {
-  if (Math.abs(gravityDir.y) > 0.5) {
-    return [
-      { x: 1, y: 0, z: 0 },
-      { x: 0, y: 0, z: 1 },
-    ];
-  }
-  if (Math.abs(gravityDir.x) > 0.5) {
-    return [
-      { x: 0, y: 1, z: 0 },
-      { x: 0, y: 0, z: 1 },
-    ];
-  }
-  return [
-    { x: 1, y: 0, z: 0 },
-    { x: 0, y: 1, z: 0 },
-  ];
-}
-
-/**
- * 床側の面の4隅のみ（先読みなし）から床までの最小距離を測ります。
- * 縁止まり判定用。
- */
-function measureCornerFloorDistance(
-  player: Player,
-  originBase: Vector3,
-  gravityDir: Vector3,
-  maxDistance: number,
-): number {
-  let nearest = Infinity;
-  for (const origin of getProbeOrigins(originBase, gravityDir, null)) {
-    const hit = raycastBlock(player.dimension, origin, gravityDir, {
-      maxDistance,
-      backOffset: PROBE_BACKOFF,
-      minRayDistance: 1.2,
-    });
-    if (hit && hit.distance < nearest) {
-      nearest = hit.distance;
-    }
-  }
-  return nearest;
-}
-
 /**
  * 段差付近でのぶれ防止（ヒステリシス）を適用して採用する距離を返します。
  * 前回採用した床面と今回の最短床面に段差があり、かつ両方の床面がプローブに見えている（境界を跨いでいる）場合、
@@ -544,41 +495,61 @@ function resolveFloorDistanceWithMargin(
 }
 
 /**
- * 重力の向き N にある床の面までの距離 d を測ります（床側の面の4つの角と、移動している向きの前側の角の少し先。一番近いもの）。
+ * 点 origin が、床側の面の中心 center からブロックに遮られずに届くか。
+ * 八角形は体より大きいので、点が壁のブロックの中や向こう側に入ることがある。そこから測ると
+ * 壁をよじ登ってしまうので、その点は使わない。床をかすめないよう、重力と逆の向きへ少し浮かせて調べる。
+ */
+function isProbeReachable(
+  player: Player,
+  center: Vector3,
+  origin: Vector3,
+  gravityDir: Vector3,
+): boolean {
+  const lift = Vector3Utils.scale(gravityDir, -PROBE_BACKOFF);
+  const from = Vector3Utils.add(center, lift);
+  const delta = Vector3Utils.subtract(origin, center);
+  const length = Vector3Utils.magnitude(delta);
+  if (length <= EPSILON) return true;
+  return !raycastBlock(player.dimension, from, delta, {
+    maxDistance: length,
+  });
+}
+
+/**
+ * 重力の向き N にある床の面までの距離 d を測ります（床側の面の中心のまわりの正八角形の 8 点から。一番近いもの）。
+ * 八角形の半径は body.probeRadius（Shift で縮む）。ブロックに遮られて届かない点は使わない。
  * maxDistance までに面がなければ Infinity。
  */
 function measureFloorDistance(
   player: Player,
   gravityDir: Vector3,
-  velocity: Vector3,
   maxDistance: number,
-  originBase: Vector3 = player.location,
-  body?: AntiGravityBody,
+  originBase: Vector3,
+  body: AntiGravityBody,
 ): number {
-  const tangent = Vector3Utils.subtract(
-    velocity,
-    Vector3Utils.scale(gravityDir, Vector3Utils.dot(velocity, gravityDir)),
+  const { hover, effects } = antiGravityHookshotConfig;
+  const center = getFloorFaceCenter(originBase, gravityDir);
+  const offsets = getProbeOffsets(
+    gravityDir,
+    body.probeRadius ?? hover.probeRadiusMax,
   );
-  const tangentSpeed = Vector3Utils.magnitude(tangent);
-  const lookAhead =
-    tangentSpeed > EPSILON
-      ? Vector3Utils.scale(
-          tangent,
-          antiGravityHookshotConfig.hover.lookAheadDistance / tangentSpeed,
-        )
-      : null;
 
   let nearest = Infinity;
   let nearestFloorCoord = Infinity;
   let prevDist = Infinity;
   const prevFloorCoord = body?.stableFloorCoord;
 
-  for (const origin of getProbeOrigins(originBase, gravityDir, lookAhead)) {
-    const hit = raycastBlock(player.dimension, origin, gravityDir, {
-      maxDistance,
-      backOffset: PROBE_BACKOFF,
-      minRayDistance: 1.2,
-    });
+  const probeHits: (ProbeHit | null)[] = [];
+  for (const offset of offsets) {
+    const origin = Vector3Utils.add(center, offset);
+    const hit = isProbeReachable(player, center, origin, gravityDir)
+      ? raycastBlock(player.dimension, origin, gravityDir, {
+          maxDistance,
+          backOffset: PROBE_BACKOFF,
+          minRayDistance: 1.2,
+        })
+      : null;
+    probeHits.push(hit ? { point: hit.point } : null);
     if (!hit) continue;
     const distance = hit.distance;
     const floorCoord = Vector3Utils.dot(hit.point, gravityDir);
@@ -594,8 +565,7 @@ function measureFloorDistance(
     }
   }
 
-  if (!body) return nearest;
-  return resolveFloorDistanceWithMargin(
+  const distance = resolveFloorDistanceWithMargin(
     body,
     originBase,
     gravityDir,
@@ -603,6 +573,18 @@ function measureFloorDistance(
     nearestFloorCoord,
     prevDist,
   );
+  // 採用した床の面（stableFloorCoord）に乗っている点を、八角形の点の濃さに使う
+  body.probeFaintTicks = nextProbeFaintTicks(
+    body.probeFaintTicks,
+    getSupportedProbes(
+      probeHits,
+      gravityDir,
+      body.stableFloorCoord,
+      SAME_FLOOR_EPSILON,
+    ),
+    effects.supportHoldTicks,
+  );
+  return distance;
 }
 
 /**
@@ -697,7 +679,6 @@ function contributeAntiGravityMotion(
   const distance = measureFloorDistance(
     player,
     n,
-    snapshot.velocity,
     Math.max(
       body.hoverHeight + config.hover.probeExtra,
       config.brake.height + Math.max(0, normalSpeed),
@@ -742,49 +723,6 @@ function contributeAntiGravityMotion(
       distance <= body.hoverHeight + hoverConfig.probeExtra;
 
     outputActiveBodyPhysics(out, physics, snapshot.onGround, customMove);
-
-    // Shift を押していて通常高度以下の間、および最初のカウントダウン音後に Shift を離してから edgeHoldGraceTicks の間は段差から落ちないようにする
-    if (
-      hovering &&
-      (body.sneakingEdgeHold || (body.edgeHoldTicks ?? 0) > 0)
-    ) {
-      const maxCheckDist = body.hoverHeight + hoverConfig.probeExtra;
-      const currentCornerDist = measureCornerFloorDistance(
-        player,
-        snapshot.position,
-        n,
-        maxCheckDist,
-      );
-      if (Number.isFinite(currentCornerDist)) {
-        // 床に沿った2軸を順に調べ、次の tick にその向きへ進むと段差を降りてしまう軸の動きを止める。
-        // 2軸目は、1軸目で止めなかったなら1軸目へ進んだ後の位置から調べる
-        const dropLimit = currentCornerDist + EDGE_DROP_THRESHOLD;
-        let basePos = snapshot.position;
-        for (const axis of getTangentWorldAxes(n)) {
-          const axisDrag = dragAlong(physics.drag, axis);
-          const axisSpeed = Vector3Utils.dot(snapshot.velocity, axis);
-          const step =
-            (axisSpeed + Vector3Utils.dot(moveAccel, axis)) * axisDrag;
-          const nextPos = Vector3Utils.add(
-            basePos,
-            Vector3Utils.scale(axis, step),
-          );
-          const drops =
-            Math.abs(step) > EPSILON &&
-            measureCornerFloorDistance(player, nextPos, n, maxCheckDist) >
-              dropLimit;
-          if (!drops) {
-            basePos = nextPos;
-            continue;
-          }
-          moveAccel = Vector3Utils.subtract(
-            moveAccel,
-            Vector3Utils.scale(axis, Vector3Utils.dot(moveAccel, axis)),
-          );
-          out.addVelocity(Vector3Utils.scale(axis, -axisSpeed * axisDrag));
-        }
-      }
-    }
 
     if (customMove) out.addAcceleration(moveAccel);
 
@@ -1397,11 +1335,12 @@ function renderAnchorRings(
   }
 }
 
-/** 重力の向き N に垂直な面に、center を中心とする小さな点の円を描きます */
+/** 重力の向き N に垂直な面に、center を中心とする半径 radius の小さな点の円を描きます */
 function drawIndicatorRing(
   player: Player,
   center: Vector3,
   gravityDir: Vector3,
+  radius: number,
 ): void {
   const { effects } = antiGravityHookshotConfig;
   const [u, v] = getPerpendicularBasis(gravityDir);
@@ -1413,8 +1352,8 @@ function drawIndicatorRing(
       Vector3Utils.add(
         center,
         Vector3Utils.add(
-          Vector3Utils.scale(u, Math.cos(angle) * effects.indicatorRadius),
-          Vector3Utils.scale(v, Math.sin(angle) * effects.indicatorRadius),
+          Vector3Utils.scale(u, Math.cos(angle) * radius),
+          Vector3Utils.scale(v, Math.sin(angle) * radius),
         ),
       ),
     );
@@ -1425,6 +1364,7 @@ function drawIndicatorRing(
  * 体の円と床の面の円を描きます（§10.3）。
  * - 体の円: 重力の向きに垂直な面に、足元と腰の間を中心に描く。横向きの重力では、体に隠れないよう床の側へずらす
  * - 床の面の円: 床の面までの距離が測れていれば、その面の上（少し浮かせる）に描く
+ * - 八角形: 床の面の円に重ねて、床までの距離を測る点を描く。床に乗っていない点は薄く描く
  */
 function renderGravityIndicator(player: Player, body: AntiGravityBody): void {
   const { effects } = antiGravityHookshotConfig;
@@ -1438,23 +1378,52 @@ function renderGravityIndicator(player: Player, body: AntiGravityBody): void {
     }),
     sideways ? Vector3Utils.scale(n, effects.indicatorSideOffset) : ZERO,
   );
-  drawIndicatorRing(player, bodyCenter, n);
+  drawIndicatorRing(player, bodyCenter, n, effects.indicatorRadius);
 
   const distance = body.floorDistance;
   if (distance === undefined || !Number.isFinite(distance)) return;
   const faceCenter = getFloorFaceCenter(player.location, n);
+  const floorCenter = Vector3Utils.add(
+    faceCenter,
+    Vector3Utils.scale(n, Math.max(0, distance - effects.floorIndicatorLift)),
+  );
+  // 床の面の円（飾り）は、八角形と一緒に Shift で縮む
+  const probeRadius = body.probeRadius ?? antiGravityHookshotConfig.hover.probeRadiusMax;
   drawIndicatorRing(
     player,
-    Vector3Utils.add(
-      faceCenter,
-      Vector3Utils.scale(n, Math.max(0, distance - effects.floorIndicatorLift)),
-    ),
+    floorCenter,
     n,
+    effects.indicatorRadius *
+      (probeRadius / antiGravityHookshotConfig.hover.probeRadiusMax),
   );
+  renderProbeOctagon(player, body, floorCenter, probeRadius);
 }
 
 /**
- * 余韻エフェクトの render: アンカーブロックの輪郭・軸の直線・円・体の円・床の面の円。
+ * 床の面の円の中心 floorCenter に、床までの距離を測る正八角形の点を描きます（点は測る線と同じ位置）。
+ * 床に乗っていない点（ブロックに遮られて使わない点も含む）は薄く描く。
+ */
+function renderProbeOctagon(
+  player: Player,
+  body: AntiGravityBody,
+  floorCenter: Vector3,
+  probeRadius: number,
+): void {
+  const { effects } = antiGravityHookshotConfig;
+  const faint = body.probeFaintTicks;
+  getProbeOffsets(body.gravityDir, probeRadius).forEach((offset, i) => {
+    spawnParticleSafe(
+      player,
+      faint && faint[i] > 0
+        ? effects.indicatorFaintParticleId
+        : effects.indicatorParticleId,
+      Vector3Utils.add(floorCenter, offset),
+    );
+  });
+}
+
+/**
+ * 余韻エフェクトの render: アンカーブロックの輪郭・軸の直線・円・体の円・床の面の円・八角形。
  */
 export function renderAntiGravityField(
   player: Player,

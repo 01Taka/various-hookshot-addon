@@ -13,10 +13,14 @@ import {
   getProbeOrigins,
   isInsideCylinder,
   isWithinAngle,
+  getProbeOffsets,
+  getSupportedProbes,
+  nextProbeFaintTicks,
+  stepProbeRadius,
   toDominantAxis,
   toDominantAxisExcluding,
 } from "../../src/modules/hookshot/hooks/anti-gravity/math";
-import { dot, fmt, len, seededRandom } from "../helpers";
+import { add, dot, fmt, len, scale, seededRandom } from "../helpers";
 
 const SIX_AXES: Vector3[] = [
   { x: 0, y: -1, z: 0 },
@@ -112,20 +116,99 @@ describe("フィールドと体の重力（今の設定値で）", () => {
   });
 });
 
-describe("床までの距離を測る線の始点", () => {
-  it.each(SIX_AXES.map((g) => [fmt(g), g]))("重力 %s：4 つの角、すべて床側の面の上", (_name, g) => {
-    const feet = { x: 10, y: 64, z: -3 };
-    const origins = getProbeOrigins(feet, g, null);
-    expect(origins).toHaveLength(4);
-    // どの角も重力の向きの位置が同じ（同じ面の上にある）
-    const levels = origins.map((o) => dot(o, g));
-    for (const l of levels) expect(l).toBeCloseTo(levels[0], 9);
+describe("床までの距離を測る正八角形", () => {
+  const { hover } = antiGravityHookshotConfig;
+  const { r } = seededRandom();
+  const feet = { x: 10, y: 64, z: -3 };
+
+  for (const g of SIX_AXES) {
+    it(`重力 ${fmt(g)}: 8 点が床側の面の上で、中心から半径 radius の正八角形に並ぶ`, () => {
+      for (let trial = 0; trial < 20; trial++) {
+        const radius = r(hover.probeRadiusMin, hover.probeRadiusMax);
+        const offsets = getProbeOffsets(g, radius);
+        expect(offsets, "点は 8 つ").toHaveLength(8);
+        const side = 2 * radius * Math.sin(Math.PI / 8);
+        offsets.forEach((o, i) => {
+          expect(Math.abs(dot(o, g)), `点 ${i} が床側の面から外れている`).toBeLessThan(1e-9);
+          expect(len(o), `点 ${i} が中心から半径 ${radius} の位置にない`).toBeCloseTo(radius, 9);
+          const next = offsets[(i + 1) % 8];
+          expect(len(add(next, scale(o, -1))), `点 ${i} と隣の点の間が正八角形の辺の長さでない`).toBeCloseTo(side, 9);
+        });
+        const origins = getProbeOrigins(feet, g, radius);
+        const levels = origins.map((o) => dot(o, g));
+        for (const l of levels) expect(l, "始点が同じ床側の面の上にない").toBeCloseTo(levels[0], 9);
+      }
+    });
+  }
+
+  it("横向きの重力では、上と下に 2 点ずつ並ぶ（真上・真下に点がない）", () => {
+    for (const g of SIX_AXES.filter((a) => a.y === 0)) {
+      const offsets = getProbeOffsets(g, hover.probeRadiusMax);
+      const top = offsets.filter((o) => o.y > hover.probeRadiusMax * 0.9);
+      const bottom = offsets.filter((o) => o.y < -hover.probeRadiusMax * 0.9);
+      expect([top.length, bottom.length], `重力 ${fmt(g)}: 上・下の点の数が 2 つずつでない`).toEqual([2, 2]);
+    }
   });
 
-  it("先読みがあると、進む向きの前側の角だけが足される", () => {
-    const origins = getProbeOrigins({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }, { x: 0.6, y: 0, z: 0 });
-    expect(origins).toHaveLength(6);
-    for (const o of origins.slice(4)) expect(o.x).toBeGreaterThan(0.6);
+  it("半径の範囲: 最小なら 8 点が 1 マスの穴に収まり、最大でも厚さ 1 の壁の向こうまでは届かない", () => {
+    expect(hover.probeRadiusMin, "最小の半径が大きすぎて、1 マスの穴に 8 点が収まらない").toBeLessThan(0.5);
+    expect(hover.probeRadiusMin, "最小の半径が最大より大きい").toBeLessThan(hover.probeRadiusMax);
+    // 体は壁から PLAYER の半幅（0.3）より近づけないので、点が壁の向こう側に出るのは 0.3 + 1 を超えたとき
+    expect(hover.probeRadiusMax, "最大の半径が大きすぎて、点が厚さ 1 の壁を突き抜ける").toBeLessThan(0.3 + 1);
+  });
+
+  it("Shift を押している間は min まで縮み、離すと max まで戻る。範囲の外に出ない", () => {
+    let radius = hover.probeRadiusMax;
+    let prev = radius;
+    for (let t = 0; t < 200; t++) {
+      radius = stepProbeRadius(radius, true, hover);
+      expect(radius, "Shift を押しているのに大きくなった").toBeLessThanOrEqual(prev);
+      expect(radius, "最小の半径より小さくなった").toBeGreaterThanOrEqual(hover.probeRadiusMin);
+      prev = radius;
+    }
+    expect(radius, "Shift を押し続けても最小の半径まで縮まない").toBe(hover.probeRadiusMin);
+    for (let t = 0; t < 200; t++) {
+      radius = stepProbeRadius(radius, false, hover);
+      expect(radius, "Shift を離しているのに小さくなった").toBeGreaterThanOrEqual(prev);
+      expect(radius, "最大の半径より大きくなった").toBeLessThanOrEqual(hover.probeRadiusMax);
+      prev = radius;
+    }
+    expect(radius, "Shift を離しても最大の半径に戻らない").toBe(hover.probeRadiusMax);
+  });
+});
+
+describe("八角形の点の濃さ", () => {
+  const EPS = 0.05;
+  const { effects } = antiGravityHookshotConfig;
+  const { r, rand } = seededRandom();
+
+  it("床の面に当たった点だけが乗っていて、一段下の床に当たった点や当たらない点は乗っていない", () => {
+    for (const n of SIX_AXES) {
+      for (let trial = 0; trial < 50; trial++) {
+        const floor = r(-5, 5);
+        // 点ごとに、今の床・一段下の床（0.5 以上下）・当たらない（届かない点を含む）、のどれか
+        const kinds = Array.from({ length: 8 }, () => Math.floor(rand() * 3));
+        const hits = kinds.map((k) => (k === 2 ? null : { point: add(scale(n, k === 0 ? floor : floor + r(0.5, 3)), { x: r(-1, 1) * (1 - Math.abs(n.x)), y: r(-1, 1) * (1 - Math.abs(n.y)), z: r(-1, 1) * (1 - Math.abs(n.z)) }) }));
+        expect(getSupportedProbes(hits, n, floor, EPS), `重力 ${fmt(n)} 点 ${kinds.join(",")}: 乗っている点が違う`).toEqual(kinds.map((k) => k === 0));
+        expect(getSupportedProbes(hits, n, undefined, EPS).some((x) => x), "床の面がないのに乗っている点がある").toBe(false);
+      }
+    }
+  });
+
+  it("床から外れた点は holdTicks の間薄いまま保ち、外れていない点は薄くならない", () => {
+    const hold = effects.supportHoldTicks;
+    const all = (v: boolean) => Array.from({ length: 8 }, () => v);
+    let faint = nextProbeFaintTicks(undefined, all(true), hold);
+    expect(faint.every((t) => t === 0), "乗っている点が最初から薄い").toBe(true);
+    faint = nextProbeFaintTicks(faint, [false, ...all(true).slice(1)], hold);
+    expect(faint[0] > 0, "外れた点が薄くならない").toBe(true);
+    let faintTicks = 0;
+    for (let t = 0; t < hold + 5; t++) {
+      faint = nextProbeFaintTicks(faint, all(true), hold);
+      if (faint[0] > 0) faintTicks++;
+      expect(faint.slice(1).every((x) => x === 0), "外れていない点が薄くなった").toBe(true);
+    }
+    expect(faintTicks, "乗り直してから薄いまま保つ tick 数が holdTicks と合わない").toBe(hold - 1);
   });
 });
 

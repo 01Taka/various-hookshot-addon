@@ -241,51 +241,53 @@ export function getFloorFaceCenter(feet: Vector3, gravityDir: Vector3): Vector3 
   };
 }
 
-/** 床の面までの距離を測る線の始点を、床側の面の角から内側へずらす距離 (blocks) */
-export const PROBE_CORNER_INSET = 0.05;
+/** 床までの距離を測る線の数（正八角形の頂点） */
+export const PROBE_COUNT = 8;
 
 /**
- * 床の面までの距離を測る線の始点を返します（§6.3）。
- * 床側の面の4つの角（PROBE_CORNER_INSET だけ内側）と、lookAhead があれば、
- * そのうち移動している向きの前側の角を lookAhead だけずらした点。
- * 床側の面は、下・上なら 0.6 × 0.6、横なら 幅 0.6 × 高さ 1.8。
+ * 床までの距離を測る線の始点の、床側の面の中心からのずれを返します（§6.3）。
+ * 重力の向き N に垂直な面の上の、半径 radius の正八角形の頂点。
+ * 頂点は基底の軸から 22.5° ずらすので、横向きの重力では上下に2つずつ・左右に2つずつ並ぶ。
+ * プレイヤーの当たり判定とは関係なく、radius は Shift で変わる（probeRadiusMin〜probeRadiusMax）。
  */
+export function getProbeOffsets(gravityDir: Vector3, radius: number): Vector3[] {
+  const [u, v] = getPerpendicularBasis(gravityDir);
+  const offsets: Vector3[] = [];
+  for (let i = 0; i < PROBE_COUNT; i++) {
+    const angle = ((i + 0.5) / PROBE_COUNT) * Math.PI * 2;
+    offsets.push(
+      Vector3Utils.add(
+        Vector3Utils.scale(u, Math.cos(angle) * radius),
+        Vector3Utils.scale(v, Math.sin(angle) * radius),
+      ),
+    );
+  }
+  return offsets;
+}
+
+/** 床までの距離を測る線の始点（床側の面の中心 + getProbeOffsets）を返します */
 export function getProbeOrigins(
   feet: Vector3,
   gravityDir: Vector3,
-  lookAhead: Vector3 | null,
+  radius: number,
 ): Vector3[] {
   const center = getFloorFaceCenter(feet, gravityDir);
-  const half = PLAYER_HALF_WIDTH - PROBE_CORNER_INSET;
-  const halfY = PLAYER_HEIGHT / 2 - PROBE_CORNER_INSET;
-  let axisA: Vector3;
-  let axisB: Vector3;
-  if (Math.abs(gravityDir.y) > 0.5) {
-    axisA = { x: half, y: 0, z: 0 };
-    axisB = { x: 0, y: 0, z: half };
-  } else if (Math.abs(gravityDir.x) > 0.5) {
-    axisA = { x: 0, y: 0, z: half };
-    axisB = { x: 0, y: halfY, z: 0 };
-  } else {
-    axisA = { x: half, y: 0, z: 0 };
-    axisB = { x: 0, y: halfY, z: 0 };
-  }
-  const origins: Vector3[] = [];
-  const ahead: Vector3[] = [];
-  for (const sa of [-1, 1]) {
-    for (const sb of [-1, 1]) {
-      const offset = Vector3Utils.add(
-        Vector3Utils.scale(axisA, sa),
-        Vector3Utils.scale(axisB, sb),
-      );
-      const corner = Vector3Utils.add(center, offset);
-      origins.push(corner);
-      if (lookAhead && Vector3Utils.dot(offset, lookAhead) > 0) {
-        ahead.push(Vector3Utils.add(corner, lookAhead));
-      }
-    }
-  }
-  return origins.concat(ahead);
+  return getProbeOffsets(gravityDir, radius).map((o) =>
+    Vector3Utils.add(center, o),
+  );
+}
+
+/**
+ * Shift で八角形の半径を変えます: 押している間は min へ縮み、離すと max へ戻る（1 tick に step ずつ）。
+ */
+export function stepProbeRadius(
+  radius: number,
+  shrinking: boolean,
+  config: { probeRadiusMin: number; probeRadiusMax: number; probeRadiusStep: number },
+): number {
+  return shrinking
+    ? Math.max(config.probeRadiusMin, radius - config.probeRadiusStep)
+    : Math.min(config.probeRadiusMax, radius + config.probeRadiusStep);
 }
 
 // ---------------------------------------------------------------------------
@@ -408,5 +410,45 @@ export function getMoveDirection(
   return Vector3Utils.add(
     Vector3Utils.scale(forward, input.y),
     Vector3Utils.scale(right, rightAmount),
+  );
+}
+
+/** 床までの距離を測る線が床に当たった点 */
+export interface ProbeHit {
+  point: Vector3;
+}
+
+/**
+ * 八角形の点のうち、床の面（重力の向きの座標が floorCoord の面）に乗っている点を返します。
+ * probeHits は各点から飛ばした線の当たり（当たらない・点がブロックの向こうにあって使わないなら null）。
+ * 一段下の床に当たった点は乗っていない。floorCoord がなければ全部乗っていない。
+ */
+export function getSupportedProbes(
+  probeHits: (ProbeHit | null)[],
+  gravityDir: Vector3,
+  floorCoord: number | undefined,
+  sameFloorEpsilon: number,
+): boolean[] {
+  return probeHits.map(
+    (hit) =>
+      hit !== null &&
+      floorCoord !== undefined &&
+      Math.abs(Vector3Utils.dot(hit.point, gravityDir) - floorCoord) <=
+        sameFloorEpsilon,
+  );
+}
+
+/**
+ * 点ごとの「薄く描く」残り tick 数を進めます。
+ * 乗っていない点は holdTicks にし、乗っている点は 1 減らす（0 まで）。0 より大きい点を薄く描く。
+ * 縁ぎりぎりで乗る・乗らないが行き来しても、薄いまま保ってちらつかせない。
+ */
+export function nextProbeFaintTicks(
+  prev: number[] | undefined,
+  supported: boolean[],
+  holdTicks: number,
+): number[] {
+  return supported.map((ok, i) =>
+    ok ? Math.max(0, (prev?.[i] ?? 0) - 1) : holdTicks,
   );
 }

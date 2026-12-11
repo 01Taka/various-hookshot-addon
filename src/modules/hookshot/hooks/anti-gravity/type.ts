@@ -70,12 +70,13 @@ export interface AntiGravityHoverConfig {
   glidingMaxAccel: number;
   /** 浮く高さより先に面を探す距離 (blocks) */
   probeExtra: number;
-  /** 移動している向きの少し先から測る距離 (blocks) */
-  lookAheadDistance: number;
   /** 段差付近で床面を切り替えるために必要な水平移動マージン (blocks) */
   stepMargin: number;
-  /** カウントダウン開始後に Shift を離してから段差を降りない猶予時間 (ticks) */
-  edgeHoldGraceTicks: number;
+  /** 床までの距離を測る正八角形の半径の最大・最小 (blocks)。Shift を押している間 min へ縮む */
+  probeRadiusMax: number;
+  probeRadiusMin: number;
+  /** 八角形の半径が 1 tick に変わる量 (blocks) */
+  probeRadiusStep: number;
 }
 
 /** 空中での採掘速度の低下（1/5）を打ち消す採掘速度上昇の効果 */
@@ -198,6 +199,10 @@ export interface AntiGravityEffectsConfig {
   indicatorSideOffset: number;
   /** 床の面の円を、面から浮かせる距離 (blocks) */
   floorIndicatorLift: number;
+  /** 八角形の、床に乗っていない点に使う薄いパーティクルID（寿命 1 tick で毎 tick 描く） */
+  indicatorFaintParticleId: string;
+  /** 点が床から外れてから、乗り直しても薄いまま保つ tick 数（縁ぎりぎりでのちらつき防止） */
+  supportHoldTicks: number;
 }
 
 /** アンカーブロックと、撃った瞬間に確定した重力の向き */
@@ -240,14 +245,14 @@ export interface AntiGravityBody {
   wasBraking: boolean;
   /** 浮く高さを下げきってから Shift を押し続けている tick 数（解除の判定） */
   shiftHoldTicks?: number;
-  /** Shift を押していて、通常高度以下のため縁止まりが有効か */
-  sneakingEdgeHold?: boolean;
-  /** カウントダウン後に Shift を離してから段差を降りない残り tick 数 */
-  edgeHoldTicks?: number;
+  /** 床までの距離を測る正八角形の今の半径 (blocks。なければ probeRadiusMax)。Shift で縮む */
+  probeRadius?: number;
   /** 自前の移動で前の tick に使った「前」の向き（向きが決まらない tick に使う） */
   moveForward?: Vector3;
   /** この tick に測った床の面までの距離 (blocks。面がなければ Infinity)。床の面の円に使う */
   floorDistance?: number;
+  /** 八角形の点ごとの、薄く描く残り tick 数（0 なら床に乗っているので濃く描く） */
+  probeFaintTicks?: number[];
   /** 体の重力を満タンにした重力場のアンカーの中心（ワープ先の面の位置。撃ち直しても変えない） */
   anchorCenter: Vector3;
   /** 段差付近でのぶれ防止用に現在採用している床面の軸座標 */
