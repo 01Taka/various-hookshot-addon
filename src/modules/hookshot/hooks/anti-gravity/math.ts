@@ -306,7 +306,10 @@ export function getProbeDirectionIndex(k: number): number {
  * 遮られていないかを確かめる向き（外側の点の番号）を返します。
  * 点がブロックの中や向こう側にあって困るのは、その点が「ほかの点より近い床」を見たときだけ
  * （浮く高さは一番近い床で決まる）。そこで、一番遠い床より sameFloorEpsilon 以上近い床を見た点の向きだけを返す。
- * 平らな床では全部の点が同じ距離なので、確かめる線はいらない。
+ * 何にも当たらなかった点は「無限に遠い床」とみなす。地面がないとき壁に埋まった点だけが当たると、
+ * それが一番遠い床になって確かめを飛ばし、壁を登ってしまうため。当たらない点が 1 つでもあれば、
+ * 当たった点の向きはすべて確かめる。
+ * 平らな床（全部の点が同じ距離に当たる）では、確かめる線はいらない。
  * hitDistances は点ごとの床までの距離（当たらなければ undefined）。
  */
 export function selectProbeDirectionsToCheck(
@@ -315,7 +318,8 @@ export function selectProbeDirectionsToCheck(
 ): Set<number> {
   let farthest = -Infinity;
   for (const d of hitDistances) {
-    if (d !== undefined && d > farthest) farthest = d;
+    const distance = d ?? Infinity;
+    if (distance > farthest) farthest = distance;
   }
   const directions = new Set<number>();
   hitDistances.forEach((d, k) => {

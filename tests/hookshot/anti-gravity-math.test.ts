@@ -350,25 +350,40 @@ describe("床の面の点の濃さ", () => {
 describe("遮られていないかを確かめる向き", () => {
   const EPS = 0.05;
   const { r, rand } = seededRandom();
+  const dirsOf = (pred: (i: number) => boolean) =>
+    [...new Set(Array.from({ length: 12 }, (_, i) => i).filter(pred).map(getProbeDirectionIndex))].sort();
 
-  it("全部の点が同じ床を見ていれば（平らな床）、確かめる向きはない", () => {
+  it("全部の点が同じ床に当たっていれば（平らな床）、確かめる向きはない", () => {
     for (let trial = 0; trial < 50; trial++) {
       const d = r(0.5, 5);
-      const dist = Array.from({ length: 12 }, () => (rand() < 0.2 ? undefined : d + r(-EPS / 2, EPS / 2) * 0.9));
+      const dist = Array.from({ length: 12 }, () => d + r(-EPS / 2, EPS / 2) * 0.9);
       expect(selectProbeDirectionsToCheck(dist, EPS).size, "平らな床なのに確かめる向きがある").toBe(0);
     }
   });
 
-  it("一番遠い床より近い床を見た点の向きは必ず確かめ、それ以外の向きは確かめない", () => {
+  it("地面がなく、壁に埋まった点だけが当たったら、その点の向きを確かめる（壁を登らない）", () => {
+    for (let trial = 0; trial < 50; trial++) {
+      const wall = r(0, 3);
+      // 何点かだけ壁に当たり、残りは地面がないので当たらない
+      const hits = Array.from({ length: 12 }, () => rand() < 0.3);
+      hits[Math.floor(rand() * 12)] = true;
+      const dist = hits.map((h) => (h ? wall + r(0, EPS / 2) : undefined));
+      expect([...selectProbeDirectionsToCheck(dist, EPS)].sort(), `当たった点 ${hits.map(Number).join("")}: 壁に当たった点の向きを確かめていない`).toEqual(
+        dirsOf((i) => hits[i]),
+      );
+    }
+  });
+
+  it("当たらない点が 1 つでもあれば当たった点の向きはすべて確かめ、全部当たっていれば一番遠い床より近い点の向きだけ確かめる", () => {
     for (let trial = 0; trial < 200; trial++) {
       const far = r(2, 5);
       // 点ごとに、一番遠い床・それより近い床（壁の中や段差）・当たらない、のどれか
       const kinds = Array.from({ length: 12 }, () => Math.floor(rand() * 3));
       kinds[Math.floor(rand() * 12)] = 0;
       const dist = kinds.map((k) => (k === 0 ? far : k === 1 ? r(0, far - EPS * 2) : undefined));
-      const dirs = selectProbeDirectionsToCheck(dist, EPS);
-      const expected = new Set(kinds.flatMap((k, i) => (k === 1 ? [getProbeDirectionIndex(i)] : [])));
-      expect([...dirs].sort(), `点 ${kinds.join(",")}: 確かめる向きが、近い床を見た点の向きと違う`).toEqual([...expected].sort());
+      const anyMiss = kinds.includes(2);
+      const expected = dirsOf((i) => (anyMiss ? kinds[i] !== 2 : kinds[i] === 1));
+      expect([...selectProbeDirectionsToCheck(dist, EPS)].sort(), `点 ${kinds.join(",")}: 確かめる向きが違う`).toEqual(expected);
     }
   });
 });
