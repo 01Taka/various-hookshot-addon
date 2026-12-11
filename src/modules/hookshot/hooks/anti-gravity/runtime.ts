@@ -51,6 +51,9 @@ import {
   getPerpendicularBasis,
   getFloorFaceCenter,
   getProbeCenter,
+  getProbeDirectionIndex,
+  resolveStepFloorDistance,
+  getProbeOffsets,
   getProbePointOffsets,
   getSupportedProbes,
   nextProbeFaintTicks,
@@ -308,6 +311,7 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
     if (dirChanged) {
       data.body.stableFloorCoord = undefined;
       data.body.stepSwitchOrigin = undefined;
+      data.body.stepSwitchTicks = undefined;
     }
   }
 
@@ -443,81 +447,35 @@ function shouldUseCustomMovement(player: Player): boolean {
   return !player.isFlying;
 }
 
-/** 段差とみなす床面の軸座標の差 (blocks) */
-const STEP_HEIGHT_THRESHOLD = 0.2;
 /** 同じ床面とみなす軸座標の誤差 (blocks) */
 const SAME_FLOOR_EPSILON = 0.05;
 /**
- * 段差付近でのぶれ防止（ヒステリシス）を適用して採用する距離を返します。
- * 前回採用した床面と今回の最短床面に段差があり、かつ両方の床面がプローブに見えている（境界を跨いでいる）場合、
- * 境界を検出した位置から床面に沿って stepMargin 以上移動するまでは前回の床面の距離を維持します。
- */
-function resolveFloorDistanceWithMargin(
-  body: AntiGravityBody,
-  originBase: Vector3,
-  gravityDir: Vector3,
-  nearestDist: number,
-  nearestFloorCoord: number,
-  prevDist: number,
-): number {
-  const prevFloorCoord = body.stableFloorCoord;
-  if (
-    prevFloorCoord !== undefined &&
-    Number.isFinite(nearestDist) &&
-    Number.isFinite(prevDist) &&
-    Math.abs(nearestFloorCoord - prevFloorCoord) >= STEP_HEIGHT_THRESHOLD
-  ) {
-    if (!body.stepSwitchOrigin) {
-      body.stepSwitchOrigin = {
-        x: originBase.x,
-        y: originBase.y,
-        z: originBase.z,
-      };
-      return prevDist;
-    }
-    const delta = Vector3Utils.subtract(originBase, body.stepSwitchOrigin);
-    const tangentDelta = Vector3Utils.subtract(
-      delta,
-      Vector3Utils.scale(gravityDir, Vector3Utils.dot(delta, gravityDir)),
-    );
-    if (
-      Vector3Utils.magnitude(tangentDelta) <
-      antiGravityHookshotConfig.hover.stepMargin
-    ) {
-      return prevDist;
-    }
-  }
-
-  body.stableFloorCoord = Number.isFinite(nearestFloorCoord)
-    ? nearestFloorCoord
-    : undefined;
-  body.stepSwitchOrigin = undefined;
-  return nearestDist;
-}
-
-/**
- * 点 origin が、床側の面の中心 center からブロックに遮られずに届くか。
+ * 八角形の中心 center から向き offset（外側の点へのずれ）へ、ブロックに遮られずに進める距離を返します
+ * （offset の長さまでにブロックがなければ Infinity）。
  * 八角形は体より大きいので、点が壁のブロックの中や向こう側に入ることがある。そこから測ると
- * 壁をよじ登ってしまうので、その点は使わない。床をかすめないよう、重力と逆の向きへ少し浮かせて調べる。
+ * 壁をよじ登ってしまうので、この距離より先の点は使わない。同じ向きの内側の点もこの 1 本で判断する。
+ * 床をかすめないよう、重力と逆の向きへ少し浮かせて調べる。
  */
-function isProbeReachable(
+function getProbeClearDistance(
   player: Player,
   center: Vector3,
-  origin: Vector3,
+  offset: Vector3,
   gravityDir: Vector3,
-): boolean {
-  const lift = Vector3Utils.scale(gravityDir, -PROBE_BACKOFF);
-  const from = Vector3Utils.add(center, lift);
-  const delta = Vector3Utils.subtract(origin, center);
-  const length = Vector3Utils.magnitude(delta);
-  if (length <= EPSILON) return true;
-  return !raycastBlock(player.dimension, from, delta, {
+): number {
+  const length = Vector3Utils.magnitude(offset);
+  if (length <= EPSILON) return Infinity;
+  const from = Vector3Utils.add(
+    center,
+    Vector3Utils.scale(gravityDir, -PROBE_BACKOFF),
+  );
+  const hit = raycastBlock(player.dimension, from, offset, {
     maxDistance: length,
   });
+  return hit ? hit.distance : Infinity;
 }
 
 /**
- * 重力の向き N にある床の面までの距離 d を測ります（八角形の中心（getProbeCenter）のまわりの 8 点と中心から。一番近いもの）。
+ * 重力の向き N にある床の面までの距離 d を測ります（八角形の中心（getProbeCenter）のまわりの外側・内側の八角形の 16 点と中心から。一番近いもの）。
  * 八角形の半径は body.probeRadius（Shift で縮む）。ブロックに遮られて届かない点は使わない。
  * maxDistance までに面がなければ Infinity。
  */
@@ -532,6 +490,10 @@ function measureFloorDistance(
   const radius = body.probeRadius ?? hover.probeRadiusMax;
   const center = getProbeCenter(originBase, gravityDir, radius);
   const offsets = getProbePointOffsets(gravityDir, radius);
+  // 向きごとに 1 本だけ、遮られずに進める距離を調べる（外側と内側の点で共有）
+  const clearDistances = getProbeOffsets(gravityDir, radius).map((o) =>
+    getProbeClearDistance(player, center, o, gravityDir),
+  );
 
   let nearest = Infinity;
   let nearestFloorCoord = Infinity;
@@ -539,9 +501,14 @@ function measureFloorDistance(
   const prevFloorCoord = body?.stableFloorCoord;
 
   const probeHits: (ProbeHit | null)[] = [];
-  for (const offset of offsets) {
+  for (let k = 0; k < offsets.length; k++) {
+    const offset = offsets[k];
     const origin = Vector3Utils.add(center, offset);
-    const hit = isProbeReachable(player, center, origin, gravityDir)
+    const dir = getProbeDirectionIndex(k);
+    const reachable =
+      dir === undefined ||
+      Vector3Utils.magnitude(offset) < clearDistances[dir];
+    const hit = reachable
       ? raycastBlock(player.dimension, origin, gravityDir, {
           maxDistance,
           backOffset: PROBE_BACKOFF,
@@ -564,13 +531,14 @@ function measureFloorDistance(
     }
   }
 
-  const distance = resolveFloorDistanceWithMargin(
+  const distance = resolveStepFloorDistance(
     body,
     originBase,
     gravityDir,
     nearest,
     nearestFloorCoord,
     prevDist,
+    hover,
   );
   // 採用した床の面（stableFloorCoord）に乗っている点を、八角形の点の濃さに使う
   body.probeFaintTicks = nextProbeFaintTicks(
@@ -1363,7 +1331,7 @@ function drawIndicatorRing(
  * 体の円と床の面の点を描きます（§10.3）。
  * - 体の円: 重力の向きに垂直な面に、足元と腰の間を中心に描く。横向きの重力では、体に隠れないよう床の側へずらす
  * - 床の面の点: 床の面までの距離が測れていれば、その面の上（少し浮かせる）に、床までの距離を測る点
- *   （八角形の 8 点と中心）を描く。床に乗っていない点は薄く描く
+ *   （外側・内側の八角形と中心）を描く。床に乗っていない点は薄く描く
  */
 function renderGravityIndicator(player: Player, body: AntiGravityBody): void {
   const { effects } = antiGravityHookshotConfig;
@@ -1391,7 +1359,7 @@ function renderGravityIndicator(player: Player, body: AntiGravityBody): void {
 }
 
 /**
- * 床の面の上の floorCenter のまわりに、床までの距離を測る点（八角形の 8 点と中心。測る線と同じ位置）を描きます。
+ * 床の面の上の floorCenter のまわりに、床までの距離を測る点（外側・内側の八角形の 16 点と中心。測る線と同じ位置）を描きます。
  * 床に乗っていない点（ブロックに遮られて使わない点も含む）は薄く描く。
  */
 function renderProbePoints(

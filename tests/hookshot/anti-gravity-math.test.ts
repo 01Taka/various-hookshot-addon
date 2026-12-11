@@ -11,9 +11,12 @@ import {
   getMoveRight,
   getPerpendicularBasis,
   getProbeOrigins,
+  PROBE_INNER_RATIO,
+  resolveStepFloorDistance,
   isInsideCylinder,
   isWithinAngle,
   getProbeCenter,
+  getProbeDirectionIndex,
   getProbeOffsets,
   getProbePointOffsets,
   getSupportedProbes,
@@ -137,25 +140,60 @@ describe("床までの距離を測る正八角形", () => {
           expect(len(add(next, scale(o, -1))), `点 ${i} と隣の点の間が正八角形の辺の長さでない`).toBeCloseTo(side, 9);
         });
         const origins = getProbeOrigins(feet, g, radius);
-        expect(origins, "始点は八角形の 8 点と中心の 9 つ").toHaveLength(9);
+        expect(origins, "始点は外側 8・内側 8・中心 1 の 17 個").toHaveLength(17);
         const levels = origins.map((o) => dot(o, g));
         for (const l of levels) expect(l, "始点が同じ床側の面の上にない").toBeCloseTo(levels[0], 9);
       }
     });
   }
 
-  it("測る点は八角形の 8 点と、最後に中心の 1 点。始点もその順に床側の面の中心からずれる", () => {
+  it("測る点は外側の八角形の 8 点・内側の八角形の 8 点（同じ向きで半分の半径）・最後に中心。始点もその順に中心からずれる", () => {
     for (const g of SIX_AXES) {
       const radius = r(hover.probeRadiusMin, hover.probeRadiusMax);
       const points = getProbePointOffsets(g, radius);
       const octagon = getProbeOffsets(g, radius);
-      expect(points, `重力 ${fmt(g)}: 点が八角形の 8 点＋中心の 9 つでない`).toHaveLength(9);
-      octagon.forEach((o, i) => expect(len(add(points[i], scale(o, -1))), `重力 ${fmt(g)}: 点 ${i} が八角形の点と違う`).toBeLessThan(1e-12));
-      expect(len(points[8]), `重力 ${fmt(g)}: 最後の点が中心にない（八角形の内側の 1 マスのブロックに立てない）`).toBe(0);
+      expect(points, `重力 ${fmt(g)}: 点が外側 8・内側 8・中心 1 の 17 個でない`).toHaveLength(17);
+      octagon.forEach((o, i) => {
+        expect(len(add(points[i], scale(o, -1))), `重力 ${fmt(g)}: 点 ${i} が外側の八角形の点と違う`).toBeLessThan(1e-12);
+        expect(len(add(points[8 + i], scale(o, -PROBE_INNER_RATIO))), `重力 ${fmt(g)}: 点 ${8 + i} が同じ向きの内側の点と違う`).toBeLessThan(1e-12);
+        expect([getProbeDirectionIndex(i), getProbeDirectionIndex(8 + i)], "外側と内側の点の向きの番号が違う（遮られているかを同じ線で調べられない）").toEqual([i, i]);
+      });
+      expect(len(points[16]), `重力 ${fmt(g)}: 最後の点が中心にない`).toBe(0);
+      expect(getProbeDirectionIndex(16), "中心の点に向きの番号がある").toBeUndefined();
       const origins = getProbeOrigins(feet, g, radius);
-      expect(origins, "始点の数が測る点の数と違う").toHaveLength(9);
-      for (let i = 0; i < 9; i++) {
-        expect(len(add(add(origins[i], scale(origins[8], -1)), scale(points[i], -1))), `始点 ${i} の中心からのずれが測る点と違う`).toBeLessThan(1e-9);
+      expect(origins, "始点の数が測る点の数と違う").toHaveLength(17);
+      for (let i = 0; i < 17; i++) {
+        expect(len(add(add(origins[i], scale(origins[16], -1)), scale(points[i], -1))), `始点 ${i} の中心からのずれが測る点と違う`).toBeLessThan(1e-9);
+      }
+    }
+  });
+
+  it("中心が外側の八角形の内側にある 1 マスのブロックは、どの半径でも必ずどれかの点の下にある（間をすり抜けない）", () => {
+    const worldAxes: Vector3[] = [
+      { x: 1, y: 0, z: 0 },
+      { x: 0, y: 1, z: 0 },
+      { x: 0, y: 0, z: 1 },
+    ];
+    for (const g of SIX_AXES) {
+      const [a1, a2] = worldAxes.filter((a) => Math.abs(dot(a, g)) < 0.5);
+      for (let i = 0; i <= 8; i++) {
+        const radius = hover.probeRadiusMin + ((hover.probeRadiusMax - hover.probeRadiusMin) * i) / 8;
+        const flat = getProbePointOffsets(g, radius).map((o) => [dot(o, a1), dot(o, a2)] as const);
+        const outer = flat.slice(0, 8);
+        const insideOuter = (x: number, y: number) =>
+          outer.every(([ax, ay], k) => {
+            const [bx, by] = outer[(k + 1) % 8];
+            return (bx - ax) * (y - ay) - (by - ay) * (x - ax) >= -1e-9;
+          });
+        const step = 0.02;
+        for (let x = -radius; x <= radius; x += step) {
+          for (let y = -radius; y <= radius; y += step) {
+            if (!insideOuter(x, y)) continue;
+            // ブロックの中心 (x, y)・幅 1。どれかの点がブロックの内側（境目を除く）にあるか
+            const covered = flat.some(([px, py]) => Math.abs(px - x) < 0.5 && Math.abs(py - y) < 0.5);
+            expect(covered, `重力 ${fmt(g)} 半径 ${radius.toFixed(3)}: 中心 (${x.toFixed(2)}, ${y.toFixed(2)}) のブロックがどの点の下にもない`).toBe(true);
+          }
+        }
       }
     }
   });
@@ -278,7 +316,7 @@ describe("床の面の点の濃さ", () => {
       for (let trial = 0; trial < 50; trial++) {
         const floor = r(-5, 5);
         // 点ごとに、今の床・一段下の床（0.5 以上下）・当たらない（届かない点を含む）、のどれか
-        const kinds = Array.from({ length: 9 }, () => Math.floor(rand() * 3));
+        const kinds = Array.from({ length: 17 }, () => Math.floor(rand() * 3));
         const hits = kinds.map((k) => (k === 2 ? null : { point: add(scale(n, k === 0 ? floor : floor + r(0.5, 3)), { x: r(-1, 1) * (1 - Math.abs(n.x)), y: r(-1, 1) * (1 - Math.abs(n.y)), z: r(-1, 1) * (1 - Math.abs(n.z)) }) }));
         expect(getSupportedProbes(hits, n, floor, EPS), `重力 ${fmt(n)} 点 ${kinds.join(",")}: 乗っている点が違う`).toEqual(kinds.map((k) => k === 0));
         expect(getSupportedProbes(hits, n, undefined, EPS).some((x) => x), "床の面がないのに乗っている点がある").toBe(false);
@@ -288,7 +326,7 @@ describe("床の面の点の濃さ", () => {
 
   it("床から外れた点は holdTicks の間薄いまま保ち、外れていない点は薄くならない", () => {
     const hold = effects.supportHoldTicks;
-    const all = (v: boolean) => Array.from({ length: 9 }, () => v);
+    const all = (v: boolean) => Array.from({ length: 17 }, () => v);
     let faint = nextProbeFaintTicks(undefined, all(true), hold);
     expect(faint.every((t) => t === 0), "乗っている点が最初から薄い").toBe(true);
     faint = nextProbeFaintTicks(faint, [false, ...all(true).slice(1)], hold);
@@ -300,6 +338,39 @@ describe("床の面の点の濃さ", () => {
       expect(faint.slice(1).every((x) => x === 0), "外れていない点が薄くなった").toBe(true);
     }
     expect(faintTicks, "乗り直してから薄いまま保つ tick 数が holdTicks と合わない").toBe(hold - 1);
+  });
+});
+
+describe("段差の床面の切り替え", () => {
+  const { hover } = antiGravityHookshotConfig;
+  const g: Vector3 = { x: 0, y: -1, z: 0 };
+  const pos: Vector3 = { x: 0.5, y: 65, z: 0.5 };
+  // 前回の床は高さ 63（距離 2）。足元の点の下に高さ 64 のブロックを置いた（距離 1）。どちらも点に見えている
+  const oldCoord = -63;
+  const newCoord = -64;
+
+  it("止まったままでも、段差を見つけてから stepSwitchTicks を過ぎたら新しい床面に切り替わり、それまでは前の床面を保つ", () => {
+    const state = { stableFloorCoord: oldCoord };
+    let switchedAt = -1;
+    for (let t = 1; t <= hover.stepSwitchTicks + 5; t++) {
+      const d = resolveStepFloorDistance(state, pos, g, 1, newCoord, 2, hover);
+      if (d === 1 && switchedAt < 0) switchedAt = t;
+      if (switchedAt < 0) expect(d, `${t} tick 目: 切り替わる前に前の床面の距離でない`).toBe(2);
+    }
+    expect(switchedAt, "止まったままブロックを置いても、ホバーの高さが新しい床面に切り替わらない").toBe(hover.stepSwitchTicks + 1);
+    expect(state.stableFloorCoord, "切り替わった後の床面が新しい床面でない").toBe(newCoord);
+  });
+
+  it("段差を見つけた位置から stepMargin 以上動けば、tick を待たずに切り替わる", () => {
+    const state = { stableFloorCoord: oldCoord };
+    expect(resolveStepFloorDistance(state, pos, g, 1, newCoord, 2, hover), "見つけた tick に切り替わった").toBe(2);
+    const moved = add(pos, { x: hover.stepMargin * 1.5, y: 0, z: 0 });
+    expect(resolveStepFloorDistance(state, moved, g, 1, newCoord, 2, hover), "stepMargin 以上動いたのに切り替わらない").toBe(1);
+  });
+
+  it("前の床面が見えなくなったら、すぐ切り替わる", () => {
+    const state = { stableFloorCoord: oldCoord };
+    expect(resolveStepFloorDistance(state, pos, g, 1, newCoord, Infinity, hover), "前の床面が見えないのに保っている").toBe(1);
   });
 });
 

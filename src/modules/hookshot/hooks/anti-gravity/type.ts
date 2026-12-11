@@ -72,6 +72,8 @@ export interface AntiGravityHoverConfig {
   probeExtra: number;
   /** 段差付近で床面を切り替えるために必要な水平移動マージン (blocks) */
   stepMargin: number;
+  /** 段差を見つけてから、動かなくても床面を切り替えるまでの tick 数（止まったままブロックを置いたとき用） */
+  stepSwitchTicks: number;
   /** 床までの距離を測る正八角形の半径の最大・最小 (blocks)。Shift を押している間 min へ縮む */
   probeRadiusMax: number;
   probeRadiusMin: number;
@@ -259,6 +261,8 @@ export interface AntiGravityBody {
   stableFloorCoord?: number;
   /** 段差を検出してから stepMargin 以上移動したかを測る基準位置 */
   stepSwitchOrigin?: Vector3;
+  /** 段差を検出してからの tick 数（stepSwitchTicks に達したら切り替える） */
+  stepSwitchTicks?: number;
 }
 
 /** 余韻エフェクト antiGravity.field の data */

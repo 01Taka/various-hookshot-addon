@@ -267,16 +267,36 @@ export function getProbeOffsets(gravityDir: Vector3, radius: number): Vector3[] 
   return offsets;
 }
 
+/** 内側の八角形の半径の、外側に対する割合 */
+export const PROBE_INNER_RATIO = 0.5;
+
 /**
- * 床までの距離を測る線の始点すべての、床側の面の中心からのずれを返します:
- * 正八角形の 8 点（getProbeOffsets）と、最後に中心（ずれ 0）。
- * 中心の線は、八角形の内側に入ってしまう 1 マスのブロックにも立てるようにするためのもの。
+ * 床までの距離を測る線の始点すべての、八角形の中心からのずれを返します:
+ * 外側の正八角形の 8 点（getProbeOffsets）、内側の正八角形の 8 点（半径 × PROBE_INNER_RATIO。同じ向き）、
+ * 最後に中心（ずれ 0）。
+ * 外側の半径が 1 を超えると、中心と外側の点の間に 1 マスのブロックがすっぽり入って見落とすので、
+ * 内側の八角形で間を埋める（中心が八角形の内側にあるブロックは必ずどれかの点の下にある）。
+ * 点 k の向きの番号は getProbeDirectionIndex(k)。
  */
 export function getProbePointOffsets(
   gravityDir: Vector3,
   radius: number,
 ): Vector3[] {
-  return [...getProbeOffsets(gravityDir, radius), { x: 0, y: 0, z: 0 }];
+  const outer = getProbeOffsets(gravityDir, radius);
+  return [
+    ...outer,
+    ...outer.map((o) => Vector3Utils.scale(o, PROBE_INNER_RATIO)),
+    { x: 0, y: 0, z: 0 },
+  ];
+}
+
+/**
+ * getProbePointOffsets の点 k が、中心からどの向き（外側の点の番号 0〜7）にあるかを返します。中心なら undefined。
+ * 同じ向きの外側と内側の点は、中心から同じ線の上にあるので、遮られているかを 1 本の線で調べられる。
+ */
+export function getProbeDirectionIndex(k: number): number | undefined {
+  if (k < 2 * PROBE_COUNT) return k % PROBE_COUNT;
+  return undefined;
 }
 
 /**
@@ -489,4 +509,68 @@ export function nextProbeFaintTicks(
   return supported.map((ok, i) =>
     ok ? Math.max(0, (prev?.[i] ?? 0) - 1) : holdTicks,
   );
+}
+
+/** 段差とみなす床面の軸座標の差 (blocks) */
+export const STEP_HEIGHT_THRESHOLD = 0.2;
+
+/** 段差の切り替えの状態（体の重力が持つ） */
+export interface StepFloorState {
+  /** 今採用している床面の軸座標 */
+  stableFloorCoord?: number;
+  /** 段差を見つけた位置（ここから stepMargin 以上動いたら切り替える） */
+  stepSwitchOrigin?: Vector3;
+  /** 段差を見つけてからの tick 数（stepSwitchTicks に達したら切り替える） */
+  stepSwitchTicks?: number;
+}
+
+/**
+ * 段差付近でのぶれ防止（ヒステリシス）を適用して採用する距離を返します（state を更新する）。
+ * 前回採用した床面と今回の最短床面に段差があり、両方の床面が点に見えている（境界を跨いでいる）場合、
+ * 次のどちらかになるまで前回の床面の距離を保つ:
+ * - 段差を見つけた位置から床面に沿って stepMargin 以上動いた
+ * - 段差を見つけてから stepSwitchTicks たった（止まったまま点の下にブロックを置いたときも切り替わるように）
+ * nearestDist / prevDist は一番近い床・前回の床までの距離（見えなければ Infinity）。
+ */
+export function resolveStepFloorDistance(
+  state: StepFloorState,
+  originBase: Vector3,
+  gravityDir: Vector3,
+  nearestDist: number,
+  nearestFloorCoord: number,
+  prevDist: number,
+  config: { stepMargin: number; stepSwitchTicks: number },
+): number {
+  const prevFloorCoord = state.stableFloorCoord;
+  if (
+    prevFloorCoord !== undefined &&
+    Number.isFinite(nearestDist) &&
+    Number.isFinite(prevDist) &&
+    Math.abs(nearestFloorCoord - prevFloorCoord) >= STEP_HEIGHT_THRESHOLD
+  ) {
+    if (!state.stepSwitchOrigin) {
+      state.stepSwitchOrigin = { x: originBase.x, y: originBase.y, z: originBase.z };
+      state.stepSwitchTicks = 0;
+    }
+    const ticks = (state.stepSwitchTicks ?? 0) + 1;
+    state.stepSwitchTicks = ticks;
+    const delta = Vector3Utils.subtract(originBase, state.stepSwitchOrigin);
+    const tangentDelta = Vector3Utils.subtract(
+      delta,
+      Vector3Utils.scale(gravityDir, Vector3Utils.dot(delta, gravityDir)),
+    );
+    if (
+      Vector3Utils.magnitude(tangentDelta) < config.stepMargin &&
+      ticks <= config.stepSwitchTicks
+    ) {
+      return prevDist;
+    }
+  }
+
+  state.stableFloorCoord = Number.isFinite(nearestFloorCoord)
+    ? nearestFloorCoord
+    : undefined;
+  state.stepSwitchOrigin = undefined;
+  state.stepSwitchTicks = undefined;
+  return nearestDist;
 }

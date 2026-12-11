@@ -85,6 +85,8 @@ export const antiGravityHookshotConfig: Omit<
     glidingMaxAccel: 0.6,
     probeExtra: 3,
     stepMargin: 0.1,
+    // 段差を見つけてから、動かなくてもこの tick 数で床面を切り替える（点の下にブロックを置いたとき）
+    stepSwitchTicks: 4,
     // 床までの距離を測る正八角形の半径。Shift を押している間 min へ縮む（穴に入りやすくなる）
     // max は、壁のとき体（幅 0.6・高さ 1.8）を全部包む 1.024 以上。包む最小より大きくした分だけ
     // 八角形が上へ伸び、ブロックの下の面に置きやすくなる。床でもこの距離まで縁の外に浮いていられる
