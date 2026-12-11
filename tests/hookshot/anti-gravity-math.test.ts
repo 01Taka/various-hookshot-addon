@@ -159,12 +159,24 @@ describe("床までの距離を測る正八角形", () => {
     }
   });
 
-  it("横向きの重力では、上と下に 2 点ずつ並ぶ（真上・真下に点がない）", () => {
-    for (const g of SIX_AXES.filter((a) => a.y === 0)) {
-      const offsets = getProbeOffsets(g, hover.probeRadiusMax);
-      const top = offsets.filter((o) => o.y > hover.probeRadiusMax * 0.9);
-      const bottom = offsets.filter((o) => o.y < -hover.probeRadiusMax * 0.9);
-      expect([top.length, bottom.length], `重力 ${fmt(g)}: 上・下の点の数が 2 つずつでない`).toEqual([2, 2]);
+  it("ワールドの軸の向き（ブロックの縁に垂直な向き）と斜め 45° のどれにも、半径いっぱいまで届く点がある", () => {
+    const worldAxes: Vector3[] = [
+      { x: 1, y: 0, z: 0 },
+      { x: 0, y: 1, z: 0 },
+      { x: 0, y: 0, z: 1 },
+    ];
+    for (const g of SIX_AXES) {
+      const radius = r(hover.probeRadiusMin, hover.probeRadiusMax);
+      const offsets = getProbeOffsets(g, radius);
+      const [a1, a2] = worldAxes.filter((a) => Math.abs(dot(a, g)) < 0.5);
+      const k = Math.SQRT1_2;
+      const dirs: Vector3[] = [a1, a2, add(scale(a1, k), scale(a2, k)), add(scale(a1, k), scale(a2, -k))];
+      for (const d of dirs) {
+        for (const sign of [1, -1]) {
+          const reach = Math.max(...offsets.map((o) => sign * dot(o, d)));
+          expect(reach, `重力 ${fmt(g)}: 向き ${fmt(scale(d, sign))} に半径いっぱいまで届く点がない`).toBeCloseTo(radius, 9);
+        }
+      }
     }
   });
 

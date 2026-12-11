@@ -247,14 +247,16 @@ export const PROBE_COUNT = 8;
 /**
  * 床までの距離を測る線の始点の、床側の面の中心からのずれを返します（§6.3）。
  * 重力の向き N に垂直な面の上の、半径 radius の正八角形の頂点。
- * 頂点は基底の軸から 22.5° ずらすので、横向きの重力では上下に2つずつ・左右に2つずつ並ぶ。
+ * 頂点は基底の軸の向き（ワールドの軸）と斜め 45° に置く。ブロックの縁はワールドの軸に沿うので、
+ * 縁に垂直な向きにも、角を斜めに越える向きにも、半径いっぱいまで届く。
+ * 横向きの重力では、真上・真下・真横に 1 つずつと、斜めに 4 つ並ぶ。
  * プレイヤーの当たり判定とは関係なく、radius は Shift で変わる（probeRadiusMin〜probeRadiusMax）。
  */
 export function getProbeOffsets(gravityDir: Vector3, radius: number): Vector3[] {
   const [u, v] = getPerpendicularBasis(gravityDir);
   const offsets: Vector3[] = [];
   for (let i = 0; i < PROBE_COUNT; i++) {
-    const angle = ((i + 0.5) / PROBE_COUNT) * Math.PI * 2;
+    const angle = (i / PROBE_COUNT) * Math.PI * 2;
     offsets.push(
       Vector3Utils.add(
         Vector3Utils.scale(u, Math.cos(angle) * radius),
