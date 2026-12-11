@@ -7,7 +7,7 @@ import {
 } from "../correction.constants";
 import { CONSTRAINT_ITERATIONS, MOTION_MAX_IMPULSE } from "../tuning.constants";
 import { predictElytraStep } from "../glide-physics";
-import { getPlayerAxisModels, getPlayerEngineModel, hasVerticalConsecutiveLoss } from "../player-axis-model";
+import { getPlayerAxisModels, getPlayerEngineModel, hasLevitation, hasVerticalConsecutiveLoss } from "../player-axis-model";
 import { applyConstraints } from "./constraints";
 import { getMotionSituation, resolveDrag, resolveGravity, resolveGravityDirection } from "./resolve";
 import type {
@@ -203,7 +203,7 @@ export function solveMotion(
       impulse = { ...impulse, y: impulse.y + (Math.sign(snapshot.lastImpulse.y) * VERTICAL_CONSECUTIVE_LOSS) / axisModels.y.efficiency };
     }
     // 空中の水平：前の tick にも同じ軸へ加えていたら、失われる分（向きと逆）を足しておく（滑空中は未計測のため除外）
-    if (controlled && !medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !medium.gliding && !onGround) {
+    if (controlled && !medium.inWater && !medium.surrounding && !hasLevitation(medium) && !medium.gliding && !onGround) {
       for (const a of ["x", "z"] as const) {
         if (Math.abs(snapshot.lastImpulse[a]) > IMPULSE_EPS && Math.abs(impulse[a]) > IMPULSE_EPS) {
           impulse = { ...impulse, [a]: impulse[a] + Math.sign(impulse[a]) * HORIZONTAL_CONSECUTIVE_LOSS };

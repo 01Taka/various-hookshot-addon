@@ -1,6 +1,7 @@
 import type { Vector3 } from "@minecraft/server";
 import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS, WATER_CONSECUTIVE_GAIN } from "../correction.constants";
 import { elytraOverridesForMedium, predictElytraStepWithImpulse } from "../glide-physics";
+import { hasLevitation, hasVerticalConsecutiveLoss } from "../player-axis-model";
 import { getPlayerStep, PlayerMedium } from "../player-physics";
 import type { RawReading } from "./predict";
 import { add } from "./vec";
@@ -82,7 +83,9 @@ export class EngineSimulator {
       );
     } else {
       const { horizontal: h, vertical: v } = getPlayerStep(this.medium, this.velocity.y, this.onGround);
-      const airH = !this.medium.inWater && !this.medium.surrounding && !(this.medium.levitation ?? 0) && !this.onGround;
+      const airH = !this.medium.inWater && !this.medium.surrounding && !hasLevitation(this.medium) && !this.onGround;
+      // 縦の損失は、solver の補正と同じ媒質（空中・はしごで、低速落下・浮遊・滑空なし）だけで起きるとする
+      const airV = hasVerticalConsecutiveLoss(this.medium);
       const h0 = airH ? HORIZONTAL_CONSECUTIVE_LOSS : 0;
       // 水中は損失ではなく強くなる（負の損失）
       const water = this.medium.inWater && !this.onGround;
@@ -90,7 +93,7 @@ export class EngineSimulator {
         this.options.consecutiveLoss ??
         (water
           ? { x: -WATER_CONSECUTIVE_GAIN, y: -WATER_CONSECUTIVE_GAIN, z: -WATER_CONSECUTIVE_GAIN }
-          : { x: h0, y: VERTICAL_CONSECUTIVE_LOSS, z: h0 });
+          : { x: h0, y: airV ? VERTICAL_CONSECUTIVE_LOSS : 0, z: h0 });
       const effective = (axis: "x" | "y" | "z") => {
         const i = impulse[axis];
         if (i === 0 || this.lastImpulse[axis] === 0) return i;
