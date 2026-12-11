@@ -267,15 +267,19 @@ export function getProbeOffsets(gravityDir: Vector3, radius: number): Vector3[] 
   return offsets;
 }
 
-/** 内側の八角形の半径の、外側に対する割合 */
+/** 内側の 4 点の、中心からの距離の外側の半径に対する割合 */
 export const PROBE_INNER_RATIO = 0.5;
+
+/** 内側の点の数（外側の八角形の斜め 45° の頂点と同じ向きに 1 つずつ） */
+export const PROBE_INNER_COUNT = 4;
 
 /**
  * 床までの距離を測る線の始点すべての、八角形の中心からのずれを返します:
- * 外側の正八角形の 8 点（getProbeOffsets）、内側の正八角形の 8 点（半径 × PROBE_INNER_RATIO。同じ向き）、
- * 最後に中心（ずれ 0）。
- * 外側の半径が 1 を超えると、中心と外側の点の間に 1 マスのブロックがすっぽり入って見落とすので、
- * 内側の八角形で間を埋める（中心が八角形の内側にあるブロックは必ずどれかの点の下にある）。
+ * 外側の正八角形の 8 点（getProbeOffsets）と、内側の 4 点（外側の斜め 45° の頂点と同じ向きで、
+ * 半径 × PROBE_INNER_RATIO）。
+ * 外側の半径が 1 を超えると、外側の点の間に 1 マスのブロックがすっぽり入って見落とすので、
+ * 内側の点で間を埋める（中心が八角形の内側にあるブロックは必ずどれかの点の下にある）。
+ * 内側を斜めに置くと、中心の点がなくても埋まる（真横・上下に置くと埋まらない）。
  * 点 k の向きの番号は getProbeDirectionIndex(k)。
  */
 export function getProbePointOffsets(
@@ -283,20 +287,43 @@ export function getProbePointOffsets(
   radius: number,
 ): Vector3[] {
   const outer = getProbeOffsets(gravityDir, radius);
-  return [
-    ...outer,
-    ...outer.map((o) => Vector3Utils.scale(o, PROBE_INNER_RATIO)),
-    { x: 0, y: 0, z: 0 },
-  ];
+  const inner: Vector3[] = [];
+  for (let j = 0; j < PROBE_INNER_COUNT; j++) {
+    inner.push(Vector3Utils.scale(outer[2 * j + 1], PROBE_INNER_RATIO));
+  }
+  return [...outer, ...inner];
 }
 
 /**
- * getProbePointOffsets の点 k が、中心からどの向き（外側の点の番号 0〜7）にあるかを返します。中心なら undefined。
+ * getProbePointOffsets の点 k が、中心からどの向き（外側の点の番号 0〜7）にあるかを返します。
  * 同じ向きの外側と内側の点は、中心から同じ線の上にあるので、遮られているかを 1 本の線で調べられる。
  */
-export function getProbeDirectionIndex(k: number): number | undefined {
-  if (k < 2 * PROBE_COUNT) return k % PROBE_COUNT;
-  return undefined;
+export function getProbeDirectionIndex(k: number): number {
+  return k < PROBE_COUNT ? k : 2 * (k - PROBE_COUNT) + 1;
+}
+
+/**
+ * 遮られていないかを確かめる向き（外側の点の番号）を返します。
+ * 点がブロックの中や向こう側にあって困るのは、その点が「ほかの点より近い床」を見たときだけ
+ * （浮く高さは一番近い床で決まる）。そこで、一番遠い床より sameFloorEpsilon 以上近い床を見た点の向きだけを返す。
+ * 平らな床では全部の点が同じ距離なので、確かめる線はいらない。
+ * hitDistances は点ごとの床までの距離（当たらなければ undefined）。
+ */
+export function selectProbeDirectionsToCheck(
+  hitDistances: (number | undefined)[],
+  sameFloorEpsilon: number,
+): Set<number> {
+  let farthest = -Infinity;
+  for (const d of hitDistances) {
+    if (d !== undefined && d > farthest) farthest = d;
+  }
+  const directions = new Set<number>();
+  hitDistances.forEach((d, k) => {
+    if (d !== undefined && d < farthest - sameFloorEpsilon) {
+      directions.add(getProbeDirectionIndex(k));
+    }
+  });
+  return directions;
 }
 
 /**
@@ -477,7 +504,7 @@ export interface ProbeHit {
 }
 
 /**
- * 床までの距離を測る点（八角形の 8 点と中心）のうち、床の面（重力の向きの座標が floorCoord の面）に乗っている点を返します。
+ * 床までの距離を測る点（外側 8 点・内側 4 点）のうち、床の面（重力の向きの座標が floorCoord の面）に乗っている点を返します。
  * probeHits は各点から飛ばした線の当たり（当たらない・点がブロックの向こうにあって使わないなら null）。
  * 一段下の床に当たった点は乗っていない。floorCoord がなければ全部乗っていない。
  */

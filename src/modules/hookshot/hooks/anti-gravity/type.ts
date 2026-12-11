@@ -253,7 +253,7 @@ export interface AntiGravityBody {
   moveForward?: Vector3;
   /** この tick に測った床の面までの距離 (blocks。面がなければ Infinity)。床の面の点に使う */
   floorDistance?: number;
-  /** 床までの距離を測る点（八角形の 8 点と中心）ごとの、薄く描く残り tick 数（0 なら床に乗っているので濃く描く） */
+  /** 床までの距離を測る点（外側 8 点・内側 4 点）ごとの、薄く描く残り tick 数（0 なら床に乗っているので濃く描く） */
   probeFaintTicks?: number[];
   /** 体の重力を満タンにした重力場のアンカーの中心（ワープ先の面の位置。撃ち直しても変えない） */
   anchorCenter: Vector3;

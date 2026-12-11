@@ -52,6 +52,7 @@ import {
   getFloorFaceCenter,
   getProbeCenter,
   getProbeDirectionIndex,
+  selectProbeDirectionsToCheck,
   resolveStepFloorDistance,
   getProbeOffsets,
   getProbePointOffsets,
@@ -475,8 +476,10 @@ function getProbeClearDistance(
 }
 
 /**
- * 重力の向き N にある床の面までの距離 d を測ります（八角形の中心（getProbeCenter）のまわりの外側・内側の八角形の 16 点と中心から。一番近いもの）。
- * 八角形の半径は body.probeRadius（Shift で縮む）。ブロックに遮られて届かない点は使わない。
+ * 重力の向き N にある床の面までの距離 d を測ります（八角形の中心（getProbeCenter）のまわりの外側 8 点・内側 4 点から。一番近いもの）。
+ * 八角形の半径は body.probeRadius（Shift で縮む）。
+ * 先に全部の点から床までの線を飛ばし、ほかより近い床を見た点の向きだけ、遮られていないかを確かめて、
+ * 遮られている点は使わない（selectProbeDirectionsToCheck）。平らな床では確かめる線はいらない。
  * maxDistance までに面がなければ Infinity。
  */
 function measureFloorDistance(
@@ -490,31 +493,39 @@ function measureFloorDistance(
   const radius = body.probeRadius ?? hover.probeRadiusMax;
   const center = getProbeCenter(originBase, gravityDir, radius);
   const offsets = getProbePointOffsets(gravityDir, radius);
-  // 向きごとに 1 本だけ、遮られずに進める距離を調べる（外側と内側の点で共有）
-  const clearDistances = getProbeOffsets(gravityDir, radius).map((o) =>
-    getProbeClearDistance(player, center, o, gravityDir),
+
+  const rawHits = offsets.map((offset) =>
+    raycastBlock(
+      player.dimension,
+      Vector3Utils.add(center, offset),
+      gravityDir,
+      { maxDistance, backOffset: PROBE_BACKOFF, minRayDistance: 1.2 },
+    ),
   );
+
+  // ほかより近い床を見た点の向きだけ、遮られずに進める距離を調べる（同じ向きの外側と内側の点で共有）
+  const outer = getProbeOffsets(gravityDir, radius);
+  const clearDistances = new Map<number, number>();
+  for (const dir of selectProbeDirectionsToCheck(
+    rawHits.map((hit) => hit?.distance),
+    SAME_FLOOR_EPSILON,
+  )) {
+    clearDistances.set(
+      dir,
+      getProbeClearDistance(player, center, outer[dir], gravityDir),
+    );
+  }
 
   let nearest = Infinity;
   let nearestFloorCoord = Infinity;
   let prevDist = Infinity;
-  const prevFloorCoord = body?.stableFloorCoord;
+  const prevFloorCoord = body.stableFloorCoord;
 
   const probeHits: (ProbeHit | null)[] = [];
   for (let k = 0; k < offsets.length; k++) {
-    const offset = offsets[k];
-    const origin = Vector3Utils.add(center, offset);
-    const dir = getProbeDirectionIndex(k);
-    const reachable =
-      dir === undefined ||
-      Vector3Utils.magnitude(offset) < clearDistances[dir];
-    const hit = reachable
-      ? raycastBlock(player.dimension, origin, gravityDir, {
-          maxDistance,
-          backOffset: PROBE_BACKOFF,
-          minRayDistance: 1.2,
-        })
-      : null;
+    const clear = clearDistances.get(getProbeDirectionIndex(k)) ?? Infinity;
+    const hit =
+      Vector3Utils.magnitude(offsets[k]) < clear ? rawHits[k] : null;
     probeHits.push(hit ? { point: hit.point } : null);
     if (!hit) continue;
     const distance = hit.distance;
@@ -1331,7 +1342,7 @@ function drawIndicatorRing(
  * 体の円と床の面の点を描きます（§10.3）。
  * - 体の円: 重力の向きに垂直な面に、足元と腰の間を中心に描く。横向きの重力では、体に隠れないよう床の側へずらす
  * - 床の面の点: 床の面までの距離が測れていれば、その面の上（少し浮かせる）に、床までの距離を測る点
- *   （外側・内側の八角形と中心）を描く。床に乗っていない点は薄く描く
+ *   （外側 8 点・内側 4 点）を描く。床に乗っていない点は薄く描く
  */
 function renderGravityIndicator(player: Player, body: AntiGravityBody): void {
   const { effects } = antiGravityHookshotConfig;
@@ -1359,8 +1370,8 @@ function renderGravityIndicator(player: Player, body: AntiGravityBody): void {
 }
 
 /**
- * 床の面の上の floorCenter のまわりに、床までの距離を測る点（外側・内側の八角形の 16 点と中心。測る線と同じ位置）を描きます。
- * 床に乗っていない点（ブロックに遮られて使わない点も含む）は薄く描く。
+ * 床の面の上の floorCenter のまわりに、床までの距離を測る点（外側 8 点・内側 4 点。測る線と同じ位置）を描きます。
+ * 床に乗っていない点（遮られていると分かって使わない点も含む）は薄く描く。
  */
 function renderProbePoints(
   player: Player,

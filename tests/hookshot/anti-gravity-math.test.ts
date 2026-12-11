@@ -13,6 +13,7 @@ import {
   getProbeOrigins,
   PROBE_INNER_RATIO,
   resolveStepFloorDistance,
+  selectProbeDirectionsToCheck,
   isInsideCylinder,
   isWithinAngle,
   getProbeCenter,
@@ -140,30 +141,35 @@ describe("床までの距離を測る正八角形", () => {
           expect(len(add(next, scale(o, -1))), `点 ${i} と隣の点の間が正八角形の辺の長さでない`).toBeCloseTo(side, 9);
         });
         const origins = getProbeOrigins(feet, g, radius);
-        expect(origins, "始点は外側 8・内側 8・中心 1 の 17 個").toHaveLength(17);
+        expect(origins, "始点は外側 8・内側 4 の 12 個").toHaveLength(12);
         const levels = origins.map((o) => dot(o, g));
         for (const l of levels) expect(l, "始点が同じ床側の面の上にない").toBeCloseTo(levels[0], 9);
       }
     });
   }
 
-  it("測る点は外側の八角形の 8 点・内側の八角形の 8 点（同じ向きで半分の半径）・最後に中心。始点もその順に中心からずれる", () => {
+  it("測る点は外側の八角形の 8 点と、内側の 4 点（外側の斜めの頂点と同じ向きで半分の距離）。始点もその順に中心からずれる", () => {
     for (const g of SIX_AXES) {
       const radius = r(hover.probeRadiusMin, hover.probeRadiusMax);
       const points = getProbePointOffsets(g, radius);
       const octagon = getProbeOffsets(g, radius);
-      expect(points, `重力 ${fmt(g)}: 点が外側 8・内側 8・中心 1 の 17 個でない`).toHaveLength(17);
+      expect(points, `重力 ${fmt(g)}: 点が外側 8・内側 4 の 12 個でない`).toHaveLength(12);
       octagon.forEach((o, i) => {
         expect(len(add(points[i], scale(o, -1))), `重力 ${fmt(g)}: 点 ${i} が外側の八角形の点と違う`).toBeLessThan(1e-12);
-        expect(len(add(points[8 + i], scale(o, -PROBE_INNER_RATIO))), `重力 ${fmt(g)}: 点 ${8 + i} が同じ向きの内側の点と違う`).toBeLessThan(1e-12);
-        expect([getProbeDirectionIndex(i), getProbeDirectionIndex(8 + i)], "外側と内側の点の向きの番号が違う（遮られているかを同じ線で調べられない）").toEqual([i, i]);
+        expect(getProbeDirectionIndex(i), `外側の点 ${i} の向きの番号が違う`).toBe(i);
       });
-      expect(len(points[16]), `重力 ${fmt(g)}: 最後の点が中心にない`).toBe(0);
-      expect(getProbeDirectionIndex(16), "中心の点に向きの番号がある").toBeUndefined();
+      for (let k = 8; k < 12; k++) {
+        const dir = getProbeDirectionIndex(k);
+        expect(dir % 2, `内側の点 ${k} が外側の斜めの頂点と同じ向きでない`).toBe(1);
+        // 同じ向きの外側の点と同じ線の上（遮られているかを 1 本の線で調べられる）で、半分の距離
+        expect(len(add(points[k], scale(octagon[dir], -PROBE_INNER_RATIO))), `内側の点 ${k} が向き ${dir} の外側の点の半分の位置にない`).toBeLessThan(1e-12);
+      }
+      expect(new Set([8, 9, 10, 11].map(getProbeDirectionIndex)).size, "内側の 4 点の向きが重なっている").toBe(4);
       const origins = getProbeOrigins(feet, g, radius);
-      expect(origins, "始点の数が測る点の数と違う").toHaveLength(17);
-      for (let i = 0; i < 17; i++) {
-        expect(len(add(add(origins[i], scale(origins[16], -1)), scale(points[i], -1))), `始点 ${i} の中心からのずれが測る点と違う`).toBeLessThan(1e-9);
+      expect(origins, "始点の数が測る点の数と違う").toHaveLength(12);
+      const center = getProbeCenter(feet, g, radius);
+      for (let i = 0; i < 12; i++) {
+        expect(len(add(add(origins[i], scale(center, -1)), scale(points[i], -1))), `始点 ${i} の中心からのずれが測る点と違う`).toBeLessThan(1e-9);
       }
     }
   });
@@ -316,7 +322,7 @@ describe("床の面の点の濃さ", () => {
       for (let trial = 0; trial < 50; trial++) {
         const floor = r(-5, 5);
         // 点ごとに、今の床・一段下の床（0.5 以上下）・当たらない（届かない点を含む）、のどれか
-        const kinds = Array.from({ length: 17 }, () => Math.floor(rand() * 3));
+        const kinds = Array.from({ length: 12 }, () => Math.floor(rand() * 3));
         const hits = kinds.map((k) => (k === 2 ? null : { point: add(scale(n, k === 0 ? floor : floor + r(0.5, 3)), { x: r(-1, 1) * (1 - Math.abs(n.x)), y: r(-1, 1) * (1 - Math.abs(n.y)), z: r(-1, 1) * (1 - Math.abs(n.z)) }) }));
         expect(getSupportedProbes(hits, n, floor, EPS), `重力 ${fmt(n)} 点 ${kinds.join(",")}: 乗っている点が違う`).toEqual(kinds.map((k) => k === 0));
         expect(getSupportedProbes(hits, n, undefined, EPS).some((x) => x), "床の面がないのに乗っている点がある").toBe(false);
@@ -326,7 +332,7 @@ describe("床の面の点の濃さ", () => {
 
   it("床から外れた点は holdTicks の間薄いまま保ち、外れていない点は薄くならない", () => {
     const hold = effects.supportHoldTicks;
-    const all = (v: boolean) => Array.from({ length: 17 }, () => v);
+    const all = (v: boolean) => Array.from({ length: 12 }, () => v);
     let faint = nextProbeFaintTicks(undefined, all(true), hold);
     expect(faint.every((t) => t === 0), "乗っている点が最初から薄い").toBe(true);
     faint = nextProbeFaintTicks(faint, [false, ...all(true).slice(1)], hold);
@@ -338,6 +344,32 @@ describe("床の面の点の濃さ", () => {
       expect(faint.slice(1).every((x) => x === 0), "外れていない点が薄くなった").toBe(true);
     }
     expect(faintTicks, "乗り直してから薄いまま保つ tick 数が holdTicks と合わない").toBe(hold - 1);
+  });
+});
+
+describe("遮られていないかを確かめる向き", () => {
+  const EPS = 0.05;
+  const { r, rand } = seededRandom();
+
+  it("全部の点が同じ床を見ていれば（平らな床）、確かめる向きはない", () => {
+    for (let trial = 0; trial < 50; trial++) {
+      const d = r(0.5, 5);
+      const dist = Array.from({ length: 12 }, () => (rand() < 0.2 ? undefined : d + r(-EPS / 2, EPS / 2) * 0.9));
+      expect(selectProbeDirectionsToCheck(dist, EPS).size, "平らな床なのに確かめる向きがある").toBe(0);
+    }
+  });
+
+  it("一番遠い床より近い床を見た点の向きは必ず確かめ、それ以外の向きは確かめない", () => {
+    for (let trial = 0; trial < 200; trial++) {
+      const far = r(2, 5);
+      // 点ごとに、一番遠い床・それより近い床（壁の中や段差）・当たらない、のどれか
+      const kinds = Array.from({ length: 12 }, () => Math.floor(rand() * 3));
+      kinds[Math.floor(rand() * 12)] = 0;
+      const dist = kinds.map((k) => (k === 0 ? far : k === 1 ? r(0, far - EPS * 2) : undefined));
+      const dirs = selectProbeDirectionsToCheck(dist, EPS);
+      const expected = new Set(kinds.flatMap((k, i) => (k === 1 ? [getProbeDirectionIndex(i)] : [])));
+      expect([...dirs].sort(), `点 ${kinds.join(",")}: 確かめる向きが、近い床を見た点の向きと違う`).toEqual([...expected].sort());
+    }
   });
 });
 
