@@ -40,14 +40,14 @@
   * 重力方向への落下・空気抵抗（`dragAlongGravity` / `dragAcrossGravity`）を適用し、`body` が存在する間は**落下ダメージをキャンセル**し、慣性飛行を抑制する。非接地時は採掘速度上昇（`mining.hasteAmplifier`）を付与する。
 * **ホバー（`hover`, `runtime.ts`）**:
   * 重力方向の床面から基準高さ `hover.height` に浮遊する（`TemporaryLevitationManager` と `hover-target.ts` の `calculatePreciseNormalTarget` で制御）。
-  * 床面までの距離は、体の床側の面の中心のまわりの**正八角形の 8 点**から重力方向へ測り、一番近い床面を使う。プレイヤー自体の当たり判定とは関係なく、体がブロックに引っ掛かることは許容する。
+  * 床面までの距離は、体の床側の面の中心のまわりの**正八角形の 8 点と中心の 1 点**から重力方向へ測り、一番近い床面を使う。中心の点は、八角形の内側に入ってしまう 1 マスのブロックにも立てるようにするためのもの。プレイヤー自体の当たり判定とは関係なく、体がブロックに引っ掛かることは許容する。
     * 半径は `probeRadiusMax`（体より大きいので、縁から落ちにくい）。`Sneak` を押している間は `probeRadiusMin` まで縮み（1 マスの穴に入りやすくなる）、離すと戻る（1 tick に `probeRadiusStep`）。
     * 床側の面の中心からブロックに遮られて届かない点（壁の中・向こう側）は使わない（壁をよじ登らないため）。
   * 他フックを手に持っていないとき、`Jump` で上昇（上限 `heightMax`）、`Sneak` で下降（下限 `heightMin`）できる。
   * 下げきったまま `Sneak` を押し続けると予告ビープ音ののち `cancelHoldTicks` で全状態（`pending` / `field` / `body`）を解除する。飛んでいる反重力も取り消す（消した後に着弾して重力場が出ないように）。
   * スニークで段差から落ちないエッジ保持はない（八角形が大きいので縁から落ちにくい。`Sneak` はかえって八角形を縮める）。
 * **床の面の表示（`effects`）**:
-  * 床面の上に、飾りの六角形（半径 `indicatorRadius`。八角形と一緒に縮む）と、測る 8 点を描く。今の床面に乗っていない点（届かない点を含む）は薄いパーティクル（`indicatorFaintParticleId`）で描き、乗り直しても `supportHoldTicks` の間は薄いまま保つ。
+  * 床面の上に、測る 9 点（八角形の 8 点と中心）を描く。今の床面に乗っていない点（届かない点を含む）は薄いパーティクル（`indicatorFaintParticleId`）で描き、乗り直しても `supportHoldTicks` の間は薄いまま保つ。
 * **カスタム WASD 移動（`movement.ts`）**:
   * `body` があり滑空・飛行中でない間、バニラの `LateralMovement` と `Jump` 入力をロック（`"antiGravity.movement"`）し、重力面に沿った WASD 移動へ置き換える。
 * **高速ワープ（`stepWarp`）**:

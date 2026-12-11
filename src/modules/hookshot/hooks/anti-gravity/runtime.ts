@@ -50,7 +50,7 @@ import {
   getCylinderRadius,
   getPerpendicularBasis,
   getFloorFaceCenter,
-  getProbeOffsets,
+  getProbePointOffsets,
   getSupportedProbes,
   nextProbeFaintTicks,
   stepProbeRadius,
@@ -516,7 +516,7 @@ function isProbeReachable(
 }
 
 /**
- * 重力の向き N にある床の面までの距離 d を測ります（床側の面の中心のまわりの正八角形の 8 点から。一番近いもの）。
+ * 重力の向き N にある床の面までの距離 d を測ります（床側の面の中心のまわりの正八角形の 8 点と中心から。一番近いもの）。
  * 八角形の半径は body.probeRadius（Shift で縮む）。ブロックに遮られて届かない点は使わない。
  * maxDistance までに面がなければ Infinity。
  */
@@ -529,7 +529,7 @@ function measureFloorDistance(
 ): number {
   const { hover, effects } = antiGravityHookshotConfig;
   const center = getFloorFaceCenter(originBase, gravityDir);
-  const offsets = getProbeOffsets(
+  const offsets = getProbePointOffsets(
     gravityDir,
     body.probeRadius ?? hover.probeRadiusMax,
   );
@@ -1361,10 +1361,10 @@ function drawIndicatorRing(
 }
 
 /**
- * 体の円と床の面の円を描きます（§10.3）。
+ * 体の円と床の面の点を描きます（§10.3）。
  * - 体の円: 重力の向きに垂直な面に、足元と腰の間を中心に描く。横向きの重力では、体に隠れないよう床の側へずらす
- * - 床の面の円: 床の面までの距離が測れていれば、その面の上（少し浮かせる）に描く
- * - 八角形: 床の面の円に重ねて、床までの距離を測る点を描く。床に乗っていない点は薄く描く
+ * - 床の面の点: 床の面までの距離が測れていれば、その面の上（少し浮かせる）に、床までの距離を測る点
+ *   （八角形の 8 点と中心）を描く。床に乗っていない点は薄く描く
  */
 function renderGravityIndicator(player: Player, body: AntiGravityBody): void {
   const { effects } = antiGravityHookshotConfig;
@@ -1387,23 +1387,19 @@ function renderGravityIndicator(player: Player, body: AntiGravityBody): void {
     faceCenter,
     Vector3Utils.scale(n, Math.max(0, distance - effects.floorIndicatorLift)),
   );
-  // 床の面の円（飾り）は、八角形と一緒に Shift で縮む
-  const probeRadius = body.probeRadius ?? antiGravityHookshotConfig.hover.probeRadiusMax;
-  drawIndicatorRing(
+  renderProbePoints(
     player,
+    body,
     floorCenter,
-    n,
-    effects.indicatorRadius *
-      (probeRadius / antiGravityHookshotConfig.hover.probeRadiusMax),
+    body.probeRadius ?? antiGravityHookshotConfig.hover.probeRadiusMax,
   );
-  renderProbeOctagon(player, body, floorCenter, probeRadius);
 }
 
 /**
- * 床の面の円の中心 floorCenter に、床までの距離を測る正八角形の点を描きます（点は測る線と同じ位置）。
+ * 床の面の上の floorCenter のまわりに、床までの距離を測る点（八角形の 8 点と中心。測る線と同じ位置）を描きます。
  * 床に乗っていない点（ブロックに遮られて使わない点も含む）は薄く描く。
  */
-function renderProbeOctagon(
+function renderProbePoints(
   player: Player,
   body: AntiGravityBody,
   floorCenter: Vector3,
@@ -1411,7 +1407,7 @@ function renderProbeOctagon(
 ): void {
   const { effects } = antiGravityHookshotConfig;
   const faint = body.probeFaintTicks;
-  getProbeOffsets(body.gravityDir, probeRadius).forEach((offset, i) => {
+  getProbePointOffsets(body.gravityDir, probeRadius).forEach((offset, i) => {
     spawnParticleSafe(
       player,
       faint && faint[i] > 0
@@ -1423,7 +1419,7 @@ function renderProbeOctagon(
 }
 
 /**
- * 余韻エフェクトの render: アンカーブロックの輪郭・軸の直線・円・体の円・床の面の円・八角形。
+ * 余韻エフェクトの render: アンカーブロックの輪郭・軸の直線・円・体の円・床の面の点。
  */
 export function renderAntiGravityField(
   player: Player,

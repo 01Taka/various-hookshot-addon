@@ -136,7 +136,7 @@ export const antiGravityHookshotConfig: Omit<
     anchorRingParticleId: "various_hookshot_addon:anti_gravity_anchor_ring",
     // 円は高速に広がるので、寿命の短い（2 tick）パーティクルで頻繁に描く
     ringParticleId: "various_hookshot_addon:anti_gravity_ring",
-    // 体の円・床の面の円はプレイヤーと一緒に動くので、専用の寿命 1 tick のパーティクルを毎 tick 描く
+    // 体の円・床の面の点はプレイヤーと一緒に動くので、専用の寿命 1 tick のパーティクルを毎 tick 描く
     indicatorParticleId: "various_hookshot_addon:anti_gravity_indicator",
     lineLength: 200,
     // 流れる円はプレイヤーの位置から前後 100m の範囲に 25m ごと（8 本）。アンカーの円は別に 1 本
@@ -175,7 +175,7 @@ export const antiGravityHookshotConfig: Omit<
     // 重力が横向きのとき、体（幅 0.6）に隠れないよう床の側へずらす
     indicatorSideOffset: 0.4,
     floorIndicatorLift: 0.05,
-    // 床の面の円に重ねる、床までの距離を測る八角形の点。床に乗っていない点は薄く描く
+    // 床の面に描く、床までの距離を測る点（八角形と中心）。床に乗っていない点は薄く描く
     indicatorFaintParticleId: "various_hookshot_addon:anti_gravity_indicator_faint",
     supportHoldTicks: 3,
   },

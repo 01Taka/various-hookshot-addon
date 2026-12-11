@@ -265,14 +265,26 @@ export function getProbeOffsets(gravityDir: Vector3, radius: number): Vector3[] 
   return offsets;
 }
 
-/** 床までの距離を測る線の始点（床側の面の中心 + getProbeOffsets）を返します */
+/**
+ * 床までの距離を測る線の始点すべての、床側の面の中心からのずれを返します:
+ * 正八角形の 8 点（getProbeOffsets）と、最後に中心（ずれ 0）。
+ * 中心の線は、八角形の内側に入ってしまう 1 マスのブロックにも立てるようにするためのもの。
+ */
+export function getProbePointOffsets(
+  gravityDir: Vector3,
+  radius: number,
+): Vector3[] {
+  return [...getProbeOffsets(gravityDir, radius), { x: 0, y: 0, z: 0 }];
+}
+
+/** 床までの距離を測る線の始点（床側の面の中心 + getProbePointOffsets）を返します */
 export function getProbeOrigins(
   feet: Vector3,
   gravityDir: Vector3,
   radius: number,
 ): Vector3[] {
   const center = getFloorFaceCenter(feet, gravityDir);
-  return getProbeOffsets(gravityDir, radius).map((o) =>
+  return getProbePointOffsets(gravityDir, radius).map((o) =>
     Vector3Utils.add(center, o),
   );
 }
@@ -419,7 +431,7 @@ export interface ProbeHit {
 }
 
 /**
- * 八角形の点のうち、床の面（重力の向きの座標が floorCoord の面）に乗っている点を返します。
+ * 床までの距離を測る点（八角形の 8 点と中心）のうち、床の面（重力の向きの座標が floorCoord の面）に乗っている点を返します。
  * probeHits は各点から飛ばした線の当たり（当たらない・点がブロックの向こうにあって使わないなら null）。
  * 一段下の床に当たった点は乗っていない。floorCoord がなければ全部乗っていない。
  */

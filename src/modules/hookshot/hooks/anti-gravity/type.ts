@@ -135,7 +135,7 @@ export interface AntiGravityBrakeConfig {
 }
 
 export interface AntiGravityEffectsConfig {
-  /** 体の円・床の面の円に使うパーティクルID（専用。寿命 1 tick で毎 tick 描く） */
+  /** 体の円・床の面の点に使うパーティクルID（専用。寿命 1 tick で毎 tick 描く） */
   indicatorParticleId: string;
   /** 円柱の範囲を示す円に使うパーティクルID（描画間隔の間残る寿命） */
   ringParticleId: string;
@@ -189,7 +189,7 @@ export interface AntiGravityEffectsConfig {
   fieldExitSoundId: string;
   /** 円柱外の効果音を連続で鳴らさないためのクールダウン (ticks) */
   fieldExitSoundCooldownTicks: number;
-  /** 体の円・床の面の円の点の数・半径 (blocks)・描画間隔 */
+  /** 体の円の点の数・半径 (blocks)。描画間隔は体の円・床の面の点で共通 */
   indicatorDotCount: number;
   indicatorRadius: number;
   indicatorIntervalTicks: number;
@@ -197,7 +197,7 @@ export interface AntiGravityEffectsConfig {
   indicatorHeight: number;
   /** 重力が横向きのとき、体の円の中心を床の側（N の向き）へずらす距離 (blocks) */
   indicatorSideOffset: number;
-  /** 床の面の円を、面から浮かせる距離 (blocks) */
+  /** 床の面の点を、面から浮かせる距離 (blocks) */
   floorIndicatorLift: number;
   /** 八角形の、床に乗っていない点に使う薄いパーティクルID（寿命 1 tick で毎 tick 描く） */
   indicatorFaintParticleId: string;
@@ -249,9 +249,9 @@ export interface AntiGravityBody {
   probeRadius?: number;
   /** 自前の移動で前の tick に使った「前」の向き（向きが決まらない tick に使う） */
   moveForward?: Vector3;
-  /** この tick に測った床の面までの距離 (blocks。面がなければ Infinity)。床の面の円に使う */
+  /** この tick に測った床の面までの距離 (blocks。面がなければ Infinity)。床の面の点に使う */
   floorDistance?: number;
-  /** 八角形の点ごとの、薄く描く残り tick 数（0 なら床に乗っているので濃く描く） */
+  /** 床までの距離を測る点（八角形の 8 点と中心）ごとの、薄く描く残り tick 数（0 なら床に乗っているので濃く描く） */
   probeFaintTicks?: number[];
   /** 体の重力を満タンにした重力場のアンカーの中心（ワープ先の面の位置。撃ち直しても変えない） */
   anchorCenter: Vector3;

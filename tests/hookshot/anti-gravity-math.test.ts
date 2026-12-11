@@ -14,6 +14,7 @@ import {
   isInsideCylinder,
   isWithinAngle,
   getProbeOffsets,
+  getProbePointOffsets,
   getSupportedProbes,
   nextProbeFaintTicks,
   stepProbeRadius,
@@ -135,11 +136,28 @@ describe("床までの距離を測る正八角形", () => {
           expect(len(add(next, scale(o, -1))), `点 ${i} と隣の点の間が正八角形の辺の長さでない`).toBeCloseTo(side, 9);
         });
         const origins = getProbeOrigins(feet, g, radius);
+        expect(origins, "始点は八角形の 8 点と中心の 9 つ").toHaveLength(9);
         const levels = origins.map((o) => dot(o, g));
         for (const l of levels) expect(l, "始点が同じ床側の面の上にない").toBeCloseTo(levels[0], 9);
       }
     });
   }
+
+  it("測る点は八角形の 8 点と、最後に中心の 1 点。始点もその順に床側の面の中心からずれる", () => {
+    for (const g of SIX_AXES) {
+      const radius = r(hover.probeRadiusMin, hover.probeRadiusMax);
+      const points = getProbePointOffsets(g, radius);
+      const octagon = getProbeOffsets(g, radius);
+      expect(points, `重力 ${fmt(g)}: 点が八角形の 8 点＋中心の 9 つでない`).toHaveLength(9);
+      octagon.forEach((o, i) => expect(len(add(points[i], scale(o, -1))), `重力 ${fmt(g)}: 点 ${i} が八角形の点と違う`).toBeLessThan(1e-12));
+      expect(len(points[8]), `重力 ${fmt(g)}: 最後の点が中心にない（八角形の内側の 1 マスのブロックに立てない）`).toBe(0);
+      const origins = getProbeOrigins(feet, g, radius);
+      expect(origins, "始点の数が測る点の数と違う").toHaveLength(9);
+      for (let i = 0; i < 9; i++) {
+        expect(len(add(add(origins[i], scale(origins[8], -1)), scale(points[i], -1))), `始点 ${i} の中心からのずれが測る点と違う`).toBeLessThan(1e-9);
+      }
+    }
+  });
 
   it("横向きの重力では、上と下に 2 点ずつ並ぶ（真上・真下に点がない）", () => {
     for (const g of SIX_AXES.filter((a) => a.y === 0)) {
@@ -177,7 +195,7 @@ describe("床までの距離を測る正八角形", () => {
   });
 });
 
-describe("八角形の点の濃さ", () => {
+describe("床の面の点の濃さ", () => {
   const EPS = 0.05;
   const { effects } = antiGravityHookshotConfig;
   const { r, rand } = seededRandom();
@@ -187,7 +205,7 @@ describe("八角形の点の濃さ", () => {
       for (let trial = 0; trial < 50; trial++) {
         const floor = r(-5, 5);
         // 点ごとに、今の床・一段下の床（0.5 以上下）・当たらない（届かない点を含む）、のどれか
-        const kinds = Array.from({ length: 8 }, () => Math.floor(rand() * 3));
+        const kinds = Array.from({ length: 9 }, () => Math.floor(rand() * 3));
         const hits = kinds.map((k) => (k === 2 ? null : { point: add(scale(n, k === 0 ? floor : floor + r(0.5, 3)), { x: r(-1, 1) * (1 - Math.abs(n.x)), y: r(-1, 1) * (1 - Math.abs(n.y)), z: r(-1, 1) * (1 - Math.abs(n.z)) }) }));
         expect(getSupportedProbes(hits, n, floor, EPS), `重力 ${fmt(n)} 点 ${kinds.join(",")}: 乗っている点が違う`).toEqual(kinds.map((k) => k === 0));
         expect(getSupportedProbes(hits, n, undefined, EPS).some((x) => x), "床の面がないのに乗っている点がある").toBe(false);
@@ -197,7 +215,7 @@ describe("八角形の点の濃さ", () => {
 
   it("床から外れた点は holdTicks の間薄いまま保ち、外れていない点は薄くならない", () => {
     const hold = effects.supportHoldTicks;
-    const all = (v: boolean) => Array.from({ length: 8 }, () => v);
+    const all = (v: boolean) => Array.from({ length: 9 }, () => v);
     let faint = nextProbeFaintTicks(undefined, all(true), hold);
     expect(faint.every((t) => t === 0), "乗っている点が最初から薄い").toBe(true);
     faint = nextProbeFaintTicks(faint, [false, ...all(true).slice(1)], hold);
