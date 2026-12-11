@@ -279,13 +279,37 @@ export function getProbePointOffsets(
   return [...getProbeOffsets(gravityDir, radius), { x: 0, y: 0, z: 0 }];
 }
 
-/** 床までの距離を測る線の始点（床側の面の中心 + getProbePointOffsets）を返します */
+/**
+ * 横向きの重力で、八角形の中心を足元からどれだけ下げて置くか（半径からの差）。
+ * 中心の高さを radius - これ にすると、八角形の一番下の辺が体の足元の角（横 ±0.3・高さ 0）を
+ * ちょうど通る（一番下の頂点は足元より少し下）。頂点が真下にあるので 0.3 × tan 22.5°。
+ */
+export const WALL_PROBE_FOOT_MARGIN = PLAYER_HALF_WIDTH * Math.tan(Math.PI / 8);
+
+/**
+ * 八角形の中心を返します。
+ * - 上下の重力: 床側の面の中心
+ * - 横向きの重力: 床側の面の上で、足元から radius - WALL_PROBE_FOOT_MARGIN の高さ。
+ *   一番下が足元にそろい、半径を大きくした分だけ上へ伸びる。目（足元から 1.62）が体の上のほうにあるので、
+ *   上へ伸ばすほど、ブロックの縁の下へ目を出せて、下の面にブロックを置きやすくなる
+ */
+export function getProbeCenter(
+  feet: Vector3,
+  gravityDir: Vector3,
+  radius: number,
+): Vector3 {
+  const face = getFloorFaceCenter(feet, gravityDir);
+  if (Math.abs(gravityDir.y) > 0.5) return face;
+  return { x: face.x, y: feet.y + radius - WALL_PROBE_FOOT_MARGIN, z: face.z };
+}
+
+/** 床までの距離を測る線の始点（八角形の中心 + getProbePointOffsets）を返します */
 export function getProbeOrigins(
   feet: Vector3,
   gravityDir: Vector3,
   radius: number,
 ): Vector3[] {
-  const center = getFloorFaceCenter(feet, gravityDir);
+  const center = getProbeCenter(feet, gravityDir, radius);
   return getProbePointOffsets(gravityDir, radius).map((o) =>
     Vector3Utils.add(center, o),
   );

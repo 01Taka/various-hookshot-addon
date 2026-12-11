@@ -50,6 +50,7 @@ import {
   getCylinderRadius,
   getPerpendicularBasis,
   getFloorFaceCenter,
+  getProbeCenter,
   getProbePointOffsets,
   getSupportedProbes,
   nextProbeFaintTicks,
@@ -516,7 +517,7 @@ function isProbeReachable(
 }
 
 /**
- * 重力の向き N にある床の面までの距離 d を測ります（床側の面の中心のまわりの正八角形の 8 点と中心から。一番近いもの）。
+ * 重力の向き N にある床の面までの距離 d を測ります（八角形の中心（getProbeCenter）のまわりの 8 点と中心から。一番近いもの）。
  * 八角形の半径は body.probeRadius（Shift で縮む）。ブロックに遮られて届かない点は使わない。
  * maxDistance までに面がなければ Infinity。
  */
@@ -528,11 +529,9 @@ function measureFloorDistance(
   body: AntiGravityBody,
 ): number {
   const { hover, effects } = antiGravityHookshotConfig;
-  const center = getFloorFaceCenter(originBase, gravityDir);
-  const offsets = getProbePointOffsets(
-    gravityDir,
-    body.probeRadius ?? hover.probeRadiusMax,
-  );
+  const radius = body.probeRadius ?? hover.probeRadiusMax;
+  const center = getProbeCenter(originBase, gravityDir, radius);
+  const offsets = getProbePointOffsets(gravityDir, radius);
 
   let nearest = Infinity;
   let nearestFloorCoord = Infinity;
@@ -1382,17 +1381,13 @@ function renderGravityIndicator(player: Player, body: AntiGravityBody): void {
 
   const distance = body.floorDistance;
   if (distance === undefined || !Number.isFinite(distance)) return;
-  const faceCenter = getFloorFaceCenter(player.location, n);
+  const radius =
+    body.probeRadius ?? antiGravityHookshotConfig.hover.probeRadiusMax;
   const floorCenter = Vector3Utils.add(
-    faceCenter,
+    getProbeCenter(player.location, n, radius),
     Vector3Utils.scale(n, Math.max(0, distance - effects.floorIndicatorLift)),
   );
-  renderProbePoints(
-    player,
-    body,
-    floorCenter,
-    body.probeRadius ?? antiGravityHookshotConfig.hover.probeRadiusMax,
-  );
+  renderProbePoints(player, body, floorCenter, radius);
 }
 
 /**

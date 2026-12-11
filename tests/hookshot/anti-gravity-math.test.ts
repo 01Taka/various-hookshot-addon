@@ -13,6 +13,7 @@ import {
   getProbeOrigins,
   isInsideCylinder,
   isWithinAngle,
+  getProbeCenter,
   getProbeOffsets,
   getProbePointOffsets,
   getSupportedProbes,
@@ -176,6 +177,66 @@ describe("床までの距離を測る正八角形", () => {
           const reach = Math.max(...offsets.map((o) => sign * dot(o, d)));
           expect(reach, `重力 ${fmt(g)}: 向き ${fmt(scale(d, sign))} に半径いっぱいまで届く点がない`).toBeCloseTo(radius, 9);
         }
+      }
+    }
+  });
+
+  // 点 p が、八角形の頂点 vertices（同じ面の上・順に一周）の内側か辺の上にあるか
+  const insideOctagon = (vertices: Vector3[], p: Vector3, n: Vector3, eps = 1e-9) => {
+    let sign = 0;
+    for (let i = 0; i < vertices.length; i++) {
+      const a = vertices[i];
+      const b = vertices[(i + 1) % vertices.length];
+      const e = add(b, scale(a, -1));
+      const q = add(p, scale(a, -1));
+      const c = dot({ x: e.y * q.z - e.z * q.y, y: e.z * q.x - e.x * q.z, z: e.x * q.y - e.y * q.x }, n);
+      if (Math.abs(c) <= eps) continue;
+      if (sign === 0) sign = Math.sign(c);
+      else if (Math.sign(c) !== sign) return false;
+    }
+    return true;
+  };
+  // 体の当たり判定を重力の向きから見た断面の角（床側の面の上）
+  const bodyCorners = (g: Vector3): Vector3[] => {
+    if (Math.abs(g.y) > 0.5) {
+      const y = feet.y + (g.y > 0 ? 1.8 : 0);
+      return [-0.3, 0.3].flatMap((dx) => [-0.3, 0.3].map((dz) => ({ x: feet.x + dx, y, z: feet.z + dz })));
+    }
+    const side: Vector3 = { x: Math.abs(g.z), y: 0, z: Math.abs(g.x) };
+    const face = add(feet, scale(g, 0.3));
+    return [-0.3, 0.3].flatMap((s) => [0, 1.8].map((h) => add(add(face, scale(side, s)), { x: 0, y: h, z: 0 })));
+  };
+
+  it("いつもの半径（最大）では、八角形が体の断面を全部包む", () => {
+    for (const g of SIX_AXES) {
+      const vertices = getProbeOrigins(feet, g, hover.probeRadiusMax).slice(0, 8);
+      for (const c of bodyCorners(g)) {
+        expect(insideOctagon(vertices, c, g), `重力 ${fmt(g)}: 体の断面の角 ${fmt(c)} が八角形からはみ出している`).toBe(true);
+      }
+    }
+  });
+
+  it("横向きの重力では、八角形の一番下が足元にそろい（体より幅があれば足元の角が一番下の辺の上）、大きくした分だけ上へ伸びる", () => {
+    for (const g of SIX_AXES.filter((a) => a.y === 0)) {
+      let prevTop = -Infinity;
+      for (let i = 0; i <= 10; i++) {
+        const radius = hover.probeRadiusMin + ((hover.probeRadiusMax - hover.probeRadiusMin) * i) / 10;
+        const vertices = getProbeOrigins(feet, g, radius).slice(0, 8);
+        // 一番下の頂点は、どの半径でも足元から同じだけ下（体より細いときも足元にそろえる）
+        const bottom = Math.min(...vertices.map((v) => v.y));
+        expect(bottom - feet.y, `重力 ${fmt(g)} 半径 ${radius}: 一番下の頂点が足元にそろっていない`).toBeCloseTo(-0.3 * Math.tan(Math.PI / 8), 9);
+        // 一番下の辺の幅（横 ±radius/√2）が体（±0.3）より広いときだけ、足元の角が辺の上に乗る
+        const feetCorners = radius * Math.SQRT1_2 >= 0.3 ? bodyCorners(g).filter((c) => c.y === feet.y) : [];
+        for (const c of feetCorners) {
+          expect(insideOctagon(vertices, c, g), `重力 ${fmt(g)} 半径 ${radius}: 足元の角が八角形の外にある`).toBe(true);
+          // 少し下へずらすと外に出る（足元より下へ余分に伸びていない）
+          expect(insideOctagon(vertices, add(c, { x: 0, y: -0.01, z: 0 }), g), `重力 ${fmt(g)} 半径 ${radius}: 八角形が足元より下へ余分に伸びている`).toBe(false);
+        }
+        const top = Math.max(...vertices.map((v) => v.y));
+        expect(top, `重力 ${fmt(g)}: 半径を大きくしたのに八角形の上の端が上がらない`).toBeGreaterThan(prevTop);
+        prevTop = top;
+        const center = getProbeCenter(feet, g, radius);
+        expect(Math.abs(dot(add(center, scale(feet, -1)), g) - 0.3), `重力 ${fmt(g)}: 八角形の中心が床側の面の上にない`).toBeLessThan(1e-9);
       }
     }
   });

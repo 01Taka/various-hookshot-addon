@@ -86,9 +86,10 @@ export const antiGravityHookshotConfig: Omit<
     probeExtra: 3,
     stepMargin: 0.1,
     // 床までの距離を測る正八角形の半径。Shift を押している間 min へ縮む（穴に入りやすくなる）
-    // max は 0.95 未満（体は壁から 0.3 より近づけないので、点が厚さ 1 の壁を突き抜けない）
+    // max は、壁のとき体（幅 0.6・高さ 1.8）を全部包む 1.024 以上。包む最小より大きくした分だけ
+    // 八角形が上へ伸び、ブロックの下の面に置きやすくなる。床でもこの距離まで縁の外に浮いていられる
     // min は体の幅（0.6）の半分。1 マスの穴に、バニラで体が落ちるのと同じずれまで入れる
-    probeRadiusMax: 0.9,
+    probeRadiusMax: 1.1,
     probeRadiusMin: 0.3,
     probeRadiusStep: 0.06,
   },
