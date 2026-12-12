@@ -48,9 +48,10 @@ export const antiGravityHookshotConfig: Omit<
   shotSoundId: "crossbow.shoot",
   hitSoundId: "place.chain",
   device: {
-    // 飛翔猶予と効果音付き猶予で合わせて 20 tick。当たらなければプレイヤーから約 50 ブロック先で展開する
-    // （飛んでいる間はプレイヤーとの相対位置を保つので、プレイヤーが速く動いても見失わない）
+    // 飛翔猶予と効果音付き猶予で合わせて 20 tick。止まって投げて当たらなければ約 50 ブロック先で展開する
     speed: 2.5,
+    // プレイヤーの動きのうち、飛ぶ向きに沿った成分を丸ごと足す（進む向きへ投げても追い越さない。横向きは足さない）
+    followRatio: 1,
     flightTicks: 12,
     chargeTicks: 8,
     steerWhileHeld: true,

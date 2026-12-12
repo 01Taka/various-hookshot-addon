@@ -68,6 +68,7 @@ import {
   findHeightRangeExit,
   isWithinHeightRange,
   getCylinderPatchPoints,
+  getDeviceMotion,
   getPlanePatchPoints,
   type HeightRange,
   toDominantAxis,
@@ -350,14 +351,15 @@ function getHeightRange(dimension: Dimension): HeightRange | null {
 
 /**
  * 1 tick にプレイヤーがこれより大きく動いたら、テレポート（ワープなど）とみなし、装置は当たり判定なしで同じだけずらす
- * （相対位置は保つが、通り道のブロックには当たらない）
+ * （テレポートでは相対位置を丸ごと保つ。通り道のブロックには当たらない）
  */
 const DEVICE_TELEPORT_DISTANCE = 8;
 
 /**
  * 装置を 1 tick 進めます。押し続けている間は視点の向きへ向きを変える。
- * 飛んでいる間はプレイヤーとの相対位置を保つ（プレイヤーが動いた分も一緒に動く）ので、
- * プレイヤーから見ると、直線で speed ずつ離れていく（高速で移動していても見失わない）。
+ * 飛ぶ向きへ speed に、プレイヤーが動いた量のうち飛ぶ向きに沿った成分を足して進む（getDeviceMotion）。
+ * 進む向きへ投げれば高速で移動していても追い越さず（見失わない）、横向きの成分は足さないので、
+ * 真横へ投げるとその場に取り残される（別の向きの重力場へ乗り移るには、先へ投げて視線で曲げる）。
  * ブロックに当たったらそこで止まり、その後はプレイヤーについて行かない（向きは当たる直前のまま）。
  * 最高高度・最低高度の面も天井・床のブロックと同じに扱い、そこで止まる（展開するマスは範囲の中のすぐ内側）。
  */
@@ -382,11 +384,17 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
     }
   }
   let from = device.position;
-  let motion = Vector3Utils.scale(device.direction, config.speed);
+  let motion: Vector3;
   if (Vector3Utils.magnitude(playerDelta) > DEVICE_TELEPORT_DISTANCE) {
     from = Vector3Utils.add(from, playerDelta);
+    motion = Vector3Utils.scale(device.direction, config.speed);
   } else {
-    motion = Vector3Utils.add(motion, playerDelta);
+    motion = getDeviceMotion(
+      device.direction,
+      config.speed,
+      playerDelta,
+      config.followRatio,
+    );
   }
   const distance = Vector3Utils.magnitude(motion);
   const hit =

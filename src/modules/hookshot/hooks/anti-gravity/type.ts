@@ -39,6 +39,11 @@ export interface AntiGravityDeviceConfig {
   flightTicks: number;
   /** 効果音付き猶予: チャージ音を鳴らしてから展開するまで (ticks)。この間も（当たっていなければ）飛び続ける */
   chargeTicks: number;
+  /**
+   * 飛んでいる間、プレイヤーが動いた量のうち飛ぶ向きに沿った成分（正のときだけ）を、この割合だけ装置の速さに足す（0〜1）。
+   * 1 なら進む向きへは完全についてくる。横向きの成分は足さない
+   */
+  followRatio: number;
   /** 投げた右クリックを押し続けている間、視点の向きへ飛ぶ向きを変えるか */
   steerWhileHeld: boolean;
 }
@@ -264,7 +269,7 @@ export interface AntiGravityDevice {
   steering: boolean;
   /** 投げたときのホットバーの位置（耐久値の消費に使う） */
   slotIndex: number;
-  /** 前の tick のプレイヤーの位置（飛んでいる間、プレイヤーが動いた分だけ装置も動かす） */
+  /** 前の tick のプレイヤーの位置（飛んでいる間、プレイヤーが動いた分のうち飛ぶ向きの成分を装置に足す） */
   lastPlayerLocation: Vector3;
 }
 

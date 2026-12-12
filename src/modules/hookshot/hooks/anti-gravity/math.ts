@@ -788,3 +788,19 @@ export function getCylinderPatchPoints(
   }
   return points;
 }
+
+/**
+ * 飛んでいる装置の 1 tick の動きを返します: 飛ぶ向き direction（単位ベクトル）へ speed に、
+ * プレイヤーがこの tick に動いた量 playerDelta のうち飛ぶ向きに沿った成分（正のときだけ）の followRatio 倍を足した長さ。
+ * 横向きの成分は足さないので、動きはいつも飛ぶ向きと同じ向きになる
+ * （進む向きへ投げれば追い越さず、真横へ投げればその場に取り残される）。
+ */
+export function getDeviceMotion(
+  direction: Vector3,
+  speed: number,
+  playerDelta: Vector3,
+  followRatio: number,
+): Vector3 {
+  const along = Math.max(0, Vector3Utils.dot(playerDelta, direction));
+  return Vector3Utils.scale(direction, speed + along * followRatio);
+}

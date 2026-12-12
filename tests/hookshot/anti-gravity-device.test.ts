@@ -4,6 +4,7 @@ import type { Vector3 } from "@minecraft/server";
 import { describe, expect, it } from "vitest";
 import { antiGravityHookshotConfig } from "../../src/modules/hookshot/hooks/anti-gravity/config";
 import {
+  getDeviceMotion,
   getCylinderPatchPoints,
   getPlanePatchPoints,
   clampCellYToHeightRange,
@@ -199,6 +200,38 @@ describe("境界の近くの詳しい点", () => {
         expect(Math.hypot(p.x - center.x, p.y - center.y, p.z - center.z) <= reach + 1e-9, `点 ${fmt(p)} が届く距離の外`).toBe(true);
       }
       if (Math.abs(y - center.y) > reach) expect(points, "面が遠いのに点がある").toEqual([]);
+    }
+  });
+});
+
+describe("飛んでいる装置の動き（プレイヤーの動きのうち飛ぶ向きの成分だけ足す）", () => {
+  const { rv, r } = seededRandom(31);
+  const unit = (v: Vector3) => scale(v, 1 / Math.hypot(v.x, v.y, v.z));
+
+  it("動きはいつも飛ぶ向きと同じ向きで、速さは speed 以上（横向きの移動では曲がらず、遅くもならない）", () => {
+    for (let i = 0; i < 2000; i++) {
+      const dir = unit(rv(-1, 1));
+      const speed = r(0.5, 5);
+      const delta = rv(-6, 6);
+      const ratio = r(0, 1);
+      const m = getDeviceMotion(dir, speed, delta, ratio);
+      const length = Math.hypot(m.x, m.y, m.z);
+      const cos = (m.x * dir.x + m.y * dir.y + m.z * dir.z) / length;
+      expect(cos, `向き ${fmt(dir)}・移動 ${fmt(delta)} で、動き ${fmt(m)} が飛ぶ向きからずれた`).toBeGreaterThan(1 - 1e-9);
+      expect(length >= speed - 1e-9, `動きの速さ ${length} が speed ${speed} より遅い`).toBe(true);
+    }
+  });
+
+  it("飛ぶ向きへの移動は割合 1 なら丸ごと足され（追い越さない）、真横への移動は何も足されない", () => {
+    for (let i = 0; i < 500; i++) {
+      const dir = SIX_AXES[i % SIX_AXES.length];
+      const side = SIX_AXES.find((s) => Math.abs(s.x * dir.x + s.y * dir.y + s.z * dir.z) < 0.5)!;
+      const speed = r(0.5, 5);
+      const v = r(0, 6);
+      const forward = getDeviceMotion(dir, speed, scale(dir, v), 1);
+      expect(Math.hypot(forward.x, forward.y, forward.z), "進む向きへの移動が丸ごと足されていない").toBeCloseTo(speed + v, 9);
+      const sideways = getDeviceMotion(dir, speed, scale(side, v), 1);
+      expect(Math.hypot(sideways.x, sideways.y, sideways.z), "真横への移動が足された").toBeCloseTo(speed, 9);
     }
   });
 });
