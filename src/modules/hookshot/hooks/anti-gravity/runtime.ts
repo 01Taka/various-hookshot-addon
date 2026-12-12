@@ -67,6 +67,8 @@ import {
   clampCellYToHeightRange,
   findHeightRangeExit,
   isWithinHeightRange,
+  getCylinderPatchPoints,
+  getPlanePatchPoints,
   type HeightRange,
   toDominantAxis,
   VANILLA_GRAVITY_DIR,
@@ -1729,6 +1731,43 @@ function renderHeightLimitPlanes(player: Player): void {
 }
 
 /**
+ * 境界の近くの詳しい点: 重力場の円柱の側面と、効果が切れる高さの面のうち、胸から boundaryDetailRadius 以内の部分に
+ * 細かい格子の点を描きます（効果の範囲の外に近づいたとき、どこで切れるか見やすくする）。
+ * 円柱の側面は、効果が切れる高さの面の外の部分は描かない。
+ */
+function renderBoundaryDetail(
+  player: Player,
+  field: AntiGravityActiveField | undefined,
+): void {
+  const { effects } = antiGravityHookshotConfig;
+  const chest = getChestLocation(player);
+  const reach = effects.boundaryDetailRadius;
+  const spacing = effects.boundaryDetailSpacing;
+  const range = getHeightRange(player.dimension);
+  const points: Vector3[] = [];
+  if (field) {
+    const cylinder = getCylinderPatchPoints(
+      chest,
+      field.center,
+      field.gravityDir,
+      getCylinderRadius(field.elapsedTicks, antiGravityHookshotConfig.field),
+      reach,
+      spacing,
+    );
+    for (const point of cylinder) {
+      if (!range || isWithinHeightRange(point.y, range)) points.push(point);
+    }
+  }
+  if (range) {
+    points.push(...getPlanePatchPoints(chest, range.max - 0.05, reach, spacing));
+    points.push(...getPlanePatchPoints(chest, range.min + 0.05, reach, spacing));
+  }
+  for (const point of points) {
+    spawnParticleSafe(player, effects.lineParticleId, point);
+  }
+}
+
+/**
  * 余韻エフェクトの render: アンカーブロックの輪郭・軸の直線・円・体の円・床の面の点。
  */
 export function renderAntiGravityField(
@@ -1792,6 +1831,7 @@ export function renderAntiGravityField(
   }
   if (ticks % effects.lineIntervalTicks === 0) {
     renderHeightLimitPlanes(player);
+    renderBoundaryDetail(player, data.field);
   }
 }
 

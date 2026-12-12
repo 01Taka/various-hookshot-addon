@@ -183,6 +183,9 @@ export const antiGravityHookshotConfig: Omit<
     heightLimitPlaneRadius: 12,
     heightLimitPlaneSpacing: 2,
     heightLimitPlaneShowDistance: 24,
+    // 境界の近くの詳しい点: 胸から 4m 以内の境界に 0.5m ごと（境界に触れているとき最大で約 200 点）
+    boundaryDetailRadius: 4,
+    boundaryDetailSpacing: 0.5,
     indicatorDotCount: 6,
     indicatorRadius: 0.6,
     indicatorIntervalTicks: 1,

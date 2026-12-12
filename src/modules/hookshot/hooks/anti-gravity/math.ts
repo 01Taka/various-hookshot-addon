@@ -704,3 +704,87 @@ export function findHeightRangeExit(
 export function clampCellYToHeightRange(y: number, range: HeightRange): number {
   return Math.min(range.max - 1, Math.max(range.min, Math.floor(y)));
 }
+
+// ---------------------------------------------------------------------------
+// 境界の近くの詳しい点（効果の範囲の外に近づいたとき、プレイヤーのまわりだけ境界を細かく描く）
+// ---------------------------------------------------------------------------
+
+/**
+ * 高さ y の水平な面の上で、center から距離 reach 以内にある格子の点（x・z が spacing の倍数）を返します。
+ * 格子はワールドにそろえる（プレイヤーが動いてもちらつかない）。面が reach より遠ければ空。
+ */
+export function getPlanePatchPoints(
+  center: Vector3,
+  y: number,
+  reach: number,
+  spacing: number,
+): Vector3[] {
+  const dy = Math.abs(y - center.y);
+  if (dy > reach || spacing <= 0) return [];
+  const h = Math.sqrt(reach * reach - dy * dy);
+  const points: Vector3[] = [];
+  const fromX = Math.ceil((center.x - h) / spacing) * spacing;
+  const fromZ = Math.ceil((center.z - h) / spacing) * spacing;
+  for (let x = fromX; x <= center.x + h; x += spacing) {
+    for (let z = fromZ; z <= center.z + h; z += spacing) {
+      if ((x - center.x) ** 2 + (z - center.z) ** 2 <= h * h) {
+        points.push({ x, y, z });
+      }
+    }
+  }
+  return points;
+}
+
+/**
+ * 円柱（軸は axisCenter を通り axisDir の向き・半径 radius・軸の向きに無限）の側面の上で、
+ * center から距離 reach 以内にある格子の点を返します。
+ * 格子は、軸の向きに axisCenter から spacing ごと、まわりの向きに弧の長さがおよそ spacing になる角度ごと
+ * （一周をちょうど割り切る）で、ワールドにそろえる。側面が reach より遠ければ空。
+ */
+export function getCylinderPatchPoints(
+  center: Vector3,
+  axisCenter: Vector3,
+  axisDir: Vector3,
+  radius: number,
+  reach: number,
+  spacing: number,
+): Vector3[] {
+  if (radius <= EPSILON || spacing <= 0) return [];
+  const rel = Vector3Utils.subtract(center, axisCenter);
+  const along0 = Vector3Utils.dot(rel, axisDir);
+  const radialVec = Vector3Utils.subtract(rel, Vector3Utils.scale(axisDir, along0));
+  const radial = Vector3Utils.magnitude(radialVec);
+  if (Math.abs(radial - radius) > reach) return [];
+
+  const [u, v] = getPerpendicularBasis(axisDir);
+  const count = Math.max(8, Math.round((2 * Math.PI * radius) / spacing));
+  const step = (2 * Math.PI) / count;
+  // 中心の向きの前後だけを調べる（軸の近くにいるときや、円が小さいときは一周）
+  const theta0 = Math.atan2(
+    Vector3Utils.dot(radialVec, v),
+    Vector3Utils.dot(radialVec, u),
+  );
+  const halfSpan =
+    radial <= EPSILON || reach >= radius ? Math.PI : Math.min(Math.PI, Math.asin(reach / radius) + step);
+  const kFrom = Math.ceil((theta0 - halfSpan) / step);
+  const kTo = Math.floor((theta0 + halfSpan) / step);
+  const kCount = Math.min(kTo - kFrom + 1, count);
+
+  const points: Vector3[] = [];
+  const aFrom = Math.ceil((along0 - reach) / spacing) * spacing;
+  for (let i = 0; i < kCount; i++) {
+    const theta = (kFrom + i) * step;
+    const offset = Vector3Utils.add(
+      Vector3Utils.scale(u, Math.cos(theta) * radius),
+      Vector3Utils.scale(v, Math.sin(theta) * radius),
+    );
+    for (let a = aFrom; a <= along0 + reach; a += spacing) {
+      const point = Vector3Utils.add(
+        axisCenter,
+        Vector3Utils.add(Vector3Utils.scale(axisDir, a), offset),
+      );
+      if (Vector3Utils.distance(point, center) <= reach) points.push(point);
+    }
+  }
+  return points;
+}

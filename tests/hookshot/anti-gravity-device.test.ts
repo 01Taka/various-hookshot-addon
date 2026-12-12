@@ -4,6 +4,8 @@ import type { Vector3 } from "@minecraft/server";
 import { describe, expect, it } from "vitest";
 import { antiGravityHookshotConfig } from "../../src/modules/hookshot/hooks/anti-gravity/config";
 import {
+  getCylinderPatchPoints,
+  getPlanePatchPoints,
   clampCellYToHeightRange,
   findHeightRangeExit,
   isWithinHeightRange,
@@ -147,6 +149,56 @@ describe("高さの範囲（最低高度〜最高高度）で止める", () => {
       const y = r(range.min - 100, range.max + 100);
       const cell = clampCellYToHeightRange(y, range);
       expect(Number.isInteger(cell) && isWithinHeightRange(cell, range) && isWithinHeightRange(cell + 0.5, range), `高さ ${y.toFixed(2)} のマス ${cell} が範囲の外`).toBe(true);
+    }
+  });
+});
+
+describe("境界の近くの詳しい点", () => {
+  const { rv, r } = seededRandom(23);
+
+  it("円柱の側面の点は、どれも側面の上にあり、中心から届く距離の内側にある", () => {
+    for (let i = 0; i < 300; i++) {
+      const axis = SIX_AXES[i % SIX_AXES.length];
+      const axisCenter = rv(-50, 50);
+      const radius = r(3, 50);
+      const reach = r(1, 6);
+      const center = rv(-60, 60);
+      for (const p of getCylinderPatchPoints(center, axisCenter, axis, radius, reach, 0.5)) {
+        const rel = { x: p.x - axisCenter.x, y: p.y - axisCenter.y, z: p.z - axisCenter.z };
+        const along = rel.x * axis.x + rel.y * axis.y + rel.z * axis.z;
+        const radial = Math.hypot(rel.x - axis.x * along, rel.y - axis.y * along, rel.z - axis.z * along);
+        expect(Math.abs(radial - radius), `点 ${fmt(p)} が半径 ${radius.toFixed(2)} の側面の上にない`).toBeLessThan(1e-6);
+        expect(Math.hypot(p.x - center.x, p.y - center.y, p.z - center.z) <= reach + 1e-9, `点 ${fmt(p)} が届く距離の外`).toBe(true);
+      }
+    }
+  });
+
+  it("側面に触れているときは点があり、側面が届く距離より遠ければ点はない", () => {
+    for (let i = 0; i < 300; i++) {
+      const axis = SIX_AXES[i % SIX_AXES.length];
+      const side = SIX_AXES.find((s) => Math.abs(s.x * axis.x + s.y * axis.y + s.z * axis.z) < 0.5)!;
+      const axisCenter = rv(-50, 50);
+      const radius = r(3, 50);
+      const reach = r(1, 6);
+      const along = scale(axis, r(-100, 100));
+      const onSurface = add(add(axisCenter, along), scale(side, radius));
+      expect(getCylinderPatchPoints(onSurface, axisCenter, axis, radius, reach, 0.5).length, "側面の上にいるのに点がない").toBeGreaterThan(0);
+      const far = add(add(axisCenter, along), scale(side, radius + reach + r(0.01, 20)));
+      expect(getCylinderPatchPoints(far, axisCenter, axis, radius, reach, 0.5), "側面から遠いのに点がある").toEqual([]);
+    }
+  });
+
+  it("水平な面の点は、面の上にあり、届く距離の内側。面が遠ければ点はない", () => {
+    for (let i = 0; i < 300; i++) {
+      const center = rv(-50, 50);
+      const reach = r(1, 6);
+      const y = center.y + r(-8, 8);
+      const points = getPlanePatchPoints(center, y, reach, 0.5);
+      for (const p of points) {
+        expect(p.y, "点が面の高さにない").toBe(y);
+        expect(Math.hypot(p.x - center.x, p.y - center.y, p.z - center.z) <= reach + 1e-9, `点 ${fmt(p)} が届く距離の外`).toBe(true);
+      }
+      if (Math.abs(y - center.y) > reach) expect(points, "面が遠いのに点がある").toEqual([]);
     }
   });
 });
