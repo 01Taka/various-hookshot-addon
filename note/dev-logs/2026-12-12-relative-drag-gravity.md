@@ -99,6 +99,19 @@
 - **重力の向きを縦として比べる。** 空気は縦 0.98・横 0.91 と向きで違うので、世界の軸で比べると、横向きの反重力の縦（横の軸）が水中で 0.1 になり、ほぼ止まる。重力の向きで比べれば、水中では全軸 0.8 になる。
 - **反重力の先読みも同じ式で換算する。** ホバー・ブレーキ・速さの上限の計算（`gravityN`・`dragN`）と、ホバーで打ち消す重力も換算した。MotionSystem が当てはめる値とずれないようにするため。
 
+## 不具合と原因
+
+### クモの巣・粉雪で、まったく動けなくなる（2026-12-13 に人が挙げた）
+
+- **原因**: クモの巣・粉雪は速度が毎 tick 0 に戻るので、媒質の抗力は 0。`"relative"` で換算すると、反重力の抗力（空気と同じ 0.98・0.91）は全軸 0 になる。
+  solver は加速度と重力に抗力を掛けてから足していた（`d⊙Σ加速度`、`offset = d⊙重力`）。そのため自前の移動（WASD）と体の重力が 0 になり、バニラの WASD は許可を切っているので、まったく動けなかった。
+  バニラのこれらの中では v' = 倍率 ×（力）で、力は倍率の分だけ効く。抗力（速度がどれだけ残るか）と、力がどれだけ効くかが、ここでだけ食い違う。
+- **直し方**: 加速度の効き（`ResolvedDrag.forceScale`）を抗力から分けた。ふつうは抗力と同じ。クモの巣・粉雪では、`"relative"`・`"vanilla"` の指定ならバニラの倍率（クモの巣 横 0.25・縦 0.05、粉雪 横 0.9・縦 1.5）、`"immovable"` は 0 のまま。
+  重力は、これらの中では換算した値（倍率を掛けた後の 1 tick の変化）をそのまま足す（`"override"` だけは抗力を掛けたまま）。
+  反重力の先読み（ブレーキ・速さの上限）も同じ式にした（`predictBodyNormalSpeed`）。
+- **残したこと**: ホバーの目標（`calculatePreciseNormalTarget`）は抗力 0 のまま計算するので、これらの中のホバーでは床の向きにほとんど落ちず、その場で浮く。横には動ける。
+- **確かめたこと**: テスト `tests/motion/stuck-medium.test.ts`（空気のバニラの値＋加速度が、媒質のバニラにインパルスを加えたのと同じ速度になる・ほかの媒質では変わらない・先読みが solver と一致する）。実機で動けることを人が確かめた（2026-12-13）。
+
 ## 今の形
 
 - 目標の速さ：`snapshot.situation`（抵抗・重力と同じ状況の判定）と、各フックショットの設定の関数。
@@ -118,4 +131,5 @@
 - ad02be5 fix(physics): make per-medium physics independent of who applied an effect（前段）
 - 4924a47 feat(physics): convert air drag/gravity to the current medium by default
 - 87cfe94 feat(physics): scale magnet pull speed by medium with a shared table（共通の表の形。置き換えた）
-- （このコミット）refactor(physics): let each hookshot scale target speed by situation
+- f5812ec refactor(physics): let each hookshot scale target speed by situation
+- 0175306 fix(physics): let accelerations act in cobweb and powder snow
