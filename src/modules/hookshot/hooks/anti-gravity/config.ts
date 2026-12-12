@@ -50,8 +50,9 @@ export const antiGravityHookshotConfig: Omit<
   device: {
     // 飛翔猶予と効果音付き猶予で合わせて 20 tick。止まって投げて当たらなければ約 50 ブロック先で展開する
     speed: 2.5,
-    // プレイヤーの動きのうち、飛ぶ向きに沿った成分を丸ごと足す（進む向きへ投げても追い越さない。横向きは足さない）
-    followRatio: 1,
+    // 投げたときにのったプレイヤーの速度のうち、横向きの成分は 1 tick に 2 割減る（10 tick で約 1 割）。
+    // 真横へ投げると、しばらくついてきてからだんだん遅れる
+    crossDrag: 0.2,
     flightTicks: 12,
     chargeTicks: 8,
     steerWhileHeld: true,

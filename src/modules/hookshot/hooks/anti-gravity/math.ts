@@ -812,19 +812,53 @@ export function getBoundaryPointSize(
 }
 
 /**
- * 飛んでいる装置の 1 tick の動きを返します: 飛ぶ向き direction（単位ベクトル）へ speed に、
- * プレイヤーがこの tick に動いた量 playerDelta のうち飛ぶ向きに沿った成分（正のときだけ）の followRatio 倍を足した長さ。
- * 横向きの成分は足さないので、動きはいつも飛ぶ向きと同じ向きになる
- * （進む向きへ投げれば追い越さず、真横へ投げればその場に取り残される）。
+ * 投げた瞬間の装置の速度 (blocks/tick) を返します: 飛ぶ向き direction（単位ベクトル）へ speed に、
+ * 投げたときのプレイヤーの速度 playerVelocity をのせる。飛ぶ向きに沿った成分は正のときだけ足し
+ * （後ろへ投げても speed より遅くならない）、それ以外の成分（横向き）はそのままのせる（飛んでいる間に空気抵抗で減る）。
  */
-export function getDeviceMotion(
+export function getDeviceLaunchVelocity(
   direction: Vector3,
   speed: number,
-  playerDelta: Vector3,
-  followRatio: number,
+  playerVelocity: Vector3,
 ): Vector3 {
-  const along = Math.max(0, Vector3Utils.dot(playerDelta, direction));
-  return Vector3Utils.scale(direction, speed + along * followRatio);
+  const along = Vector3Utils.dot(playerVelocity, direction);
+  const across = Vector3Utils.subtract(
+    playerVelocity,
+    Vector3Utils.scale(direction, along),
+  );
+  return Vector3Utils.add(
+    Vector3Utils.scale(direction, speed + Math.max(0, along)),
+    across,
+  );
+}
+
+/**
+ * 飛んでいる装置の速度を 1 tick 進めます（この tick に進む速度を返す）。
+ * - 飛ぶ向きに沿った速さは減らさない（speed より遅ければ speed にする）。長押しで向きを変えたら、その速さのまま新しい向き newDirection へ回す
+ *   （曲げても遅くならない）。
+ * - それ以外の成分（横向き）は、空気抵抗で 1 tick ごとに (1 − crossDrag) 倍にし、新しい向きに垂直な成分だけを残す。
+ * 速度はだんだん飛ぶ向きへそろっていく。
+ */
+export function stepDeviceVelocity(
+  velocity: Vector3,
+  direction: Vector3,
+  newDirection: Vector3,
+  speed: number,
+  crossDrag: number,
+): Vector3 {
+  const along = Vector3Utils.dot(velocity, direction);
+  const across = Vector3Utils.scale(
+    Vector3Utils.subtract(velocity, Vector3Utils.scale(direction, along)),
+    1 - Math.min(1, Math.max(0, crossDrag)),
+  );
+  const acrossNew = Vector3Utils.subtract(
+    across,
+    Vector3Utils.scale(newDirection, Vector3Utils.dot(across, newDirection)),
+  );
+  return Vector3Utils.add(
+    Vector3Utils.scale(newDirection, Math.max(speed, along)),
+    acrossNew,
+  );
 }
 
 /**

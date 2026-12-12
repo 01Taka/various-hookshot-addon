@@ -7,7 +7,8 @@ import {
   getBoundaryPatchRadius,
   getCylinderSideDistance,
   getBoundaryPointSize,
-  getDeviceMotion,
+  getDeviceLaunchVelocity,
+  stepDeviceVelocity,
   getCylinderPatchPoints,
   getPlanePatchPoints,
   clampCellYToHeightRange,
@@ -251,34 +252,62 @@ describe("境界の近くの詳しい点（自分から境界へ垂直に伸ば�
   });
 });
 
-describe("飛んでいる装置の動き（プレイヤーの動きのうち飛ぶ向きの成分だけ足す）", () => {
+describe("飛んでいる装置の速度（投げたときの速度がのり、飛ぶ向き以外は空気抵抗で減る）", () => {
   const { rv, r } = seededRandom(31);
   const unit = (v: Vector3) => scale(v, 1 / Math.hypot(v.x, v.y, v.z));
+  const dot = (a: Vector3, b: Vector3) => a.x * b.x + a.y * b.y + a.z * b.z;
+  const across = (v: Vector3, dir: Vector3) => {
+    const k = dot(v, dir);
+    return Math.hypot(v.x - dir.x * k, v.y - dir.y * k, v.z - dir.z * k);
+  };
 
-  it("動きはいつも飛ぶ向きと同じ向きで、速さは speed 以上（横向きの移動では曲がらず、遅くもならない）", () => {
+  it("投げた瞬間: 飛ぶ向きの速さは speed に前向きの速度だけ足したもので、横向きの速度はそのままのる", () => {
     for (let i = 0; i < 2000; i++) {
       const dir = unit(rv(-1, 1));
       const speed = r(0.5, 5);
-      const delta = rv(-6, 6);
-      const ratio = r(0, 1);
-      const m = getDeviceMotion(dir, speed, delta, ratio);
-      const length = Math.hypot(m.x, m.y, m.z);
-      const cos = (m.x * dir.x + m.y * dir.y + m.z * dir.z) / length;
-      expect(cos, `向き ${fmt(dir)}・移動 ${fmt(delta)} で、動き ${fmt(m)} が飛ぶ向きからずれた`).toBeGreaterThan(1 - 1e-9);
-      expect(length >= speed - 1e-9, `動きの速さ ${length} が speed ${speed} より遅い`).toBe(true);
+      const pv = rv(-4, 4);
+      const v = getDeviceLaunchVelocity(dir, speed, pv);
+      expect(dot(v, dir), `向き ${fmt(dir)}・速度 ${fmt(pv)} で、飛ぶ向きの速さがずれた`).toBeCloseTo(speed + Math.max(0, dot(pv, dir)), 9);
+      expect(across(v, dir), `向き ${fmt(dir)}・速度 ${fmt(pv)} で、横向きの速度がそのままのっていない`).toBeCloseTo(across(pv, dir), 9);
     }
   });
 
-  it("飛ぶ向きへの移動は割合 1 なら丸ごと足され（追い越さない）、真横への移動は何も足されない", () => {
-    for (let i = 0; i < 500; i++) {
-      const dir = SIX_AXES[i % SIX_AXES.length];
-      const side = SIX_AXES.find((s) => Math.abs(s.x * dir.x + s.y * dir.y + s.z * dir.z) < 0.5)!;
+  it("曲げなければ、飛ぶ向きの速さは減らず、横向きの速度は 1 tick ごとに (1 − 空気抵抗) 倍になる", () => {
+    for (let i = 0; i < 1000; i++) {
+      const dir = unit(rv(-1, 1));
       const speed = r(0.5, 5);
-      const v = r(0, 6);
-      const forward = getDeviceMotion(dir, speed, scale(dir, v), 1);
-      expect(Math.hypot(forward.x, forward.y, forward.z), "進む向きへの移動が丸ごと足されていない").toBeCloseTo(speed + v, 9);
-      const sideways = getDeviceMotion(dir, speed, scale(side, v), 1);
-      expect(Math.hypot(sideways.x, sideways.y, sideways.z), "真横への移動が足された").toBeCloseTo(speed, 9);
+      const drag = r(0, 1);
+      let v = getDeviceLaunchVelocity(dir, speed, rv(-4, 4));
+      for (let t = 0; t < 20; t++) {
+        const next = stepDeviceVelocity(v, dir, dir, speed, drag);
+        expect(dot(next, dir), `${t} tick 目に飛ぶ向きの速さが変わった`).toBeCloseTo(dot(v, dir), 9);
+        expect(across(next, dir), `${t} tick 目に横向きの速度が空気抵抗どおりに減っていない`).toBeCloseTo(across(v, dir) * (1 - drag), 9);
+        v = next;
+      }
+    }
+  });
+
+  it("曲げても、新しい向きの速さは前の向きの速さ（speed 以上）のままで、横向きの速度は増えない", () => {
+    for (let i = 0; i < 2000; i++) {
+      const dir = unit(rv(-1, 1));
+      const newDir = unit(rv(-1, 1));
+      const speed = r(0.5, 5);
+      const drag = r(0, 1);
+      const v = add(scale(dir, r(0, 8)), rv(-3, 3));
+      const next = stepDeviceVelocity(v, dir, newDir, speed, drag);
+      expect(dot(next, newDir), `曲げたら速さが変わった（前 ${dot(v, dir).toFixed(3)}）`).toBeCloseTo(Math.max(speed, dot(v, dir)), 9);
+      expect(across(next, newDir) <= across(v, dir) + 1e-9, `曲げたら横向きの速度が増えた`).toBe(true);
+    }
+  });
+
+  it("後ろへ投げても、飛ぶ向きへ speed より遅くならず、横向きの速度は 0 へ近づく（速度が飛ぶ向きへそろう）", () => {
+    for (let i = 0; i < 300; i++) {
+      const dir = SIX_AXES[i % SIX_AXES.length];
+      const speed = r(0.5, 5);
+      let v = getDeviceLaunchVelocity(dir, speed, add(scale(dir, -r(0, 6)), rv(-4, 4)));
+      expect(dot(v, dir), "後ろへ投げたら speed より遅くなった").toBeGreaterThanOrEqual(speed - 1e-9);
+      for (let t = 0; t < 60; t++) v = stepDeviceVelocity(v, dir, dir, speed, 0.2);
+      expect(across(v, dir), "空気抵抗で横向きの速度が消えていない").toBeLessThan(1e-4);
     }
   });
 });

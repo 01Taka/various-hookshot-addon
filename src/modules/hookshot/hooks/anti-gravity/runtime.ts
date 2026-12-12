@@ -68,7 +68,8 @@ import {
   findHeightRangeExit,
   isWithinHeightRange,
   getCylinderPatchPoints,
-  getDeviceMotion,
+  getDeviceLaunchVelocity,
+  stepDeviceVelocity,
   getBoundaryPointSize,
   getBoundaryPatchRadius,
   getCylinderSideDistance,
@@ -172,9 +173,19 @@ export function shootAntiGravity(
     return true;
   }
 
+  const direction = normalizeOr(
+    player.getViewDirection(),
+    VANILLA_GRAVITY_DIR,
+  );
   const device: AntiGravityDevice = {
     position: player.getHeadLocation(),
-    direction: normalizeOr(player.getViewDirection(), VANILLA_GRAVITY_DIR),
+    direction,
+    // 投げたときのプレイヤーの速度をのせる（飛んでいる間は、その後のプレイヤーの動きについて行かない）
+    velocity: getDeviceLaunchVelocity(
+      direction,
+      config.device.speed,
+      player.getVelocity(),
+    ),
     elapsedTicks: 0,
     steering: config.device.steerWhileHeld,
     slotIndex: player.selectedSlotIndex,
@@ -354,15 +365,16 @@ function getHeightRange(dimension: Dimension): HeightRange | null {
 
 /**
  * 1 tick にプレイヤーがこれより大きく動いたら、テレポート（ワープなど）とみなし、装置は当たり判定なしで同じだけずらす
- * （テレポートでは相対位置を丸ごと保つ。通り道のブロックには当たらない）
+ * （テレポートでは相対位置を丸ごと保つ。通り道のブロックには当たらない。はるか後ろに置いていかないように）
  */
 const DEVICE_TELEPORT_DISTANCE = 8;
 
 /**
  * 装置を 1 tick 進めます。押し続けている間は視点の向きへ向きを変える。
- * 飛ぶ向きへ speed に、プレイヤーが動いた量のうち飛ぶ向きに沿った成分を足して進む（getDeviceMotion）。
- * 進む向きへ投げれば高速で移動していても追い越さず（見失わない）、横向きの成分は足さないので、
- * 真横へ投げるとその場に取り残される（別の向きの重力場へ乗り移るには、先へ投げて視線で曲げる）。
+ * 投げたときのプレイヤーの速度がのった速度（getDeviceLaunchVelocity）で進み、飛ぶ向き以外の成分は空気抵抗で減る
+ * （stepDeviceVelocity）。投げた後のプレイヤーの動きにはついて行かない。
+ * 進む向きへ投げれば、その速さを保てば追い越さず（見失わない）、真横へ投げるとしばらくついてきてからだんだん遅れる
+ * （別の向きの重力場へ乗り移るには、先へ投げて視線で曲げる）。
  * ブロックに当たったらそこで止まり、その後はプレイヤーについて行かない（向きは当たる直前のまま）。
  * 最高高度・最低高度の面も天井・床のブロックと同じに扱い、そこで止まる（展開するマスは範囲の中のすぐ内側）。
  */
@@ -376,28 +388,26 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
   device.lastPlayerLocation = playerLocation;
   // 当たった後は向きを変えない（展開の向きは当たる直前の向きで決める）
   if (device.landedAtTicks !== undefined) return;
+  let newDirection = device.direction;
   if (device.steering) {
     if (isAntiGravityUseHeld(player)) {
-      device.direction = normalizeOr(
-        player.getViewDirection(),
-        device.direction,
-      );
+      newDirection = normalizeOr(player.getViewDirection(), device.direction);
     } else {
       device.steering = false;
     }
   }
+  device.velocity = stepDeviceVelocity(
+    device.velocity,
+    device.direction,
+    newDirection,
+    config.speed,
+    config.crossDrag,
+  );
+  device.direction = newDirection;
   let from = device.position;
-  let motion: Vector3;
+  const motion = device.velocity;
   if (Vector3Utils.magnitude(playerDelta) > DEVICE_TELEPORT_DISTANCE) {
     from = Vector3Utils.add(from, playerDelta);
-    motion = Vector3Utils.scale(device.direction, config.speed);
-  } else {
-    motion = getDeviceMotion(
-      device.direction,
-      config.speed,
-      playerDelta,
-      config.followRatio,
-    );
   }
   const distance = Vector3Utils.magnitude(motion);
   const hit =

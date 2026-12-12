@@ -40,10 +40,10 @@ export interface AntiGravityDeviceConfig {
   /** 効果音付き猶予: チャージ音を鳴らしてから展開するまで (ticks)。この間も（当たっていなければ）飛び続ける */
   chargeTicks: number;
   /**
-   * 飛んでいる間、プレイヤーが動いた量のうち飛ぶ向きに沿った成分（正のときだけ）を、この割合だけ装置の速さに足す（0〜1）。
-   * 1 なら進む向きへは完全についてくる。横向きの成分は足さない
+   * 飛ぶ向き以外の速度の空気抵抗（0〜1）。投げたときにのったプレイヤーの速度のうち横向きの成分が、1 tick ごとに (1 − crossDrag) 倍になる。
+   * 飛ぶ向きに沿った速さは減らない
    */
-  followRatio: number;
+  crossDrag: number;
   /** 投げた右クリックを押し続けている間、視点の向きへ飛ぶ向きを変えるか */
   steerWhileHeld: boolean;
 }
@@ -273,8 +273,10 @@ export interface AntiGravityFieldPlacement {
 export interface AntiGravityDevice {
   /** 今の位置 */
   position: Vector3;
-  /** 飛ぶ向き（単位ベクトル）。当たったら、当たる直前の向きのまま */
+  /** 飛ぶ向き（単位ベクトル）。展開の向きはこれで決める。当たったら、当たる直前の向きのまま */
   direction: Vector3;
+  /** 速度 (blocks/tick)。投げたときのプレイヤーの速度がのり、飛ぶ向き以外の成分は空気抵抗で減る */
+  velocity: Vector3;
   /** 投げてからの経過 tick */
   elapsedTicks: number;
   /** ブロックに当たった tick（elapsedTicks の値）。当たっていなければ undefined */
@@ -285,7 +287,7 @@ export interface AntiGravityDevice {
   steering: boolean;
   /** 投げたときのホットバーの位置（耐久値の消費に使う） */
   slotIndex: number;
-  /** 前の tick のプレイヤーの位置（飛んでいる間、プレイヤーが動いた分のうち飛ぶ向きの成分を装置に足す） */
+  /** 前の tick のプレイヤーの位置（テレポートを見つけて、装置も同じだけずらす） */
   lastPlayerLocation: Vector3;
 }
 
