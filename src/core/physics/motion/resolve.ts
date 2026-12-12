@@ -292,7 +292,8 @@ export interface ResolvedDrag {
   drag: Vector3;
   /**
    * 加速度（addAcceleration）が次の速度に効く割合（世界の軸ごと。v' = d⊙v + offset + forceScale⊙Σ加速度）。
-   * ふつうは drag と同じ。クモの巣・粉雪では、method "relative" か value "vanilla" ならバニラの倍率（stuckForceScale）
+   * ふつうは drag と同じ。クモの巣・粉雪では、drag が 0 の軸だけバニラの倍率（stuckForceScale。"immovable" は 0 のまま）。
+   * relative・vanilla は全軸 drag 0 なのでバニラの倍率、override で空気の抵抗を指定した軸は空気と同じ（v' = d·(v + a)）
    */
   forceScale: Vector3;
   /** 軸ごとに、エフェクト無視なしのバニラそのままか */
@@ -349,9 +350,11 @@ export function resolveDrag(
     const rule = eff.overrideRule ?? r.spec.situation?.[situation] ?? r.spec;
     const { drag: value, isVanillaValue } = applyDragRule(rule, vanillaDrag, gravityDir, medium);
     const isVanilla = isVanillaValue && !eff.effectsIgnored;
-    // 0 に戻る状態では、媒質に合わせる指定（relative・vanilla）なら、力はバニラの倍率で効く。止める（immovable）・ほかの method は抗力のまま
-    const followsMedium = rule.value === "vanilla" || (rule.value !== "immovable" && (rule.method ?? "relative") === "relative");
-    const force = stuck && followsMedium ? stuck : value;
+    // 0 に戻る状態で抗力が 0 の軸は、力はバニラの倍率で効く（抗力 0 を掛けると動けなくなる）。止める（immovable）は止めたまま
+    const force =
+      stuck && rule.value !== "immovable"
+        ? vec(value.x || stuck.x, value.y || stuck.y, value.z || stuck.z)
+        : value;
     const ruleGliding: GlidingBehavior = rule.value === "immovable" || rule.gliding === "cancel" ? "cancel" : "apply";
     for (const axis of ["x", "y", "z"] as const) {
       const d = value[axis];

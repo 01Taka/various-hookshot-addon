@@ -1,5 +1,5 @@
 // 反重力の体の重力・抵抗を、状況ごとの落ちる速さ（fallSpeedScale）で変える。
-// 背景：水中のバニラの沈み（終端 0.025 / tick）は反重力には遅すぎるので、水中では空中の 2/3 の速さで落としたい（2026-12-13 に人が挙げた）。
+// 背景：水中のバニラの沈み（終端 0.025 / tick）は反重力には遅すぎるので、空気以外の媒質では空中の決まった割合の速さで落としたい（2026-12-13 に人が挙げた。今は 1/3）。
 // 守ること（仕様：src/modules/hookshot/hooks/anti-gravity/math.ts の bodyPhysicsInMedium、type.ts の fallSpeedScale）：
 //   - 倍率のある状況：重力は空中の k 倍、重力の軸の抵抗は空中のまま、ほかの軸は媒質の抵抗（"relative" と同じ）
 //   - 止まった所から落ちると、どの tick でも空中のほぼ k 倍の速さ（MotionCore＋シミュレーターで、水中・空中を比べる。真下は 2% ずれる）
@@ -54,13 +54,15 @@ describe("bodyPhysicsInMedium", () => {
     }
   });
 
-  it("設定：水中では倍率を持ち、空中では持たない（空中の値はそのまま）", () => {
+  it("設定：空気以外の媒質では倍率を持ち、空中では持たない（空中の値はそのまま）", () => {
     const physics = getBodyPhysics({ x: 0, y: -1, z: 0 }, 1, body);
     const air = bodyPhysicsInMedium(physics, AIR, "air", body);
     expect(air.fixed, "空中で override にした").toBe(false);
     expect(len({ x: air.gravity.x - physics.gravity.x, y: air.gravity.y - physics.gravity.y, z: air.gravity.z - physics.gravity.z }), "空中の重力が変わった").toBeLessThan(1e-12);
-    const k = body.fallSpeedScale("water");
-    expect(typeof k === "number" && k > 0 && k < 1, "水中の倍率が 0〜1 の数でない（空中より遅く、バニラの水中より速くしたい）").toBe(true);
+    for (const s of ["water", "lava", "cobweb", "powder_snow"] as const) {
+      const k = body.fallSpeedScale(s);
+      expect(typeof k === "number" && k > 0 && k < 1, `${s} の倍率が 0〜1 の数でない（空中より遅く、バニラの媒質より速くしたい）`).toBe(true);
+    }
   });
 });
 
@@ -92,17 +94,20 @@ function fallSpeeds(medium: PlayerMedium, situation: MotionSituation, dir: Vecto
   return speeds;
 }
 
-describe("水中では、止まった所から落ちると空中の倍率倍の速さになる（MotionCore＋シミュレーター）", () => {
+// クモの巣・粉雪は、インパルスを効きで割らない安全策（player-axis-model.ts の calculateDragControlImpulse）で倍率倍に届かないので、ここでは見ない
+const LAVA: PlayerMedium = { inWater: false, slowFalling: false, surrounding: "lava" };
+describe("水中・溶岩中では、止まった所から落ちると空中の倍率倍の速さになる（MotionCore＋シミュレーター）", () => {
+  for (const [situation, medium] of [["water", WATER], ["lava", LAVA]] as const)
   for (const dir of [{ x: 0, y: -1, z: 0 }, { x: 1, y: 0, z: 0 }]) {
-    it(`重力 ${fmt(dir)}`, () => {
-      const k = body.fallSpeedScale("water")!;
+    it(`${situation}・重力 ${fmt(dir)}`, () => {
+      const k = body.fallSpeedScale(situation)!;
       const air = fallSpeeds(AIR, "air", dir, 40);
-      const water = fallSpeeds(WATER, "water", dir, 40);
+      const water = fallSpeeds(medium, situation, dir, 40);
       // 真下の重力の空中は、バニラの順（0.98·(v − 0.08)、1 tick に 0.0784）で進むので、override の 0.08 より 2% 遅い。
-      // 「空中の 2/3 ぐらい」なので、比の相対の誤差 3% まで許す
+      // 「空中の倍率倍ぐらい」なので、比の相対の誤差 3% まで許す
       for (const t of [5, 20, 39]) {
         const ratio = water[t] / air[t];
-        expect(Math.abs(ratio / k - 1), `${t} tick 目の水中/空中の速さの比 ${ratio.toFixed(3)} が倍率 ${k.toFixed(3)} から離れている（水中 ${water[t].toFixed(4)}・空中 ${air[t].toFixed(4)}）`).toBeLessThan(0.03);
+        expect(Math.abs(ratio / k - 1), `${situation}：${t} tick 目の媒質/空中の速さの比 ${ratio.toFixed(3)} が倍率 ${k.toFixed(3)} から離れている（媒質 ${water[t].toFixed(4)}・空中 ${air[t].toFixed(4)}）`).toBeLessThan(0.03);
       }
     });
   }

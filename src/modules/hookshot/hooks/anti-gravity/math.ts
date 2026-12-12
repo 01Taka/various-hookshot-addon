@@ -288,7 +288,8 @@ function alongAxis(v: Vector3, axis: Vector3): number {
  * MotionSystem の solver と同じ式（v' = d·v + 重力の 1 tick の変化 + 力の効き·移動の加速度）。
  * - ふつうは (v + g + a)·d
  * - クモの巣・粉雪（速度が毎 tick 0 に戻る）では、d = 0 でも重力と移動がバニラの倍率で効く。
- *   relative の重力は倍率を掛けた後の 1 tick の変化なのでそのまま、移動の加速度は倍率を掛ける
+ *   relative の重力は倍率を掛けた後の 1 tick の変化なのでそのまま。移動の加速度は、d が 0 の軸だけバニラの倍率を掛ける
+ *   （solver の ResolvedDrag.forceScale と同じ）
  */
 export function predictBodyNormalSpeed(
   normalSpeed: number,
@@ -303,7 +304,12 @@ export function predictBodyNormalSpeed(
   const stuck = stuckForceScale(medium);
   if (!stuck) return (normalSpeed + gravityN + moveN) * dragN;
   const gravityStepN = inMedium.fixed ? gravityN * dragN : gravityN;
-  return normalSpeed * dragN + gravityStepN + moveN * alongAxis(stuck, n);
+  const force = {
+    x: inMedium.drag.x || stuck.x,
+    y: inMedium.drag.y || stuck.y,
+    z: inMedium.drag.z || stuck.z,
+  };
+  return normalSpeed * dragN + gravityStepN + moveN * alongAxis(force, n);
 }
 
 export function calculateHoverAccel(

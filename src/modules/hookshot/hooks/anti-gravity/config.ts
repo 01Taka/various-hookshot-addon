@@ -85,8 +85,20 @@ export const antiGravityHookshotConfig: Omit<
     gravityMagnitude: VANILLA_GRAVITY,
     dragAlongGravity: 0.98,
     dragAcrossGravity: 0.91,
-    // 水中のバニラの沈み（終端 0.025）は遅すぎるので、空中の 2/3 の速さで落ちる
-    fallSpeedScale: (situation) => (situation === "water" ? 2 / 3 : undefined),
+    // 空気以外の媒質では、空中に対する決まった割合の速さで落ちる（バニラの水中の沈み 終端 0.025 などは反重力には遅すぎる）。
+    // 水は 2/3、ほか（溶岩・クモの巣・粉雪）は 1/3。地面・氷・はしご・滑空は空気なので換算のまま
+    fallSpeedScale: (situation) => {
+      switch (situation) {
+        case "water":
+          return 2 / 3;
+        case "lava":
+        case "cobweb":
+        case "powder_snow":
+          return 1 / 3;
+        default:
+          return undefined;
+      }
+    },
   },
   hover: {
     height: 1.5,
