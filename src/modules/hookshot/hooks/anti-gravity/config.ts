@@ -55,11 +55,11 @@ export const antiGravityHookshotConfig: Omit<
     crossDrag: 0.2,
     flightTicks: 12,
     chargeTicks: 8,
-    // 軌跡の 3 tick に進んだ向きで、展開する重力の向きを決める（自動操作に入る前の 3 tick。展開の 6〜3 tick 前）
+    // 軌跡の 3 tick に進んだ向きで、展開する重力の向きを決める（自動操作に入る前の 3 tick。展開の 8〜5 tick 前）
     directionSampleTicks: 3,
-    // 展開の 3 tick 前から自動操作。3 tick で軸の向きへ均等に曲げ、最後の tick だけ 7 まで加速する
-    // （曲がっている間は遅いので、速さ 2.5 なら狙いからのずれは最大でも約 2.3 ブロック）
-    autopilotTicks: 3,
+    // 展開の 5 tick 前から自動操作。5 tick で軸の向きへ均等に曲げ（3 tick だとカクカクする）、最後の tick だけ 7 まで加速する
+    // （速さ 2.5 なら、55° 曲がると狙いから約 4.5 ブロック、同じ向きを避けて 90° 曲がると約 6.6 ブロックずれる）
+    autopilotTicks: 5,
     autopilotFinalSpeed: 7,
     steerWhileHeld: true,
     // 1 tick に最大 6°（カウントダウンの 20 tick で最大 120°）
@@ -187,6 +187,10 @@ export const antiGravityHookshotConfig: Omit<
     cancelSoundId: "mob.shulker.close",
     hoverBottomSoundId: "random.click",
     retrieveSoundId: "mob.shulker.close",
+    deployAxisForcedSoundId: "note.bass",
+    // 同じ向きに展開しそうな装置の先頭を、半径 0.35 で 8 tick ごとにゆらゆら揺らす
+    deviceWobbleAmplitude: 0.35,
+    deviceWobblePeriodTicks: 8,
     fieldExitSoundId: "beacon.deactivate",
     fieldExitSoundCooldownTicks: 15,
     // 効果が切れる高さの面: 半径 12m の円に 2m ごとの格子（約 110 点）を、面まで 24m 以内のときだけ描く

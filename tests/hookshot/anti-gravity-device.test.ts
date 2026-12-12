@@ -12,6 +12,9 @@ import {
   rotateTowards,
   getTrajectoryGravityDir,
   stepDeviceAutopilot,
+  chooseDeployGravityDir,
+  shouldResetPreviousDeployDir,
+  getDeviceWobbleOffset,
   clampYToHeightRange,
   getCylinderPatchPoints,
   getPlanePatchPoints,
@@ -447,6 +450,61 @@ describe("展開直前の自動操作（軸の向きへなめらかに曲げ、�
       const v = Math.hypot(velocity.x, velocity.y, velocity.z);
       expect(dot(velocity, axis) / v, "最後の tick の速度が軸と平行でない（軌跡が軸と重ならない）").toBeGreaterThan(1 - 1e-9);
       expect(v >= finalSpeed - 1e-9, `最後の tick の速さ ${v} が ${finalSpeed} より遅い`).toBe(true);
+    }
+  });
+});
+
+describe("同じ向きに続けて展開できない（前に展開した向きを避ける）", () => {
+  const { rv, r } = seededRandom(97);
+  const same = (a: Vector3, b: Vector3) => a.x === b.x && a.y === b.y && a.z === b.z;
+
+  it("軌跡の向きが前の向きと同じなら、前の向きを除いた中で一番平行な向きにし、違えばそのまま", () => {
+    for (let i = 0; i < 3000; i++) {
+      const path = [rv(-20, 20), rv(-20, 20)];
+      const previous = SIX_AXES[i % SIX_AXES.length];
+      const plain = getTrajectoryGravityDir(path, { x: 0, y: -1, z: 0 });
+      const { gravityDir, forced } = chooseDeployGravityDir(path, { x: 0, y: -1, z: 0 }, previous);
+      expect(same(gravityDir, previous), `前の向き ${fmt(previous)} と同じ向きに展開した`).toBe(false);
+      expect(forced, "強制したかどうかが、軌跡の向きと前の向きが同じかと食い違う").toBe(same(plain, previous));
+      if (!forced) {
+        expect(gravityDir, "前の向きと違うのに向きが変わった").toEqual(plain);
+      } else {
+        const moved = { x: path[1].x - path[0].x, y: path[1].y - path[0].y, z: path[1].z - path[0].z };
+        const d = (a: Vector3) => a.x * moved.x + a.y * moved.y + a.z * moved.z;
+        const best = Math.max(...SIX_AXES.filter((a) => !same(a, previous)).map(d));
+        expect(d(gravityDir), "前の向きを除いた中で一番平行な向きでない").toBeCloseTo(best, 9);
+      }
+    }
+  });
+
+  it("前の向きがなければ、軌跡の向きのまま（強制しない）", () => {
+    for (let i = 0; i < 300; i++) {
+      const path = [rv(-20, 20), rv(-20, 20)];
+      const { gravityDir, forced } = chooseDeployGravityDir(path, { x: 0, y: -1, z: 0 }, undefined);
+      expect(forced, "前の向きがないのに強制した").toBe(false);
+      expect(gravityDir, "前の向きがないのに向きが変わった").toEqual(getTrajectoryGravityDir(path, { x: 0, y: -1, z: 0 }));
+    }
+  });
+
+  it("記録が消えるのは、体の重力がなく地面に立ったときか、体の重力がありホバーしているときだけ", () => {
+    for (const hasBody of [false, true]) {
+      for (const hovering of [false, true]) {
+        for (const onGround of [false, true]) {
+          const expected = hasBody ? hovering : onGround;
+          expect(shouldResetPreviousDeployDir(hasBody, hovering, onGround), `体の重力 ${hasBody}・ホバー ${hovering}・接地 ${onGround}`).toBe(expected);
+        }
+      }
+    }
+  });
+
+  it("揺れのずれは、飛ぶ向きに垂直で、大きさの上限を超えない", () => {
+    for (let i = 0; i < 2000; i++) {
+      const v = rv(-1, 1);
+      const dir = scale(v, 1 / Math.hypot(v.x, v.y, v.z));
+      const amplitude = r(0, 1);
+      const o = getDeviceWobbleOffset(dir, Math.floor(r(0, 1000)), amplitude, 8);
+      expect(Math.abs(o.x * dir.x + o.y * dir.y + o.z * dir.z), "揺れが飛ぶ向きにずれている").toBeLessThan(1e-9);
+      expect(Math.hypot(o.x, o.y, o.z) <= amplitude * Math.hypot(1, 0.6) + 1e-9, "揺れが大きすぎる").toBe(true);
     }
   });
 });

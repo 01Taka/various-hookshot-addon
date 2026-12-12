@@ -46,7 +46,8 @@ export interface AntiGravityDeviceConfig {
   crossDrag: number;
   /**
    * 展開直前の自動操作の tick 数。当たっていなければ、展開の autopilotTicks tick 前に、それまでの軌跡（directionSampleTicks）で
-   * 軸の向きを決め、長押しを効かせず、軸の向きへ均等に曲げて最後の tick を軸と同じ直線の上で飛ばす（曲がった分だけ、軸は狙いからずれる）
+   * 軸の向きを決め（前に展開した向きと同じなら、それを避けた向き）、長押しを効かせず、軸の向きへ均等に曲げて
+   * 最後の tick を軸と同じ直線の上で飛ばす（曲がった分だけ、軸は狙いからずれる）
    */
   autopilotTicks: number;
   /** 自動操作の最後の tick の速さ (blocks/tick。飛ぶ向きの速さがこれより速ければそのまま) */
@@ -220,6 +221,11 @@ export interface AntiGravityEffectsConfig {
   hoverBottomSoundId: string;
   /** 右クリックで回収・取り消ししたときの効果音ID */
   retrieveSoundId: string;
+  /** 自動操作で、前に展開した向きを避けて別の向きへ強制で曲げたときの効果音 */
+  deployAxisForcedSoundId: string;
+  /** 今の軌跡のまま展開すると前に展開した向きと同じになるとき、装置の先頭を揺らす大きさ (blocks) と周期 (ticks) */
+  deviceWobbleAmplitude: number;
+  deviceWobblePeriodTicks: number;
   /** 円柱（影響範囲）の外に出たときの効果音ID */
   fieldExitSoundId: string;
   /** 円柱外の効果音を連続で鳴らさないためのクールダウン (ticks) */

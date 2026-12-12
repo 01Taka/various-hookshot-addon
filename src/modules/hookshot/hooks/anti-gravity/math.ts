@@ -982,3 +982,54 @@ export function stepDeviceAutopilot(
     velocity: Vector3Utils.add(Vector3Utils.scale(newDirection, speed), acrossNew),
   };
 }
+
+/**
+ * 展開する重力の向きを、前に展開した向き previous を避けて決めます（同じ向きに続けて展開できない）。
+ * 軌跡で決めた向き（getTrajectoryGravityDir）が previous と同じなら、previous を除いた 5 方向のうち、
+ * 軌跡に進んだ向き（ほとんど進んでいなければ fallback）に一番平行な向きにする（forced = true）。
+ */
+export function chooseDeployGravityDir(
+  path: Vector3[],
+  fallback: Vector3,
+  previous: Vector3 | undefined,
+): { gravityDir: Vector3; forced: boolean } {
+  const gravityDir = getTrajectoryGravityDir(path, fallback);
+  if (!previous || !isSameAxis(gravityDir, previous)) {
+    return { gravityDir, forced: false };
+  }
+  const moved =
+    path.length >= 2
+      ? Vector3Utils.subtract(path[path.length - 1], path[0])
+      : fallback;
+  const toward = Vector3Utils.magnitude(moved) > EPSILON ? moved : fallback;
+  return { gravityDir: toDominantAxisExcluding(toward, previous), forced: true };
+}
+
+/**
+ * 前に展開した向きの記録を消すか: 体の重力がなく地面に立っている、または体の重力があってホバーしている。
+ */
+export function shouldResetPreviousDeployDir(
+  hasBody: boolean,
+  hovering: boolean,
+  onGround: boolean,
+): boolean {
+  return hasBody ? hovering : onGround;
+}
+
+/**
+ * 同じ向きに展開しそうな装置の先頭を揺らして描くときの、見た目だけのずれ (blocks)。
+ * 飛ぶ向き direction に垂直な面の中で、tick とともにゆらゆら回る（大きさは amplitude 以下）。
+ */
+export function getDeviceWobbleOffset(
+  direction: Vector3,
+  tick: number,
+  amplitude: number,
+  periodTicks: number,
+): Vector3 {
+  const [u, v] = getPerpendicularBasis(direction);
+  const phase = (2 * Math.PI * tick) / Math.max(1, periodTicks);
+  return Vector3Utils.add(
+    Vector3Utils.scale(u, amplitude * Math.sin(phase)),
+    Vector3Utils.scale(v, amplitude * 0.6 * Math.sin(phase * 1.7)),
+  );
+}

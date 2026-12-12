@@ -68,6 +68,9 @@ import {
   rotateTowards,
   getTrajectoryGravityDir,
   stepDeviceAutopilot,
+  chooseDeployGravityDir,
+  shouldResetPreviousDeployDir,
+  getDeviceWobbleOffset,
   clampYToHeightRange,
   getBoundaryPointSize,
   getBoundaryPatchRadius,
@@ -402,10 +405,21 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
     // 展開直前の自動操作: 入った瞬間に、それまでの軌跡で軸の向きを決めて固定し、
     // 長押しは効かせず、軸の向きへ均等に曲げ、最後の tick で加速して軸と重なる直線を飛ぶ
     device.steering = false;
-    device.autopilotAxis ??= getTrajectoryGravityDir(
-      device.path,
-      device.direction,
-    );
+    if (!device.autopilotAxis) {
+      // 前に展開した向きと同じなら、別の向きへ強制で曲げる（同じ向きに続けて展開できない）
+      const choice = chooseDeployGravityDir(
+        device.path,
+        device.direction,
+        previousDeployDirs.get(player.id),
+      );
+      device.autopilotAxis = choice.gravityDir;
+      if (choice.forced) {
+        playSoundSafe(
+          player,
+          antiGravityHookshotConfig.effects.deployAxisForcedSoundId,
+        );
+      }
+    }
     const next = stepDeviceAutopilot(
       device.velocity,
       device.direction,
@@ -505,6 +519,50 @@ function advanceDevice(
   }
 }
 
+/**
+ * プレイヤーごとの、前に展開した重力の向き。自動操作で同じ向きに続けて展開しないために使う。
+ * 余韻エフェクトの外に持つ（体の重力が弱まりきって余韻エフェクトが消えても、空中にいる間は残す）。
+ * 体の重力がない状態で地面に立つか、ホバー状態になったら消す（subscribePreviousDeployDirReset）。
+ * 自動操作の前に当たった装置は、同じ向きでもそのまま展開する（狙って当てるテクニック）。記録はする。
+ */
+const previousDeployDirs = new Map<string, Vector3>();
+
+/** 前に展開した向きの記録を、地面に立つ・ホバーしたら消す（毎 tick） */
+function subscribePreviousDeployDirReset(): void {
+  system.runInterval(() => {
+    if (previousDeployDirs.size === 0) return;
+    for (const player of world.getAllPlayers()) {
+      if (!previousDeployDirs.has(player.id)) continue;
+      const body = getEffectData(player)?.body;
+      if (
+        shouldResetPreviousDeployDir(
+          !!body,
+          !!body && isHovering(body),
+          player.isOnGround,
+        )
+      ) {
+        previousDeployDirs.delete(player.id);
+      }
+    }
+  }, 1);
+  world.afterEvents.playerLeave.subscribe((event) => {
+    previousDeployDirs.delete(event.playerId);
+  });
+}
+
+/** 今の軌跡のまま展開すると、前に展開した向きと同じになるか（揺れの表現に使う。自動操作・当たった後は false） */
+function isHeadingToPreviousDir(
+  player: Player,
+  device: AntiGravityDevice,
+): boolean {
+  const previous = previousDeployDirs.get(player.id);
+  if (!previous || device.landedAtTicks !== undefined || device.autopilotAxis) {
+    return false;
+  }
+  const dir = getTrajectoryGravityDir(device.path, device.direction);
+  return dir.x === previous.x && dir.y === previous.y && dir.z === previous.z;
+}
+
 /** 装置の位置を軌跡に足し、最後の directionSampleTicks tick 分（位置は 1 つ多く）だけ残す */
 function recordDevicePath(device: AntiGravityDevice): void {
   device.path.push(device.position);
@@ -574,6 +632,7 @@ function stepDevice(player: Player, data: AntiGravityFieldEffectData): void {
       }
     : data.lastField;
   endField(data);
+  previousDeployDirs.set(player.id, placement.gravityDir);
   data.field = {
     ...placement,
     elapsedTicks: 0,
@@ -1934,7 +1993,19 @@ export function renderAntiGravityField(
   // 効果音付き猶予の間も、展開する位置や向きの予告は描かない（展開した瞬間に、軌跡の先から軸が現れる）
   const device = data.device;
   if (device) {
-    drawDeviceHead(player, device.position);
+    // 同じ向きに展開しそうなら、先頭をゆらゆら揺らして「向きが不安定」と見せる（見た目だけ。位置は揺らさない）
+    const wobble = isHeadingToPreviousDir(player, device)
+      ? getDeviceWobbleOffset(
+          device.direction,
+          system.currentTick,
+          effects.deviceWobbleAmplitude,
+          effects.deviceWobblePeriodTicks,
+        )
+      : undefined;
+    drawDeviceHead(
+      player,
+      wobble ? Vector3Utils.add(device.position, wobble) : device.position,
+    );
   }
 
   const field = data.field;
@@ -2004,4 +2075,5 @@ export function registerAntiGravityFieldEffect(): void {
     });
   });
   subscribeFallDamageCancel();
+  subscribePreviousDeployDirReset();
 }
