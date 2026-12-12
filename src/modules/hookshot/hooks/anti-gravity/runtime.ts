@@ -72,6 +72,7 @@ import {
   getTrajectoryGravityDir,
   stepDeviceAutopilot,
   chooseDeployGravityDir,
+  extrapolateTurn,
   shouldResetPreviousDeployDir,
   getDeviceWobbleOffset,
   getTrailGradientColor,
@@ -194,6 +195,7 @@ export function shootAntiGravity(
     position: launchPosition,
     path: [launchPosition],
     direction,
+    previousDirection: direction,
     // 投げたときのプレイヤーの速度をのせる（飛んでいる間は、その後のプレイヤーの動きについて行かない）
     velocity: getDeviceLaunchVelocity(
       direction,
@@ -459,7 +461,7 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
   const totalTicks = config.flightTicks + config.chargeTicks;
   const remainingTicks = totalTicks - device.elapsedTicks + 1;
   if (remainingTicks <= config.autopilotTicks) {
-    // 展開直前の自動操作: 入った瞬間に軸の向きを決めて固定し（長押しで曲げていれば視線、でなければそれまでの軌跡）、
+    // 展開直前の自動操作: 入った瞬間に、装置の向きと曲がっている勢いで軸の向きを決めて固定し（getAutopilotHeading）、
     // 長押しは効かせず、軸の向きへ均等に曲げ、最後の tick で加速して軸と重なる直線を飛ぶ
     if (!device.autopilotAxis) {
       // 前に展開した向きと同じなら、別の向きへ強制で曲げる（同じ向きに続けて展開できない）
@@ -467,7 +469,7 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
         device.path,
         device.direction,
         previousDeployDirs.get(player.id),
-        getHeldSteerView(player, device),
+        getAutopilotHeading(device),
       );
       device.autopilotAxis = choice.gravityDir;
       if (choice.forced) {
@@ -494,17 +496,16 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
   advanceDevice(player, device, playerDelta);
 }
 
-/** 長押しで曲げている間は視線の向き（軸を決めるのに使う）、そうでなければ undefined */
-function getHeldSteerView(
-  player: Player,
-  device: AntiGravityDevice,
-): Vector3 | undefined {
-  if (!device.steering || !isAntiGravityUseHeld(player)) return undefined;
-  try {
-    return player.getViewDirection();
-  } catch {
-    return undefined;
-  }
+/**
+ * 自動操作の軸を決める向き: 装置の向きに、曲がっている勢い（直前の tick に曲がった分）のまま
+ * 自動操作の tick 数だけ曲がり続けた分を足した向き（extrapolateTurn）。視線は見ない
+ */
+function getAutopilotHeading(device: AntiGravityDevice): Vector3 {
+  return extrapolateTurn(
+    device.direction,
+    device.previousDirection,
+    antiGravityHookshotConfig.device.autopilotTicks,
+  );
 }
 
 /** 自動操作の前: 押し続けている間は視点の向きへ曲げ、横向きの速度を空気抵抗で減らす */
@@ -530,6 +531,7 @@ function steerDevice(player: Player, device: AntiGravityDevice): void {
     config.speed,
     config.crossDrag,
   );
+  device.previousDirection = device.direction;
   device.direction = newDirection;
 }
 
@@ -631,12 +633,12 @@ function isHeadingToPreviousDir(
   if (!previous || device.landedAtTicks !== undefined || device.autopilotAxis) {
     return false;
   }
-  // 自動操作で軸を決めるのと同じ決め方（長押しで曲げていれば視線）
+  // 自動操作で軸を決めるのと同じ決め方（装置の向きと曲がっている勢い）
   const dir = chooseDeployGravityDir(
     device.path,
     device.direction,
     undefined,
-    getHeldSteerView(player, device),
+    getAutopilotHeading(device),
   ).gravityDir;
   return dir.x === previous.x && dir.y === previous.y && dir.z === previous.z;
 }

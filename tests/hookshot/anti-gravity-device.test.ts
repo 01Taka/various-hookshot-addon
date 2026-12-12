@@ -24,6 +24,7 @@ import {
   getDeviceChargeProgress,
   getDeviceStage,
   toDominantAxis,
+  extrapolateTurn,
 } from "../../src/modules/hookshot/hooks/anti-gravity/math";
 import { add, fmt, scale, seededRandom } from "../helpers";
 
@@ -472,65 +473,112 @@ describe("同じ向きに続けて展開できない（前に展開した向き�
   });
 });
 
-// 長押しで曲げたら、狙った軸へ L 字に曲がる（S 字に戻らない）。
-// 背景：自動操作に入る瞬間に軌跡で軸を決めていたので、曲げ切れていないと元の軸が選ばれ、元の向きへ曲げ戻されて S 字になった
-// （真下を見ても、曲げ始めが 7 tick 目以降だと戻った。2026-12-13 に人が挙げた）。
-// 仕様：note/docs/specs/anti-gravity-hookshot-spec-latest.md の「展開直前の自動操作」、math.ts の chooseDeployGravityDir
-describe("長押しで曲げているときは、視線で軸を決める", () => {
+// 長押しで曲げたら、曲がっていく先の軸へ L 字に曲がる（S 字に戻らず、目線を外した先へも急に曲がらない）。
+// 背景（どちらも 2026-12-13 に人が挙げた）：
+//   - 自動操作に入る瞬間に軌跡で軸を決めていたので、曲げ切れていないと元の軸が選ばれ、元の向きへ曲げ戻されて S 字になった
+//   - 視線で決めるようにしたら、十分曲げたと思って目線を外した先へ、自動操作が急に曲げた
+// 今は、装置の向きに曲がっている勢い（直前の tick の分のまま autopilotTicks tick）を足した向きで決める（視線は見ない）。
+// 仕様：note/docs/specs/anti-gravity-hookshot-spec-latest.md の「展開直前の自動操作」、math.ts の extrapolateTurn・chooseDeployGravityDir
+describe("自動操作の軸は、装置の向きと曲がっている勢いで決める", () => {
   const { rv, r } = seededRandom(131);
   const c = antiGravityHookshotConfig.device;
   const same = (a: Vector3, b: Vector3) => a.x === b.x && a.y === b.y && a.z === b.z;
+  const dotv = (a: Vector3, b: Vector3) => a.x * b.x + a.y * b.y + a.z * b.z;
+  const unit = (v: Vector3) => scale(v, 1 / Math.hypot(v.x, v.y, v.z));
+  const angleOf = (a: Vector3, b: Vector3) => Math.acos(Math.min(1, Math.max(-1, dotv(a, b))));
 
-  it("視線を渡すと、軌跡によらず視線に一番平行な軸（前の向きと同じなら、それを除いて視線に一番平行な軸）", () => {
+  it("曲がり続けた向きは、単位ベクトルで、直前に曲がった角度 × tick 数（最大 90°）だけ同じ向きへ先にある", () => {
+    for (let i = 0; i < 2000; i++) {
+      const prev = unit(rv(-1, 1));
+      const turn = r(0.001, 0.3);
+      const dir = rotateTowards(prev, unit(rv(-1, 1)), turn);
+      const step = angleOf(prev, dir);
+      if (step < 1e-4) continue;
+      const ticks = 1 + Math.floor(r(0, 8));
+      const out = extrapolateTurn(dir, prev, ticks);
+      expect(Math.hypot(out.x, out.y, out.z), "単位ベクトルでない").toBeCloseTo(1, 9);
+      const want = Math.min(Math.PI / 2, step * ticks);
+      expect(angleOf(dir, out), `今の向きから ${want} rad 先でない`).toBeCloseTo(want, 6);
+      expect(angleOf(prev, out), "曲がっている向きと逆へ戻った").toBeGreaterThan(angleOf(prev, dir) - 1e-9);
+    }
+    const d = unit(rv(-1, 1));
+    expect(extrapolateTurn(d, d, 5), "曲がっていないのに向きが変わった").toEqual(d);
+  });
+
+  it("向きを渡すと、軌跡によらずその向きに一番平行な軸（前の向きと同じなら、それを除いてその向きに一番平行な軸）", () => {
     for (let i = 0; i < 2000; i++) {
       const path = [rv(-20, 20), rv(-20, 20)];
-      const view = rv(-1, 1);
-      const none = chooseDeployGravityDir(path, { x: 0, y: -1, z: 0 }, undefined, view);
-      expect(none.gravityDir, `視線 ${fmt(view)} に一番平行な軸でない（軌跡で決めた）`).toEqual(toDominantAxis(view));
+      const heading = rv(-1, 1);
+      const none = chooseDeployGravityDir(path, { x: 0, y: -1, z: 0 }, undefined, heading);
+      expect(none.gravityDir, `向き ${fmt(heading)} に一番平行な軸でない（軌跡で決めた）`).toEqual(toDominantAxis(heading));
       expect(none.forced, "前の向きがないのに強制した").toBe(false);
       const previous = SIX_AXES[i % SIX_AXES.length];
-      const { gravityDir, forced } = chooseDeployGravityDir(path, { x: 0, y: -1, z: 0 }, previous, view);
+      const { gravityDir, forced } = chooseDeployGravityDir(path, { x: 0, y: -1, z: 0 }, previous, heading);
       expect(same(gravityDir, previous), `前の向き ${fmt(previous)} と同じ向きに展開した`).toBe(false);
       if (forced) {
-        const d = (a: Vector3) => a.x * view.x + a.y * view.y + a.z * view.z;
-        const best = Math.max(...SIX_AXES.filter((a) => !same(a, previous)).map(d));
-        expect(d(gravityDir), "前の向きを除いた中で、視線に一番平行な向きでない").toBeCloseTo(best, 9);
+        const best = Math.max(...SIX_AXES.filter((a) => !same(a, previous)).map((a) => dotv(a, heading)));
+        expect(dotv(gravityDir, heading), "前の向きを除いた中で、その向きに一番平行な向きでない").toBeCloseTo(best, 9);
       }
     }
   });
 
-  it("投げた向きと垂直な軸を見て曲げると、いつ曲げ始めても、その軸へ展開して最後はその向きに飛ぶ（L 字）", () => {
+  /**
+   * 投げてから展開までを、runtime の moveDevice と同じ順で進める（純粋関数だけ）。
+   * viewAt(e) はその tick の視線（undefined なら長押しをやめた）。展開する軸と、最後の tick の速度を返す
+   */
+  function fly(start: Vector3, viewAt: (e: number) => Vector3 | undefined) {
     const steerRad = (c.steerMaxDegPerTick * Math.PI) / 180;
     const total = c.flightTicks + c.chargeTicks;
+    let dir = start;
+    let prev = start;
+    let vel = scale(start, c.speed);
+    let axis: Vector3 | undefined;
+    let held = true;
+    for (let e = 1; e <= total; e++) {
+      const remaining = total - e + 1;
+      if (remaining <= c.autopilotTicks) {
+        axis ??= chooseDeployGravityDir([], dir, undefined, extrapolateTurn(dir, prev, c.autopilotTicks)).gravityDir;
+        const next = stepDeviceAutopilot(vel, dir, axis, remaining, c.speed, c.autopilotFinalSpeed);
+        dir = next.direction;
+        vel = next.velocity;
+      } else {
+        const view = viewAt(e);
+        if (!view) held = false;
+        const nd = held && view ? rotateTowards(dir, view, steerRad) : dir;
+        vel = stepDeviceVelocity(vel, dir, nd, c.speed, c.crossDrag);
+        prev = dir;
+        dir = nd;
+      }
+    }
+    return { axis: axis!, vel };
+  }
+  const perpendicularAxes = (start: Vector3) => SIX_AXES.filter((a) => Math.abs(dotv(a, start)) < 0.5);
+  const lastSteerTick = c.flightTicks + c.chargeTicks - c.autopilotTicks;
+
+  it("垂直な軸を見て、自動操作まで 3 tick 以上曲げ続ければ、いつ曲げ始めてもその軸へ展開して最後はその向きに飛ぶ（L 字）", () => {
     for (let i = 0; i < 300; i++) {
       const start = SIX_AXES[i % 6];
-      const others = SIX_AXES.filter((a) => Math.abs(a.x * start.x + a.y * start.y + a.z * start.z) < 0.5);
+      const others = perpendicularAxes(start);
       const target = others[Math.floor(r(0, others.length))];
-      // 狙った軸から 40° 以内にずらした視線（一番平行な軸は target のまま）
-      const tilt = add(target, scale(rv(-1, 1), Math.tan((40 * Math.PI) / 180) / Math.sqrt(3)));
-      const len = Math.hypot(tilt.x, tilt.y, tilt.z);
-      const view = scale(tilt, 1 / len);
-      const steerFrom = 1 + Math.floor(r(0, total - c.autopilotTicks));
-      let dir = start;
-      let vel = scale(start, c.speed);
-      let axis: Vector3 | undefined;
-      for (let e = 1; e <= total; e++) {
-        const remaining = total - e + 1;
-        if (remaining <= c.autopilotTicks) {
-          axis ??= chooseDeployGravityDir([], dir, undefined, view).gravityDir;
-          const next = stepDeviceAutopilot(vel, dir, axis, remaining, c.speed, c.autopilotFinalSpeed);
-          dir = next.direction;
-          vel = next.velocity;
-        } else {
-          const nd = e >= steerFrom ? rotateTowards(dir, view, steerRad) : dir;
-          vel = stepDeviceVelocity(vel, dir, nd, c.speed, c.crossDrag);
-          dir = nd;
-        }
-      }
-      const msg = `${fmt(start)} へ投げ、${steerFrom} tick 目から ${fmt(view)} を見て曲げた`;
-      expect(axis, `${msg}：狙った軸 ${fmt(target)} でなく ${fmt(axis!)} に展開する（S 字に戻る）`).toEqual(target);
-      const v = Math.hypot(vel.x, vel.y, vel.z);
-      expect((vel.x * target.x + vel.y * target.y + vel.z * target.z) / v, `${msg}：最後の tick が狙った軸の向きに飛んでいない`).toBeGreaterThan(1 - 1e-9);
+      const steerFrom = 1 + Math.floor(r(0, lastSteerTick - 2));
+      const { axis, vel } = fly(start, (e) => (e >= steerFrom ? target : start));
+      const msg = `${fmt(start)} へ投げ、${steerFrom} tick 目から ${fmt(target)} を見て曲げた`;
+      expect(axis, `${msg}：曲げた先 ${fmt(target)} でなく ${fmt(axis)} に展開する（S 字に戻る）`).toEqual(target);
+      expect(dotv(vel, target) / Math.hypot(vel.x, vel.y, vel.z), `${msg}：最後の tick が軸の向きに飛んでいない`).toBeGreaterThan(1 - 1e-9);
+    }
+  });
+
+  it("曲げ終えたら（視線に追いついた・最後に押すのをやめた）、そのときの向きの軸へ展開する（勢いがないので戻らない）", () => {
+    for (let i = 0; i < 300; i++) {
+      const start = SIX_AXES[i % 6];
+      const others = perpendicularAxes(start);
+      const target = others[Math.floor(r(0, others.length))];
+      // 投げた向きから 55〜80° の向きを見て、追いつくまで曲げる（軸の決め方は視線を見ないので、自動操作に入る瞬間の目線は関係しない）
+      const aim = rotateTowards(start, target, ((55 + r(0, 25)) * Math.PI) / 180);
+      const settled = fly(start, () => aim);
+      const released = fly(start, (e) => (e === lastSteerTick ? undefined : aim));
+      expect(settled.axis, `${fmt(aim)} を見て曲げ切ったのに、曲げた先の軸 ${fmt(target)} でない`).toEqual(target);
+      expect(released.axis, `最後に押すのをやめたら、軸が ${fmt(target)} から ${fmt(released.axis)} に変わった`).toEqual(target);
     }
   });
 });

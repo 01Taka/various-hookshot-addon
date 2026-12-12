@@ -46,14 +46,18 @@ export interface AntiGravityDeviceConfig {
    */
   crossDrag: number;
   /**
-   * 展開直前の自動操作の tick 数。当たっていなければ、展開の autopilotTicks tick 前に、それまでの軌跡（directionSampleTicks）で
+   * 展開直前の自動操作の tick 数。当たっていなければ、展開の autopilotTicks tick 前に、装置の向きと曲がっている勢い
+   * （直前の tick に曲がった分のまま autopilotTicks tick 曲がり続けた向き。extrapolateTurn）で
    * 軸の向きを決め（前に展開した向きと同じなら、それを避けた向き）、長押しを効かせず、軸の向きへ均等に曲げて
    * 最後の tick を軸と同じ直線の上で飛ばす（曲がった分だけ、軸は狙いからずれる）
    */
   autopilotTicks: number;
   /** 自動操作の最後の tick の速さ (blocks/tick。飛ぶ向きの速さがこれより速ければそのまま) */
   autopilotFinalSpeed: number;
-  /** 展開する重力の向きを決める、軌跡の最後の tick 数（この間に進んだ向きに一番平行な軸。投げてからの tick がこれより少なければ、あるだけ） */
+  /**
+   * 自動操作に入る前に当たったとき、展開する重力の向きを決める軌跡の最後の tick 数
+   * （この間に進んだ向きに一番平行な軸。投げてからの tick がこれより少なければ、あるだけ）
+   */
   directionSampleTicks: number;
   /** 投げた右クリックを押し続けている間、視点の向きへ飛ぶ向きを変えるか */
   steerWhileHeld: boolean;
@@ -308,6 +312,8 @@ export interface AntiGravityDevice {
   position: Vector3;
   /** 飛ぶ向き（単位ベクトル）。展開の向きはこれで決める。当たったら、当たる直前の向きのまま */
   direction: Vector3;
+  /** 1 tick 前の飛ぶ向き。direction との差が、直前の tick に曲がった分（曲がっている勢い。自動操作の軸を決めるのに使う） */
+  previousDirection: Vector3;
   /** 速度 (blocks/tick)。投げたときのプレイヤーの速度がのり、飛ぶ向き以外の成分は空気抵抗で減る */
   velocity: Vector3;
   /** 投げてからの経過 tick */

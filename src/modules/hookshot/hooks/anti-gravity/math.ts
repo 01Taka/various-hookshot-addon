@@ -1091,21 +1091,46 @@ export function stepDeviceAutopilot(
 }
 
 /**
+ * 曲がっている勢いのまま、向き direction が ticks tick 曲がり続けた向きを返します（単位ベクトル）。
+ * 直前の tick に previousDirection から direction へ曲がった角度を、同じ平面の中で同じ向きへ ticks 回足す（最大 90°）。
+ * 曲がっていなければ（同じ向き・ちょうど逆向き）direction のまま。
+ */
+export function extrapolateTurn(
+  direction: Vector3,
+  previousDirection: Vector3,
+  ticks: number,
+): Vector3 {
+  const cos = Math.min(1, Math.max(-1, Vector3Utils.dot(previousDirection, direction)));
+  const angle = Math.acos(cos);
+  // direction に垂直で、曲がっている向き（previousDirection から離れる向き）の単位ベクトル
+  const away = Vector3Utils.subtract(Vector3Utils.scale(direction, cos), previousDirection);
+  const awayLength = Vector3Utils.magnitude(away);
+  if (angle <= EPSILON || awayLength <= EPSILON || ticks <= 0) return direction;
+  const perp = Vector3Utils.scale(away, 1 / awayLength);
+  const turn = Math.min(Math.PI / 2, angle * ticks);
+  return Vector3Utils.add(
+    Vector3Utils.scale(direction, Math.cos(turn)),
+    Vector3Utils.scale(perp, Math.sin(turn)),
+  );
+}
+
+/**
  * 展開する重力の向きを、前に展開した向き previous を避けて決めます（同じ向きに続けて展開できない）。
- * - 長押しで曲げている（heldView に視線の向きを渡す）ときは、視線に一番平行な軸。軌跡は曲げ切れていないことがあり、
- *   軌跡で決めると自動操作が元の向きへ曲げ戻して S 字になる（狙った L 字にならない。2026-12-13）
- * - そうでなければ、軌跡で決めた向き（getTrajectoryGravityDir）
- * その向きが previous と同じなら、previous を除いた 5 方向のうち、視線（または軌跡に進んだ向き。
+ * - 装置の向き heading を渡すと（自動操作に入るとき。曲がっている勢いを足した向き extrapolateTurn）、それに一番平行な軸。
+ *   軌跡は向きより遅れ、曲げている途中なら曲げ切れていないので、軌跡で決めると自動操作が元の向きへ曲げ戻して S 字になる
+ *   （狙った L 字にならない）。視線で決めると、十分曲げたと思って目線を外した先へ急に曲がる（どちらも 2026-12-13）
+ * - 渡さなければ（自動操作の前に当たったとき）、軌跡で決めた向き（getTrajectoryGravityDir）
+ * その向きが previous と同じなら、previous を除いた 5 方向のうち、heading（または軌跡に進んだ向き。
  * ほとんど進んでいなければ fallback）に一番平行な向きにする（forced = true）。
  */
 export function chooseDeployGravityDir(
   path: Vector3[],
   fallback: Vector3,
   previous: Vector3 | undefined,
-  heldView?: Vector3,
+  heading?: Vector3,
 ): { gravityDir: Vector3; forced: boolean } {
   const view =
-    heldView && Vector3Utils.magnitude(heldView) > EPSILON ? heldView : undefined;
+    heading && Vector3Utils.magnitude(heading) > EPSILON ? heading : undefined;
   const gravityDir = view ? toDominantAxis(view) : getTrajectoryGravityDir(path, fallback);
   if (!previous || !isSameAxis(gravityDir, previous)) {
     return { gravityDir, forced: false };
