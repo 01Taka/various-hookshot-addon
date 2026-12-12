@@ -173,6 +173,8 @@
 * 水平の地面 0.546（0.5335 の結果もある）、はしごの水平 0.91（0.9285 の結果もある）、はしごの上限より上の縦は、まだ決められていない値のまま。
 * **クモの巣では、効き（0.25・0.05）で割らない。** `calculatePlayerVelocityImpulse` と点保持（`hold.ts`）は、速度が 0 に戻り効きが 1 より小さい状態では、重力の分だけ効きで割って打ち消し、目標の速度・位置の補正は割らない。クモの巣の中では、目標 × 効き の速さで動く（吸引も遅くなる）。判定を外したとき（実際は外に出ていた）に 20 倍のインパルスで飛ばさないため。全部を割るときは `calculatePlayerVelocityImpulse` の `amplifyResistance: true`。
 * `holdGravityBias`（毎 tick 続けて加えると約 0.003 失われる分）は、空中とはしごで、低速落下・浮遊なしのときだけ足す。
+  システムが付けた浮遊・低速落下（`systemLevitation`・`systemSlowFalling`）も「あり」として扱う（`hasVerticalConsecutiveLoss`・`hasLevitation`）。
+  外から付いたものだけを見ていたため、反重力の effect モードで壁に張り付くとゆっくり下がっていた（v0.0.1031 で直り、実機で確認。経緯は [bedrock-player-physics-lessons.md](../physics/bedrock-player-physics-lessons.md) の 2-6）。
 
 ## 計測結果のまとめと仮説（gravity・gravityscan・hold、2026-12-03）
 
