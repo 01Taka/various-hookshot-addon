@@ -1,4 +1,5 @@
 import { Vector3 } from "@minecraft/server";
+import type { MotionSituation } from "../../../../core/physics/motion/types";
 import { BaseHookshotDefinition, BaseHookshotState } from "../../types";
 
 export const ANTI_GRAVITY_HOOKSHOT_ID = "anti_gravity";
@@ -71,6 +72,12 @@ export interface AntiGravityBodyConfig {
   dragAlongGravity: number;
   /** 重力の軸以外の空気抵抗 */
   dragAcrossGravity: number;
+  /**
+   * 状況ごとの落ちる速さ（空中に対する倍率）。数を返すと、その状況では重力を空中の倍率倍にし、
+   * 重力の軸の抵抗を空中のままにする（止まった所から落ちると、どの時点でも空中の倍率倍の速さになる）。
+   * 重力の軸以外の抵抗は媒質に合わせる。undefined なら媒質に合わせて換算する（バニラの水中らしい重さと抵抗）。
+   */
+  fallSpeedScale: (situation: MotionSituation) => number | undefined;
 }
 
 export interface AntiGravityHoverConfig {

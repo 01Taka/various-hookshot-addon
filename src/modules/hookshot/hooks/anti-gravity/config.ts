@@ -85,6 +85,8 @@ export const antiGravityHookshotConfig: Omit<
     gravityMagnitude: VANILLA_GRAVITY,
     dragAlongGravity: 0.98,
     dragAcrossGravity: 0.91,
+    // 水中のバニラの沈み（終端 0.025）は遅すぎるので、空中の 2/3 の速さで落ちる
+    fallSpeedScale: (situation) => (situation === "water" ? 2 / 3 : undefined),
   },
   hover: {
     height: 1.5,

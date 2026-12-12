@@ -1,6 +1,8 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Vector3 } from "@minecraft/server";
-import { MEASURED_PLAYER_VERTICAL } from "../../../../core/physics/player-physics";
+import { MEASURED_PLAYER_VERTICAL, type PlayerMedium } from "../../../../core/physics/player-physics";
+import { relativeDragFromAir, relativeGravityFromAir } from "../../../../core/physics/motion/resolve";
+import type { MotionSituation } from "../../../../core/physics/motion/types";
 import { EPSILON } from "../../constants";
 import {
   AntiGravityBodyConfig,
@@ -210,6 +212,62 @@ export function getBodyPhysics(
       getAxisDrag(gravityDir, config.dragAlongGravity, config.dragAcrossGravity),
       strength,
     ),
+  };
+}
+
+/** fallSpeedScale の値（有限で 0 以上の数だけ使う。それ以外は媒質に合わせる） */
+export function bodyFallSpeedScale(
+  config: Pick<AntiGravityBodyConfig, "fallSpeedScale">,
+  situation: MotionSituation,
+): number | undefined {
+  const k = config.fallSpeedScale(situation);
+  return typeof k === "number" && Number.isFinite(k) && k >= 0 ? k : undefined;
+}
+
+/**
+ * 空気中での重力の大きさを、今の状況での大きさにします。
+ * fallSpeedScale があればその倍率、なければ媒質に合わせて換算する（MotionSystem の method "relative" と同じ）。
+ */
+export function bodyGravityInMedium(
+  airGravity: number,
+  medium: PlayerMedium,
+  situation: MotionSituation,
+  config: Pick<AntiGravityBodyConfig, "fallSpeedScale">,
+): number {
+  const k = bodyFallSpeedScale(config, situation);
+  return k === undefined ? relativeGravityFromAir(airGravity, medium) : airGravity * k;
+}
+
+/**
+ * 体の重力と空気抵抗（空気中での値、getBodyPhysics）を、今の状況での値にします。
+ * - fallSpeedScale があれば：重力は空中の倍率倍、重力の軸の抵抗は空中のまま、それ以外の軸は媒質に合わせる。
+ *   MotionSystem には method "override" で渡す（fixed: true）
+ * - なければ：MotionSystem の method "relative" と同じ換算（fixed: false。空中の値を "relative" で渡す）
+ * 自分で先を読む計算（ホバー・ブレーキ・速さの上限）と MotionSystem に渡す値は、どちらもここから取る。
+ */
+export function bodyPhysicsInMedium(
+  physics: { gravity: Vector3; drag: Vector3 },
+  medium: PlayerMedium,
+  situation: MotionSituation,
+  config: Pick<AntiGravityBodyConfig, "fallSpeedScale">,
+): { gravity: Vector3; drag: Vector3; fixed: boolean } {
+  const magnitude = Vector3Utils.magnitude(physics.gravity);
+  const dir = magnitude > EPSILON ? Vector3Utils.scale(physics.gravity, 1 / magnitude) : VANILLA_GRAVITY_DIR;
+  const relDrag = relativeDragFromAir(physics.drag, medium, dir);
+  const k = bodyFallSpeedScale(config, situation);
+  if (k === undefined) {
+    return { gravity: Vector3Utils.scale(dir, relativeGravityFromAir(magnitude, medium)), drag: relDrag, fixed: false };
+  }
+  // 重力の軸の成分（dir の 2 乗）だけ空中の抵抗、残りは媒質の抵抗
+  const mix = (air: number, rel: number, d: number) => d * d * air + (1 - d * d) * rel;
+  return {
+    gravity: Vector3Utils.scale(dir, magnitude * k),
+    drag: {
+      x: mix(physics.drag.x, relDrag.x, dir.x),
+      y: mix(physics.drag.y, relDrag.y, dir.y),
+      z: mix(physics.drag.z, relDrag.z, dir.z),
+    },
+    fixed: true,
   };
 }
 

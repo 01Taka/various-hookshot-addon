@@ -21,8 +21,6 @@ import {
   MotionSnapshot,
   type PlayerMedium,
   raycastBlock,
-  relativeDragFromAir,
-  relativeGravityFromAir,
   resetFallDistance,
   TemporaryLevitationManager,
 } from "../../../../core";
@@ -42,6 +40,8 @@ import { ANTI_GRAVITY_ITEM_ID, antiGravityHookshotConfig } from "./config";
 import {
   applyApproachBrake,
   calculateHoverAccel,
+  bodyGravityInMedium,
+  bodyPhysicsInMedium,
   getBodyPhysics,
   getBodyStrength,
   getCylinderRadius,
@@ -1058,37 +1058,25 @@ function splitGravity(gravity: Vector3): { dir: Vector3; magnitude: number } {
 }
 
 /**
- * 体の重力と空気抵抗（空気中での値）を、今の媒質での値に換算します。
- * MotionSystem が method "relative" で換算するのと同じ式（水中・溶岩中では水・溶岩らしい重さと抵抗になる）。
- * 自分で先を読む計算（ホバー・ブレーキ・速さの上限）に使い、MotionSystem が当てはめる値とそろえる。
- */
-function toMediumPhysics(
-  physics: { gravity: Vector3; drag: Vector3 },
-  medium: PlayerMedium,
-): { gravity: Vector3; drag: Vector3 } {
-  const { dir, magnitude } = splitGravity(physics.gravity);
-  return {
-    gravity: Vector3Utils.scale(dir, relativeGravityFromAir(magnitude, medium)),
-    drag: relativeDragFromAir(physics.drag, medium, dir),
-  };
-}
-
-/**
  * 体の重力と空気抵抗を、反重力が主導する（active）要求として出します。
  * 空気抵抗は空中か、自前の移動を使うときだけ置き換える。
- * 値は空気中でのもので、水中・溶岩中では MotionSystem が媒質に合わせて換算する（method "relative"）。
+ * - 状況に fallSpeedScale があれば、bodyPhysicsInMedium の値をそのまま（method "override"）
+ * - なければ空気中の値を出し、MotionSystem が媒質に合わせて換算する（method "relative"）
  */
 function outputActiveBodyPhysics(
   out: MotionOutput,
   physics: { gravity: Vector3; drag: Vector3 },
+  inMedium: { gravity: Vector3; drag: Vector3; fixed: boolean },
   onGround: boolean,
   customMove: boolean,
 ): void {
-  const { dir, magnitude } = splitGravity(physics.gravity);
+  const src = inMedium.fixed ? inMedium : physics;
+  const method = inMedium.fixed ? "override" : "relative";
+  const { dir, magnitude } = splitGravity(src.gravity);
   out.gravityDirection(dir, "active");
-  out.gravity({ value: magnitude, method: "relative", gliding: "cancel" }, "active");
+  out.gravity({ value: magnitude, method, gliding: "cancel" }, "active");
   if (!onGround || customMove) {
-    out.drag({ value: physics.drag, method: "relative", worldAxis: true, gliding: "cancel" }, "active");
+    out.drag({ value: src.drag, method, worldAxis: true, gliding: "cancel" }, "active");
   }
 }
 
@@ -1108,6 +1096,7 @@ function contributeAntiGravityMotion(
   if (strength <= 0) return;
 
   const physics = getBodyPhysics(n, strength, config.body);
+  const mediumPhysics = bodyPhysicsInMedium(physics, snapshot.medium, snapshot.situation, config.body);
   const connected = isConnectedToOtherHook(player);
   const normalSpeed = Vector3Utils.dot(snapshot.velocity, n);
   const distance = measureFloorDistance(
@@ -1132,25 +1121,24 @@ function contributeAntiGravityMotion(
       body.hoverHeight,
       normalSpeed,
       strength,
-      // MotionSystem が媒質に合わせて換算した重力を打ち消す
-      relativeGravityFromAir(g, snapshot.medium),
+      // 今の状況での重力（MotionSystem に渡す値と同じ）を打ち消す
+      bodyGravityInMedium(g, snapshot.medium, snapshot.situation, config.body),
       hoverConfig,
     );
-    const { dir: gDir, magnitude: gLen } = splitGravity(physics.gravity);
+    const { dir: gDir, magnitude: gLen } = splitGravity(mediumPhysics.fixed ? mediumPhysics.gravity : physics.gravity);
     out.gravityDirection(gDir, "ambient");
-    out.gravity({ value: gLen, method: "relative" }, "ambient");
+    out.gravity({ value: gLen, method: mediumPhysics.fixed ? "override" : "relative" }, "ambient");
     out.addAcceleration(
       Vector3Utils.add(moveAccel, Vector3Utils.scale(n, -hoverAccel)),
     );
   } else if (redirect) {
-    outputActiveBodyPhysics(out, physics, snapshot.onGround, customMove);
+    outputActiveBodyPhysics(out, physics, mediumPhysics, snapshot.onGround, customMove);
     const speed = Vector3Utils.magnitude(snapshot.velocity);
     out.target({
       axes: "xyz",
       approach: () => Vector3Utils.scale(n, speed),
     });
   } else {
-    const mediumPhysics = toMediumPhysics(physics, snapshot.medium);
     const dragN = dragAlong(mediumPhysics.drag, n);
     const gravityN = Vector3Utils.dot(mediumPhysics.gravity, n);
     const hoverConfig = effectiveHoverConfig(player);
@@ -1158,7 +1146,7 @@ function contributeAntiGravityMotion(
       body.hoverHeight > 0 &&
       distance <= body.hoverHeight + hoverConfig.probeExtra;
 
-    outputActiveBodyPhysics(out, physics, snapshot.onGround, customMove);
+    outputActiveBodyPhysics(out, physics, mediumPhysics, snapshot.onGround, customMove);
 
     if (customMove) out.addAcceleration(moveAccel);
 
