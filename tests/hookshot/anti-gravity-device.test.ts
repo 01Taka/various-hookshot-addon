@@ -176,6 +176,8 @@ describe("境界の近くの詳しい点（自分から境界へ垂直に伸ば�
   }
 
   it("円柱の側面の点は、どれも側面の上にあり、自分を通る直線から範囲の半径以内にある", () => {
+    // 点ごとに expect すると数万回になって重いので、外れた点を集めて最後に確かめる
+    const failures: string[] = [];
     for (let i = 0; i < 300; i++) {
       const axis = SIX_AXES[i % SIX_AXES.length];
       const axisCenter = rv(-50, 50);
@@ -186,10 +188,11 @@ describe("境界の近くの詳しい点（自分から境界へ垂直に伸ば�
         const rel = { x: p.x - axisCenter.x, y: p.y - axisCenter.y, z: p.z - axisCenter.z };
         const along = rel.x * axis.x + rel.y * axis.y + rel.z * axis.z;
         const radial = Math.hypot(rel.x - axis.x * along, rel.y - axis.y * along, rel.z - axis.z * along);
-        expect(Math.abs(radial - radius), `点 ${fmt(p)} が半径 ${radius.toFixed(2)} の側面の上にない`).toBeLessThan(1e-6);
-        expect(distanceToRadialLine(p, center, axisCenter, axis) <= PATCH + 1e-9, `点 ${fmt(p)} が範囲の外`).toBe(true);
+        if (!(Math.abs(radial - radius) < 1e-6)) failures.push(`点 ${fmt(p)} が半径 ${radius.toFixed(2)} の側面の上にない`);
+        if (!(distanceToRadialLine(p, center, axisCenter, axis) <= PATCH + 1e-9)) failures.push(`点 ${fmt(p)} が範囲の外`);
       }
     }
+    expect(failures.slice(0, 5), "側面の上にない点・範囲の外の点がある").toEqual([]);
   });
 
   it("点の数は、境界までの距離によらず範囲の大きさで決まる（近づいても増えない）", () => {
@@ -222,16 +225,19 @@ describe("境界の近くの詳しい点（自分から境界へ垂直に伸ば�
   });
 
   it("水平な面の点は、面の上にあり、自分の真上・真下から範囲の半径以内", () => {
+    // 点ごとに expect すると重いので、外れた点を集めて最後に確かめる
+    const failures: string[] = [];
     for (let i = 0; i < 300; i++) {
       const center = rv(-50, 50);
       const y = center.y + r(-SHOW, SHOW);
       const points = getPlanePatchPoints(center, y, PATCH, SHOW, SPACING);
       expect(points.length, "見え始める距離の内側なのに点がない").toBeGreaterThan(0);
       for (const p of points) {
-        expect(p.y, "点が面の高さにない").toBe(y);
-        expect(Math.hypot(p.x - center.x, p.z - center.z) <= PATCH + 1e-9, `点 ${fmt(p)} が範囲の外`).toBe(true);
+        if (p.y !== y) failures.push(`点 ${fmt(p)} が面の高さ ${y} にない`);
+        if (!(Math.hypot(p.x - center.x, p.z - center.z) <= PATCH + 1e-9)) failures.push(`点 ${fmt(p)} が範囲の外`);
       }
     }
+    expect(failures.slice(0, 5), "面の上にない点・範囲の外の点がある").toEqual([]);
   });
 
   it("点の大きさは、目から遠いほど大きく、近くと遠くの値の間に収まる", () => {
