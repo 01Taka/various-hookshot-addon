@@ -1092,15 +1092,21 @@ export function stepDeviceAutopilot(
 
 /**
  * 展開する重力の向きを、前に展開した向き previous を避けて決めます（同じ向きに続けて展開できない）。
- * 軌跡で決めた向き（getTrajectoryGravityDir）が previous と同じなら、previous を除いた 5 方向のうち、
- * 軌跡に進んだ向き（ほとんど進んでいなければ fallback）に一番平行な向きにする（forced = true）。
+ * - 長押しで曲げている（heldView に視線の向きを渡す）ときは、視線に一番平行な軸。軌跡は曲げ切れていないことがあり、
+ *   軌跡で決めると自動操作が元の向きへ曲げ戻して S 字になる（狙った L 字にならない。2026-12-13）
+ * - そうでなければ、軌跡で決めた向き（getTrajectoryGravityDir）
+ * その向きが previous と同じなら、previous を除いた 5 方向のうち、視線（または軌跡に進んだ向き。
+ * ほとんど進んでいなければ fallback）に一番平行な向きにする（forced = true）。
  */
 export function chooseDeployGravityDir(
   path: Vector3[],
   fallback: Vector3,
   previous: Vector3 | undefined,
+  heldView?: Vector3,
 ): { gravityDir: Vector3; forced: boolean } {
-  const gravityDir = getTrajectoryGravityDir(path, fallback);
+  const view =
+    heldView && Vector3Utils.magnitude(heldView) > EPSILON ? heldView : undefined;
+  const gravityDir = view ? toDominantAxis(view) : getTrajectoryGravityDir(path, fallback);
   if (!previous || !isSameAxis(gravityDir, previous)) {
     return { gravityDir, forced: false };
   }
@@ -1108,7 +1114,7 @@ export function chooseDeployGravityDir(
     path.length >= 2
       ? Vector3Utils.subtract(path[path.length - 1], path[0])
       : fallback;
-  const toward = Vector3Utils.magnitude(moved) > EPSILON ? moved : fallback;
+  const toward = view ?? (Vector3Utils.magnitude(moved) > EPSILON ? moved : fallback);
   return { gravityDir: toDominantAxisExcluding(toward, previous), forced: true };
 }
 

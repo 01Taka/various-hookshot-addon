@@ -459,15 +459,15 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
   const totalTicks = config.flightTicks + config.chargeTicks;
   const remainingTicks = totalTicks - device.elapsedTicks + 1;
   if (remainingTicks <= config.autopilotTicks) {
-    // 展開直前の自動操作: 入った瞬間に、それまでの軌跡で軸の向きを決めて固定し、
+    // 展開直前の自動操作: 入った瞬間に軸の向きを決めて固定し（長押しで曲げていれば視線、でなければそれまでの軌跡）、
     // 長押しは効かせず、軸の向きへ均等に曲げ、最後の tick で加速して軸と重なる直線を飛ぶ
-    device.steering = false;
     if (!device.autopilotAxis) {
       // 前に展開した向きと同じなら、別の向きへ強制で曲げる（同じ向きに続けて展開できない）
       const choice = chooseDeployGravityDir(
         device.path,
         device.direction,
         previousDeployDirs.get(player.id),
+        getHeldSteerView(player, device),
       );
       device.autopilotAxis = choice.gravityDir;
       if (choice.forced) {
@@ -477,6 +477,7 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
         );
       }
     }
+    device.steering = false;
     const next = stepDeviceAutopilot(
       device.velocity,
       device.direction,
@@ -491,6 +492,19 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
     steerDevice(player, device);
   }
   advanceDevice(player, device, playerDelta);
+}
+
+/** 長押しで曲げている間は視線の向き（軸を決めるのに使う）、そうでなければ undefined */
+function getHeldSteerView(
+  player: Player,
+  device: AntiGravityDevice,
+): Vector3 | undefined {
+  if (!device.steering || !isAntiGravityUseHeld(player)) return undefined;
+  try {
+    return player.getViewDirection();
+  } catch {
+    return undefined;
+  }
 }
 
 /** 自動操作の前: 押し続けている間は視点の向きへ曲げ、横向きの速度を空気抵抗で減らす */
@@ -617,7 +631,13 @@ function isHeadingToPreviousDir(
   if (!previous || device.landedAtTicks !== undefined || device.autopilotAxis) {
     return false;
   }
-  const dir = getTrajectoryGravityDir(device.path, device.direction);
+  // 自動操作で軸を決めるのと同じ決め方（長押しで曲げていれば視線）
+  const dir = chooseDeployGravityDir(
+    device.path,
+    device.direction,
+    undefined,
+    getHeldSteerView(player, device),
+  ).gravityDir;
   return dir.x === previous.x && dir.y === previous.y && dir.z === previous.z;
 }
 

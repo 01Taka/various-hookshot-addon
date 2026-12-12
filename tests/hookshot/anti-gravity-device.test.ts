@@ -23,6 +23,7 @@ import {
   isWithinHeightRange,
   getDeviceChargeProgress,
   getDeviceStage,
+  toDominantAxis,
 } from "../../src/modules/hookshot/hooks/anti-gravity/math";
 import { add, fmt, scale, seededRandom } from "../helpers";
 
@@ -467,6 +468,69 @@ describe("同じ向きに続けて展開できない（前に展開した向き�
       const o = getDeviceWobbleOffset(dir, Math.floor(r(0, 1000)), amplitude, 8);
       expect(Math.abs(o.x * dir.x + o.y * dir.y + o.z * dir.z), "揺れが飛ぶ向きにずれている").toBeLessThan(1e-9);
       expect(Math.hypot(o.x, o.y, o.z) <= amplitude * Math.hypot(1, 0.6) + 1e-9, "揺れが大きすぎる").toBe(true);
+    }
+  });
+});
+
+// 長押しで曲げたら、狙った軸へ L 字に曲がる（S 字に戻らない）。
+// 背景：自動操作に入る瞬間に軌跡で軸を決めていたので、曲げ切れていないと元の軸が選ばれ、元の向きへ曲げ戻されて S 字になった
+// （真下を見ても、曲げ始めが 7 tick 目以降だと戻った。2026-12-13 に人が挙げた）。
+// 仕様：note/docs/specs/anti-gravity-hookshot-spec-latest.md の「展開直前の自動操作」、math.ts の chooseDeployGravityDir
+describe("長押しで曲げているときは、視線で軸を決める", () => {
+  const { rv, r } = seededRandom(131);
+  const c = antiGravityHookshotConfig.device;
+  const same = (a: Vector3, b: Vector3) => a.x === b.x && a.y === b.y && a.z === b.z;
+
+  it("視線を渡すと、軌跡によらず視線に一番平行な軸（前の向きと同じなら、それを除いて視線に一番平行な軸）", () => {
+    for (let i = 0; i < 2000; i++) {
+      const path = [rv(-20, 20), rv(-20, 20)];
+      const view = rv(-1, 1);
+      const none = chooseDeployGravityDir(path, { x: 0, y: -1, z: 0 }, undefined, view);
+      expect(none.gravityDir, `視線 ${fmt(view)} に一番平行な軸でない（軌跡で決めた）`).toEqual(toDominantAxis(view));
+      expect(none.forced, "前の向きがないのに強制した").toBe(false);
+      const previous = SIX_AXES[i % SIX_AXES.length];
+      const { gravityDir, forced } = chooseDeployGravityDir(path, { x: 0, y: -1, z: 0 }, previous, view);
+      expect(same(gravityDir, previous), `前の向き ${fmt(previous)} と同じ向きに展開した`).toBe(false);
+      if (forced) {
+        const d = (a: Vector3) => a.x * view.x + a.y * view.y + a.z * view.z;
+        const best = Math.max(...SIX_AXES.filter((a) => !same(a, previous)).map(d));
+        expect(d(gravityDir), "前の向きを除いた中で、視線に一番平行な向きでない").toBeCloseTo(best, 9);
+      }
+    }
+  });
+
+  it("投げた向きと垂直な軸を見て曲げると、いつ曲げ始めても、その軸へ展開して最後はその向きに飛ぶ（L 字）", () => {
+    const steerRad = (c.steerMaxDegPerTick * Math.PI) / 180;
+    const total = c.flightTicks + c.chargeTicks;
+    for (let i = 0; i < 300; i++) {
+      const start = SIX_AXES[i % 6];
+      const others = SIX_AXES.filter((a) => Math.abs(a.x * start.x + a.y * start.y + a.z * start.z) < 0.5);
+      const target = others[Math.floor(r(0, others.length))];
+      // 狙った軸から 40° 以内にずらした視線（一番平行な軸は target のまま）
+      const tilt = add(target, scale(rv(-1, 1), Math.tan((40 * Math.PI) / 180) / Math.sqrt(3)));
+      const len = Math.hypot(tilt.x, tilt.y, tilt.z);
+      const view = scale(tilt, 1 / len);
+      const steerFrom = 1 + Math.floor(r(0, total - c.autopilotTicks));
+      let dir = start;
+      let vel = scale(start, c.speed);
+      let axis: Vector3 | undefined;
+      for (let e = 1; e <= total; e++) {
+        const remaining = total - e + 1;
+        if (remaining <= c.autopilotTicks) {
+          axis ??= chooseDeployGravityDir([], dir, undefined, view).gravityDir;
+          const next = stepDeviceAutopilot(vel, dir, axis, remaining, c.speed, c.autopilotFinalSpeed);
+          dir = next.direction;
+          vel = next.velocity;
+        } else {
+          const nd = e >= steerFrom ? rotateTowards(dir, view, steerRad) : dir;
+          vel = stepDeviceVelocity(vel, dir, nd, c.speed, c.crossDrag);
+          dir = nd;
+        }
+      }
+      const msg = `${fmt(start)} へ投げ、${steerFrom} tick 目から ${fmt(view)} を見て曲げた`;
+      expect(axis, `${msg}：狙った軸 ${fmt(target)} でなく ${fmt(axis!)} に展開する（S 字に戻る）`).toEqual(target);
+      const v = Math.hypot(vel.x, vel.y, vel.z);
+      expect((vel.x * target.x + vel.y * target.y + vel.z * target.z) / v, `${msg}：最後の tick が狙った軸の向きに飛んでいない`).toBeGreaterThan(1 - 1e-9);
     }
   });
 });
