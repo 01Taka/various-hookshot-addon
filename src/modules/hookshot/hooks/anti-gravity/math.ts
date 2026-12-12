@@ -985,14 +985,16 @@ export function chooseDeployGravityDir(
 }
 
 /**
- * 前に展開した向きの記録を消すか: 体の重力がなく地面に立っている、または体の重力があってホバーしている。
+ * 前に展開した向きの記録を消すか: 水に触れている、体の重力がなく地面に立っている、
+ * または体の重力があってホバーしている。
  */
 export function shouldResetPreviousDeployDir(
   hasBody: boolean,
   hovering: boolean,
   onGround: boolean,
+  inWater: boolean,
 ): boolean {
-  return hasBody ? hovering : onGround;
+  return inWater || (hasBody ? hovering : onGround);
 }
 
 /**

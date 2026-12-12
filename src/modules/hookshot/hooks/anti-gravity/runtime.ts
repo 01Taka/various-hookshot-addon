@@ -143,13 +143,14 @@ let hookContext: HookshotContext | null = null;
 
 /**
  * 右クリック（定義の customShot）。何が出ているかで動きが変わる:
- * - 装置が飛んでいる・当たってカウントダウン中: 取り消す（何も展開しない）
+ * - 投げてから、飛翔猶予と効果音付き猶予を合わせた時間はクールダウン（アイテムのクールダウン）で、右クリックは効かない
+ *   （展開の途中で取り消せない。ブロックに当たって早く展開しても、クールダウンは早まらない）
  * - 重力場が展開している（回収中でない）: 回収する。装置はすぐ手元に戻り、重力場は dismissTicks の後に消える
  *   （その間も効いている。体の重力は残り、いつもどおり弱まる）
  * - どちらもない（回収中の重力場だけ残っている場合を含む）: 装置を投げる（直線で飛び、カウントダウンの後に展開する。
  *   今の重力場は展開するまで効いている。回収中の重力場は、新しい重力場が展開したらその場で消える）
  * 押しっぱなしの続きの右クリックでは何もしない（回収した直後に次を投げないように）。
- * クールダウンは付けない（回収は即時で、すぐ次を投げられる）。
+ * 回収にはクールダウンを付けない（回収は即時で、すぐ次を投げられる）。
  */
 export function shootAntiGravity(
   player: Player,
@@ -161,12 +162,8 @@ export function shootAntiGravity(
   markActedThisPress(player);
 
   const existing = getEffectData(player);
-  if (existing?.device) {
-    drawDeviceFizzle(player, existing.device.position);
-    existing.device = undefined;
-    ctx.playSound(player, config.effects.retrieveSoundId);
-    return true;
-  }
+  // 飛んでいる装置は取り消せない（ふつうはクールダウンで、ここまで来ない）
+  if (existing?.device) return true;
   if (existing?.field && existing.field.dismissElapsedTicks === undefined) {
     existing.field.dismissElapsedTicks = 0;
     ctx.playSound(player, config.effects.retrieveSoundId);
@@ -208,6 +205,12 @@ export function shootAntiGravity(
       { device, renderTicks: 0 },
     );
   }
+  // 展開の途中で取り消せないよう、カウントダウン全体の長さのクールダウンを付ける（早く当たっても縮めない）
+  ctx.startCooldown(
+    player,
+    ANTI_GRAVITY_HOOKSHOT_ID,
+    config.device.flightTicks + config.device.chargeTicks,
+  );
   ctx.playSound(player, config.shotSoundId);
   return true;
 }
@@ -253,7 +256,7 @@ function createTrailVars(
 }
 
 /**
- * 装置の先頭（と取り消したときの点）の色: 好きな向きに展開できる（前に展開した向きの記録がない。着地後など）ならいつもの色、
+ * 装置の先頭の色: 好きな向きに展開できる（前に展開した向きの記録がない。着地後など）ならいつもの色、
  * 同じ向きに続けて展開できない制限がある（記録がある）なら effects.deviceRestrictedColor。
  * 毎 tick 今の状態で決める（飛んでいる間にホバーして記録が消えたら、その先の軌跡はいつもの色になる）。
  */
@@ -315,21 +318,6 @@ function drawDeviceHead(player: Player, location: Vector3): void {
     createTrailVars(
       trail.headSize * trailSizeScale(player, location),
       trail.headLifetimeSeconds,
-      getDeviceColor(player),
-    ),
-  );
-}
-
-/** 装置が消えた位置（取り消し・奈落）に、少し大きめの点を残す */
-function drawDeviceFizzle(player: Player, location: Vector3): void {
-  const trail = antiGravityHookshotConfig.ballistic.trail;
-  spawnParticleSafe(
-    player,
-    trail.particleId,
-    location,
-    createTrailVars(
-      trail.headSize * 1.5 * trailSizeScale(player, location),
-      trail.trailLifetimeSeconds,
       getDeviceColor(player),
     ),
   );
@@ -537,12 +525,12 @@ function advanceDevice(
 /**
  * プレイヤーごとの、前に展開した重力の向き。自動操作で同じ向きに続けて展開しないために使う。
  * 余韻エフェクトの外に持つ（体の重力が弱まりきって余韻エフェクトが消えても、空中にいる間は残す）。
- * 体の重力がない状態で地面に立つか、ホバー状態になったら消す（subscribePreviousDeployDirReset）。
+ * 体の重力がない状態で地面に立つか、ホバー状態になるか、水に触れたら消す（subscribePreviousDeployDirReset）。
  * 自動操作の前に当たった装置は、同じ向きでもそのまま展開する（狙って当てるテクニック）。記録はする。
  */
 const previousDeployDirs = new Map<string, Vector3>();
 
-/** 前に展開した向きの記録を、地面に立つ・ホバーしたら消す（毎 tick） */
+/** 前に展開した向きの記録を、地面に立つ・ホバーする・水に触れたら消す（毎 tick） */
 function subscribePreviousDeployDirReset(): void {
   system.runInterval(() => {
     if (previousDeployDirs.size === 0) return;
@@ -554,6 +542,7 @@ function subscribePreviousDeployDirReset(): void {
           !!body,
           !!body && isHovering(body),
           player.isOnGround,
+          player.isInWater,
         )
       ) {
         previousDeployDirs.delete(player.id);
@@ -1390,7 +1379,7 @@ function warpToAnchor(
 /**
  * ワープの判定と予告。他のフックショットに接続しておらず、速い反発の直後でもなければ、
  * 重力場の円柱の中でしきい値を超えたら、その重力場のアンカーへワープして重力場を解除し、true（この tick は力を与えない）。
- * 円柱の外ではワープしない。
+ * 円柱の外と、回収中の重力場の中ではワープしない。
  * 予告の音は速さの目安として、ワープしない場面（円柱の外・接続中・反発の直後）でも速さだけで鳴らす。
  */
 function stepWarp(
@@ -1405,8 +1394,12 @@ function stepWarp(
     !isWarpSuspended(data) &&
     !isConnectedToOtherHook(player)
   ) {
-    // 円柱の中だけ: その重力場のアンカーへワープして重力場を解除する（無限に落ち続けないように）
-    if (isInsideCurrentField(player, data)) {
+    // 円柱の中だけ: その重力場のアンカーへワープして重力場を解除する（無限に落ち続けないように）。
+    // 回収中の重力場の中ではワープしない（もうすぐ消えるので）
+    if (
+      isInsideCurrentField(player, data) &&
+      data.field?.dismissElapsedTicks === undefined
+    ) {
       warpToAnchor(player, data, body);
       return true;
     }

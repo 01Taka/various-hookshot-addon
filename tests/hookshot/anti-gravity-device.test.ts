@@ -446,12 +446,14 @@ describe("同じ向きに続けて展開できない（前に展開した向き�
     }
   });
 
-  it("記録が消えるのは、体の重力がなく地面に立ったときか、体の重力がありホバーしているときだけ", () => {
+  it("記録が消えるのは、水に触れたとき、体の重力がなく地面に立ったとき、体の重力がありホバーしているときだけ", () => {
     for (const hasBody of [false, true]) {
       for (const hovering of [false, true]) {
         for (const onGround of [false, true]) {
-          const expected = hasBody ? hovering : onGround;
-          expect(shouldResetPreviousDeployDir(hasBody, hovering, onGround), `体の重力 ${hasBody}・ホバー ${hovering}・接地 ${onGround}`).toBe(expected);
+          for (const inWater of [false, true]) {
+            const expected = inWater || (hasBody ? hovering : onGround);
+            expect(shouldResetPreviousDeployDir(hasBody, hovering, onGround, inWater), `体の重力 ${hasBody}・ホバー ${hovering}・接地 ${onGround}・水 ${inWater}`).toBe(expected);
+          }
         }
       }
     }
