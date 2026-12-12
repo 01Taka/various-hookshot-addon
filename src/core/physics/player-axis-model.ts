@@ -8,7 +8,7 @@ import {
   predictElytraStep,
   predictElytraStepWithImpulse,
 } from "./glide-physics";
-import { getPlayerStep, PlayerMedium } from "./player-physics";
+import { type ConsecutiveLoss, getPlayerStep, type PlayerMedium } from "./player-physics";
 
 /**
  * インパルスを「無重力部分」と「制御部分」に分けて計算するための、プレイヤーの軸ごとの 1 tick のモデル。
@@ -52,6 +52,8 @@ export interface PlayerAxisModel {
   offset: number;
   efficiency: number;
   minVelocity?: number;
+  /** 続けて加えたときのずれ（getPlayerStep のものをそのまま渡す。solver が補正し、シミュレーターが起こす） */
+  consecutiveLoss?: ConsecutiveLoss;
 }
 
 export interface PlayerAxisModels {
@@ -60,63 +62,60 @@ export interface PlayerAxisModels {
   z: PlayerAxisModel;
 }
 
-/** 浮遊（外部・システム付与のどちらか）が付いているか */
+/** 浮遊が付いているか（付けた主は問わない。PlayerMedium の levitation はエンジンが受けている効果） */
 export function hasLevitation(medium: PlayerMedium): boolean {
-  return (medium.levitation ?? 0) > 0 || (medium.systemLevitation ?? 0) > 0;
-}
-
-/** 普通の空中・地面か（水・はしご以外のブロック・浮遊・氷でない） */
-function isPlain(medium: PlayerMedium): boolean {
-  return !medium.inWater && !medium.surrounding && !(medium.levitation ?? 0) && !medium.floor;
+  return (medium.levitation ?? 0) > 0;
 }
 
 /**
- * 縦に続けて加えたときの損失（VERTICAL_CONSECUTIVE_LOSS）が起きる媒質か（空中で、低速落下・浮遊なし・滑空でない。はしごも空中と同じ）。
- * システムが付けた低速落下・浮遊（反重力の effect モードなど）も、エンジンには同じ効果なので含める。
- * （含めないと、浮遊中の下向きのインパルスに損失の分が足され、縦の位置を戻さない壁のホバーでゆっくり下がる）
+ * 縦に続けて加えたときの損失（前の tick の向きに逆らう 0.0032）が起きる媒質か。
+ * 条件は player-physics.ts の getPlayerStep（consecutiveLossFor）にだけ書き、ここはそれを読むだけ。
  */
 export function hasVerticalConsecutiveLoss(medium: PlayerMedium): boolean {
-  return (
-    !medium.inWater &&
-    !medium.slowFalling &&
-    !medium.systemSlowFalling &&
-    !hasLevitation(medium) &&
-    !medium.gliding &&
-    (!medium.surrounding || medium.surrounding === "ladder")
-  );
+  return getPlayerStep(medium, 0, false).vertical.consecutiveLoss?.kind === "opposePrevious";
 }
 
 /** 縦の 1 tick のモデル（抗力・重力・インパルスの効き・速度の下限） */
-function verticalModel(medium: PlayerMedium, vy: number, c: PlayerAxisModelConfig): PlayerAxisModel {
-  const v = getPlayerStep(medium, vy, false).vertical;
-  // 毎 tick 続けて加えると約 0.003 失われる分
-  const biased = hasVerticalConsecutiveLoss(medium);
+function verticalModel(medium: PlayerMedium, vy: number, onGround: boolean, c: PlayerAxisModelConfig): PlayerAxisModel {
+  // 縦の抗力・重力は接地で変わらない。続けて加えたときのずれ（水中は接地中に起きない）だけが onGround で変わる
+  const v = getPlayerStep(medium, vy, onGround).vertical;
+  // 毎 tick 続けて加えると約 0.003 失われる分（前の tick の向きに逆らう損失がある媒質だけ）
+  const biased = v.consecutiveLoss?.kind === "opposePrevious";
   return {
     drag: v.drag,
     offset: v.offset + (biased ? c.holdGravityBias : 0),
     efficiency: c.impulseDragPasses === 0 ? v.efficiency : v.drag ** c.impulseDragPasses,
     minVelocity: v.minVelocity,
+    consecutiveLoss: v.consecutiveLoss,
   };
 }
 
-/** 水平の 1 tick のモデル（抗力とインパルスの効き。offset は 0） */
+/**
+ * 水平の 1 tick のモデル（抗力とインパルスの効き。offset は 0）。値は getPlayerStep から取る。
+ * config の horizontalDrag・groundHorizontalDrag・horizontalImpulseEfficiency は、普通の空中・地面・はしご（氷でない）だけで上書きに使い
+ * （既定の値は計測値と同じ）、impulseDragPasses は水中の効きにだけ使う。
+ */
 function horizontalModel(
   medium: PlayerMedium,
   onGround: boolean,
-  verticalDrag: number,
   c: PlayerAxisModelConfig,
 ): PlayerAxisModel {
-  if (medium.inWater && !medium.surrounding && !(medium.levitation ?? 0)) {
-    return { drag: verticalDrag, offset: 0, efficiency: verticalDrag ** c.impulseDragPasses };
+  const h = getPlayerStep(medium, 0, onGround).horizontal;
+  const plain = !medium.inWater && (!medium.surrounding || medium.surrounding === "ladder") && !medium.floor;
+  if (plain) {
+    return {
+      drag: onGround ? c.groundHorizontalDrag : c.horizontalDrag,
+      offset: 0,
+      efficiency: c.horizontalImpulseEfficiency,
+      consecutiveLoss: h.consecutiveLoss,
+    };
   }
-  if (!isPlain(medium) && (medium.surrounding !== "ladder" || medium.floor)) {
-    const h = getPlayerStep(medium, 0, onGround).horizontal;
-    return { drag: h.drag, offset: 0, efficiency: h.efficiency };
-  }
+  const waterOnly = medium.inWater && !medium.surrounding;
   return {
-    drag: onGround ? c.groundHorizontalDrag : c.horizontalDrag,
+    drag: h.drag,
     offset: 0,
-    efficiency: c.horizontalImpulseEfficiency,
+    efficiency: waterOnly ? h.drag ** c.impulseDragPasses : h.efficiency,
+    consecutiveLoss: h.consecutiveLoss,
   };
 }
 
@@ -132,8 +131,8 @@ export function getPlayerAxisModels(
 ): PlayerAxisModels {
   if (medium.gliding && !medium.inWater && !medium.surrounding) {
     const cosP = Math.cos((medium.gliding.pitch * Math.PI) / 180);
-    const effSlow = medium.slowFalling || !!medium.systemSlowFalling;
-    const effLev = Math.max(medium.levitation ?? 0, medium.systemLevitation ?? 0);
+    const effSlow = medium.slowFalling;
+    const effLev = medium.levitation ?? 0;
     const baseG = effSlow ? GLIDE_SLOW_FALLING_GRAVITY : JAVA_ELYTRA_PARAMS.gravity;
     const yDrag = effLev > 0 ? JAVA_ELYTRA_PARAMS.dragY * 0.8 : JAVA_ELYTRA_PARAMS.dragY;
     const yOffset =
@@ -146,8 +145,8 @@ export function getPlayerAxisModels(
     };
   }
   const c = { ...DEFAULT_PLAYER_AXIS_MODEL_CONFIG, ...config };
-  const y = verticalModel(medium, vy, c);
-  const h = horizontalModel(medium, onGround, y.drag, c);
+  const y = verticalModel(medium, vy, onGround, c);
+  const h = horizontalModel(medium, onGround, c);
   return { x: h, y, z: { ...h } };
 }
 

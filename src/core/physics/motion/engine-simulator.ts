@@ -1,8 +1,6 @@
 import type { Vector3 } from "@minecraft/server";
-import { HORIZONTAL_CONSECUTIVE_LOSS, VERTICAL_CONSECUTIVE_LOSS, WATER_CONSECUTIVE_GAIN } from "../correction.constants";
 import { elytraOverridesForMedium, predictElytraStepWithImpulse } from "../glide-physics";
-import { hasLevitation, hasVerticalConsecutiveLoss } from "../player-axis-model";
-import { getPlayerStep, PlayerMedium } from "../player-physics";
+import { type ConsecutiveLoss, getPlayerStep, type PlayerMedium } from "../player-physics";
 import type { RawReading } from "./predict";
 import { add } from "./vec";
 
@@ -25,7 +23,10 @@ export interface EngineSimulatorOptions {
   position?: Vector3;
   velocity?: Vector3;
   medium?: PlayerMedium;
-  /** 続けて加えたときに失われる量（軸ごと。省略時 縦 0.0032・水平 0.0023。水平は空中だけ） */
+  /**
+   * 続けて加えたときに失われる量の上書き（軸ごと。正：縦は前の向きに逆らう・水平は弱くなる、負：強くなる、0：なし）。
+   * 省略時は getPlayerStep の consecutiveLoss（媒質ごとの計測値。solver の補正と同じ）
+   */
   consecutiveLoss?: Vector3;
   stale?: (tick: number) => boolean;
   /** 古い読み取りの tick に物理を進めるか（"show"、既定）、進めないか（"skip"） */
@@ -83,24 +84,28 @@ export class EngineSimulator {
       );
     } else {
       const { horizontal: h, vertical: v } = getPlayerStep(this.medium, this.velocity.y, this.onGround);
-      const airH = !this.medium.inWater && !this.medium.surrounding && !hasLevitation(this.medium) && !this.onGround;
-      // 縦の損失は、solver の補正と同じ媒質（空中・はしごで、低速落下・浮遊・滑空なし）だけで起きるとする
-      const airV = hasVerticalConsecutiveLoss(this.medium);
-      const h0 = airH ? HORIZONTAL_CONSECUTIVE_LOSS : 0;
-      // 水中は損失ではなく強くなる（負の損失）
-      const water = this.medium.inWater && !this.onGround;
-      const loss =
-        this.options.consecutiveLoss ??
-        (water
-          ? { x: -WATER_CONSECUTIVE_GAIN, y: -WATER_CONSECUTIVE_GAIN, z: -WATER_CONSECUTIVE_GAIN }
-          : { x: h0, y: airV ? VERTICAL_CONSECUTIVE_LOSS : 0, z: h0 });
+      // 続けて加えたときのずれは、solver の補正と同じ getPlayerStep の consecutiveLoss から起こす（条件を別に書かない）
+      const override = this.options.consecutiveLoss;
+      const lossFor = (axis: "x" | "y" | "z"): ConsecutiveLoss | undefined => {
+        if (!override) return axis === "y" ? v.consecutiveLoss : h.consecutiveLoss;
+        const l = override[axis];
+        if (l === 0) return undefined;
+        if (l < 0) return { kind: "strengthen", amount: -l };
+        return { kind: axis === "y" ? "opposePrevious" : "weaken", amount: l };
+      };
       const effective = (axis: "x" | "y" | "z") => {
         const i = impulse[axis];
         if (i === 0 || this.lastImpulse[axis] === 0) return i;
-        const l = loss[axis];
-        // 縦（水中以外）：前の tick に加えた向きに逆らう
-        if (axis === "y" && !water) return i - Math.sign(this.lastImpulse.y) * l;
-        return Math.abs(i) <= l ? 0 : i - Math.sign(i) * l;
+        const loss = lossFor(axis);
+        if (!loss) return i;
+        switch (loss.kind) {
+          case "opposePrevious":
+            return i - Math.sign(this.lastImpulse[axis]) * loss.amount;
+          case "weaken":
+            return Math.abs(i) <= loss.amount ? 0 : i - Math.sign(i) * loss.amount;
+          case "strengthen":
+            return i + Math.sign(i) * loss.amount;
+        }
       };
       next = {
         x: h.drag * this.velocity.x + h.offset + h.efficiency * effective("x"),

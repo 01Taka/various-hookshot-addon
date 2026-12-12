@@ -1,13 +1,8 @@
 import type { Vector3 } from "@minecraft/server";
-import {
-  HORIZONTAL_CONSECUTIVE_LOSS,
-  MOTION_IMPULSE_EPS as IMPULSE_EPS,
-  VERTICAL_CONSECUTIVE_LOSS,
-  WATER_CONSECUTIVE_GAIN,
-} from "../correction.constants";
+import { MOTION_IMPULSE_EPS as IMPULSE_EPS } from "../correction.constants";
 import { CONSTRAINT_ITERATIONS, MOTION_MAX_IMPULSE } from "../tuning.constants";
 import { predictElytraStep } from "../glide-physics";
-import { getPlayerAxisModels, getPlayerEngineModel, hasLevitation, hasVerticalConsecutiveLoss } from "../player-axis-model";
+import { getPlayerAxisModels, getPlayerEngineModel, type PlayerAxisModels } from "../player-axis-model";
 import { applyConstraints } from "./constraints";
 import { getMotionSituation, resolveDrag, resolveGravity, resolveGravityDirection } from "./resolve";
 import type {
@@ -87,6 +82,37 @@ export function chooseTarget(targets: CollectedRequests["targets"]): CollectedRe
   return chosen;
 }
 
+/**
+ * 前の tick にも同じ軸へ加えていたときのずれ（axis.consecutiveLoss）を、先に打ち消したインパルスを返します。
+ * - opposePrevious：前の tick の向きに逆らって失われるので、前の向きに amount / 効き を足す（空中・はしごの縦）
+ * - weaken：今の向きに amount を足す（空中の水平）
+ * - strengthen：今の向きから amount を引く（大きさは 0 を越えない。水中）
+ */
+export function compensateConsecutiveLoss(
+  impulse: Vector3,
+  lastImpulse: Vector3,
+  models: PlayerAxisModels,
+): Vector3 {
+  const out = { ...impulse };
+  for (const a of ["x", "y", "z"] as const) {
+    const loss = models[a].consecutiveLoss;
+    if (!loss) continue;
+    if (Math.abs(lastImpulse[a]) <= IMPULSE_EPS || Math.abs(out[a]) <= IMPULSE_EPS) continue;
+    switch (loss.kind) {
+      case "opposePrevious":
+        out[a] += (Math.sign(lastImpulse[a]) * loss.amount) / models[a].efficiency;
+        break;
+      case "weaken":
+        out[a] += Math.sign(out[a]) * loss.amount;
+        break;
+      case "strengthen":
+        out[a] = Math.sign(out[a]) * Math.max(0, Math.abs(out[a]) - loss.amount);
+        break;
+    }
+  }
+  return out;
+}
+
 export function solveMotion(
   snapshot: MotionSnapshot,
   allRequests: CollectedRequests,
@@ -98,8 +124,6 @@ export function solveMotion(
   // エンジンの物理：バニラの重力・抗力は補正なし、インパルスへの逆算は前の tick に縦に加えたときだけ補正あり
   const axisModels = getPlayerAxisModels(medium, velocity.y, onGround, { holdGravityBias: 0 });
   const engine = getPlayerEngineModel(medium, velocity.y, onGround, { holdGravityBias: 0 });
-  // 縦に続けて加えたときの損失は、前の tick に加えた向きに逆らって効く（VERTICAL_CONSECUTIVE_LOSS の説明）。インパルスを出した後に足す
-  const consecutive = Math.abs(snapshot.lastImpulse.y) > IMPULSE_EPS;
 
   const gravityDir = resolveGravityDirection(requests.gravityDirections);
   const drag = resolveDrag(requests.drag, situation, medium, onGround, velocity.y, gravityDir.dir);
@@ -199,26 +223,9 @@ export function solveMotion(
   if (intervened) {
     // 生のインパルスだけの tick は、それをそのまま加える（損失の補正・まだ効いていない分も見ない。移す前の直接の applyImpulse と同じ）
     impulse = add(controlledImpulse, rawApplied);
-    if (controlled && consecutive && hasVerticalConsecutiveLoss(medium) && Math.abs(impulse.y) > IMPULSE_EPS) {
-      impulse = { ...impulse, y: impulse.y + (Math.sign(snapshot.lastImpulse.y) * VERTICAL_CONSECUTIVE_LOSS) / axisModels.y.efficiency };
-    }
-    // 空中の水平：前の tick にも同じ軸へ加えていたら、失われる分（向きと逆）を足しておく（滑空中は未計測のため除外）
-    if (controlled && !medium.inWater && !medium.surrounding && !hasLevitation(medium) && !medium.gliding && !onGround) {
-      for (const a of ["x", "z"] as const) {
-        if (Math.abs(snapshot.lastImpulse[a]) > IMPULSE_EPS && Math.abs(impulse[a]) > IMPULSE_EPS) {
-          impulse = { ...impulse, [a]: impulse[a] + Math.sign(impulse[a]) * HORIZONTAL_CONSECUTIVE_LOSS };
-        }
-      }
-    }
-    // 水中：前の tick にも同じ軸へ加えていたら、強くなる分（向きと同じ）を引いておく（大きさは 0 を越えない）
-    if (controlled && medium.inWater && !onGround) {
-      for (const a of ["x", "y", "z"] as const) {
-        if (Math.abs(snapshot.lastImpulse[a]) > IMPULSE_EPS && Math.abs(impulse[a]) > IMPULSE_EPS) {
-          const reduced = Math.max(0, Math.abs(impulse[a]) - WATER_CONSECUTIVE_GAIN);
-          impulse = { ...impulse, [a]: Math.sign(impulse[a]) * reduced };
-        }
-      }
-    }
+    // 続けて加えたときのずれを打ち消す。どの媒質でどれだけずれるかは getPlayerStep（player-physics.ts）にだけ書いてあり、
+    // ここは軸のモデルが持つ consecutiveLoss を見るだけ（媒質の条件をここに書かない。教訓 2-6）
+    if (controlled) impulse = compensateConsecutiveLoss(impulse, snapshot.lastImpulse, axisModels);
     // まだ効いていないインパルスは、この tick のインパルスとまとめて効くので引く（"skip" の見方の古い読み取り）
     if (controlled && snapshot.pendingImpulse) impulse = sub(impulse, snapshot.pendingImpulse);
     if (!isFiniteVector(impulse)) {

@@ -40,12 +40,10 @@ export const GLIDE_SLOW_FALLING_GRAVITY = 0.01;
 /** PlayerMedium 相当の情報から滑空モデルのパラメータ上書きを作ります */
 export function elytraOverridesForMedium(medium: {
   slowFalling?: boolean;
-  systemSlowFalling?: boolean;
   levitation?: number;
-  systemLevitation?: number;
 }): Partial<ElytraModelParams> | undefined {
-  const slow = !!(medium.slowFalling || medium.systemSlowFalling);
-  const lev = Math.max(medium.levitation ?? 0, medium.systemLevitation ?? 0);
+  const slow = !!medium.slowFalling;
+  const lev = medium.levitation ?? 0;
   if (!slow && lev <= 0) return undefined;
   const out: Partial<ElytraModelParams> = {};
   if (slow) out.gravity = GLIDE_SLOW_FALLING_GRAVITY;

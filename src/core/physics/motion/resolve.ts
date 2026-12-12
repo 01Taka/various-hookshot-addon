@@ -100,9 +100,14 @@ function resolveEffectsForSpec<Rule>(
   let effectsIgnored = false;
   let overrideRule: Rule | null = null;
 
-  // 浮遊（外部・システム）
+  // 誰が付けたか（effectSource）を読むのはここだけ。外部の効果は既定 "apply"、システムが付けた効果は既定 "ignore"
+  const source = medium.effectSource ?? {};
+  const behaviorFor = (key: "levitation" | "slowFalling"): EffectBehavior<Rule> =>
+    source[key] === "system" ? (systemEffects?.[key] ?? "ignore") : (effects?.[key] ?? "apply");
+
+  // 浮遊
   if ((medium.levitation ?? 0) > 0) {
-    const b = effects?.levitation ?? "apply";
+    const b = behaviorFor("levitation");
     if (b === "ignore") {
       delete effectiveMedium.levitation;
       effectsIgnored = true;
@@ -110,30 +115,12 @@ function resolveEffectsForSpec<Rule>(
       overrideRule = b;
     }
   }
-  if ((medium.systemLevitation ?? 0) > 0) {
-    const b = systemEffects?.levitation ?? "ignore";
-    if (b === "ignore") {
-      delete effectiveMedium.systemLevitation;
-      effectsIgnored = true;
-    } else if (isRuleObject(b) && !overrideRule) {
-      overrideRule = b;
-    }
-  }
 
-  // 低速落下（外部・システム）
+  // 低速落下
   if (medium.slowFalling) {
-    const b = effects?.slowFalling ?? "apply";
+    const b = behaviorFor("slowFalling");
     if (b === "ignore") {
       effectiveMedium.slowFalling = false;
-      effectsIgnored = true;
-    } else if (isRuleObject(b) && !overrideRule) {
-      overrideRule = b;
-    }
-  }
-  if (medium.systemSlowFalling) {
-    const b = systemEffects?.slowFalling ?? "ignore";
-    if (b === "ignore") {
-      delete effectiveMedium.systemSlowFalling;
       effectsIgnored = true;
     } else if (isRuleObject(b) && !overrideRule) {
       overrideRule = b;
@@ -345,8 +332,8 @@ export function resolveGravity(
 
   let mag: number;
   let isVanillaValue = false;
-  const effSlow = eff.effectiveMedium.slowFalling || !!eff.effectiveMedium.systemSlowFalling;
-  const effLev = Math.max(eff.effectiveMedium.levitation ?? 0, eff.effectiveMedium.systemLevitation ?? 0);
+  const effSlow = eff.effectiveMedium.slowFalling;
+  const effLev = eff.effectiveMedium.levitation ?? 0;
   const baseElytraG = effSlow ? GLIDE_SLOW_FALLING_GRAVITY : JAVA_ELYTRA_PARAMS.gravity;
   let elytraGravity: number;
   if (rule.value === "vanilla") {

@@ -35,29 +35,22 @@ function readFloor(player: Player): PlayerFloor | undefined {
  * （足元か頭のブロックで判定。ブロックの一部に触れているだけの場合は見分けない）。
  */
 export function readPlayerMedium(player: Player): PlayerMedium {
+  // 効果はエンジンが受けているものをそのまま入れ、誰が付けたかは effectSource に分けて入れる（PlayerMedium の説明）
   let slowFalling = false;
-  let systemSlowFalling = false;
   let levitation = 0;
-  let systemLevitation = 0;
+  const effectSource: NonNullable<PlayerMedium["effectSource"]> = {};
   try {
     const slowEffect = player.getEffect("slow_falling");
     if (slowEffect !== undefined) {
+      slowFalling = true;
       const sysLevel = getSystemEffectLevel(player.id, "slow_falling");
-      if (sysLevel > 0 && sysLevel === slowEffect.amplifier + 1) {
-        systemSlowFalling = true;
-      } else {
-        slowFalling = true;
-      }
+      effectSource.slowFalling = sysLevel > 0 && sysLevel === slowEffect.amplifier + 1 ? "system" : "external";
     }
     const levEffect = player.getEffect("levitation");
     if (levEffect !== undefined) {
-      const level = levEffect.amplifier + 1;
+      levitation = levEffect.amplifier + 1;
       const sysLevel = getSystemEffectLevel(player.id, "levitation");
-      if (sysLevel > 0 && sysLevel === level) {
-        systemLevitation = level;
-      } else {
-        levitation = level;
-      }
+      effectSource.levitation = sysLevel > 0 && sysLevel === levitation ? "system" : "external";
     }
   } catch {
     // 効果を取得できない場合は無いものとして扱う
@@ -78,8 +71,7 @@ export function readPlayerMedium(player: Player): PlayerMedium {
   }
   const medium: PlayerMedium = { inWater, slowFalling };
   if (levitation > 0) medium.levitation = levitation;
-  if (systemSlowFalling) medium.systemSlowFalling = true;
-  if (systemLevitation > 0) medium.systemLevitation = systemLevitation;
+  if (effectSource.levitation || effectSource.slowFalling) medium.effectSource = effectSource;
   if (surrounding) medium.surrounding = surrounding;
   const floor = readFloor(player);
   if (floor) medium.floor = floor;

@@ -28,11 +28,11 @@ describe("solveMotion の仕様", () => {
     expect(res.drag.y, `重力と直交する軸には横の抗力 0.91 が付くはず。${msg}`).toBeCloseTo(0.91, 9);
   });
 
-  it("systemEffects は既定で ignore：systemLevitation を打ち消して通常の空中自由落下にする", () => {
+  it("systemEffects は既定で ignore：システムが付けた浮遊を打ち消して通常の空中自由落下にする", () => {
     const snap: MotionSnapshot = {
       ...baseSnap,
       velocity: { x: 0, y: 0, z: 0 },
-      medium: { inWater: false, slowFalling: false, systemLevitation: 1 },
+      medium: { inWater: false, slowFalling: false, levitation: 1, effectSource: { levitation: "system" } },
     };
     const req = emptyRequests();
     req.constraints.push({
@@ -97,8 +97,8 @@ describe("solveMotion の仕様", () => {
       expect(diff(res.nextVelocity, expected), `expected ${fmt(expected)} got ${fmt(res.nextVelocity)}`).toBeLessThan(TOLERANCE);
     });
 
-    it("systemLevitation は既定で無視され、通常の滑空に戻すインパルスが出る", () => {
-      const medium = glide(0, 0, { systemLevitation: 1 });
+    it("システムが付けた浮遊は既定で無視され、通常の滑空に戻すインパルスが出る", () => {
+      const medium = glide(0, 0, { levitation: 1, effectSource: { levitation: "system" } });
       const sim = new EngineSimulator({ position: { x: 0, y: 100, z: 0 }, velocity: vUp, medium });
       const res = solveMotion(snapshot({ x: 0, y: 100, z: 0 }, vUp, medium), emptyRequests());
       sim.step(res.impulse);

@@ -26,6 +26,11 @@
  */
 
 import type { Vector3 } from "@minecraft/server";
+import {
+  HORIZONTAL_CONSECUTIVE_LOSS,
+  VERTICAL_CONSECUTIVE_LOSS,
+  WATER_CONSECUTIVE_GAIN,
+} from "./correction.constants";
 import { elytraOverridesForMedium, predictElytraStep } from "./glide-physics";
 
 /** 自由落下の 1 tick の更新 v' = drag·v + offset */
@@ -42,17 +47,26 @@ export type PlayerSurrounding = "lava" | "cobweb" | "powder_snow" | "ladder";
 /** 足元のブロック（地面の摩擦が違うもの） */
 export type PlayerFloor = "ice" | "blue_ice";
 
-/** プレイヤーがいる媒質と、重力に効く効果 */
+/** 効果を誰が付けたか（external：ポーション・シュルカー等、system：このアドオンが付けた） */
+export type EffectSource = "external" | "system";
+
+/**
+ * プレイヤーがいる媒質と、重力に効く効果。
+ *
+ * levitation・slowFalling は「エンジンが受けている効果」で、誰が付けたかは問わない。
+ * 物理のコード（player-physics・player-axis-model・solver・シミュレーター）はこの 2 つだけを見る。
+ * 誰が付けたか（effectSource）は、目標の計算で効果を無視するかを決める resolve.ts の resolveEffectsForSpec だけが読む
+ * （ほかで読むと、自分が付けた浮遊を「効果なし」と取り違える。src/dev/check-effect-source.mjs が検査する。
+ * note/docs/physics/bedrock-player-physics-lessons.md の 2-6）。
+ */
 export interface PlayerMedium {
   inWater: boolean;
-  /** 外部（ポーション等）から付与された低速落下 */
+  /** 低速落下が付いているか（付けた主は問わない） */
   slowFalling: boolean;
-  /** 外部（シュルカー等）から付与された浮遊のレベル（amplifier + 1）。省略・0 ならなし */
+  /** 浮遊のレベル（amplifier + 1。付けた主は問わない）。省略・0 ならなし */
   levitation?: number;
-  /** システムが付与した低速落下（落下ダメージリセット等） */
-  systemSlowFalling?: boolean;
-  /** システムが付与した浮遊のレベル（ジッター対策等） */
-  systemLevitation?: number;
+  /** 効果を誰が付けたか。省略は external。resolve.ts の resolveEffectsForSpec だけが読む */
+  effectSource?: { levitation?: EffectSource; slowFalling?: EffectSource };
   /** 体が入っているブロック。省略なら空中（または水中） */
   surrounding?: PlayerSurrounding;
   /** 足元のブロック。省略なら普通の地面 */
@@ -103,11 +117,11 @@ export function getPlayerVerticalStep(
 }
 
 function effectiveLevitation(medium: PlayerMedium): number {
-  return Math.max(medium.levitation ?? 0, medium.systemLevitation ?? 0);
+  return medium.levitation ?? 0;
 }
 
 function effectiveSlowFalling(medium: PlayerMedium): boolean {
-  return medium.slowFalling || !!medium.systemSlowFalling;
+  return medium.slowFalling;
 }
 
 /** 0 に戻る状態以外の、縦の抗力と重力（浮遊・液体・低速落下で切り替える） */
@@ -151,6 +165,19 @@ export const MEASURED_PLAYER_HORIZONTAL = {
 /** 縦のインパルスの効き（どの状態でも 1） */
 export const MEASURED_PLAYER_VERTICAL_IMPULSE_EFFICIENCY = 1;
 
+/**
+ * 前の tick にも同じ軸へインパルスを加えていたときに、エンジンでインパルスの効きがずれる量
+ * （bedrock-player-physics-lessons.md の 2-1）。
+ * - opposePrevious：前の tick に加えた向きに逆らって amount だけ失われる（空中・はしごの縦）
+ * - weaken：今の tick のインパルスが amount だけ弱くなる（0 を越えない。空中の水平）
+ * - strengthen：今の tick のインパルスが amount だけ強くなる（水中）
+ * solver はこれを打ち消す向きに補正し、シミュレーターはこれを起こす。どちらもここの値だけを使う。
+ */
+export interface ConsecutiveLoss {
+  kind: "opposePrevious" | "weaken" | "strengthen";
+  amount: number;
+}
+
 /** 1 軸の 1 tick の更新 v' = drag·v + offset + efficiency·I（minVelocity があれば、それより小さくならない） */
 export interface PlayerAxisStep {
   drag: number;
@@ -158,6 +185,35 @@ export interface PlayerAxisStep {
   efficiency: number;
   /** 速度の下限（はしごの落下の上限） */
   minVelocity?: number;
+  /** 続けて加えたときのずれ。省略ならずれない（計測していない状態を含む） */
+  consecutiveLoss?: ConsecutiveLoss;
+}
+
+/**
+ * 続けて加えたときのずれ（縦・水平）を、媒質から決めます。条件はここにだけ書く。
+ * - 空中の縦：水中・低速落下・浮遊・滑空でなく、はしご以外のブロックの中でない
+ * - 空中の水平：水中・浮遊・滑空でなく、ブロックの中でなく、地面にいない
+ * - 水中：地面にいなければ、縦・水平とも強くなる
+ * 浮遊・低速落下は付けた主を問わない（付けた主で分けると、自分が付けた浮遊の中で空中の補正が入る。教訓 2-6）。
+ */
+function consecutiveLossFor(
+  medium: PlayerMedium,
+  onGround: boolean,
+): { horizontal?: ConsecutiveLoss; vertical?: ConsecutiveLoss } {
+  if (medium.inWater) {
+    if (onGround) return {};
+    const gain: ConsecutiveLoss = { kind: "strengthen", amount: WATER_CONSECUTIVE_GAIN };
+    return { horizontal: gain, vertical: gain };
+  }
+  const lev = effectiveLevitation(medium) > 0;
+  const out: { horizontal?: ConsecutiveLoss; vertical?: ConsecutiveLoss } = {};
+  if (!effectiveSlowFalling(medium) && !lev && !medium.gliding && (!medium.surrounding || medium.surrounding === "ladder")) {
+    out.vertical = { kind: "opposePrevious", amount: VERTICAL_CONSECUTIVE_LOSS };
+  }
+  if (!lev && !medium.gliding && !medium.surrounding && !onGround) {
+    out.horizontal = { kind: "weaken", amount: HORIZONTAL_CONSECUTIVE_LOSS };
+  }
+  return out;
 }
 
 /** その tick の 1 tick の更新（水平と縦） */
@@ -177,14 +233,17 @@ export function getPlayerStep(
   onGround: boolean,
 ): PlayerStep {
   const efficiency = MEASURED_PLAYER_HORIZONTAL.impulseEfficiency;
+  const loss = consecutiveLossFor(medium, onGround);
+  const withLoss = (step: PlayerAxisStep, l: ConsecutiveLoss | undefined): PlayerAxisStep =>
+    l ? { ...step, consecutiveLoss: l } : step;
   // クモの巣・粉雪：速度は毎 tick 0 に戻る
   if (medium.surrounding === "cobweb" || medium.surrounding === "powder_snow") {
     const m = MEASURED_PLAYER_STUCK[medium.surrounding];
     const level = effectiveLevitation(medium);
     const pull = level > 0 ? LEVITATION_LIFT * level : MEASURED_PLAYER_VERTICAL.air.offset / MEASURED_PLAYER_VERTICAL.air.drag;
     return {
-      horizontal: { drag: 0, offset: 0, efficiency: m.horizontal },
-      vertical: { drag: 0, offset: m.vertical * pull, efficiency: m.vertical },
+      horizontal: withLoss({ drag: 0, offset: 0, efficiency: m.horizontal }, loss.horizontal),
+      vertical: withLoss({ drag: 0, offset: m.vertical * pull, efficiency: m.vertical }, loss.vertical),
     };
   }
   const v = verticalFreeStep(medium, vy);
@@ -201,7 +260,10 @@ export function getPlayerStep(
   else if (medium.floor === "ice") drag = MEASURED_PLAYER_HORIZONTAL.iceDrag;
   else if (medium.floor === "blue_ice") drag = MEASURED_PLAYER_HORIZONTAL.blueIceDrag;
   else drag = MEASURED_PLAYER_HORIZONTAL.groundDrag;
-  return { horizontal: { drag, offset: 0, efficiency }, vertical };
+  return {
+    horizontal: withLoss({ drag, offset: 0, efficiency }, loss.horizontal),
+    vertical: withLoss(vertical, loss.vertical),
+  };
 }
 
 /**
