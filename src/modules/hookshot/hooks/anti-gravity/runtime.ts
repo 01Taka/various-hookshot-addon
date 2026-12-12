@@ -332,13 +332,15 @@ function playDismissSound(player: Player, elapsedTicks: number): void {
 }
 
 /**
- * ディメンションの高さの範囲（最低高度〜最高高度）。この外にはパーティクルが出ないので、
- * 重力場はこの中だけで効かせ、装置はこの面で止める。読めなければ null（制限しない）。
+ * 重力場が効く高さの範囲: ディメンションの最低高度〜最高高度を、heightLimitInset ブロックずつ内側にしたもの。
+ * 最高高度以上・最低高度未満にはパーティクルが出ないので、重力場はこの中だけで効かせ、装置はこの面で止め、
+ * この面に平面のパーティクルを描く。読めなければ null（制限しない）。
  */
 function getHeightRange(dimension: Dimension): HeightRange | null {
   try {
     const { min, max } = dimension.heightRange;
-    return { min, max };
+    const inset = antiGravityHookshotConfig.field.heightLimitInset;
+    return { min: min + inset, max: max - inset };
   } catch {
     return null;
   }
@@ -1700,6 +1702,33 @@ function renderProbePoints(
 }
 
 /**
+ * 効果が切れる高さの面（getHeightRange の上下の面）に、平面のパーティクルを描きます。
+ * プレイヤーの真上・真下の円の中に、ワールドの格子（heightLimitPlaneSpacing の倍数）にそろえた点を置く
+ * （プレイヤーが動いてもちらつかない）。面までが遠いときは描かない。
+ */
+function renderHeightLimitPlanes(player: Player): void {
+  const range = getHeightRange(player.dimension);
+  if (!range) return;
+  const { effects } = antiGravityHookshotConfig;
+  const chest = getChestLocation(player);
+  const spacing = effects.heightLimitPlaneSpacing;
+  const radius = effects.heightLimitPlaneRadius;
+  // 最高高度の面ちょうどの点は、面の外（max 以上）として描かれないことがあるので、少しだけ内側に置く
+  const planes = [range.max - 0.05, range.min + 0.05];
+  for (const y of planes) {
+    if (Math.abs(y - chest.y) > effects.heightLimitPlaneShowDistance) continue;
+    const fromX = Math.ceil((chest.x - radius) / spacing) * spacing;
+    const fromZ = Math.ceil((chest.z - radius) / spacing) * spacing;
+    for (let x = fromX; x <= chest.x + radius; x += spacing) {
+      for (let z = fromZ; z <= chest.z + radius; z += spacing) {
+        if ((x - chest.x) ** 2 + (z - chest.z) ** 2 > radius * radius) continue;
+        spawnParticleSafe(player, effects.lineParticleId, { x, y, z });
+      }
+    }
+  }
+}
+
+/**
  * 余韻エフェクトの render: アンカーブロックの輪郭・軸の直線・円・体の円・床の面の点。
  */
 export function renderAntiGravityField(
@@ -1760,6 +1789,9 @@ export function renderAntiGravityField(
 
   if (data.body && ticks % effects.indicatorIntervalTicks === 0) {
     renderGravityIndicator(player, data.body);
+  }
+  if (ticks % effects.lineIntervalTicks === 0) {
+    renderHeightLimitPlanes(player);
   }
 }
 

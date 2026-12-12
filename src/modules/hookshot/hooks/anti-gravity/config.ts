@@ -63,6 +63,8 @@ export const antiGravityHookshotConfig: Omit<
     // EaseOut（4乗）。最初は約 1.55m/tick で広がり、終わりに向けて 0 に近づく
     cylinderRadiusEasePower: 4,
     redirectWindowTicks: 20,
+    // 最高高度・最低高度の 1 ブロック内側で効果を切る（その面に平面のパーティクルを描く）
+    heightLimitInset: 1,
     // 右クリックで回収してから重力場が消えるまで（展開の効果音付き猶予と同じ長さ）
     dismissTicks: 8,
   },
@@ -177,6 +179,10 @@ export const antiGravityHookshotConfig: Omit<
     retrieveSoundId: "mob.shulker.close",
     fieldExitSoundId: "beacon.deactivate",
     fieldExitSoundCooldownTicks: 15,
+    // 効果が切れる高さの面: 半径 12m の円に 2m ごとの格子（約 110 点）を、面まで 24m 以内のときだけ描く
+    heightLimitPlaneRadius: 12,
+    heightLimitPlaneSpacing: 2,
+    heightLimitPlaneShowDistance: 24,
     indicatorDotCount: 6,
     indicatorRadius: 0.6,
     indicatorIntervalTicks: 1,

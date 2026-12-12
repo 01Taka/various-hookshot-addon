@@ -18,6 +18,11 @@ export interface AntiGravityFieldConfig {
    * （1 で線形、大きいほど最初に速く広がり、終わりに向けて遅くなる）
    */
   cylinderRadiusEasePower: number;
+  /**
+   * 重力場が効く高さの範囲を、最高高度・最低高度からこのブロック数だけ内側にする（整数）。
+   * その面に平面のパーティクルを描いて、効果が切れる位置を見せる（最高高度以上・最低高度未満にはパーティクルが出ない）
+   */
+  heightLimitInset: number;
   /** 右クリックで回収してから重力場が消えるまで (ticks)。この間も重力場は効いている */
   dismissTicks: number;
   /** 展開からこの時間以内に初めて円柱に入ったら反発する (ticks) */
@@ -203,6 +208,14 @@ export interface AntiGravityEffectsConfig {
   fieldExitSoundId: string;
   /** 円柱外の効果音を連続で鳴らさないためのクールダウン (ticks) */
   fieldExitSoundCooldownTicks: number;
+  /**
+   * 効果が切れる高さの面（heightLimitInset）に描く平面。プレイヤーの真上・真下の、半径 heightLimitPlaneRadius の円の中に、
+   * heightLimitPlaneSpacing ごとの格子の点を、軸の直線と同じパーティクル・間隔で描く。
+   * プレイヤーの胸からその面までが heightLimitPlaneShowDistance 以内のときだけ描く
+   */
+  heightLimitPlaneRadius: number;
+  heightLimitPlaneSpacing: number;
+  heightLimitPlaneShowDistance: number;
   /** 体の円の点の数・半径 (blocks)。描画間隔は体の円・床の面の点で共通 */
   indicatorDotCount: number;
   indicatorRadius: number;
