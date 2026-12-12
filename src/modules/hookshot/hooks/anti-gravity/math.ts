@@ -706,28 +706,28 @@ export function clampCellYToHeightRange(y: number, range: HeightRange): number {
 }
 
 // ---------------------------------------------------------------------------
-// 境界の近くの詳しい点（効果の範囲の外に近づいたとき、プレイヤーのまわりだけ境界を細かく描く）
+// 境界の近くの詳しい点（自分から境界へ垂直に下ろした直線のまわりの、決まった大きさの範囲だけ描く）
 // ---------------------------------------------------------------------------
 
 /**
- * 高さ y の水平な面の上で、center から距離 reach 以内にある格子の点（x・z が spacing の倍数）を返します。
- * 格子はワールドにそろえる（プレイヤーが動いてもちらつかない）。面が reach より遠ければ空。
+ * 高さ y の水平な面のうち、center を通る縦の直線から水平に patchRadius 以内の格子の点（x・z が spacing の倍数）を返します。
+ * 面までの距離が showDistance より遠ければ空。範囲の大きさは距離によらないので、点の数は近づいても増えない。
+ * 格子はワールドにそろえる（プレイヤーが動いてもちらつかない）。
  */
 export function getPlanePatchPoints(
   center: Vector3,
   y: number,
-  reach: number,
+  patchRadius: number,
+  showDistance: number,
   spacing: number,
 ): Vector3[] {
-  const dy = Math.abs(y - center.y);
-  if (dy > reach || spacing <= 0) return [];
-  const h = Math.sqrt(reach * reach - dy * dy);
+  if (Math.abs(y - center.y) > showDistance || spacing <= 0) return [];
   const points: Vector3[] = [];
-  const fromX = Math.ceil((center.x - h) / spacing) * spacing;
-  const fromZ = Math.ceil((center.z - h) / spacing) * spacing;
-  for (let x = fromX; x <= center.x + h; x += spacing) {
-    for (let z = fromZ; z <= center.z + h; z += spacing) {
-      if ((x - center.x) ** 2 + (z - center.z) ** 2 <= h * h) {
+  const fromX = Math.ceil((center.x - patchRadius) / spacing) * spacing;
+  const fromZ = Math.ceil((center.z - patchRadius) / spacing) * spacing;
+  for (let x = fromX; x <= center.x + patchRadius; x += spacing) {
+    for (let z = fromZ; z <= center.z + patchRadius; z += spacing) {
+      if ((x - center.x) ** 2 + (z - center.z) ** 2 <= patchRadius * patchRadius) {
         points.push({ x, y, z });
       }
     }
@@ -736,17 +736,20 @@ export function getPlanePatchPoints(
 }
 
 /**
- * 円柱（軸は axisCenter を通り axisDir の向き・半径 radius・軸の向きに無限）の側面の上で、
- * center から距離 reach 以内にある格子の点を返します。
+ * 円柱（軸は axisCenter を通り axisDir の向き・半径 radius・軸の向きに無限）の側面のうち、
+ * 軸から center を通って垂直に伸ばした直線から patchRadius 以内の格子の点を返します
+ * （その直線を軸にした半径 patchRadius の円柱と、側面が交わる面）。
+ * 側面までの距離が showDistance より遠ければ空。範囲の大きさは距離によらないので、点の数は近づいても増えない。
  * 格子は、軸の向きに axisCenter から spacing ごと、まわりの向きに弧の長さがおよそ spacing になる角度ごと
- * （一周をちょうど割り切る）で、ワールドにそろえる。側面が reach より遠ければ空。
+ * （一周をちょうど割り切る）で、ワールドにそろえる。center が軸の上にいるときは、まわりの向きを決めず一周を見る。
  */
 export function getCylinderPatchPoints(
   center: Vector3,
   axisCenter: Vector3,
   axisDir: Vector3,
   radius: number,
-  reach: number,
+  patchRadius: number,
+  showDistance: number,
   spacing: number,
 ): Vector3[] {
   if (radius <= EPSILON || spacing <= 0) return [];
@@ -754,39 +757,58 @@ export function getCylinderPatchPoints(
   const along0 = Vector3Utils.dot(rel, axisDir);
   const radialVec = Vector3Utils.subtract(rel, Vector3Utils.scale(axisDir, along0));
   const radial = Vector3Utils.magnitude(radialVec);
-  if (Math.abs(radial - radius) > reach) return [];
+  if (Math.abs(radial - radius) > showDistance) return [];
 
   const [u, v] = getPerpendicularBasis(axisDir);
   const count = Math.max(8, Math.round((2 * Math.PI * radius) / spacing));
   const step = (2 * Math.PI) / count;
-  // 中心の向きの前後だけを調べる（軸の近くにいるときや、円が小さいときは一周）
-  const theta0 = Math.atan2(
-    Vector3Utils.dot(radialVec, v),
-    Vector3Utils.dot(radialVec, u),
-  );
-  const halfSpan =
-    radial <= EPSILON || reach >= radius ? Math.PI : Math.min(Math.PI, Math.asin(reach / radius) + step);
+  const onAxis = radial <= EPSILON;
+  const theta0 = onAxis
+    ? 0
+    : Math.atan2(Vector3Utils.dot(radialVec, v), Vector3Utils.dot(radialVec, u));
+  // 直線からの距離は √(a² + (R sin(θ − θ0))²)。|θ − θ0| ≤ asin(r / R) の向きだけを見る（直線の反対側は除く）
+  const halfSpan = onAxis
+    ? Math.PI
+    : patchRadius >= radius
+      ? Math.PI / 2
+      : Math.asin(patchRadius / radius);
   const kFrom = Math.ceil((theta0 - halfSpan) / step);
   const kTo = Math.floor((theta0 + halfSpan) / step);
   const kCount = Math.min(kTo - kFrom + 1, count);
 
   const points: Vector3[] = [];
-  const aFrom = Math.ceil((along0 - reach) / spacing) * spacing;
+  const aFrom = Math.ceil((along0 - patchRadius) / spacing) * spacing;
   for (let i = 0; i < kCount; i++) {
     const theta = (kFrom + i) * step;
+    const sideways = onAxis ? 0 : radius * Math.sin(theta - theta0);
     const offset = Vector3Utils.add(
       Vector3Utils.scale(u, Math.cos(theta) * radius),
       Vector3Utils.scale(v, Math.sin(theta) * radius),
     );
-    for (let a = aFrom; a <= along0 + reach; a += spacing) {
-      const point = Vector3Utils.add(
-        axisCenter,
-        Vector3Utils.add(Vector3Utils.scale(axisDir, a), offset),
+    for (let a = aFrom; a <= along0 + patchRadius; a += spacing) {
+      const da = a - along0;
+      if (!onAxis && da * da + sideways * sideways > patchRadius * patchRadius) continue;
+      if (onAxis && Math.abs(da) > patchRadius) continue;
+      points.push(
+        Vector3Utils.add(axisCenter, Vector3Utils.add(Vector3Utils.scale(axisDir, a), offset)),
       );
-      if (Vector3Utils.distance(point, center) <= reach) points.push(point);
     }
   }
   return points;
+}
+
+/**
+ * 境界の点の大きさ: 目からの距離が 0 で near、showDistance で far になるよう、その間は直線でつなぐ（範囲の外は端の値）。
+ * 遠くの点も見え、近くの点は奥をふさがないように。
+ */
+export function getBoundaryPointSize(
+  distance: number,
+  showDistance: number,
+  near: number,
+  far: number,
+): number {
+  const t = Math.min(1, Math.max(0, distance / Math.max(showDistance, EPSILON)));
+  return near + (far - near) * t;
 }
 
 /**
@@ -803,4 +825,30 @@ export function getDeviceMotion(
 ): Vector3 {
   const along = Math.max(0, Vector3Utils.dot(playerDelta, direction));
   return Vector3Utils.scale(direction, speed + along * followRatio);
+}
+
+/**
+ * ワールドに固定した点のうち、この tick に描くものを選びます（毎 tick 呼ぶ）。
+ * まだ出ていない点（初めての点・前に描いてから lifetimeTicks 以上たって消えた点）だけを返し、
+ * lastDrawn に描いた tick を記録する。lifetimeTicks 以上前の記録は消す。
+ * 毎 tick 範囲を計算し直しても、出ている点は描き直さないので、新しく範囲に入った点は 0 tick で出て、
+ * 止まっているときの点の数は lifetimeTicks ごとに描くのと変わらない。
+ */
+export function selectPointsToDraw(
+  points: Vector3[],
+  lastDrawn: Map<string, number>,
+  now: number,
+  lifetimeTicks: number,
+): Vector3[] {
+  for (const [key, tick] of lastDrawn) {
+    if (now - tick >= lifetimeTicks) lastDrawn.delete(key);
+  }
+  const selected: Vector3[] = [];
+  for (const point of points) {
+    const key = `${point.x.toFixed(3)},${point.y.toFixed(3)},${point.z.toFixed(3)}`;
+    if (lastDrawn.has(key)) continue;
+    lastDrawn.set(key, now);
+    selected.push(point);
+  }
+  return selected;
 }

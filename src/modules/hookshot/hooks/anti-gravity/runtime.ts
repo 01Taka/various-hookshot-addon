@@ -69,6 +69,8 @@ import {
   isWithinHeightRange,
   getCylinderPatchPoints,
   getDeviceMotion,
+  getBoundaryPointSize,
+  selectPointsToDraw,
   getPlanePatchPoints,
   type HeightRange,
   toDominantAxis,
@@ -1712,6 +1714,31 @@ function renderProbePoints(
 }
 
 /**
+ * 高さの面の平面と境界の近くの詳しい点の、パーティクルの寿命 (ticks)。
+ * wire_anti_gravity・anti_gravity_boundary の max_lifetime（0.25 秒）と同じ。
+ */
+const WORLD_POINT_LIFETIME_TICKS = 5;
+
+/**
+ * 高さの面の平面・境界の近くの詳しい点を、プレイヤーごとに、どの点をいつ描いたか（selectPointsToDraw）。
+ * 毎 tick 範囲を計算し直し、まだ出ていない点だけを描く（速く動いても 0 tick で出る）。
+ */
+const heightPlaneDrawn = new Map<string, Map<string, number>>();
+const boundaryDetailDrawn = new Map<string, Map<string, number>>();
+
+function getDrawnPoints(
+  store: Map<string, Map<string, number>>,
+  player: Player,
+): Map<string, number> {
+  let drawn = store.get(player.id);
+  if (!drawn) {
+    drawn = new Map();
+    store.set(player.id, drawn);
+  }
+  return drawn;
+}
+
+/**
  * 効果が切れる高さの面（getHeightRange の上下の面）に、平面のパーティクルを描きます。
  * プレイヤーの真上・真下の円の中に、ワールドの格子（heightLimitPlaneSpacing の倍数）にそろえた点を置く
  * （プレイヤーが動いてもちらつかない）。面までが遠いときは描かない。
@@ -1719,6 +1746,7 @@ function renderProbePoints(
 function renderHeightLimitPlanes(player: Player): void {
   const range = getHeightRange(player.dimension);
   if (!range) return;
+  const points: Vector3[] = [];
   const { effects } = antiGravityHookshotConfig;
   const chest = getChestLocation(player);
   const spacing = effects.heightLimitPlaneSpacing;
@@ -1732,15 +1760,25 @@ function renderHeightLimitPlanes(player: Player): void {
     for (let x = fromX; x <= chest.x + radius; x += spacing) {
       for (let z = fromZ; z <= chest.z + radius; z += spacing) {
         if ((x - chest.x) ** 2 + (z - chest.z) ** 2 > radius * radius) continue;
-        spawnParticleSafe(player, effects.lineParticleId, { x, y, z });
+        points.push({ x, y, z });
       }
     }
+  }
+  for (const point of selectPointsToDraw(
+    points,
+    getDrawnPoints(heightPlaneDrawn, player),
+    system.currentTick,
+    WORLD_POINT_LIFETIME_TICKS,
+  )) {
+    spawnParticleSafe(player, effects.lineParticleId, point);
   }
 }
 
 /**
- * 境界の近くの詳しい点: 重力場の円柱の側面と、効果が切れる高さの面のうち、胸から boundaryDetailRadius 以内の部分に
- * 細かい格子の点を描きます（効果の範囲の外に近づいたとき、どこで切れるか見やすくする）。
+ * 境界の近くの詳しい点: 重力場の円柱の側面と、効果が切れる高さの面のそれぞれについて、
+ * 境界までが boundaryDetailShowDistance 以内なら、胸から境界へ垂直に伸ばした直線のまわり半径 boundaryDetailRadius の
+ * 範囲に格子の点を描きます（効果の範囲の外に近づいたとき、どこで切れるか遠くから見えるようにする）。
+ * 範囲の大きさは距離によらないので、近づいても点は増えない。点は目から遠いほど大きくする。
  * 円柱の側面は、効果が切れる高さの面の外の部分は描かない。
  */
 function renderBoundaryDetail(
@@ -1749,7 +1787,8 @@ function renderBoundaryDetail(
 ): void {
   const { effects } = antiGravityHookshotConfig;
   const chest = getChestLocation(player);
-  const reach = effects.boundaryDetailRadius;
+  const patch = effects.boundaryDetailRadius;
+  const show = effects.boundaryDetailShowDistance;
   const spacing = effects.boundaryDetailSpacing;
   const range = getHeightRange(player.dimension);
   const points: Vector3[] = [];
@@ -1759,7 +1798,8 @@ function renderBoundaryDetail(
       field.center,
       field.gravityDir,
       getCylinderRadius(field.elapsedTicks, antiGravityHookshotConfig.field),
-      reach,
+      patch,
+      show,
       spacing,
     );
     for (const point of cylinder) {
@@ -1767,13 +1807,28 @@ function renderBoundaryDetail(
     }
   }
   if (range) {
-    points.push(...getPlanePatchPoints(chest, range.max - 0.05, reach, spacing));
-    points.push(...getPlanePatchPoints(chest, range.min + 0.05, reach, spacing));
+    points.push(...getPlanePatchPoints(chest, range.max - 0.05, patch, show, spacing));
+    points.push(...getPlanePatchPoints(chest, range.min + 0.05, patch, show, spacing));
   }
-  if (points.length === 0) return;
-  const vars = new MolangVariableMap();
-  vars.setFloat("variable.boundary_size", effects.boundaryDetailSize);
-  for (const point of points) {
+  const toDraw = selectPointsToDraw(
+    points,
+    getDrawnPoints(boundaryDetailDrawn, player),
+    system.currentTick,
+    WORLD_POINT_LIFETIME_TICKS,
+  );
+  if (toDraw.length === 0) return;
+  const eye = player.getHeadLocation();
+  for (const point of toDraw) {
+    const vars = new MolangVariableMap();
+    vars.setFloat(
+      "variable.boundary_size",
+      getBoundaryPointSize(
+        Vector3Utils.distance(eye, point),
+        show,
+        effects.boundaryDetailSize,
+        effects.boundaryDetailFarSize,
+      ),
+    );
     spawnParticleSafe(player, effects.boundaryDetailParticleId, point, vars);
   }
 }
@@ -1840,10 +1895,9 @@ export function renderAntiGravityField(
   if (data.body && ticks % effects.indicatorIntervalTicks === 0) {
     renderGravityIndicator(player, data.body);
   }
-  if (ticks % effects.lineIntervalTicks === 0) {
-    renderHeightLimitPlanes(player);
-    renderBoundaryDetail(player, data.field);
-  }
+  // 毎 tick 範囲を計算し、まだ出ていない点だけを描く（速く動いても遅れない）
+  renderHeightLimitPlanes(player);
+  renderBoundaryDetail(player, data.field);
 }
 
 // ---------------------------------------------------------------------------
@@ -1862,6 +1916,8 @@ export function registerAntiGravityFieldEffect(): void {
     onEnd: (player, data) => {
       pendingSystemInputs.delete(player.id);
       pendingHoverProbeSamples.delete(player.id);
+      heightPlaneDrawn.delete(player.id);
+      boundaryDetailDrawn.delete(player.id);
       hoverLevitation.clear(player);
       if (data.body) resetFallDistance(player);
       releaseVanillaMovementLock(player);

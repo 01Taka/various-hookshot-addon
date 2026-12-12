@@ -184,12 +184,15 @@ export const antiGravityHookshotConfig: Omit<
     heightLimitPlaneRadius: 12,
     heightLimitPlaneSpacing: 2,
     heightLimitPlaneShowDistance: 24,
-    // 境界の近くの詳しい点: 胸から 8m 以内の境界に 1m ごと（境界に触れているとき最大で約 200 点）。
-    // 奥が見えるよう、軸の直線（0.16）より小さい専用のパーティクルで描く
+    // 境界の近くの詳しい点: 境界まで 16m 以内になったら、自分から境界へ垂直に伸ばした直線のまわり半径 4m に
+    // 1m ごと（1 つの面につき約 50 点。近づいても増えない）。
+    // 奥が見えるよう軸の直線（0.16）より小さい専用のパーティクルで描き、遠くの点だけ大きくして見えるようにする
     boundaryDetailParticleId: "various_hookshot_addon:anti_gravity_boundary",
-    boundaryDetailRadius: 8,
+    boundaryDetailRadius: 4,
+    boundaryDetailShowDistance: 16,
     boundaryDetailSpacing: 1,
     boundaryDetailSize: 0.06,
+    boundaryDetailFarSize: 0.2,
     indicatorDotCount: 6,
     indicatorRadius: 0.6,
     indicatorIntervalTicks: 1,

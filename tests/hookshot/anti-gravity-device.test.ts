@@ -4,6 +4,8 @@ import type { Vector3 } from "@minecraft/server";
 import { describe, expect, it } from "vitest";
 import { antiGravityHookshotConfig } from "../../src/modules/hookshot/hooks/anti-gravity/config";
 import {
+  selectPointsToDraw,
+  getBoundaryPointSize,
   getDeviceMotion,
   getCylinderPatchPoints,
   getPlanePatchPoints,
@@ -154,52 +156,90 @@ describe("高さの範囲（最低高度〜最高高度）で止める", () => {
   });
 });
 
-describe("境界の近くの詳しい点", () => {
+describe("境界の近くの詳しい点（自分から境界へ垂直に伸ばした直線のまわりの、決まった大きさの範囲）", () => {
   const { rv, r } = seededRandom(23);
+  const SPACING = 1;
+  const PATCH = 4;
+  const SHOW = 16;
 
-  it("円柱の側面の点は、どれも側面の上にあり、中心から届く距離の内側にある", () => {
+  /** 点 p から、軸から center を通って垂直に伸ばした直線までの距離 */
+  function distanceToRadialLine(p: Vector3, center: Vector3, axisCenter: Vector3, axis: Vector3): number {
+    const rel = { x: center.x - axisCenter.x, y: center.y - axisCenter.y, z: center.z - axisCenter.z };
+    const along = rel.x * axis.x + rel.y * axis.y + rel.z * axis.z;
+    const origin = add(axisCenter, scale(axis, along));
+    const n0 = { x: center.x - origin.x, y: center.y - origin.y, z: center.z - origin.z };
+    const n = scale(n0, 1 / Math.hypot(n0.x, n0.y, n0.z));
+    const q = { x: p.x - origin.x, y: p.y - origin.y, z: p.z - origin.z };
+    const k = q.x * n.x + q.y * n.y + q.z * n.z;
+    return Math.hypot(q.x - n.x * k, q.y - n.y * k, q.z - n.z * k);
+  }
+
+  it("円柱の側面の点は、どれも側面の上にあり、自分を通る直線から範囲の半径以内にある", () => {
     for (let i = 0; i < 300; i++) {
       const axis = SIX_AXES[i % SIX_AXES.length];
       const axisCenter = rv(-50, 50);
       const radius = r(3, 50);
-      const reach = r(1, 6);
-      const center = rv(-60, 60);
-      for (const p of getCylinderPatchPoints(center, axisCenter, axis, radius, reach, 0.5)) {
+      const side = SIX_AXES.find((s) => Math.abs(s.x * axis.x + s.y * axis.y + s.z * axis.z) < 0.5)!;
+      const center = add(add(axisCenter, scale(axis, r(-100, 100))), scale(side, radius + r(-SHOW, SHOW)));
+      for (const p of getCylinderPatchPoints(center, axisCenter, axis, radius, PATCH, SHOW, SPACING)) {
         const rel = { x: p.x - axisCenter.x, y: p.y - axisCenter.y, z: p.z - axisCenter.z };
         const along = rel.x * axis.x + rel.y * axis.y + rel.z * axis.z;
         const radial = Math.hypot(rel.x - axis.x * along, rel.y - axis.y * along, rel.z - axis.z * along);
         expect(Math.abs(radial - radius), `点 ${fmt(p)} が半径 ${radius.toFixed(2)} の側面の上にない`).toBeLessThan(1e-6);
-        expect(Math.hypot(p.x - center.x, p.y - center.y, p.z - center.z) <= reach + 1e-9, `点 ${fmt(p)} が届く距離の外`).toBe(true);
+        expect(distanceToRadialLine(p, center, axisCenter, axis) <= PATCH + 1e-9, `点 ${fmt(p)} が範囲の外`).toBe(true);
       }
     }
   });
 
-  it("側面に触れているときは点があり、側面が届く距離より遠ければ点はない", () => {
+  it("点の数は、境界までの距離によらず範囲の大きさで決まる（近づいても増えない）", () => {
+    for (let i = 0; i < 100; i++) {
+      const axis = SIX_AXES[i % SIX_AXES.length];
+      const side = SIX_AXES.find((s) => Math.abs(s.x * axis.x + s.y * axis.y + s.z * axis.z) < 0.5)!;
+      const axisCenter = rv(-50, 50);
+      const radius = r(10, 50);
+      const along = scale(axis, Math.round(r(-50, 50)));
+      const counts = [0, 2, 8, 15].map(
+        (d) => getCylinderPatchPoints(add(add(axisCenter, along), scale(side, radius - d)), axisCenter, axis, radius, PATCH, SHOW, SPACING).length,
+      );
+      const max = Math.max(...counts);
+      expect(max, `距離ごとの点の数 ${counts.join(", ")} が範囲の面積から大きく外れた`).toBeLessThanOrEqual(Math.ceil((Math.PI * (PATCH + SPACING) ** 2) / SPACING ** 2));
+      expect(Math.min(...counts), `距離ごとの点の数 ${counts.join(", ")} のどれかで点がない`).toBeGreaterThan(0);
+    }
+  });
+
+  it("境界まで見え始める距離より遠ければ点はない", () => {
     for (let i = 0; i < 300; i++) {
       const axis = SIX_AXES[i % SIX_AXES.length];
       const side = SIX_AXES.find((s) => Math.abs(s.x * axis.x + s.y * axis.y + s.z * axis.z) < 0.5)!;
       const axisCenter = rv(-50, 50);
       const radius = r(3, 50);
-      const reach = r(1, 6);
-      const along = scale(axis, r(-100, 100));
-      const onSurface = add(add(axisCenter, along), scale(side, radius));
-      expect(getCylinderPatchPoints(onSurface, axisCenter, axis, radius, reach, 0.5).length, "側面の上にいるのに点がない").toBeGreaterThan(0);
-      const far = add(add(axisCenter, along), scale(side, radius + reach + r(0.01, 20)));
-      expect(getCylinderPatchPoints(far, axisCenter, axis, radius, reach, 0.5), "側面から遠いのに点がある").toEqual([]);
+      const far = add(axisCenter, scale(side, radius + SHOW + r(0.01, 20)));
+      expect(getCylinderPatchPoints(far, axisCenter, axis, radius, PATCH, SHOW, SPACING), "側面から遠いのに点がある").toEqual([]);
+      const center = rv(-50, 50);
+      expect(getPlanePatchPoints(center, center.y + (SHOW + r(0.01, 20)) * (i % 2 ? 1 : -1), PATCH, SHOW, SPACING), "面から遠いのに点がある").toEqual([]);
     }
   });
 
-  it("水平な面の点は、面の上にあり、届く距離の内側。面が遠ければ点はない", () => {
+  it("水平な面の点は、面の上にあり、自分の真上・真下から範囲の半径以内", () => {
     for (let i = 0; i < 300; i++) {
       const center = rv(-50, 50);
-      const reach = r(1, 6);
-      const y = center.y + r(-8, 8);
-      const points = getPlanePatchPoints(center, y, reach, 0.5);
+      const y = center.y + r(-SHOW, SHOW);
+      const points = getPlanePatchPoints(center, y, PATCH, SHOW, SPACING);
+      expect(points.length, "見え始める距離の内側なのに点がない").toBeGreaterThan(0);
       for (const p of points) {
         expect(p.y, "点が面の高さにない").toBe(y);
-        expect(Math.hypot(p.x - center.x, p.y - center.y, p.z - center.z) <= reach + 1e-9, `点 ${fmt(p)} が届く距離の外`).toBe(true);
+        expect(Math.hypot(p.x - center.x, p.z - center.z) <= PATCH + 1e-9, `点 ${fmt(p)} が範囲の外`).toBe(true);
       }
-      if (Math.abs(y - center.y) > reach) expect(points, "面が遠いのに点がある").toEqual([]);
+    }
+  });
+
+  it("点の大きさは、目から遠いほど大きく、近くと遠くの値の間に収まる", () => {
+    let last = -Infinity;
+    for (let d = 0; d <= SHOW * 1.5; d += 0.5) {
+      const size = getBoundaryPointSize(d, SHOW, 0.06, 0.2);
+      expect(size >= 0.06 && size <= 0.2, `距離 ${d} の大きさ ${size} が範囲の外`).toBe(true);
+      expect(size >= last, `距離 ${d} で大きさが小さくなった`).toBe(true);
+      last = size;
     }
   });
 });
@@ -233,5 +273,43 @@ describe("飛んでいる装置の動き（プレイヤーの動きのうち飛�
       const sideways = getDeviceMotion(dir, speed, scale(side, v), 1);
       expect(Math.hypot(sideways.x, sideways.y, sideways.z), "真横への移動が足された").toBeCloseTo(speed, 9);
     }
+  });
+});
+
+describe("ワールドに固定した点の描き直し（まだ出ていない点だけ描く）", () => {
+  const { rv } = seededRandom(41);
+  const LIFE = 5;
+  const grid = (n: number, dx: number): Vector3[] =>
+    Array.from({ length: n }, (_, i) => ({ x: i + dx, y: 0, z: 0 }));
+
+  it("初めての点は、その tick にすべて描く（遅れない）", () => {
+    const drawn = new Map<string, number>();
+    const points = Array.from({ length: 50 }, () => rv(-20, 20));
+    expect(selectPointsToDraw(points, drawn, 100, LIFE).length, "初めての点が描かれなかった").toBe(points.length);
+  });
+
+  it("出ている点は描き直さず、寿命がたって消えたらまた描く", () => {
+    const drawn = new Map<string, number>();
+    const points = grid(20, 0);
+    selectPointsToDraw(points, drawn, 0, LIFE);
+    for (let t = 1; t < LIFE; t++) {
+      expect(selectPointsToDraw(points, drawn, t, LIFE), `${t} tick 目に、出ている点を描き直した`).toEqual([]);
+    }
+    expect(selectPointsToDraw(points, drawn, LIFE, LIFE).length, "寿命がたった点を描き直さなかった").toBe(points.length);
+  });
+
+  it("範囲が動いたら、新しく入った点だけをその tick に描く", () => {
+    const drawn = new Map<string, number>();
+    selectPointsToDraw(grid(20, 0), drawn, 0, LIFE);
+    const moved = selectPointsToDraw(grid(20, 3), drawn, 1, LIFE);
+    expect(moved.map((p) => p.x), "新しく入った点だけが描かれていない").toEqual([20, 21, 22]);
+  });
+
+  it("止まっていれば、描く点の数は寿命ごとに描くのと同じ（毎 tick 描き直さない）", () => {
+    const drawn = new Map<string, number>();
+    const points = grid(30, 0);
+    let total = 0;
+    for (let t = 0; t < LIFE * 10; t++) total += selectPointsToDraw(points, drawn, t, LIFE).length;
+    expect(total, "止まっているのに描きすぎている").toBe(points.length * 10);
   });
 });

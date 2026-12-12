@@ -215,21 +215,25 @@ export interface AntiGravityEffectsConfig {
   fieldExitSoundCooldownTicks: number;
   /**
    * 効果が切れる高さの面（heightLimitInset）に描く平面。プレイヤーの真上・真下の、半径 heightLimitPlaneRadius の円の中に、
-   * heightLimitPlaneSpacing ごとの格子の点を、軸の直線と同じパーティクル・間隔で描く。
+   * heightLimitPlaneSpacing ごとの格子の点を、軸の直線と同じパーティクルで描く（毎 tick、まだ出ていない点だけ）。
    * プレイヤーの胸からその面までが heightLimitPlaneShowDistance 以内のときだけ描く
    */
   heightLimitPlaneRadius: number;
   heightLimitPlaneSpacing: number;
   heightLimitPlaneShowDistance: number;
   /**
-   * 境界の近くの詳しい点: 重力場の円柱の側面・効果が切れる高さの面のうち、胸から boundaryDetailRadius 以内の部分に、
-   * boundaryDetailSpacing ごとの格子の点を、軸の直線と同じ間隔で描く（境界に近づくほど広く見える）。
-   * パーティクルは専用（寿命は軸の直線と同じ 5 tick）で、大きさ boundaryDetailSize (blocks)
+   * 境界の近くの詳しい点: 重力場の円柱の側面・効果が切れる高さの面までの距離が boundaryDetailShowDistance 以内のとき、
+   * 胸から境界へ垂直に伸ばした直線のまわり半径 boundaryDetailRadius の範囲（その直線を軸にした円柱と境界の交わる面）に、
+   * boundaryDetailSpacing ごとの格子の点を描く（毎 tick、まだ出ていない点だけ）。範囲の大きさは距離によらないので、
+   * 近づいても点は増えない。パーティクルは専用（寿命は軸の直線と同じ 5 tick）で、大きさは目からの距離に応じて
+   * boundaryDetailSize（近く）から boundaryDetailFarSize（boundaryDetailShowDistance）まで大きくする (blocks)
    */
   boundaryDetailParticleId: string;
   boundaryDetailRadius: number;
+  boundaryDetailShowDistance: number;
   boundaryDetailSpacing: number;
   boundaryDetailSize: number;
+  boundaryDetailFarSize: number;
   /** 体の円の点の数・半径 (blocks)。描画間隔は体の円・床の面の点で共通 */
   indicatorDotCount: number;
   indicatorRadius: number;
