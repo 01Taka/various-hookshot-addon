@@ -205,7 +205,9 @@ export interface PlayerAxisStep {
  * 続けて加えたときのずれ（縦・水平）を、媒質から決めます。条件はここにだけ書く。
  * - 空中の縦：水中・低速落下・浮遊・滑空でなく、はしご以外のブロックの中でない
  * - 空中の水平：水中・浮遊・滑空でなく、ブロックの中でなく、地面にいない
- * - 水中：地面にいなければ、縦・水平とも強くなる
+ * - 水中：地面にいなければ、縦・水平とも強くなる。浮遊が付いていれば強くならない
+ *   （motionfit 2026-12-12：反重力の水中で、強くなる分を打ち消した solver の縦が、見込みより +3.5（x1000）上にずれ、
+ *   打ち消しの量 3 とほぼ同じだった。強くなるのは浮遊なしの motiontest 1-1 でしか測っていない）
  * 浮遊・低速落下は付けた主を問わない（付けた主で分けると、自分が付けた浮遊の中で空中の補正が入る。教訓 2-6）。
  */
 function consecutiveLossFor(
@@ -213,7 +215,7 @@ function consecutiveLossFor(
   onGround: boolean,
 ): { horizontal?: ConsecutiveLoss; vertical?: ConsecutiveLoss } {
   if (medium.inWater) {
-    if (onGround) return {};
+    if (onGround || effectiveLevitation(medium) > 0) return {};
     const gain: ConsecutiveLoss = { kind: "strengthen", amount: WATER_CONSECUTIVE_GAIN };
     return { horizontal: gain, vertical: gain };
   }

@@ -44,6 +44,29 @@ describe("motionfit の集計", () => {
     expect(g.slopeV, "傾きが −0.16 にならない").toBeCloseTo(-0.16, 6);
   });
 
+  it("抗力と効きが同時にずれても、2 つの傾きを分けて求める", () => {
+    const g = run({ drag: 0.7, offset: -0.005, eff: 0.9 });
+    expect(g.collinear, "I と v は独立なのに区別できないとした").toBe(false);
+    expect(g.slopeI, "効きの傾きが −0.1 にならない").toBeCloseTo(-0.1, 6);
+    expect(g.slopeV, "抗力の傾きが −0.1 にならない").toBeCloseTo(-0.1, 6);
+  });
+
+  it("solver のように I が v で決まると、傾きを出さず区別できないとする", () => {
+    const { r } = seededRandom(5);
+    const stats = new FitStats();
+    for (let i = 0; i < 300; i++) {
+      const vy = r(-0.05, 0.01);
+      const iy = 0.16 * vy - 0.012; // 介入した tick の I は v でほぼ決まる
+      const expected: Vector3 = { x: 0, y: 0.8 * vy - 0.005, z: 0 };
+      const actual: Vector3 = { x: 0, y: expected.y + 0.003 - 0.5 * vy, z: 0 };
+      stats.add({ expected, actual, impulse: { x: 0, y: iy, z: 0 }, velocity: { x: 0, y: vy, z: 0 }, key: "water lev1s I" });
+    }
+    const [g] = stats.summarize();
+    expect(g.collinear, "I と v が 1 次の関係なのに傾きを出した（見かけの傾きになる）").toBe(true);
+    expect(g.slopeI, "区別できないのに効きの傾きを出した").toBeNull();
+    expect(g.slopeV, "区別できないのに抗力の傾きを出した").toBeNull();
+  });
+
   it("状態の名前に、状況・効果と付けた主・水中の入力・介入が入る", () => {
     expect(
       fitKey("water", { inWater: true, slowFalling: false, levitation: 2, effectSource: { levitation: "system" }, verticalInput: "down" }, true),
