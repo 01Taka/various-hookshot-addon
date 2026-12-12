@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   capFieldNormalSpeed,
   getTrailGradientColor,
-  getWarpWarnProgress,
+  getWarpWarnBeat,
   stepWarpTimer,
 } from "../../src/modules/hookshot/hooks/anti-gravity/math";
 import { seededRandom } from "../helpers";
@@ -38,41 +38,36 @@ describe("ワープのタイマー（しきい値以上の速さが続いた tic
   });
 });
 
-describe("ワープの予告の音の進み具合", () => {
+// 予告の音は、しきい値を超えてからの時間で、等間隔に決まった回数だけ鳴らし、その次の拍でワープする（2026-12-13 に人が決めた）。
+describe("ワープの予告の音（等間隔の拍）", () => {
   const { r } = seededRandom(32);
 
-  it("0〜1 に収まり、warnRatio 未満でタイマーが 0 なら鳴らさない", () => {
-    for (let i = 0; i < 1000; i++) {
-      const warnRatio = r(0.1, 0.95);
-      const hold = Math.floor(r(1, 60));
-      const ratio = r(0, 2);
-      const timer = r(0, 1) < 0.5 ? 0 : Math.floor(r(1, 100));
-      const p = getWarpWarnProgress(ratio, timer, hold, warnRatio);
-      if (timer === 0 && ratio < warnRatio) {
-        expect(p, "予告の前なのに鳴らしている").toBeNull();
-        continue;
+  it("しきい値を超えていなければ鳴らさない。超えてからワープまでに、ちょうど beats 回、1 番目から順に鳴る", () => {
+    for (let i = 0; i < 500; i++) {
+      const beats = Math.floor(r(1, 6));
+      const hold = Math.floor(r(beats + 1, 80));
+      expect(getWarpWarnBeat(0, hold, beats), "しきい値を超えていないのに鳴らした").toBeNull();
+      const rang: number[] = [];
+      for (let t = 1; t < hold; t++) {
+        const k = getWarpWarnBeat(t, hold, beats);
+        if (k !== null) rang.push(k);
       }
-      expect(p !== null && p >= 0 && p <= 1, `進み具合 ${p} が 0〜1 の外`).toBe(true);
+      expect(rang, `holdTicks ${hold}・${beats} 回で、鳴った拍が 1〜${beats} の順でない`).toEqual(Array.from({ length: beats }, (_, j) => j + 1));
+      for (let t = hold; t <= hold + 10; t++) {
+        expect(getWarpWarnBeat(t, hold, beats), `ワープの tick（${t}）以降に鳴った`).toBeNull();
+      }
     }
   });
 
-  it("速さが上がるほど・タイマーが進むほど高くなり、タイマーが動いていれば速さだけの予告より高い", () => {
+  it("拍は等間隔で、最後の拍からワープまでも同じ間隔（4 拍目でワープ）", () => {
     for (let i = 0; i < 300; i++) {
-      const warnRatio = r(0.1, 0.95);
-      const hold = Math.floor(r(2, 60));
-      let last = -1;
-      for (let k = 0; k <= 20; k++) {
-        const ratio = warnRatio + ((1 - warnRatio) * k) / 20 - 1e-9;
-        const p = getWarpWarnProgress(Math.max(warnRatio, ratio), 0, hold, warnRatio)!;
-        expect(p >= last - 1e-9, "速さが上がったのに予告が下がった").toBe(true);
-        last = p;
-      }
-      for (let t = 1; t <= hold + 5; t++) {
-        const p = getWarpWarnProgress(1, t, hold, warnRatio)!;
-        expect(p >= last - 1e-9, `タイマー ${t} で予告が下がった`).toBe(true);
-        last = p;
-      }
-      expect(last, "タイマーが holdTicks に届いても、予告が一番高くならない").toBeCloseTo(1, 9);
+      const beats = Math.floor(r(1, 6));
+      const hold = (beats + 1) * Math.floor(r(1, 20));
+      const at: number[] = [];
+      for (let t = 1; t < hold; t++) if (getWarpWarnBeat(t, hold, beats) !== null) at.push(t);
+      at.push(hold);
+      const gap = hold / (beats + 1);
+      at.forEach((t, j) => expect(t, `${j + 1} 拍目が ${t} tick（間隔 ${gap} で並んでいない）`).toBe(gap * (j + 1)));
     }
   });
 });

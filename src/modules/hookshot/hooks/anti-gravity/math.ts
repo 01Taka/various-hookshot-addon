@@ -110,18 +110,20 @@ export function stepWarpTimer(timer: number, ratio: number): number {
 }
 
 /**
- * ワープの予告の音の進み具合（0〜1。ピッチに使う）。鳴らさないなら null。
- * しきい値の warnRatio 以上で鳴り始め、しきい値までで 0〜0.5、しきい値を超えてからはタイマーで 0.5〜1 に上がる。
+ * この tick にワープの予告の音を鳴らすか: しきい値を超えてからの時間（タイマー）が、holdTicks を (beats + 1) 等分した
+ * k 番目のタイミング（k = 1〜beats）にちょうどなったら k、それ以外は null。
+ * 等間隔に beats 回鳴り、その次の拍（holdTicks）でワープする（2026-12-13 に人が決めた）。
  */
-export function getWarpWarnProgress(
-  ratio: number,
+export function getWarpWarnBeat(
   timer: number,
   holdTicks: number,
-  warnRatio: number,
+  beats: number,
 ): number | null {
-  if (timer > 0) return 0.5 + 0.5 * Math.min(1, timer / Math.max(holdTicks, 1));
-  if (ratio < warnRatio) return null;
-  return 0.5 * Math.min(1, (ratio - warnRatio) / Math.max(1 - warnRatio, 1e-6));
+  if (timer <= 0 || beats <= 0) return null;
+  for (let k = 1; k <= beats; k++) {
+    if (timer === Math.round((holdTicks * k) / (beats + 1))) return k;
+  }
+  return null;
 }
 
 /** 展開してからの経過 tick t での円柱の半径 R(t) */

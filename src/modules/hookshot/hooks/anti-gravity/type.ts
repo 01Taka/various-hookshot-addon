@@ -142,11 +142,9 @@ export interface AntiGravityMovementConfig {
  * 速度の上限（ワープ。v6 §6.10）: 重力の向きの速さがしきい値を超えたら、軸に沿ってアンカーの面へテレポートして重力場を解除する
  */
 export interface AntiGravityWarpConfig {
-  /** 重力の向きの速さ v_N がこれ以上でワープする (blocks/tick) */
+  /** 重力の向きの速さ v_N がこれ以上の間、ワープのタイマーを進める (blocks/tick)。エアロベストでは変えない */
   speed: number;
-  /** エアロベスト（ファントム含む）装備時のワープしきい値 (blocks/tick) */
-  aeroVestSpeed: number;
-  /** v_N がしきい値のこの割合を超えたら、予告の音を鳴らす */
+  /** v_N がしきい値のこの割合を超えたら、HUD で予告する（音は鳴らさない。音はしきい値を超えてからのタイマーで鳴らす） */
   warnRatio: number;
   /**
    * v_N がしきい値以上のまま続いた tick 数がこれに達したらワープする。しきい値を下回るとリセットし、
@@ -154,17 +152,20 @@ export interface AntiGravityWarpConfig {
    */
   holdTicks: number;
   /**
-   * 重力場が加速させる v_N の上限（しきい値に対する割合）。超えた分は減速させない（空気抵抗だけ）。
-   * しきい値と同じだと、速度のぶれでタイマーがリセットされかねないので、1 より大きくする
+   * 重力場が加速させる v_N の上限 (blocks/tick)。超えた分は減速させない（空気抵抗だけ）。
+   * しきい値と同じだと、速度のぶれでタイマーがリセットされかねないので、しきい値より大きくする
    */
-  speedCapRatio: number;
+  speedCap: number;
   /** ワープ先が埋まっていたら、後ろ（重力の逆向き）→ 前（重力の向き）へこのブロック数まで空きを探す */
   searchBlocks: number;
-  /** 予告の音（しきい値に近づくほど高く鳴らす） */
+  /**
+   * 予告の音。しきい値を超えてからの時間（タイマー）で、holdTicks を (warnBeats + 1) 等分したタイミングに
+   * warnBeats 回、等間隔で鳴らす。その次のタイミング（holdTicks）でワープする
+   */
   warnSoundId: string;
-  warnSoundIntervalTicks: number;
-  warnPitchFrom: number;
-  warnPitchTo: number;
+  /** 予告の音の回数（ワープはその次の拍） */
+  warnBeats: number;
+  warnPitch: number;
   /** ワープの音・パーティクル（テレポート元と先で出す） */
   soundId: string;
   particleId: string;

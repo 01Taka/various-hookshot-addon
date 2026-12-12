@@ -137,22 +137,22 @@ export const antiGravityHookshotConfig: Omit<
     inputXIsLeft: true,
   },
   warp: {
-    // 止まった状態から抵抗のない空間を落ちると、約 51 tick・約 76 ブロックでワープする
-    speed: 2.5,
-    // エアロベスト装備時はしきい値を上げ、より速い・長い移動を許容する（自然落下終端 3.92 未満）
-    aeroVestSpeed: 3.2,
-    // 約 30 tick・約 30 ブロックから予告する
+    // ワープのタイマーを数え始める速さ。止まった状態から抵抗のない空間を落ちると、約 24 tick・約 20 ブロックで届き、
+    // そこから 40 tick 後（約 64 tick・約 112 ブロック）にワープする。エアロベストでは変えない
+    speed: 1.5,
+    // しきい値の 7 割から HUD で予告する（音はしきい値を超えてから）
     warnRatio: 0.7,
-    // しきい値以上の速さが 20 tick（1 秒）続いたらワープする
-    holdTicks: 20,
-    // 重力場はしきい値の 1.12 倍（2.8。エアロベストは 3.58）までしか加速させない
-    speedCapRatio: 1.12,
+    // しきい値以上の速さが 40 tick（2 秒）続いたらワープする
+    holdTicks: 40,
+    // 重力場はこの速さまでしか加速させない（しきい値より上なので、速度のぶれでタイマーがリセットされない）
+    speedCap: 2.8,
     // ワープ先が埋まっていたら、後ろ（重力の逆向き）→ 前（重力の向き）へこのブロック数まで空きを探す
     searchBlocks: 10,
+    // 予告の音：holdTicks を (warnBeats + 1) 等分したタイミングで warnBeats 回鳴らし、次のタイミングでワープする
+    // （10・20・30 tick 目に鳴らし、40 tick 目にワープ）
     warnSoundId: "note.chime",
-    warnSoundIntervalTicks: 2,
-    warnPitchFrom: 1.0,
-    warnPitchTo: 2.0,
+    warnBeats: 3,
+    warnPitch: 1.0,
     soundId: "mob.endermen.portal",
     particleId: "minecraft:portal_reverse_particle",
   },

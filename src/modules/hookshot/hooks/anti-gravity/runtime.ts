@@ -28,7 +28,6 @@ import {
   motionSystem,
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
-import { AeroVestSystem } from "../../../sub-items";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { playSoundSafe } from "../../system/active-state";
@@ -77,7 +76,7 @@ import {
   getDeviceWobbleOffset,
   getTrailGradientColor,
   capFieldNormalSpeed,
-  getWarpWarnProgress,
+  getWarpWarnBeat,
   stepWarpTimer,
   type RgbaColor,
   clampYToHeightRange,
@@ -1192,12 +1191,12 @@ function contributeAntiGravityMotion(
       strength,
       config.brake,
     );
-    // 重力場はしきい値より少し上（getFieldSpeedCap）までしか加速させない（超えた分は空気抵抗で減るだけ）
+    // 重力場は warp.speedCap（しきい値より上）までしか加速させない（超えた分は空気抵抗で減るだけ）
     const cappedNormal = capFieldNormalSpeed(
       brakedNormal,
       normalSpeed,
       dragN,
-      getFieldSpeedCap(player),
+      config.warp.speedCap,
     );
     braking = brakedNormal < predictedNormal;
     if (braking && !body.wasBraking) {
@@ -1257,24 +1256,10 @@ function refreshMiningHaste(player: Player): void {
 /** ワープ先で、体を面から離す距離 (blocks) */
 const WARP_FACE_GAP = 0.05;
 
-/** ワープのしきい値 (blocks/tick)。エアロベスト（ファントム含む）装備時は引き上げる */
-function getWarpSpeedThreshold(player: Player): number {
-  const { warp } = antiGravityHookshotConfig;
-  return AeroVestSystem.isEquipped(player) ? warp.aeroVestSpeed : warp.speed;
-}
-
-/** 重力の向きの速さ v_N の、ワープのしきい値に対する割合（負なら 0） */
+/** 重力の向きの速さ v_N の、ワープのしきい値（warp.speed。エアロベストでは変えない）に対する割合（負なら 0） */
 function getWarpRatio(player: Player, body: AntiGravityBody): number {
   const vN = Vector3Utils.dot(player.getVelocity(), body.gravityDir);
-  return Math.max(0, vN / getWarpSpeedThreshold(player));
-}
-
-/** 重力場が加速させる、重力の向きの速さの上限 (blocks/tick) */
-function getFieldSpeedCap(player: Player): number {
-  return (
-    getWarpSpeedThreshold(player) *
-    antiGravityHookshotConfig.warp.speedCapRatio
-  );
+  return Math.max(0, vN / antiGravityHookshotConfig.warp.speed);
 }
 
 /**
@@ -1473,7 +1458,8 @@ function warpToAnchor(
  * 新しい重力場に乗り移ってもリセット）、他のフックショットに接続しておらず、重力場の円柱の中なら、
  * その重力場のアンカーへワープして重力場を解除し、true（この tick は力を与えない）。
  * 円柱の外と、回収中の重力場の中ではワープしない。
- * 予告の音は、ワープしない場面（円柱の外・接続中）でも、速さとタイマーだけで鳴らす。
+ * 予告の音は、しきい値を超えてからの時間（タイマー）で、等間隔に warnBeats 回鳴らす（その次の拍でワープ）。
+ * ワープしない場面（円柱の外・接続中）でも鳴らす。
  */
 function stepWarp(
   player: Player,
@@ -1495,21 +1481,8 @@ function stepWarp(
       return true;
     }
   }
-  const progress = getWarpWarnProgress(
-    ratio,
-    timer,
-    warp.holdTicks,
-    warp.warnRatio,
-  );
-  if (
-    progress !== null &&
-    system.currentTick % warp.warnSoundIntervalTicks === 0
-  ) {
-    playSoundSafe(
-      player,
-      warp.warnSoundId,
-      warp.warnPitchFrom + (warp.warnPitchTo - warp.warnPitchFrom) * progress,
-    );
+  if (getWarpWarnBeat(timer, warp.holdTicks, warp.warnBeats) !== null) {
+    playSoundSafe(player, warp.warnSoundId, warp.warnPitch);
   }
   return false;
 }
