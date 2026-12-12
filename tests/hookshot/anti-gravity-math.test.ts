@@ -180,6 +180,8 @@ describe("床までの距離を測る正八角形", () => {
       { x: 0, y: 1, z: 0 },
       { x: 0, y: 0, z: 1 },
     ];
+    // 格子の点ごとに expect を呼ぶと数万回になって遅いので、見落とした位置を集めて最後に 1 回だけ確かめる
+    const misses: string[] = [];
     for (const g of SIX_AXES) {
       const [a1, a2] = worldAxes.filter((a) => Math.abs(dot(a, g)) < 0.5);
       for (let i = 0; i <= 8; i++) {
@@ -197,11 +199,12 @@ describe("床までの距離を測る正八角形", () => {
             if (!insideOuter(x, y)) continue;
             // ブロックの中心 (x, y)・幅 1。どれかの点がブロックの内側（境目を除く）にあるか
             const covered = flat.some(([px, py]) => Math.abs(px - x) < 0.5 && Math.abs(py - y) < 0.5);
-            expect(covered, `重力 ${fmt(g)} 半径 ${radius.toFixed(3)}: 中心 (${x.toFixed(2)}, ${y.toFixed(2)}) のブロックがどの点の下にもない`).toBe(true);
+            if (!covered) misses.push(`重力 ${fmt(g)} 半径 ${radius.toFixed(3)}: 中心 (${x.toFixed(2)}, ${y.toFixed(2)})`);
           }
         }
       }
     }
+    expect(misses.slice(0, 5), `どの点の下にもない 1 マスのブロックが ${misses.length} か所ある（点の間をすり抜ける）`).toEqual([]);
   });
 
   it("ワールドの軸の向き（ブロックの縁に垂直な向き）と斜め 45° のどれにも、半径いっぱいまで届く点がある", () => {
