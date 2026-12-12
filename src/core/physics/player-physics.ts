@@ -110,6 +110,18 @@ export const MEASURED_PLAYER_STUCK = {
   powder_snow: { horizontal: 0.9, vertical: 1.5 },
 } as const;
 
+/**
+ * 速度が毎 tick 0 に戻る状態（クモの巣・粉雪）なら、その倍率（v' = 倍率 ×（I + 重力））を返します。それ以外は null
+ */
+export function getStuckMultiplier(
+  medium: PlayerMedium,
+): { horizontal: number; vertical: number } | null {
+  if (medium.surrounding === "cobweb" || medium.surrounding === "powder_snow") {
+    return MEASURED_PLAYER_STUCK[medium.surrounding];
+  }
+  return null;
+}
+
 /** 浮遊のレベル 1 あたりの、0 に戻る状態での上向きの分（重力の代わり） */
 const LEVITATION_LIFT = 0.01;
 /** はしごの落下の上限 */
@@ -251,8 +263,8 @@ export function getPlayerStep(
   const withLoss = (step: PlayerAxisStep, l: ConsecutiveLoss | undefined): PlayerAxisStep =>
     l ? { ...step, consecutiveLoss: l } : step;
   // クモの巣・粉雪：速度は毎 tick 0 に戻る
-  if (medium.surrounding === "cobweb" || medium.surrounding === "powder_snow") {
-    const m = MEASURED_PLAYER_STUCK[medium.surrounding];
+  const m = getStuckMultiplier(medium);
+  if (m) {
     const level = effectiveLevitation(medium);
     const pull = level > 0 ? LEVITATION_LIFT * level : MEASURED_PLAYER_VERTICAL.air.offset / MEASURED_PLAYER_VERTICAL.air.drag;
     return {

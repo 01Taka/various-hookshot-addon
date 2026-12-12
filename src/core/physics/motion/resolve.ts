@@ -2,7 +2,7 @@ import type { Vector3 } from "@minecraft/server";
 import { DRAG_ALONG_AXIS_MIN_COMPONENT as ALONG, VECTOR_NORMALIZE_EPS } from "../correction.constants";
 import { GLIDE_SLOW_FALLING_GRAVITY, JAVA_ELYTRA_PARAMS } from "../glide-physics";
 import { getPlayerAxisModels, type PlayerAxisModels } from "../player-axis-model";
-import { getPlayerStep, type PlayerMedium } from "../player-physics";
+import { getPlayerStep, getStuckMultiplier, type PlayerMedium } from "../player-physics";
 import type {
   AxisDrag,
   CollectedRequests,
@@ -223,6 +223,16 @@ export function relativeGravityFromAir(airGravity: number, medium: PlayerMedium)
   return airGravity * (frame.gravity / AIR_FRAME.gravity);
 }
 
+/**
+ * 速度が毎 tick 0 に戻る状態（クモの巣・粉雪）での、力の効き（世界の軸ごとの倍率）。それ以外は null。
+ * これらの中では v' = 倍率 ×（I + 重力）で、抗力（0）を力に掛けると、加速度がまったく効かなくなる
+ * （反重力の自前の移動で動けなくなった。2026-12-13）
+ */
+export function stuckForceScale(medium: PlayerMedium): Vector3 | null {
+  const m = getStuckMultiplier(medium);
+  return m ? vec(m.horizontal, m.vertical, m.horizontal) : null;
+}
+
 function engineDrag(engine: PlayerAxisModels): Vector3 {
   return vec(engine.x.drag, engine.y.drag, engine.z.drag);
 }
@@ -280,6 +290,11 @@ function applyDragRule(
 
 export interface ResolvedDrag {
   drag: Vector3;
+  /**
+   * 加速度（addAcceleration）が次の速度に効く割合（世界の軸ごと。v' = d⊙v + offset + forceScale⊙Σ加速度）。
+   * ふつうは drag と同じ。クモの巣・粉雪では、method "relative" か value "vanilla" ならバニラの倍率（stuckForceScale）
+   */
+  forceScale: Vector3;
   /** 軸ごとに、エフェクト無視なしのバニラそのままか */
   vanilla: { x: boolean; y: boolean; z: boolean };
   owners: { x: MotionOwner | null; y: MotionOwner | null; z: MotionOwner | null };
@@ -305,6 +320,7 @@ export function resolveDrag(
     const v = !eff.effectsIgnored;
     return {
       drag: d,
+      forceScale: stuckForceScale(medium) ?? d,
       vanilla: { x: v, y: v, z: v },
       owners: { x: null, y: null, z: null },
       gliding: "apply",
@@ -312,8 +328,10 @@ export function resolveDrag(
   }
 
   const top = Math.max(...requests.map((r) => PRIORITY_RANK[r.priority]));
+  const stuck = stuckForceScale(medium);
   const result: ResolvedDrag = {
     drag: { x: -Infinity, y: -Infinity, z: -Infinity },
+    forceScale: { x: 0, y: 0, z: 0 },
     vanilla: { x: false, y: false, z: false },
     owners: { x: null, y: null, z: null },
     gliding: "apply",
@@ -331,12 +349,16 @@ export function resolveDrag(
     const rule = eff.overrideRule ?? r.spec.situation?.[situation] ?? r.spec;
     const { drag: value, isVanillaValue } = applyDragRule(rule, vanillaDrag, gravityDir, medium);
     const isVanilla = isVanillaValue && !eff.effectsIgnored;
+    // 0 に戻る状態では、媒質に合わせる指定（relative・vanilla）なら、力はバニラの倍率で効く。止める（immovable）・ほかの method は抗力のまま
+    const followsMedium = rule.value === "vanilla" || (rule.value !== "immovable" && (rule.method ?? "relative") === "relative");
+    const force = stuck && followsMedium ? stuck : value;
     const ruleGliding: GlidingBehavior = rule.value === "immovable" || rule.gliding === "cancel" ? "cancel" : "apply";
     for (const axis of ["x", "y", "z"] as const) {
       const d = value[axis];
       // 抵抗が少ないほう（d が大きいほう）。同じなら後から来たもの
       if (d >= result.drag[axis]) {
         result.drag[axis] = d;
+        result.forceScale[axis] = force[axis];
         result.vanilla[axis] = isVanilla;
         result.owners[axis] = r.owner;
         axisGliding[axis] = ruleGliding;
@@ -437,10 +459,12 @@ export function resolveGravity(
   }
 
   const gravityVec = scale(dir, mag);
-  // クモの巣・粉雪等でエンジン側が毎 tick 速度 0 に戻る（drag === 0）かつバニラそのままの場合は、e.offset を直接使う
+  // クモの巣・粉雪（速度が毎 tick 0 に戻る）では、バニラの重力の大きさ（vanillaMag）も relative の換算も、
+  // 倍率を掛けた後の 1 tick の変化になっている。抗力（0）を掛けずにそのまま使う（掛けると重力がまったく効かない）。
+  // override は空気の値の指定なので、これまでどおり抗力を掛ける
   const offset =
-    e.drag === 0 && isVanillaValue && (rule.worldAxis || dir === gravityDir)
-      ? scale(dir, -e.offset)
+    getStuckMultiplier(medium) && method !== "override"
+      ? gravityVec
       : mul(drag, gravityVec);
 
   const isVanillaDir =

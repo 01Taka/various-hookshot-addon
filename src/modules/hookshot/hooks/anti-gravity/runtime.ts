@@ -42,6 +42,7 @@ import {
   calculateHoverAccel,
   bodyGravityInMedium,
   bodyPhysicsInMedium,
+  predictBodyNormalSpeed,
   getBodyPhysics,
   getBodyStrength,
   getCylinderRadius,
@@ -1162,7 +1163,7 @@ function contributeAntiGravityMotion(
     });
     const predictedNormal = hovering
       ? hoverTargetN
-      : (normalSpeed + gravityN + Vector3Utils.dot(moveAccel, n)) * dragN;
+      : predictBodyNormalSpeed(normalSpeed, moveAccel, n, mediumPhysics, snapshot.medium);
     const brakedNormal = applyApproachBrake(
       predictedNormal,
       distance,

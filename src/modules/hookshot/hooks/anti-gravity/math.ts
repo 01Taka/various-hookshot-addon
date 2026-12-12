@@ -1,7 +1,7 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Vector3 } from "@minecraft/server";
 import { MEASURED_PLAYER_VERTICAL, type PlayerMedium } from "../../../../core/physics/player-physics";
-import { relativeDragFromAir, relativeGravityFromAir } from "../../../../core/physics/motion/resolve";
+import { relativeDragFromAir, relativeGravityFromAir, stuckForceScale } from "../../../../core/physics/motion/resolve";
 import type { MotionSituation } from "../../../../core/physics/motion/types";
 import { EPSILON } from "../../constants";
 import {
@@ -278,6 +278,34 @@ export function bodyPhysicsInMedium(
  * - normalSpeed: 床の面へ向かう速度 v_N（正で近づいている）
  * 面が h + probeExtra より遠い、または浮く高さが 0 以下なら 0 を返します。
  */
+/** 各軸の値 v の、ワールド座標軸に沿った向き axis での値 */
+function alongAxis(v: Vector3, axis: Vector3): number {
+  return Math.abs(axis.x) * v.x + Math.abs(axis.y) * v.y + Math.abs(axis.z) * v.z;
+}
+
+/**
+ * 体の重力と自前の移動だけで（ホバー・ブレーキ・上限なし）、次の tick の重力の向き n の速度を先読みします。
+ * MotionSystem の solver と同じ式（v' = d·v + 重力の 1 tick の変化 + 力の効き·移動の加速度）。
+ * - ふつうは (v + g + a)·d
+ * - クモの巣・粉雪（速度が毎 tick 0 に戻る）では、d = 0 でも重力と移動がバニラの倍率で効く。
+ *   relative の重力は倍率を掛けた後の 1 tick の変化なのでそのまま、移動の加速度は倍率を掛ける
+ */
+export function predictBodyNormalSpeed(
+  normalSpeed: number,
+  moveAccel: Vector3,
+  n: Vector3,
+  inMedium: { gravity: Vector3; drag: Vector3; fixed: boolean },
+  medium: PlayerMedium,
+): number {
+  const dragN = alongAxis(inMedium.drag, n);
+  const gravityN = Vector3Utils.dot(inMedium.gravity, n);
+  const moveN = Vector3Utils.dot(moveAccel, n);
+  const stuck = stuckForceScale(medium);
+  if (!stuck) return (normalSpeed + gravityN + moveN) * dragN;
+  const gravityStepN = inMedium.fixed ? gravityN * dragN : gravityN;
+  return normalSpeed * dragN + gravityStepN + moveN * alongAxis(stuck, n);
+}
+
 export function calculateHoverAccel(
   distance: number,
   hoverHeight: number,

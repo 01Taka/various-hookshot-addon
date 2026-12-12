@@ -19,7 +19,8 @@ import { add, isFiniteVector, isZero, length, mul, normalize, project, reject, s
  * 1 tick の解決（純粋関数）。集めた要求と snapshot から、加えるインパルスを求めます。
  *
  *   1. 重力・抗力を解決する（resolve.ts）
- *   2. 次の速度の候補 v' = d⊙v + offset + d⊙Σ加速度 + Σ追加速度（offset は重力の、抗力の後の分）
+ *   2. 次の速度の候補 v' = d⊙v + offset + f⊙Σ加速度 + Σ追加速度（offset は重力の、抗力の後の分。
+ *      f は力の効きで、ふつうは d。クモの巣・粉雪ではバニラの倍率。resolve.ts の ResolvedDrag.forceScale）
  *   3. 目標がある軸は、追加の力を除いて計算し直し、目標のコールバックが返す速度で上書きする
  *   4. 移動制限範囲で、外へ出る向きの成分だけを直す（forced の目標の軸は直さない）
  *   5. インパルス = 無重力部分 + 制御部分（player-axis-model.ts。エンジンの実際の物理を逆算）+ 生のインパルス
@@ -148,7 +149,8 @@ export function solveMotion(
           levitationLevel: gravity.elytraLevitation,
         })
       : add(mul(drag.drag, velocity), gravity.offset);
-  const additions = add(mul(drag.drag, sum(requests.acceleration)), sum(requests.velocity));
+  // 加速度は forceScale で効かせる（ふつうは抗力と同じ。クモの巣・粉雪では抗力 0 でもバニラの倍率で効く）
+  const additions = add(mul(drag.forceScale, sum(requests.acceleration)), sum(requests.velocity));
   const raw = sum(requests.raw);
 
   // 目標
