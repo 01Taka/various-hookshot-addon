@@ -223,10 +223,13 @@ export interface AntiGravityEffectsConfig {
   heightLimitPlaneShowDistance: number;
   /**
    * 境界の近くの詳しい点: 重力場の円柱の側面・効果が切れる高さの面のうち、胸から boundaryDetailRadius 以内の部分に、
-   * boundaryDetailSpacing ごとの細かい格子の点を、軸の直線と同じパーティクル・間隔で描く（境界に近づくほど広く見える）
+   * boundaryDetailSpacing ごとの格子の点を、軸の直線と同じ間隔で描く（境界に近づくほど広く見える）。
+   * パーティクルは専用（寿命は軸の直線と同じ 5 tick）で、大きさ boundaryDetailSize (blocks)
    */
+  boundaryDetailParticleId: string;
   boundaryDetailRadius: number;
   boundaryDetailSpacing: number;
+  boundaryDetailSize: number;
   /** 体の円の点の数・半径 (blocks)。描画間隔は体の円・床の面の点で共通 */
   indicatorDotCount: number;
   indicatorRadius: number;

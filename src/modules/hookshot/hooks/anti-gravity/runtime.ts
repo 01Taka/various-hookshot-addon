@@ -1770,8 +1770,11 @@ function renderBoundaryDetail(
     points.push(...getPlanePatchPoints(chest, range.max - 0.05, reach, spacing));
     points.push(...getPlanePatchPoints(chest, range.min + 0.05, reach, spacing));
   }
+  if (points.length === 0) return;
+  const vars = new MolangVariableMap();
+  vars.setFloat("variable.boundary_size", effects.boundaryDetailSize);
   for (const point of points) {
-    spawnParticleSafe(player, effects.lineParticleId, point);
+    spawnParticleSafe(player, effects.boundaryDetailParticleId, point, vars);
   }
 }
 
