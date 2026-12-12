@@ -2,7 +2,7 @@ import type { Vector3 } from "@minecraft/server";
 import { DRAG_ALONG_AXIS_MIN_COMPONENT as ALONG, VECTOR_NORMALIZE_EPS } from "../correction.constants";
 import { GLIDE_SLOW_FALLING_GRAVITY, JAVA_ELYTRA_PARAMS } from "../glide-physics";
 import { getPlayerAxisModels, type PlayerAxisModels } from "../player-axis-model";
-import type { PlayerMedium } from "../player-physics";
+import { getPlayerStep, type PlayerMedium } from "../player-physics";
 import type {
   AxisDrag,
   CollectedRequests,
@@ -155,6 +155,74 @@ export function axisDragToVector(
   return vec(drag.x, drag.y, drag.z);
 }
 
+// ---- 空気を基準にした換算（method "relative"） ----
+
+/** 媒質ごとの、重力に沿った抗力・横の抗力・重力の大きさ */
+interface MediumFrame {
+  along: number;
+  across: number;
+  gravity: number;
+}
+
+/** 換算に使う媒質だけを残す（エフェクト・滑空・足元は外す。それらは換算しない） */
+function mediumForConversion(medium: PlayerMedium): PlayerMedium {
+  const m: PlayerMedium = { inWater: medium.inWater, slowFalling: false };
+  if (medium.surrounding) m.surrounding = medium.surrounding;
+  return m;
+}
+
+function mediumFrame(medium: PlayerMedium): MediumFrame {
+  const { horizontal, vertical } = getPlayerStep(medium, 0, false);
+  return {
+    along: vertical.drag,
+    across: horizontal.drag,
+    gravity: vertical.drag === 0 ? -vertical.offset : -(vertical.offset / vertical.drag),
+  };
+}
+
+const AIR_FRAME: MediumFrame = mediumFrame({ inWater: false, slowFalling: false });
+
+/**
+ * 空気中での抗力 d を、媒質の抗力に換算する。失う割合（1 − d）を、媒質と空気で失う割合の比で掛ける。
+ * 結果は 0〜1 に収める（空気中で d を返す。1 を超えて毎 tick 速くなることはない）。
+ */
+function convertDragFromAir(d: number, mediumDrag: number, airDrag: number): number {
+  if (airDrag >= 1) return d;
+  const loss = ((1 - mediumDrag) * (1 - d)) / (1 - airDrag);
+  return Math.min(1, Math.max(0, 1 - loss));
+}
+
+/**
+ * 空気中での抗力（世界の軸ごと）を、今の媒質での抗力に換算します（method "relative"）。
+ * 媒質の抗力は重力の向き gravityDir を縦として見る（重力を横に向けたときも、重力に沿った軸どうし・横の軸どうしで比べる）。
+ * 見るのは媒質だけ（水・溶岩・クモの巣など）。エフェクト・接地・滑空は換算しない。
+ */
+export function relativeDragFromAir(
+  airDrag: Vector3,
+  medium: PlayerMedium,
+  gravityDir: Vector3 = VANILLA_GRAVITY_DIR,
+): Vector3 {
+  const frame = mediumFrame(mediumForConversion(medium));
+  if (frame.along === AIR_FRAME.along && frame.across === AIR_FRAME.across) return { ...airDrag };
+  const cur = axisDragToVector({ y: frame.along, xz: frame.across }, gravityDir);
+  const air = axisDragToVector({ y: AIR_FRAME.along, xz: AIR_FRAME.across }, gravityDir);
+  return vec(
+    convertDragFromAir(airDrag.x, cur.x, air.x),
+    convertDragFromAir(airDrag.y, cur.y, air.y),
+    convertDragFromAir(airDrag.z, cur.z, air.z),
+  );
+}
+
+/**
+ * 空気中での重力の大きさを、今の媒質での大きさに換算します（method "relative"。媒質と空気の重力の比で掛ける）。
+ * 見るのは媒質だけ。エフェクト・接地・滑空は換算しない。
+ */
+export function relativeGravityFromAir(airGravity: number, medium: PlayerMedium): number {
+  const frame = mediumFrame(mediumForConversion(medium));
+  if (AIR_FRAME.gravity === 0) return airGravity;
+  return airGravity * (frame.gravity / AIR_FRAME.gravity);
+}
+
 function engineDrag(engine: PlayerAxisModels): Vector3 {
   return vec(engine.x.drag, engine.y.drag, engine.z.drag);
 }
@@ -175,13 +243,16 @@ function applyDragRule(
   rule: DragRule,
   vanillaDrag: Vector3,
   gravityDir: Vector3,
+  medium: PlayerMedium,
 ): { drag: Vector3; isVanillaValue: boolean } {
-  const method = rule.method ?? "override";
+  const method = rule.method ?? "relative";
   if (rule.value === "vanilla") {
     return { drag: vanillaDrag, isVanillaValue: true };
   }
   const target = dragValueToVector(rule.value, vanillaDrag, gravityDir, rule.worldAxis ?? false);
   switch (method) {
+    case "relative":
+      return { drag: relativeDragFromAir(target, medium, gravityDir), isVanillaValue: false };
     case "override":
       return { drag: target, isVanillaValue: false };
     case "multiply":
@@ -258,7 +329,7 @@ export function resolveDrag(
     const engine = getPlayerAxisModels(eff.effectiveMedium, velocityY, onGround, { holdGravityBias: 0 });
     const vanillaDrag = engineDrag(engine);
     const rule = eff.overrideRule ?? r.spec.situation?.[situation] ?? r.spec;
-    const { drag: value, isVanillaValue } = applyDragRule(rule, vanillaDrag, gravityDir);
+    const { drag: value, isVanillaValue } = applyDragRule(rule, vanillaDrag, gravityDir, medium);
     const isVanilla = isVanillaValue && !eff.effectsIgnored;
     const ruleGliding: GlidingBehavior = rule.value === "immovable" || rule.gliding === "cancel" ? "cancel" : "apply";
     for (const axis of ["x", "y", "z"] as const) {
@@ -323,7 +394,7 @@ export function resolveGravity(
   const eff = resolveEffectsForSpec(medium, spec.effects, spec.systemEffects);
   const engine = getPlayerAxisModels(eff.effectiveMedium, velocityY, onGround, { holdGravityBias: 0 });
   const rule = eff.overrideRule ?? spec.situation?.[situation] ?? spec;
-  const method = rule.method ?? "override";
+  const method = rule.method ?? "relative";
   const dir = rule.worldAxis ? VANILLA_GRAVITY_DIR : gravityDir;
 
   // バニラ基準（下向きを正とする大きさ。浮遊等で上向きなら負になる）
@@ -345,6 +416,11 @@ export function resolveGravity(
     elytraGravity = method === "add" ? baseElytraG : 0;
   } else {
     switch (method) {
+      case "relative":
+        mag = relativeGravityFromAir(rule.value, medium);
+        // 滑空の式は空気中のものなので、換算しない（媒質の中では滑空しない）
+        elytraGravity = rule.value;
+        break;
       case "override":
         mag = rule.value;
         elytraGravity = rule.value;

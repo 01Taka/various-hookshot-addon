@@ -19,7 +19,10 @@ import {
 import {
   MotionOutput,
   MotionSnapshot,
+  type PlayerMedium,
   raycastBlock,
+  relativeDragFromAir,
+  relativeGravityFromAir,
   resetFallDistance,
   TemporaryLevitationManager,
 } from "../../../../core";
@@ -1055,8 +1058,25 @@ function splitGravity(gravity: Vector3): { dir: Vector3; magnitude: number } {
 }
 
 /**
+ * 体の重力と空気抵抗（空気中での値）を、今の媒質での値に換算します。
+ * MotionSystem が method "relative" で換算するのと同じ式（水中・溶岩中では水・溶岩らしい重さと抵抗になる）。
+ * 自分で先を読む計算（ホバー・ブレーキ・速さの上限）に使い、MotionSystem が当てはめる値とそろえる。
+ */
+function toMediumPhysics(
+  physics: { gravity: Vector3; drag: Vector3 },
+  medium: PlayerMedium,
+): { gravity: Vector3; drag: Vector3 } {
+  const { dir, magnitude } = splitGravity(physics.gravity);
+  return {
+    gravity: Vector3Utils.scale(dir, relativeGravityFromAir(magnitude, medium)),
+    drag: relativeDragFromAir(physics.drag, medium, dir),
+  };
+}
+
+/**
  * 体の重力と空気抵抗を、反重力が主導する（active）要求として出します。
  * 空気抵抗は空中か、自前の移動を使うときだけ置き換える。
+ * 値は空気中でのもので、水中・溶岩中では MotionSystem が媒質に合わせて換算する（method "relative"）。
  */
 function outputActiveBodyPhysics(
   out: MotionOutput,
@@ -1066,9 +1086,9 @@ function outputActiveBodyPhysics(
 ): void {
   const { dir, magnitude } = splitGravity(physics.gravity);
   out.gravityDirection(dir, "active");
-  out.gravity({ value: magnitude, method: "override", gliding: "cancel" }, "active");
+  out.gravity({ value: magnitude, method: "relative", gliding: "cancel" }, "active");
   if (!onGround || customMove) {
-    out.drag({ value: physics.drag, method: "override", worldAxis: true, gliding: "cancel" }, "active");
+    out.drag({ value: physics.drag, method: "relative", worldAxis: true, gliding: "cancel" }, "active");
   }
 }
 
@@ -1112,12 +1132,13 @@ function contributeAntiGravityMotion(
       body.hoverHeight,
       normalSpeed,
       strength,
-      g,
+      // MotionSystem が媒質に合わせて換算した重力を打ち消す
+      relativeGravityFromAir(g, snapshot.medium),
       hoverConfig,
     );
     const { dir: gDir, magnitude: gLen } = splitGravity(physics.gravity);
     out.gravityDirection(gDir, "ambient");
-    out.gravity({ value: gLen, method: "override" }, "ambient");
+    out.gravity({ value: gLen, method: "relative" }, "ambient");
     out.addAcceleration(
       Vector3Utils.add(moveAccel, Vector3Utils.scale(n, -hoverAccel)),
     );
@@ -1129,8 +1150,9 @@ function contributeAntiGravityMotion(
       approach: () => Vector3Utils.scale(n, speed),
     });
   } else {
-    const dragN = dragAlong(physics.drag, n);
-    const gravityN = Vector3Utils.dot(physics.gravity, n);
+    const mediumPhysics = toMediumPhysics(physics, snapshot.medium);
+    const dragN = dragAlong(mediumPhysics.drag, n);
+    const gravityN = Vector3Utils.dot(mediumPhysics.gravity, n);
     const hoverConfig = effectiveHoverConfig(player);
     const hovering =
       body.hoverHeight > 0 &&

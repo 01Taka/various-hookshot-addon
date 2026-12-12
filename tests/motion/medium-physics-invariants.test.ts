@@ -149,8 +149,10 @@ function runLoop(
 /** フックショットが出している抗力の指定（新しい指定を足したらここにも足す） */
 const DRAG_PATTERNS: [string, DragSpec][] = [
   ["ロープ系の共通（HOOKSHOT_AIR_DRAG_SPEC）", HOOKSHOT_AIR_DRAG_SPEC],
-  ["反重力（下向き。重力に沿って 0.98・横 0.91 で上書き）", { value: { x: 0.91, y: 0.98, z: 0.91 }, method: "override", worldAxis: true, gliding: "cancel" }],
-  ["反重力（横向き。x に沿って 0.98・ほか 0.91 で上書き）", { value: { x: 0.98, y: 0.91, z: 0.91 }, method: "override", worldAxis: true, gliding: "cancel" }],
+  ["反重力（下向き。重力に沿って 0.98・横 0.91 を媒質に換算）", { value: { x: 0.91, y: 0.98, z: 0.91 }, method: "relative", worldAxis: true, gliding: "cancel" }],
+  ["反重力（横向き。x に沿って 0.98・ほか 0.91 を媒質に換算）", { value: { x: 0.98, y: 0.91, z: 0.91 }, method: "relative", worldAxis: true, gliding: "cancel" }],
+  ["上書き（下向き。重力に沿って 0.98・横 0.91 で上書き）", { value: { x: 0.91, y: 0.98, z: 0.91 }, method: "override", worldAxis: true, gliding: "cancel" }],
+  ["上書き（横向き。x に沿って 0.98・ほか 0.91 で上書き）", { value: { x: 0.98, y: 0.91, z: 0.91 }, method: "override", worldAxis: true, gliding: "cancel" }],
 ];
 
 // クモの巣・粉雪は速度が毎 tick 0 に戻るので、エネルギーの増え方を見る対象から外す
@@ -197,7 +199,12 @@ describe("無重力にして抗力だけを指定すると、入力なしで速�
 
 describe("反重力で壁に張り付いた形（重力 +x、x の目標だけ）で、縦が流れない", () => {
   it.each(FLOWING_MEDIA)("%s", (_name, base) => {
-    for (const source of ["external", "system"] as const) {
+    for (const [source, method] of [
+      ["external", "relative"],
+      ["system", "relative"],
+      ["external", "override"],
+      ["system", "override"],
+    ] as const) {
       const medium: PlayerMedium = base.effectSource
         ? {
             ...base,
@@ -214,12 +221,12 @@ describe("反重力で壁に張り付いた形（重力 +x、x の目標だけ�
         const req = emptyRequests();
         const owner = motionOwner("anti_gravity_wall");
         req.gravityDirections.push({ owner, order: 0, priority: "active", since: 1, dir: { x: 1, y: 0, z: 0 } });
-        req.gravity.push({ owner, order: 0, priority: "active", since: 1, spec: { value: 0.08, method: "override", gliding: "cancel" } });
+        req.gravity.push({ owner, order: 0, priority: "active", since: 1, spec: { value: 0.08, method, gliding: "cancel" } });
         req.drag.push({
           owner,
           order: 0,
           priority: "active",
-          spec: { value: { x: 0.98, y: 0.91, z: 0.91 }, method: "override", worldAxis: true, gliding: "cancel" },
+          spec: { value: { x: 0.98, y: 0.91, z: 0.91 }, method, worldAxis: true, gliding: "cancel" },
         });
         // 床（壁）の向きは止める目標（実際のホバーは距離で目標を決めるが、ここでは縦への漏れだけを見る）
         req.targets.push({ owner, order: 0, ticks: 0, state: {}, request: { axes: { dir: { x: 1, y: 0, z: 0 } }, approach: () => ({ x: 0, y: 0, z: 0 }) } });
@@ -229,8 +236,8 @@ describe("反重力で壁に張り付いた形（重力 +x、x の目標だけ�
         endY = sim.position.y;
         lastVy = sim.velocity.y;
       });
-      expect(Math.abs(lastVy), `${source}：縦の速さが 0 に落ち着かない（${lastVy}）`).toBeLessThan(1e-9);
-      expect(Math.abs(endY - startY), `${source}：後半 200 tick で縦に流れた`).toBeLessThan(1e-6);
+      expect(Math.abs(lastVy), `${source}・${method}：縦の速さが 0 に落ち着かない（${lastVy}）`).toBeLessThan(1e-9);
+      expect(Math.abs(endY - startY), `${source}・${method}：後半 200 tick で縦に流れた`).toBeLessThan(1e-6);
     }
   });
 });

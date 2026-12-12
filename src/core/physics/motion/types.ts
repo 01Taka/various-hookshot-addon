@@ -49,12 +49,14 @@ export interface EffectSettings<Rule> {
 export type GravityValue = "vanilla" | "zero" | number;
 
 /**
- * 重力の適用方法（省略時は "override"）
- * - "override" : 物質の重力を無視して value を使う
+ * 重力の適用方法（省略時は "relative"）
+ * - "relative" : value を空気中での重力とみなし、今の媒質（水・溶岩など）での値に換算する。
+ *                換算は媒質だけを見る（エフェクト・接地・滑空は見ない）。空気中では value そのもの
+ * - "override" : どの媒質でも value をそのまま使う（水中でも空気中と同じにしたいときに書く）
  * - "scale"    : バニラ重力に value を掛ける（倍率）
  * - "add"      : バニラ重力に value を足す
  */
-export type GravityMethod = "override" | "scale" | "add";
+export type GravityMethod = "relative" | "override" | "scale" | "add";
 
 export interface GravityRule {
   value: GravityValue;
@@ -90,13 +92,15 @@ export type AxisDrag =
 export type DragValue = "vanilla" | "immovable" | number | AxisDrag;
 
 /**
- * 抗力の適用方法（省略時は "override"）
- * - "override" : 物質の抗力を無視して value を使う
+ * 抗力の適用方法（省略時は "relative"）
+ * - "relative" : value を空気中での抗力とみなし、今の媒質での値に換算する（失う割合の比で掛ける）。
+ *                換算は媒質だけを見る（エフェクト・接地・滑空は見ない）。空気中では value そのもの
+ * - "override" : どの媒質でも value をそのまま使う（水中でも空気中と同じにしたいときに書く）
  * - "multiply" : バニラ抗力 × value
  * - "min"      : min(バニラ抗力, value) — 強い抵抗を優先
  * - "max"      : max(バニラ抗力, value) — 弱い抵抗を優先
  */
-export type DragMethod = "override" | "multiply" | "min" | "max";
+export type DragMethod = "relative" | "override" | "multiply" | "min" | "max";
 
 export interface DragRule {
   value: DragValue;
