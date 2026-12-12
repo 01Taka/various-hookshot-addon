@@ -607,7 +607,7 @@ export function resolveStepFloorDistance(
 }
 
 // ---------------------------------------------------------------------------
-// 投げた装置のカウントダウン・円の外の TP の条件
+// 投げた装置のカウントダウン
 // ---------------------------------------------------------------------------
 
 /** 投げた装置の段階: 飛翔猶予（音なし）→ 効果音付き猶予 → 展開 */
@@ -647,27 +647,6 @@ export function getDeviceChargeProgress(
     1,
     (elapsedTicks - chargeStart) / Math.max(config.chargeTicks, 1),
   );
-}
-
-/**
- * 新しい重力場の軸（next.center を通り next.gravityDir の向きの直線）が、前の重力場の範囲
- * （prev の円柱。半径 prev.radius・軸の向きに無限）に入っていないかを返します（円の外の TP の条件）。
- * 円柱も軸も無限に長いので、軸が平行でなければ必ず入る（false）。平行（同じ向きか逆向き）なら、
- * 軸どうしの距離が前の半径より大きいときだけ true。
- */
-export function isFieldAxisOutside(
-  prev: { center: Vector3; gravityDir: Vector3; radius: number },
-  next: { center: Vector3; gravityDir: Vector3 },
-): boolean {
-  if (Math.abs(Vector3Utils.dot(prev.gravityDir, next.gravityDir)) < 0.5) {
-    return false;
-  }
-  const rel = Vector3Utils.subtract(next.center, prev.center);
-  const along = Vector3Utils.dot(rel, prev.gravityDir);
-  const lateral = Vector3Utils.magnitude(
-    Vector3Utils.subtract(rel, Vector3Utils.scale(prev.gravityDir, along)),
-  );
-  return lateral > prev.radius;
 }
 
 // ---------------------------------------------------------------------------

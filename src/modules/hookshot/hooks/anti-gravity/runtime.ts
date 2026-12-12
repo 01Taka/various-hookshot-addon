@@ -58,7 +58,6 @@ import {
   isInsideCylinder,
   getDeviceChargeProgress,
   getDeviceStage,
-  isFieldAxisOutside,
   clampCellYToHeightRange,
   findHeightRangeExit,
   isWithinHeightRange,
@@ -98,7 +97,6 @@ import {
   AntiGravityDevice,
   AntiGravityFieldEffectData,
   AntiGravityFieldPlacement,
-  AntiGravityFieldRecord,
 } from "./type";
 
 const ZERO: Vector3 = { x: 0, y: 0, z: 0 };
@@ -175,11 +173,17 @@ export function shootAntiGravity(
     return true;
   }
 
+  const launchPosition = player.getHeadLocation();
+  // 効果が切れる最高高度の面以上では投げられない（重力場が効かず、パーティクルも出ないため）
+  const range = getHeightRange(player.dimension);
+  if (range && launchPosition.y >= range.max) {
+    ctx.playSound(player, config.effects.throwBlockedSoundId);
+    return true;
+  }
   const direction = normalizeOr(
     player.getViewDirection(),
     VANILLA_GRAVITY_DIR,
   );
-  const launchPosition = player.getHeadLocation();
   const device: AntiGravityDevice = {
     position: launchPosition,
     path: [launchPosition],
@@ -224,18 +228,8 @@ function normalizeOr(v: Vector3, fallback: Vector3): Vector3 {
   return length > EPSILON ? Vector3Utils.scale(v, 1 / length) : fallback;
 }
 
-/** 重力場を消し、円の外の TP の条件に使うため記録する */
+/** 重力場を消す */
 function endField(data: AntiGravityFieldEffectData): void {
-  const field = data.field;
-  if (!field) return;
-  data.lastField = {
-    center: field.center,
-    gravityDir: field.gravityDir,
-    radius: getCylinderRadius(
-      field.elapsedTicks,
-      antiGravityHookshotConfig.field,
-    ),
-  };
   data.field = undefined;
 }
 
@@ -259,7 +253,7 @@ function createTrailVars(
 }
 
 /**
- * 装置の色: 好きな向きに展開できる（前に展開した向きの記録がない。着地後など）ならいつもの色、
+ * 装置の先頭（と取り消したときの点）の色: 好きな向きに展開できる（前に展開した向きの記録がない。着地後など）ならいつもの色、
  * 同じ向きに続けて展開できない制限がある（記録がある）なら effects.deviceRestrictedColor。
  * 毎 tick 今の状態で決める（飛んでいる間にホバーして記録が消えたら、その先の軌跡はいつもの色になる）。
  */
@@ -301,10 +295,11 @@ function drawDeviceTrail(player: Player, from: Vector3, to: Vector3): void {
       player,
       trail.particleId,
       location,
+      // 軌跡は制限があってもいつもの紫（色を分けるのは先頭の点だけ）
       createTrailVars(
         trail.trailSize * trailSizeScale(player, location),
         trail.trailLifetimeSeconds,
-        getDeviceColor(player),
+        trail.color,
       ),
     );
   }
@@ -523,7 +518,6 @@ function advanceDevice(
       y: clampCellYToHeightRange(to.y, range),
       z: Math.floor(to.z),
     };
-    playSoundSafe(player, antiGravityHookshotConfig.hitSoundId);
     return;
   }
   const to = hit ? hit.point : end;
@@ -537,7 +531,6 @@ function advanceDevice(
       y: Math.floor(hit.hit.block.y),
       z: Math.floor(hit.hit.block.z),
     };
-    playSoundSafe(player, antiGravityHookshotConfig.hitSoundId);
   }
 }
 
@@ -646,20 +639,12 @@ function stepDevice(player: Player, data: AntiGravityFieldEffectData): void {
   }
 
   const placement = getDevicePlacement(player, device);
-  const prev: AntiGravityFieldRecord | undefined = data.field
-    ? {
-        center: data.field.center,
-        gravityDir: data.field.gravityDir,
-        radius: getCylinderRadius(data.field.elapsedTicks, config.field),
-      }
-    : data.lastField;
   endField(data);
   previousDeployDirs.set(player.id, placement.gravityDir);
   data.field = {
     ...placement,
     elapsedTicks: 0,
     entered: false,
-    outsideWarp: !!prev && isFieldAxisOutside(prev, placement),
   };
   data.device = undefined;
   playSoundSafe(player, config.effects.switchSoundId);
@@ -807,12 +792,10 @@ function effectiveHoverConfig(player: Player) {
  * Jump・Shift で浮く高さを変えます（§6.4）。反重力フックショット、またはフックショット以外のアイテム（素手含む）を持ち、ホバー中のときに効く。
  * - Jump を押している間: heightMax まで上がる
  * - Shift を押している間: heightMin まで下がり、床までの距離を測る八角形が probeRadiusMin へ縮む
- *   （離すと probeRadiusMax へ戻る）。下げきってから一定間隔で予告音を鳴らし、
- *   cancelHoldTicks 押し続けたら true（すべて解除する）
+ *   （離すと probeRadiusMax へ戻る）。押し続けても解除はしない（解除は右クリックの回収だけ）
  * - どちらも押していない（またはホバー中でない・他のフックショットを持っている）: 基準の高さへ戻る
  */
-function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
-  const { effects } = antiGravityHookshotConfig;
+function stepHoverInput(player: Player, body: AntiGravityBody): void {
   const hover = effectiveHoverConfig(player);
   const mainhandId = getMainhandItem(player)?.typeId;
   const isOtherHookshot =
@@ -824,43 +807,21 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
     active && (isInputButtonPressed(player, "Jump") || player.isJumping);
   const sneak = active && !jump && isSneakButtonPressed(player);
 
-  const delay = Math.max(0, hover.cancelBeepDelayTicks);
-  const interval = Math.max(1, hover.cancelBeepIntervalTicks);
   body.probeRadius = stepProbeRadius(
     body.probeRadius ?? hover.probeRadiusMax,
     sneak,
     hover,
   );
-  if (!sneak) body.shiftHoldTicks = 0;
   if (jump) {
     body.hoverHeight = Math.min(
       hover.heightMax,
       body.hoverHeight + hover.heightStep,
     );
   } else if (sneak) {
-    if (body.hoverHeight > hover.heightMin) {
-      body.hoverHeight = Math.max(
-        hover.heightMin,
-        body.hoverHeight - hover.heightStep,
-      );
-      if (body.hoverHeight <= hover.heightMin) {
-        body.shiftHoldTicks = 0;
-      }
-    } else {
-      const ticks = (body.shiftHoldTicks ?? 0) + 1;
-      body.shiftHoldTicks = ticks;
-      if (ticks >= delay && (ticks - delay) % interval === 0) {
-        const beepIndex = (ticks - delay) / interval;
-        if (beepIndex < hover.cancelBeepCount) {
-          playSoundSafe(
-            player,
-            effects.hoverBottomSoundId,
-            0.8 + 0.2 * beepIndex,
-          );
-        }
-      }
-      if (ticks >= hover.cancelHoldTicks) return true;
-    }
+    body.hoverHeight = Math.max(
+      hover.heightMin,
+      body.hoverHeight - hover.heightStep,
+    );
   } else if (body.hoverHeight < hover.height) {
     body.hoverHeight = Math.min(
       hover.height,
@@ -872,7 +833,6 @@ function stepHoverInput(player: Player, body: AntiGravityBody): boolean {
       body.hoverHeight - hover.heightStep,
     );
   }
-  return false;
 }
 
 /**
@@ -1428,60 +1388,9 @@ function warpToAnchor(
 }
 
 /**
- * 円の外の TP の行き先（足元）: 重力場の軸の上で、アンカーの面の手前。埋まっていれば軸に沿って前後に空きを探し、
- * なければアンカーの手前へ強制的に移す。
- */
-function findOutsideWarpDestination(
-  player: Player,
-  field: AntiGravityActiveField,
-): Vector3 {
-  // ワープはグリッドに沿わせる（軸ではなくワープ用のアンカーのマスで決める。TP 後に埋まらないように）
-  const base = getWarpFallback(field.warpAnchorCenter, field.gravityDir);
-  const candidates = getWarpCandidates(
-    base,
-    field.warpAnchorCenter,
-    field.gravityDir,
-    antiGravityHookshotConfig.warp.searchBlocks,
-  );
-  for (const feet of candidates) {
-    if (isStandingSpaceFree(player.dimension, feet)) return feet;
-  }
-  return base;
-}
-
-/**
- * 円の外の TP: 体の重力を持ったまま、どの円柱にも入らずに速さがしきい値を超えたとき、
- * 前の重力場と重ならない（軸が前の範囲に入っていない）重力場の軸の上へテレポートする。
- * 重力場は解除しない（次の tick に円柱の中にいるので、体の重力はこの重力場の向きになる）。
- * 速度を 0 にして落下距離を消す。同じ重力場へは一度だけ。
- */
-function warpToOutsideField(
-  player: Player,
-  body: AntiGravityBody,
-  field: AntiGravityActiveField,
-): void {
-  const origin = player.location;
-  const destination = findOutsideWarpDestination(player, field);
-  playWarpEffect(player, origin);
-  try {
-    player.teleport(destination, { dimension: player.dimension });
-    motionSystem.teleported(player, MOTION_OWNERS.antiGravity);
-    hoverLevitation.clear(player);
-    playWarpEffect(player, destination);
-  } catch {}
-  try {
-    player.clearVelocity();
-  } catch {}
-  resetFallDistance(player);
-  field.outsideWarp = false;
-  body.elapsedTicks = 0;
-  body.wasBraking = false;
-}
-
-/**
  * ワープの判定と予告。他のフックショットに接続しておらず、速い反発の直後でもなければ、
- * しきい値を超えたらワープして true（この tick は力を与えない）。円柱の中ならアンカーへワープして重力場を解除し、
- * 円柱の外なら、前の重力場と重ならない重力場の軸へ TP する（warpToOutsideField）。
+ * 重力場の円柱の中でしきい値を超えたら、その重力場のアンカーへワープして重力場を解除し、true（この tick は力を与えない）。
+ * 円柱の外ではワープしない。
  * 予告の音は速さの目安として、ワープしない場面（円柱の外・接続中・反発の直後）でも速さだけで鳴らす。
  */
 function stepWarp(
@@ -1496,14 +1405,9 @@ function stepWarp(
     !isWarpSuspended(data) &&
     !isConnectedToOtherHook(player)
   ) {
-    // 円柱の中: アンカーへワープして重力場を解除する（無限に落ち続けないように）
+    // 円柱の中だけ: その重力場のアンカーへワープして重力場を解除する（無限に落ち続けないように）
     if (isInsideCurrentField(player, data)) {
       warpToAnchor(player, data, body);
-      return true;
-    }
-    // 円柱の外: 前の重力場と重ならない重力場があれば、その軸へ TP する（解除しない）
-    if (data.field?.outsideWarp) {
-      warpToOutsideField(player, body, data.field);
       return true;
     }
   }
@@ -1539,12 +1443,7 @@ export function tickAntiGravityField(
   const body = data.body;
   if (body) {
     const warped = stepWarp(player, data, body);
-    if (stepHoverInput(player, body)) {
-      // Shift の長押しで、飛んでいる装置・重力場・体の重力をすべて解除する（§8.2）。
-      // false を返すと余韻エフェクトが終わり、onEnd で落下距離を消し、移動の許可を戻す
-      playSoundSafe(player, config.effects.cancelSoundId);
-      return false;
-    }
+    stepHoverInput(player, body);
     const customMove = shouldUseCustomMovement(player);
     const allowJump = isWearingElytra(player) && !player.isGliding;
     setVanillaMovementLocked(player, customMove, allowJump);
@@ -2068,7 +1967,7 @@ export function registerAntiGravityFieldEffect(): void {
     hookshotId: ANTI_GRAVITY_HOOKSHOT_ID,
     onTick: (player, data) => tickAntiGravityField(player, data),
     render: (player, data) => renderAntiGravityField(player, data),
-    // Shift の長押しでの解除・ディメンション移動などで体の重力ごと消えたときも、落下距離を持ち越さない
+    // ディメンション移動などで体の重力ごと消えたときも、落下距離を持ち越さない
     // バニラの移動の許可を切っていれば戻す
     onEnd: (player, data) => {
       pendingSystemInputs.delete(player.id);

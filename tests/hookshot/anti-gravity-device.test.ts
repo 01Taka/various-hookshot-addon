@@ -1,4 +1,4 @@
-// 反重力フックの投げた装置（カウントダウン）と、円の外の TP の条件の性質。
+// 反重力フックの投げた装置（カウントダウン・速度・自動操作・向き）と、境界の点の性質。
 // 仕様：note/ideas/3-promising/anti-gravity-straight-throw.md
 import type { Vector3 } from "@minecraft/server";
 import { describe, expect, it } from "vitest";
@@ -23,7 +23,6 @@ import {
   isWithinHeightRange,
   getDeviceChargeProgress,
   getDeviceStage,
-  isFieldAxisOutside,
 } from "../../src/modules/hookshot/hooks/anti-gravity/math";
 import { add, fmt, scale, seededRandom } from "../helpers";
 
@@ -88,45 +87,6 @@ describe("投げた装置のカウントダウン", () => {
       expect(p >= 0 && p <= 1, `${t} tick 目の進み具合 ${p} が 0〜1 の外`).toBe(true);
       expect(p > last, `${t} tick 目に進み具合が増えていない`).toBe(true);
       last = p;
-    }
-  });
-});
-
-describe("円の外の TP の条件（前の重力場の範囲に、新しい重力場の軸が入っていない）", () => {
-  const { rv, r } = seededRandom(7);
-
-  it("軸が平行でなければ、どれだけ離れていても入っている（TP しない）", () => {
-    for (let i = 0; i < 300; i++) {
-      for (const a of SIX_AXES) {
-        for (const b of SIX_AXES) {
-          if (Math.abs(a.x * b.x + a.y * b.y + a.z * b.z) > 0.5) continue;
-          const prev = { center: rv(-200, 200), gravityDir: a, radius: r(3, 50) };
-          const next = { center: rv(-200, 200), gravityDir: b };
-          expect(isFieldAxisOutside(prev, next), `前 ${fmt(a)}・新 ${fmt(b)} で、平行でないのに外と判定した`).toBe(false);
-        }
-      }
-    }
-  });
-
-  it("平行な軸は、軸どうしの距離が前の半径より大きいときだけ外（向きが逆でも同じ）", () => {
-    for (let i = 0; i < 300; i++) {
-      for (const a of SIX_AXES) {
-        const radius = r(3, 50);
-        const prevCenter = rv(-100, 100);
-        // 軸に垂直な向きへ distance だけずらし、軸の向きへも好きなだけずらす
-        const side = SIX_AXES.find((s) => Math.abs(s.x * a.x + s.y * a.y + s.z * a.z) < 0.5)!;
-        const distance = r(0, 100);
-        const nextCenter = add(add(prevCenter, scale(side, distance)), scale(a, r(-300, 300)));
-        for (const b of [a, scale(a, -1)]) {
-          const outside = isFieldAxisOutside(
-            { center: prevCenter, gravityDir: a, radius },
-            { center: nextCenter, gravityDir: b },
-          );
-          expect(outside, `半径 ${radius.toFixed(2)}・軸どうしの距離 ${distance.toFixed(2)}・前 ${fmt(a)}・新 ${fmt(b)}`).toBe(
-            distance > radius,
-          );
-        }
-      }
     }
   });
 });

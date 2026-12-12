@@ -46,6 +46,7 @@ export const antiGravityHookshotConfig: Omit<
   },
   wireStyle: ANTI_GRAVITY_WIRE_STYLE,
   shotSoundId: "crossbow.shoot",
+  // 型のために残す（装置がブロックに当たっても鳴らさない。展開の音は当たったかどうかによらず switchSoundId だけ）
   hitSoundId: "place.chain",
   device: {
     // 飛翔猶予と効果音付き猶予で合わせて 20 tick。止まって投げて当たらなければ約 50 ブロック先で展開する
@@ -91,11 +92,6 @@ export const antiGravityHookshotConfig: Omit<
     heightMax: 4,
     glidingHeightMax: 50,
     heightMin: 0.5,
-    // 下げきってから 5, 15, 25 tick 目に予告音を鳴らし、35 tick 目（1.75秒）に解除する
-    cancelHoldTicks: 35,
-    cancelBeepDelayTicks: 5,
-    cancelBeepCount: 3,
-    cancelBeepIntervalTicks: 10,
     heightStep: 0.18,
     glidingHeightStep: 0.75,
     spring: 0.05,
@@ -184,13 +180,12 @@ export const antiGravityHookshotConfig: Omit<
     redirectSoundId: "mob.shulker.bullet.hit",
     brakeSoundId: "mob.shulker.bullet.hit",
     brakeSoundPitch: 0.6,
-    cancelSoundId: "mob.shulker.close",
-    hoverBottomSoundId: "random.click",
     retrieveSoundId: "mob.shulker.close",
     // 同じ向きに続けて展開できない制限がある装置は、いつもの紫（色相 約 270°）の色相環で隣にある、
     // 強い青紫（色相 約 250°・彩度を上げる）で描く（不安定なイメージ）
     deviceRestrictedColor: { r: 0.35, g: 0.2, b: 1.0, a: 0.9 },
     deployAxisForcedSoundId: "note.bass",
+    throwBlockedSoundId: "note.bass",
     // 同じ向きに展開しそうな装置の先頭を、半径 0.35 で 8 tick ごとにゆらゆら揺らす
     deviceWobbleAmplitude: 0.35,
     deviceWobblePeriodTicks: 8,

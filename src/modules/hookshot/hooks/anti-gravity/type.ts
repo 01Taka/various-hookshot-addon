@@ -82,14 +82,6 @@ export interface AntiGravityHoverConfig {
   glidingHeightMax: number;
   /** Shift を押している間に下がる最小の高さ (blocks) */
   heightMin: number;
-  /** 下げきってからすべて解除するまでの合計ホールド時間 (ticks) */
-  cancelHoldTicks: number;
-  /** 最低高度到達から最初の解除予告音を鳴らすまでの待ち時間 (ticks) */
-  cancelBeepDelayTicks: number;
-  /** 最低高度で解除前に鳴らす予告音の回数 */
-  cancelBeepCount: number;
-  /** 解除予告音を鳴らす間隔 (ticks) */
-  cancelBeepIntervalTicks: number;
   /** Jump・Shift を押している間・離した後に、1 tick に変わる高さ (blocks) */
   heightStep: number;
   /** エリトラ滑空中の 1 tick あたりの高さ変化 (blocks) */
@@ -215,10 +207,6 @@ export interface AntiGravityEffectsConfig {
   /** 接近ブレーキが働き始めた瞬間の効果音ID・ピッチ */
   brakeSoundId: string;
   brakeSoundPitch: number;
-  /** Shift の長押しで解除したときの効果音ID */
-  cancelSoundId: string;
-  /** Shift で浮く高さを下げきった瞬間の効果音ID（このまま押し続けると解除する合図） */
-  hoverBottomSoundId: string;
   /** 右クリックで回収・取り消ししたときの効果音ID */
   retrieveSoundId: string;
   /**
@@ -226,6 +214,8 @@ export interface AntiGravityEffectsConfig {
    * 制限がない（着地後など、好きな向きに展開できる）装置は ballistic.trail.color
    */
   deviceRestrictedColor: { r: number; g: number; b: number; a: number };
+  /** 効果が切れる最高高度の面以上で投げようとしたときの効果音（投げられない） */
+  throwBlockedSoundId: string;
   /** 自動操作で、前に展開した向きを避けて別の向きへ強制で曲げたときの効果音 */
   deployAxisForcedSoundId: string;
   /** 今の軌跡のまま展開すると前に展開した向きと同じになるとき、装置の先頭を揺らす大きさ (blocks) と周期 (ticks) */
@@ -323,14 +313,6 @@ export interface AntiGravityDevice {
   lastPlayerLocation: Vector3;
 }
 
-/** 消えた重力場の記録（円の外の TP の条件に使う） */
-export interface AntiGravityFieldRecord {
-  center: Vector3;
-  gravityDir: Vector3;
-  /** 消えたときの円柱の半径 (blocks) */
-  radius: number;
-}
-
 /** 展開した重力場（体の重力を満タンにする円柱） */
 export interface AntiGravityActiveField extends AntiGravityFieldPlacement {
   /** 展開してからの経過 tick */
@@ -345,11 +327,6 @@ export interface AntiGravityActiveField extends AntiGravityFieldPlacement {
   rendered?: boolean;
   /** 右クリックで回収してからの経過 tick（回収していなければ undefined）。dismissTicks で消える */
   dismissElapsedTicks?: number;
-  /**
-   * 円の外の TP の行き先にできるか。展開したとき、前の重力場の範囲（円柱）にこの重力場の軸が入っていなければ true。
-   * 一度 TP したら false
-   */
-  outsideWarp?: boolean;
 }
 
 /** 体の重力（場所によらない。円柱の中では満タンに保たれる） */
@@ -362,8 +339,6 @@ export interface AntiGravityBody {
   hoverHeight: number;
   /** 前の tick に接近ブレーキが働いていたか（効果音を働き始めの1回にするため） */
   wasBraking: boolean;
-  /** 浮く高さを下げきってから Shift を押し続けている tick 数（解除の判定） */
-  shiftHoldTicks?: number;
   /** 床までの距離を測る正八角形の今の半径 (blocks。なければ probeRadiusMax)。Shift で縮む */
   probeRadius?: number;
   /** 自前の移動で前の tick に使った「前」の向き（向きが決まらない tick に使う） */
@@ -387,8 +362,6 @@ export interface AntiGravityFieldEffectData {
   device?: AntiGravityDevice;
   field?: AntiGravityActiveField;
   body?: AntiGravityBody;
-  /** 最後に消えた重力場（回収・ワープ・円柱の外で解除・次の展開での入れ替え） */
-  lastField?: AntiGravityFieldRecord;
   /** ワープを判定しない残りの tick 数（速い反発で設定。§6.10） */
   warpHoldTicks?: number;
   /** 描画の経過 tick */
