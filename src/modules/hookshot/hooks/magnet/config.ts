@@ -85,6 +85,21 @@ export const magnetHookshotConfig: Omit<
     attractInitialSpeed: 1.6,
     attractAccel: 0.2,
     attractMaxSpeed: 3.0,
+    // 水・溶岩の中は遅く引き寄せる（仮の値。実機で調整する）。クモの巣・粉雪はバニラで速度に掛かる倍率に合わせる
+    attractSpeedScale: (situation) => {
+      switch (situation) {
+        case "water":
+          return 0.5;
+        case "lava":
+          return 0.3;
+        case "cobweb":
+          return 0.25;
+        case "powder_snow":
+          return 0.9;
+        default:
+          return 1;
+      }
+    },
     attractGravityCancelStart: 0.35,
     attractGravityCancelRampTicks: 20,
     repelBurstSpeed: 2.2,

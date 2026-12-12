@@ -1,4 +1,5 @@
 import { Player, Vector3 } from "@minecraft/server";
+import type { MotionSituation } from "../../../../core";
 import { BaseHookshotDefinition, BaseHookshotState } from "../../types";
 
 export const MAGNET_HOOKSHOT_ID = "magnet";
@@ -15,6 +16,11 @@ export interface MagnetPhysicsConfig {
   attractInitialSpeed: number;
   attractAccel: number;
   attractMaxSpeed: number;
+  /**
+   * 状況（snapshot.situation。空中・水中・溶岩中・地面・滑空など）ごとの、吸引の速さの倍率。初速・加速・最高速度に掛ける。
+   * 決め方は自由（状況ごとに書く、「空中以外は全部」など）。0 以上の有限の値を返す（外れた値は 1 とみなす）
+   */
+  attractSpeedScale: (situation: MotionSituation) => number;
   attractGravityCancelStart: number;
   attractGravityCancelRampTicks: number;
   repelBurstSpeed: number;

@@ -1,6 +1,5 @@
 export * from "./types";
 export * from "./resolve";
-export * from "./medium-speed";
 export * from "./constraints";
 export * from "./approach";
 export * from "./predict";

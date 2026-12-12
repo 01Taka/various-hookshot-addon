@@ -8,6 +8,7 @@ import type { Vector3 } from "@minecraft/server";
 import { describe, expect, it } from "vitest";
 import { WATER_CONSECUTIVE_GAIN } from "../../src/core/physics/correction.constants";
 import { EngineSimulator } from "../../src/core/physics/motion/engine-simulator";
+import { getMotionSituation } from "../../src/core/physics/motion/resolve";
 import { solveMotion } from "../../src/core/physics/motion/solver";
 import { emptyRequests, motionOwner, type DragSpec, type MotionSnapshot } from "../../src/core/physics/motion/types";
 import { getPlayerAxisModels } from "../../src/core/physics/player-axis-model";
@@ -136,6 +137,7 @@ function runLoop(
       lagLevel: 0,
       medium,
       onGround: false,
+      situation: getMotionSituation(medium, false),
       lastImpulse,
     };
     const res = solveMotion(s, build(s));

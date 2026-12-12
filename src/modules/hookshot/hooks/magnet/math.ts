@@ -1,7 +1,6 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Vector3 } from "@minecraft/server";
 import {
-  mediumSpeedScale,
   MotionOutput,
   MotionSnapshot,
   predictPlayerFreeVelocity,
@@ -102,6 +101,12 @@ export function calculateMagnetFixedStickLocation(
   };
 }
 
+/** 吸引の速さの倍率（設定の関数が 0 以上の有限の値を返さなければ 1） */
+export function speedScaleFor(config: MagnetPhysicsConfig, snapshot: Pick<MotionSnapshot, "situation">): number {
+  const k = config.attractSpeedScale(snapshot.situation);
+  return Number.isFinite(k) && k >= 0 ? k : 1;
+}
+
 /**
  * 距離ゾーン effectRatio(r) に基づき、マグネットフックの吸引・反発を MotionSystem に出力します。
  * - attract: 初速→加速の無重力ランプ補間（吸着中の保持は hold-stick.ts で処理）
@@ -138,8 +143,9 @@ export function contributeMagnetHookshotMotion(
   }).y.offset;
 
   if (mode === "attract") {
-    // 引っ張る速さは媒質で変える（水中・溶岩中は遅く）。倍率は MotionSystem と同じ状況の判定で決まる（自分で媒質を見て決めない）
-    const k = mediumSpeedScale(snapshot);
+    // 引っ張る速さは状況で変える（倍率は設定の attractSpeedScale）。状況は MotionSystem が抵抗・重力を選ぶのと同じ判定
+    // （snapshot.situation）を使い、媒質を自分で判定しない。今の速度を引き継ぐので、出力ではなく設定値に掛ける
+    const k = speedScaleFor(config, snapshot);
     const initialSpeed = config.attractInitialSpeed * k;
     const rawNextSpeed = isEntryTick
       ? initialSpeed

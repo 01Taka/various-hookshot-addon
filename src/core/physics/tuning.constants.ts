@@ -41,18 +41,3 @@ export const HOLD_MAX_SPEED = 0.5;
 
 /** 目標速度との差を 1 tick で詰める割合（proportional・DEFAULT_HOLD_CONFIG。1 で全部詰めると同期の遅れで揺れ続ける） */
 export const HOLD_VELOCITY_GAIN = 0.5;
-
-// ---------------------------------------------------------------- 媒質ごとの目標の速さ
-
-/**
- * 目標で引っ張るフックショットの速さを、媒質ごとに何倍にするかの既定値（mediumSpeedScale）。
- * 書いていない状況（空気・地面・滑空・はしご・氷）は 1。遊びやすさで決めた値で、実機で調整する。
- * - 水・溶岩：抵抗の強い媒質らしく遅くする（溶岩は水より遅く）
- * - クモの巣・粉雪：バニラで速度に掛かる倍率（MEASURED_PLAYER_STUCK の水平）に合わせる
- */
-export const MEDIUM_SPEED_SCALE = {
-  water: 0.5,
-  lava: 0.3,
-  cobweb: 0.25,
-  powder_snow: 0.9,
-} as const;

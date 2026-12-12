@@ -244,6 +244,11 @@ export interface MotionSnapshot {
   lagLevel: LagLevel;
   medium: PlayerMedium;
   onGround: boolean;
+  /**
+   * 今の状況（空中・水中・溶岩中・地面・滑空など）。MotionSystem が抵抗・重力を選ぶのと同じ判定（getMotionSituation(medium, onGround)）。
+   * フックショットが媒質で速さや振る舞いを変えるときは、medium を自分で判定せずにこれを使う（判定がフックショットごとにずれないように）。
+   */
+  situation: MotionSituation;
   /** 前の tick にシステムが加えたインパルス（全体）。"skip" の見方では、読み取りを作った tick にクライアントが使ったインパルス */
   lastImpulse: Vector3;
   /**

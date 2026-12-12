@@ -1,6 +1,7 @@
 import type { Vector3 } from "@minecraft/server";
 import type { PlayerMedium } from "../player-physics";
 import { nextPredictState, predictReading, RawReading, MotionPredictState } from "./predict";
+import { getMotionSituation } from "./resolve";
 import { chooseTarget, solveMotion } from "./solver";
 import {
   CollectedRequests,
@@ -8,6 +9,7 @@ import {
   LagLevel,
   MotionOutput,
   MotionOwner,
+  MotionSituation,
   MotionOwnerResult,
   MotionSnapshot,
   MotionSolveOptions,
@@ -195,6 +197,7 @@ export class MotionCore<P> {
       state.queued = { ...ZERO };
     }
     let medium: PlayerMedium | null = null;
+    let situation: MotionSituation | null = null;
     const snapshot: MotionSnapshot = {
       position: reading.position,
       velocity: reading.velocity,
@@ -206,6 +209,10 @@ export class MotionCore<P> {
         return medium;
       },
       onGround: raw.onGround,
+      get situation() {
+        if (!situation) situation = getMotionSituation(this.medium, this.onGround);
+        return situation;
+      },
       lastImpulse: { ...state.lastImpulse },
       pendingImpulse: pending ? scale(state.queued, skipWeight) : undefined,
     };

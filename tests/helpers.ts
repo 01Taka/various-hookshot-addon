@@ -1,5 +1,6 @@
 import type { Vector3 } from "@minecraft/server";
 import type { PlayerMedium } from "../src/core/physics/player-physics";
+import { getMotionSituation } from "../src/core/physics/motion/resolve";
 import type { MotionSnapshot } from "../src/core/physics/motion/types";
 
 /** 種を固定した乱数（毎回同じ値になる。テストが不安定にならないように Math.random は使わない） */
@@ -42,5 +43,15 @@ export function snapshot(
   onGround = false,
   lastImpulse: Vector3 = ZERO,
 ): MotionSnapshot {
-  return { position, velocity, predicted: false, staleRatio: 0, lagLevel: 0, medium, onGround, lastImpulse };
+  return {
+    position,
+    velocity,
+    predicted: false,
+    staleRatio: 0,
+    lagLevel: 0,
+    medium,
+    onGround,
+    situation: getMotionSituation(medium, onGround),
+    lastImpulse,
+  };
 }
