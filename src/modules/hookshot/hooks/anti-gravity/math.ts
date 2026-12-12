@@ -893,3 +893,29 @@ export function getCylinderSideDistance(
   );
   return Math.abs(radial - radius);
 }
+
+/**
+ * 向き from（単位ベクトル）を、向き target（単位ベクトル）へ、最大 maxAngleRad だけ回します（単位ベクトルを返す）。
+ * 間の角度が maxAngleRad 以下なら target そのもの。2 つを含む平面の中で回す（ちょうど逆向きなら、from に垂直な向きへ回す）。
+ */
+export function rotateTowards(
+  from: Vector3,
+  target: Vector3,
+  maxAngleRad: number,
+): Vector3 {
+  const cos = Math.min(1, Math.max(-1, Vector3Utils.dot(from, target)));
+  const angle = Math.acos(cos);
+  if (angle <= maxAngleRad) return target;
+  if (maxAngleRad <= 0) return from;
+  // from に垂直で、target 側を向く単位ベクトル
+  let perp = Vector3Utils.subtract(target, Vector3Utils.scale(from, cos));
+  const perpLength = Vector3Utils.magnitude(perp);
+  perp =
+    perpLength > EPSILON
+      ? Vector3Utils.scale(perp, 1 / perpLength)
+      : getPerpendicularBasis(from)[0];
+  return Vector3Utils.add(
+    Vector3Utils.scale(from, Math.cos(maxAngleRad)),
+    Vector3Utils.scale(perp, Math.sin(maxAngleRad)),
+  );
+}

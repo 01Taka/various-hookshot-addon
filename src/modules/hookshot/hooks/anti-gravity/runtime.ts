@@ -70,6 +70,7 @@ import {
   getCylinderPatchPoints,
   getDeviceLaunchVelocity,
   stepDeviceVelocity,
+  rotateTowards,
   getBoundaryPointSize,
   getBoundaryPatchRadius,
   getCylinderSideDistance,
@@ -391,7 +392,12 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
   let newDirection = device.direction;
   if (device.steering) {
     if (isAntiGravityUseHeld(player)) {
-      newDirection = normalizeOr(player.getViewDirection(), device.direction);
+      // 視点の向きへ、1 tick に steerMaxDegPerTick までしか曲がらない
+      newDirection = rotateTowards(
+        device.direction,
+        normalizeOr(player.getViewDirection(), device.direction),
+        (config.steerMaxDegPerTick * Math.PI) / 180,
+      );
     } else {
       device.steering = false;
     }

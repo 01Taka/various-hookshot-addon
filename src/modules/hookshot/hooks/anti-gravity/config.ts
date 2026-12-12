@@ -56,6 +56,8 @@ export const antiGravityHookshotConfig: Omit<
     flightTicks: 12,
     chargeTicks: 8,
     steerWhileHeld: true,
+    // 1 tick に最大 6°（カウントダウンの 20 tick で最大 120°）
+    steerMaxDegPerTick: 6,
   },
   field: {
     // 円柱が最大の半径まで広がる時間。広がりきっても解除はしない（効果時間はない）

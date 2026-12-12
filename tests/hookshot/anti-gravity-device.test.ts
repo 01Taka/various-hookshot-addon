@@ -9,6 +9,7 @@ import {
   getBoundaryPointSize,
   getDeviceLaunchVelocity,
   stepDeviceVelocity,
+  rotateTowards,
   getCylinderPatchPoints,
   getPlanePatchPoints,
   clampCellYToHeightRange,
@@ -339,6 +340,34 @@ describe("境界の点を描く範囲の半径（境界までの距離で広が�
       const offset = r(0, 60);
       const point = add(add(axisCenter, scale(axis, r(-100, 100))), scale(side, offset));
       expect(getCylinderSideDistance(point, axisCenter, axis, radius), `軸から ${offset.toFixed(2)} の点`).toBeCloseTo(Math.abs(offset - radius), 9);
+    }
+  });
+});
+
+describe("飛ぶ向きを視点へ曲げる（1 tick に曲がる角度の上限）", () => {
+  const { rv, r } = seededRandom(61);
+  const unit = (v: Vector3) => scale(v, 1 / Math.hypot(v.x, v.y, v.z));
+  const angle = (a: Vector3, b: Vector3) => Math.acos(Math.min(1, Math.max(-1, a.x * b.x + a.y * b.y + a.z * b.z)));
+
+  it("1 tick に上限より大きく曲がらず、上限の分だけ視点の向きへ近づく（差が上限以下なら視点の向きになる）", () => {
+    for (let i = 0; i < 3000; i++) {
+      const from = unit(rv(-1, 1));
+      const target = unit(rv(-1, 1));
+      const max = r(0, Math.PI);
+      const next = rotateTowards(from, target, max);
+      const before = angle(from, target);
+      expect(Math.hypot(next.x, next.y, next.z), "向きが単位ベクトルでない").toBeCloseTo(1, 9);
+      expect(angle(from, next) <= max + 1e-6, `上限 ${max.toFixed(3)} より大きく曲がった`).toBe(true);
+      expect(angle(next, target), `視点の向きへ上限の分だけ近づいていない（差 ${before.toFixed(3)}）`).toBeCloseTo(Math.max(0, before - max), 6);
+    }
+  });
+
+  it("ちょうど逆向きの視点でも、上限の角度だけ曲がる", () => {
+    for (let i = 0; i < 300; i++) {
+      const from = unit(rv(-1, 1));
+      const max = r(0.01, 1);
+      const next = rotateTowards(from, scale(from, -1), max);
+      expect(angle(from, next), "逆向きの視点で曲がる角度が上限と違う").toBeCloseTo(max, 6);
     }
   });
 });

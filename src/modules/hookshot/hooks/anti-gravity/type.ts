@@ -46,6 +46,8 @@ export interface AntiGravityDeviceConfig {
   crossDrag: number;
   /** 投げた右クリックを押し続けている間、視点の向きへ飛ぶ向きを変えるか */
   steerWhileHeld: boolean;
+  /** 押し続けている間に、飛ぶ向きが 1 tick に曲がる最大の角度 (度)。視点の向きとの差がこれより大きければ、この角度ずつ近づく */
+  steerMaxDegPerTick: number;
 }
 
 export interface AntiGravityBodyConfig {
