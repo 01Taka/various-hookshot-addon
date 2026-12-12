@@ -1,6 +1,7 @@
 import { Vector3Utils } from "@minecraft/math";
 import { Vector3 } from "@minecraft/server";
 import {
+  mediumSpeedScale,
   MotionOutput,
   MotionSnapshot,
   predictPlayerFreeVelocity,
@@ -137,12 +138,15 @@ export function contributeMagnetHookshotMotion(
   }).y.offset;
 
   if (mode === "attract") {
+    // 引っ張る速さは媒質で変える（水中・溶岩中は遅く）。倍率は MotionSystem と同じ状況の判定で決まる（自分で媒質を見て決めない）
+    const k = mediumSpeedScale(snapshot);
+    const initialSpeed = config.attractInitialSpeed * k;
     const rawNextSpeed = isEntryTick
-      ? config.attractInitialSpeed
+      ? initialSpeed
       : Math.min(
-          config.attractMaxSpeed,
-          Math.max(Vector3Utils.dot(currentVel, dir), config.attractInitialSpeed) +
-            config.attractAccel,
+          config.attractMaxSpeed * k,
+          Math.max(Vector3Utils.dot(currentVel, dir), initialSpeed) +
+            config.attractAccel * k,
         );
     const maxArrivalSpeed = Math.max(
       MAGNET_ARRIVAL_MIN_SPEED,
