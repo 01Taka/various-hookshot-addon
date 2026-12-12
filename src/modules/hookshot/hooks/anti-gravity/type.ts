@@ -44,6 +44,13 @@ export interface AntiGravityDeviceConfig {
    * 飛ぶ向きに沿った速さは減らない
    */
   crossDrag: number;
+  /**
+   * 展開直前の自動操作の tick 数。当たっていなければ、展開の autopilotTicks tick 前に、それまでの軌跡（directionSampleTicks）で
+   * 軸の向きを決め、長押しを効かせず、軸の向きへ均等に曲げて最後の tick を軸と同じ直線の上で飛ばす（曲がった分だけ、軸は狙いからずれる）
+   */
+  autopilotTicks: number;
+  /** 自動操作の最後の tick の速さ (blocks/tick。飛ぶ向きの速さがこれより速ければそのまま) */
+  autopilotFinalSpeed: number;
   /** 展開する重力の向きを決める、軌跡の最後の tick 数（この間に進んだ向きに一番平行な軸。投げてからの tick がこれより少なければ、あるだけ） */
   directionSampleTicks: number;
   /** 投げた右クリックを押し続けている間、視点の向きへ飛ぶ向きを変えるか */
@@ -295,6 +302,8 @@ export interface AntiGravityDevice {
    * この間に進んだ向きで決める（getTrajectoryGravityDir）。当たった後は増えない
    */
   path: Vector3[];
+  /** 展開直前の自動操作に入った瞬間に決めた軸の向き（入っていなければ undefined）。展開の向きはこれ */
+  autopilotAxis?: Vector3;
   /** 投げた右クリックを押し続けていて、向きを変えられる間 true（一度離したら false のまま） */
   steering: boolean;
   /** 投げたときのホットバーの位置（耐久値の消費に使う） */

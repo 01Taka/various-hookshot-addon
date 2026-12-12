@@ -55,8 +55,12 @@ export const antiGravityHookshotConfig: Omit<
     crossDrag: 0.2,
     flightTicks: 12,
     chargeTicks: 8,
-    // 軌跡の最後の 3 tick に進んだ向きで、展開する重力の向きを決める
+    // 軌跡の 3 tick に進んだ向きで、展開する重力の向きを決める（自動操作に入る前の 3 tick。展開の 6〜3 tick 前）
     directionSampleTicks: 3,
+    // 展開の 3 tick 前から自動操作。3 tick で軸の向きへ均等に曲げ、最後の tick だけ 7 まで加速する
+    // （曲がっている間は遅いので、速さ 2.5 なら狙いからのずれは最大でも約 2.3 ブロック）
+    autopilotTicks: 3,
+    autopilotFinalSpeed: 7,
     steerWhileHeld: true,
     // 1 tick に最大 6°（カウントダウンの 20 tick で最大 120°）
     steerMaxDegPerTick: 6,

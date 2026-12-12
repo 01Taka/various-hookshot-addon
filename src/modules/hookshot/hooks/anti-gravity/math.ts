@@ -944,3 +944,41 @@ export function clampYToHeightRange(
 ): number {
   return Math.min(range.max - margin, Math.max(range.min + margin, y));
 }
+
+/**
+ * 展開直前の自動操作の 1 tick: 飛ぶ向き direction を軸の向き axis へ、残りの tick 数 remainingTicks（この tick を含む）で
+ * 均等に回す（残りの角度 ÷ remainingTicks だけ曲げてから進む。最後の tick は axis と同じ向き）。
+ * 飛ぶ向きに沿った速さは保ち（minSpeed より遅くしない）、最後の tick だけ finalSpeed まで上げる。
+ * それ以外の成分（横向き）は、最後の tick で 0 になるよう (remainingTicks − 1) / remainingTicks 倍にする。
+ * 最後の tick の軌跡は軸と同じ直線の上に乗る（軸は展開した点を通るので）。
+ */
+export function stepDeviceAutopilot(
+  velocity: Vector3,
+  direction: Vector3,
+  axis: Vector3,
+  remainingTicks: number,
+  minSpeed: number,
+  finalSpeed: number,
+): { direction: Vector3; velocity: Vector3 } {
+  const remaining = Math.max(1, remainingTicks);
+  const angle = Math.acos(
+    Math.min(1, Math.max(-1, Vector3Utils.dot(direction, axis))),
+  );
+  const newDirection =
+    remaining <= 1 ? axis : rotateTowards(direction, axis, angle / remaining);
+  const along = Math.max(minSpeed, Vector3Utils.dot(velocity, direction));
+  const speed = remaining <= 1 ? Math.max(along, finalSpeed) : along;
+  const across = Vector3Utils.subtract(
+    velocity,
+    Vector3Utils.scale(direction, Vector3Utils.dot(velocity, direction)),
+  );
+  const acrossScaled = Vector3Utils.scale(across, (remaining - 1) / remaining);
+  const acrossNew = Vector3Utils.subtract(
+    acrossScaled,
+    Vector3Utils.scale(newDirection, Vector3Utils.dot(acrossScaled, newDirection)),
+  );
+  return {
+    direction: newDirection,
+    velocity: Vector3Utils.add(Vector3Utils.scale(newDirection, speed), acrossNew),
+  };
+}

@@ -67,6 +67,7 @@ import {
   stepDeviceVelocity,
   rotateTowards,
   getTrajectoryGravityDir,
+  stepDeviceAutopilot,
   clampYToHeightRange,
   getBoundaryPointSize,
   getBoundaryPatchRadius,
@@ -381,6 +382,7 @@ const DEVICE_TELEPORT_DISTANCE = 8;
  * （stepDeviceVelocity）。投げた後のプレイヤーの動きにはついて行かない。
  * 進む向きへ投げれば、その速さを保てば追い越さず（見失わない）、真横へ投げるとしばらくついてきてからだんだん遅れる
  * （別の向きの重力場へ乗り移るには、先へ投げて視線で曲げる）。
+ * 展開の autopilotTicks tick 前からは自動操作（軸の向きへなめらかに曲げ、最後の tick で加速。stepDeviceAutopilot）。
  * ブロックに当たったらそこで止まり、その後はプレイヤーについて行かない（向きは当たる直前のまま）。
  * 最高高度・最低高度の面も天井・床のブロックと同じに扱い、そこで止まる（展開するマスは範囲の中のすぐ内側）。
  */
@@ -394,6 +396,35 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
   device.lastPlayerLocation = playerLocation;
   // 当たった後は向きを変えない（展開の向きは当たる直前の向きで決める）
   if (device.landedAtTicks !== undefined) return;
+  const totalTicks = config.flightTicks + config.chargeTicks;
+  const remainingTicks = totalTicks - device.elapsedTicks + 1;
+  if (remainingTicks <= config.autopilotTicks) {
+    // 展開直前の自動操作: 入った瞬間に、それまでの軌跡で軸の向きを決めて固定し、
+    // 長押しは効かせず、軸の向きへ均等に曲げ、最後の tick で加速して軸と重なる直線を飛ぶ
+    device.steering = false;
+    device.autopilotAxis ??= getTrajectoryGravityDir(
+      device.path,
+      device.direction,
+    );
+    const next = stepDeviceAutopilot(
+      device.velocity,
+      device.direction,
+      device.autopilotAxis,
+      remainingTicks,
+      config.speed,
+      config.autopilotFinalSpeed,
+    );
+    device.direction = next.direction;
+    device.velocity = next.velocity;
+  } else {
+    steerDevice(player, device);
+  }
+  advanceDevice(player, device, playerDelta);
+}
+
+/** 自動操作の前: 押し続けている間は視点の向きへ曲げ、横向きの速度を空気抵抗で減らす */
+function steerDevice(player: Player, device: AntiGravityDevice): void {
+  const { device: config } = antiGravityHookshotConfig;
   let newDirection = device.direction;
   if (device.steering) {
     if (isAntiGravityUseHeld(player)) {
@@ -415,6 +446,14 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
     config.crossDrag,
   );
   device.direction = newDirection;
+}
+
+/** 装置を今の速度で 1 tick 進める（テレポートのずらし・ブロック・高さの面で止まる） */
+function advanceDevice(
+  player: Player,
+  device: AntiGravityDevice,
+  playerDelta: Vector3,
+): void {
   let from = device.position;
   const motion = device.velocity;
   if (Vector3Utils.magnitude(playerDelta) > DEVICE_TELEPORT_DISTANCE) {
@@ -497,7 +536,10 @@ function getDevicePlacement(
   return {
     center,
     warpAnchorCenter: { x: block.x + 0.5, y: block.y + 0.5, z: block.z + 0.5 },
-    gravityDir: getTrajectoryGravityDir(device.path, device.direction),
+    // 自動操作に入っていれば、入った瞬間に決めた向き。入る前に当たったら、当たるまでの軌跡で決める
+    gravityDir:
+      device.autopilotAxis ??
+      getTrajectoryGravityDir(device.path, device.direction),
   };
 }
 

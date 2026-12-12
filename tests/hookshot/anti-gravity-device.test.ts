@@ -11,6 +11,7 @@ import {
   stepDeviceVelocity,
   rotateTowards,
   getTrajectoryGravityDir,
+  stepDeviceAutopilot,
   clampYToHeightRange,
   getCylinderPatchPoints,
   getPlanePatchPoints,
@@ -412,6 +413,40 @@ describe("展開する重力の向き（軌跡の最後の数 tick に進んだ�
       const clamped = clampYToHeightRange(y, range, margin);
       expect(clamped >= range.min + margin - 1e-9 && clamped <= range.max - margin + 1e-9, `高さ ${y.toFixed(2)} が範囲の内側に寄っていない`).toBe(true);
       if (y >= range.min + margin && y <= range.max - margin) expect(clamped, "内側の高さが変わった").toBe(y);
+    }
+  });
+});
+
+describe("展開直前の自動操作（軸の向きへなめらかに曲げ、最後の tick で加速）", () => {
+  const { rv, r } = seededRandom(83);
+  const unit = (v: Vector3) => scale(v, 1 / Math.hypot(v.x, v.y, v.z));
+  const dot = (a: Vector3, b: Vector3) => a.x * b.x + a.y * b.y + a.z * b.z;
+  const angle = (a: Vector3, b: Vector3) => Math.acos(Math.min(1, Math.max(-1, dot(a, b))));
+
+  it("決めた tick 数で均等に曲がり、最後の tick は速度ごと軸と同じ向きで、最後の速さ以上になる", () => {
+    for (let i = 0; i < 2000; i++) {
+      const axis = SIX_AXES[i % SIX_AXES.length];
+      // 一番平行な軸を選ぶので、軸とのなす角は 90° 未満
+      let dir = unit(rv(-1, 1));
+      if (dot(dir, axis) <= 0.05) dir = unit(add(dir, scale(axis, 1.2 - dot(dir, axis))));
+      const ticks = 1 + Math.floor(r(0, 4));
+      const speed = r(0.5, 4);
+      const finalSpeed = r(speed, 10);
+      let velocity = add(scale(dir, r(speed, 6)), rv(-3, 3));
+      const start = angle(dir, axis);
+      for (let remaining = ticks; remaining >= 1; remaining--) {
+        const before = angle(dir, axis);
+        const next = stepDeviceAutopilot(velocity, dir, axis, remaining, speed, finalSpeed);
+        const turned = angle(dir, next.direction);
+        expect(turned, `残り ${remaining} tick で均等に曲がっていない（全体 ${start.toFixed(3)}）`).toBeCloseTo(before / remaining, 6);
+        expect(dot(next.velocity, next.direction) >= speed - 1e-9, "自動操作で speed より遅くなった").toBe(true);
+        dir = next.direction;
+        velocity = next.velocity;
+      }
+      expect(angle(dir, axis), "最後の tick の向きが軸と同じでない").toBeLessThan(1e-6);
+      const v = Math.hypot(velocity.x, velocity.y, velocity.z);
+      expect(dot(velocity, axis) / v, "最後の tick の速度が軸と平行でない（軌跡が軸と重ならない）").toBeGreaterThan(1 - 1e-9);
+      expect(v >= finalSpeed - 1e-9, `最後の tick の速さ ${v} が ${finalSpeed} より遅い`).toBe(true);
     }
   });
 });
