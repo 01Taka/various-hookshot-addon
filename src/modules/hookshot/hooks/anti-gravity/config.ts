@@ -46,7 +46,6 @@ export const antiGravityHookshotConfig: Omit<
   },
   wireStyle: ANTI_GRAVITY_WIRE_STYLE,
   shotSoundId: "crossbow.shoot",
-  // 型のために残す（装置がブロックに当たっても鳴らさない。展開の音は当たったかどうかによらず switchSoundId だけ）
   hitSoundId: "place.chain",
   device: {
     // 飛翔猶予と効果音付き猶予で合わせて 20 tick。止まって投げて当たらなければ約 50 ブロック先で展開する
@@ -73,7 +72,8 @@ export const antiGravityHookshotConfig: Omit<
     cylinderRadiusMax: 50,
     // EaseOut（4乗）。最初は約 1.55m/tick で広がり、終わりに向けて 0 に近づく
     cylinderRadiusEasePower: 4,
-    redirectWindowTicks: 20,
+    // 初めて入ったときの半径がこれ以下なら反発する（展開から約 20 tick 以内に入ったときと同じくらい）
+    redirectMaxRadius: 27,
     // 最高高度・最低高度の 1 ブロック内側で効果を切る（その面に平面のパーティクルを描く）
     heightLimitInset: 1,
     // 右クリックで回収してから重力場が消えるまで（展開の効果音付き猶予と同じ長さ）
@@ -129,9 +129,10 @@ export const antiGravityHookshotConfig: Omit<
     aeroVestSpeed: 3.2,
     // 約 30 tick・約 30 ブロックから予告する
     warnRatio: 0.7,
-    // 反発の瞬間の速さがしきい値の 70% 以上なら、そこから 40 tick ワープしない
-    graceTicks: 40,
-    graceRatio: 0.7,
+    // しきい値以上の速さが 20 tick（1 秒）続いたらワープする
+    holdTicks: 20,
+    // 重力場はしきい値の 1.12 倍（2.8。エアロベストは 3.58）までしか加速させない
+    speedCapRatio: 1.12,
     // ワープ先が埋まっていたら、後ろ（重力の逆向き）→ 前（重力の向き）へこのブロック数まで空きを探す
     searchBlocks: 10,
     warnSoundId: "note.chime",
@@ -189,6 +190,8 @@ export const antiGravityHookshotConfig: Omit<
     // 同じ向きに展開しそうな装置の先頭を、半径 0.35 で 8 tick ごとにゆらゆら揺らす
     deviceWobbleAmplitude: 0.35,
     deviceWobblePeriodTicks: 8,
+    // 先頭の近くの軌跡を 3 tick かけて、青紫からいつもの紫へ描き直す
+    deviceGradientTicks: 3,
     fieldExitSoundId: "beacon.deactivate",
     fieldExitSoundCooldownTicks: 15,
     // 効果が切れる高さの面: 半径 12m の円に 2m ごとの格子（約 110 点）を、面まで 24m 以内のときだけ描く

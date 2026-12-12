@@ -86,6 +86,42 @@ export function isWithinAngle(
   );
 }
 
+/**
+ * 重力場が加速させる、重力の向きの速さの上限を当てはめます。predicted（このまま進んだときの次の tick の速さ）が
+ * cap を超えるなら cap に抑える。ただし今すでに cap を超えている分は減速させず、空気抵抗（dragN）で減るだけにする。
+ */
+export function capFieldNormalSpeed(
+  predicted: number,
+  normalSpeed: number,
+  dragN: number,
+  cap: number,
+): number {
+  if (predicted <= cap) return predicted;
+  return Math.min(predicted, Math.max(cap, normalSpeed * dragN));
+}
+
+/**
+ * ワープのタイマーを 1 tick 進めます: 速さの割合 ratio（v_N / しきい値）が 1 以上なら 1 増やし、下回れば 0 に戻す。
+ */
+export function stepWarpTimer(timer: number, ratio: number): number {
+  return ratio >= 1 ? timer + 1 : 0;
+}
+
+/**
+ * ワープの予告の音の進み具合（0〜1。ピッチに使う）。鳴らさないなら null。
+ * しきい値の warnRatio 以上で鳴り始め、しきい値までで 0〜0.5、しきい値を超えてからはタイマーで 0.5〜1 に上がる。
+ */
+export function getWarpWarnProgress(
+  ratio: number,
+  timer: number,
+  holdTicks: number,
+  warnRatio: number,
+): number | null {
+  if (timer > 0) return 0.5 + 0.5 * Math.min(1, timer / Math.max(holdTicks, 1));
+  if (ratio < warnRatio) return null;
+  return 0.5 * Math.min(1, (ratio - warnRatio) / Math.max(1 - warnRatio, 1e-6));
+}
+
 /** 展開してからの経過 tick t での円柱の半径 R(t) */
 export function getCylinderRadius(
   elapsedTicks: number,
@@ -995,6 +1031,35 @@ export function shouldResetPreviousDeployDir(
   inWater: boolean,
 ): boolean {
   return inWater || (hasBody ? hovering : onGround);
+}
+
+/** 色（RGBA） */
+export interface RgbaColor {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}
+
+/**
+ * 向きに制限がある装置の軌跡の色: 描いてから age tick たった部分を、from（先頭の色）から to（いつもの紫）へ
+ * steps tick かけて近づける（age 0 で from、steps 以上で to）。
+ */
+export function getTrailGradientColor(
+  from: RgbaColor,
+  to: RgbaColor,
+  age: number,
+  steps: number,
+): RgbaColor {
+  const t = steps <= 0 ? 1 : Math.min(1, Math.max(0, age / steps));
+  if (t <= 0) return { ...from };
+  if (t >= 1) return { ...to };
+  return {
+    r: from.r + (to.r - from.r) * t,
+    g: from.g + (to.g - from.g) * t,
+    b: from.b + (to.b - from.b) * t,
+    a: from.a + (to.a - from.a) * t,
+  };
 }
 
 /**

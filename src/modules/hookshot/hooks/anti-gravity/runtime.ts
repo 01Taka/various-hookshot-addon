@@ -70,6 +70,11 @@ import {
   chooseDeployGravityDir,
   shouldResetPreviousDeployDir,
   getDeviceWobbleOffset,
+  getTrailGradientColor,
+  capFieldNormalSpeed,
+  getWarpWarnProgress,
+  stepWarpTimer,
+  type RgbaColor,
   clampYToHeightRange,
   getBoundaryPointSize,
   getBoundaryPatchRadius,
@@ -282,8 +287,16 @@ function trailSizeScale(player: Player, location: Vector3): number {
   return near.nearScale + (1 - near.nearScale) * eased;
 }
 
-/** 装置が from から to へ進んだ軌跡を描く */
-function drawDeviceTrail(player: Player, from: Vector3, to: Vector3): void {
+/**
+ * 装置が from から to へ進んだ軌跡を描く。色は装置の先頭と同じ（制限があれば青紫）。
+ * 青紫で描いた部分は、その後 drawDeviceTrailGradient でいつもの紫へ描き直す
+ */
+function drawDeviceTrail(
+  player: Player,
+  from: Vector3,
+  to: Vector3,
+  color: RgbaColor = getDeviceColor(player),
+): void {
   const trail = antiGravityHookshotConfig.ballistic.trail;
   const length = Vector3Utils.distance(from, to);
   const count = Math.max(1, Math.ceil(length / trail.pointSpacing));
@@ -298,11 +311,46 @@ function drawDeviceTrail(player: Player, from: Vector3, to: Vector3): void {
       player,
       trail.particleId,
       location,
-      // 軌跡は制限があってもいつもの紫（色を分けるのは先頭の点だけ）
       createTrailVars(
         trail.trailSize * trailSizeScale(player, location),
         trail.trailLifetimeSeconds,
-        trail.color,
+        color,
+      ),
+    );
+  }
+}
+
+/**
+ * 向きに制限がある装置の、先頭の近くの軌跡を描き直す（毎 tick）。描いてから age tick たった部分を、
+ * 青紫からいつもの紫へ deviceGradientTicks かけて近づけ、先頭から軌跡へのグラデーションにする。
+ * 当たって止まった後も、残りの部分が紫になるまで続ける。
+ */
+function drawDeviceTrailGradient(
+  player: Player,
+  device: AntiGravityDevice,
+): void {
+  if (!previousDeployDirs.has(player.id)) return;
+  const { effects, ballistic } = antiGravityHookshotConfig;
+  const steps = effects.deviceGradientTicks;
+  const path = device.path;
+  // 当たって止まってからは軌跡が増えないので、止まってからの tick 数だけ古くなる
+  const offset =
+    device.landedAtTicks === undefined
+      ? 0
+      : device.elapsedTicks - device.landedAtTicks;
+  for (let j = 0; j + 1 < path.length; j++) {
+    const age = j + offset;
+    if (age < 1) continue;
+    if (age > steps) break;
+    drawDeviceTrail(
+      player,
+      path[path.length - 2 - j],
+      path[path.length - 1 - j],
+      getTrailGradientColor(
+        effects.deviceRestrictedColor,
+        ballistic.trail.color,
+        age,
+        steps,
       ),
     );
   }
@@ -506,6 +554,7 @@ function advanceDevice(
       y: clampCellYToHeightRange(to.y, range),
       z: Math.floor(to.z),
     };
+    playSoundSafe(player, antiGravityHookshotConfig.hitSoundId);
     return;
   }
   const to = hit ? hit.point : end;
@@ -519,6 +568,7 @@ function advanceDevice(
       y: Math.floor(hit.hit.block.y),
       z: Math.floor(hit.hit.block.z),
     };
+    playSoundSafe(player, antiGravityHookshotConfig.hitSoundId);
   }
 }
 
@@ -570,7 +620,13 @@ function isHeadingToPreviousDir(
 /** 装置の位置を軌跡に足し、最後の directionSampleTicks tick 分（位置は 1 つ多く）だけ残す */
 function recordDevicePath(device: AntiGravityDevice): void {
   device.path.push(device.position);
-  const keep = antiGravityHookshotConfig.device.directionSampleTicks + 1;
+  // 向きを決める最後の数 tick と、グラデーションに描き直す数 tick（区間の数 + 1 点）
+  const config = antiGravityHookshotConfig;
+  const keep =
+    Math.max(
+      config.device.directionSampleTicks,
+      config.effects.deviceGradientTicks + 1,
+    ) + 1;
   if (device.path.length > keep) device.path.splice(0, device.path.length - keep);
 }
 
@@ -703,6 +759,8 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
 
   const firstEntry = !field.entered;
   field.entered = true;
+  // 新しい重力場に乗り移ったら、ワープのタイマーを最初から数え直す（乗り移った直後にワープしないように）
+  if (firstEntry) data.warpTimerTicks = 0;
   if (!data.body || firstEntry) {
     data.body = {
       gravityDir: field.gravityDir,
@@ -728,19 +786,12 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
 
   if (
     !firstEntry ||
-    field.elapsedTicks > config.field.redirectWindowTicks ||
+    getCylinderRadius(field.elapsedTicks, config.field) >
+      config.field.redirectMaxRadius ||
     isConnectedToOtherHook(player) ||
     Vector3Utils.magnitude(player.getVelocity()) < EPSILON
   ) {
     return false;
-  }
-  // 速い反発の直後に、刺し直したアンカーへすぐワープしないようにする（§6.10）
-  const { warp } = config;
-  if (
-    Vector3Utils.magnitude(player.getVelocity()) >=
-    getWarpSpeedThreshold(player) * warp.graceRatio
-  ) {
-    data.warpHoldTicks = Math.max(data.warpHoldTicks ?? 0, warp.graceTicks);
   }
   playSoundSafe(player, config.effects.redirectSoundId);
   return true;
@@ -1108,6 +1159,13 @@ function contributeAntiGravityMotion(
       strength,
       config.brake,
     );
+    // 重力場はしきい値より少し上（getFieldSpeedCap）までしか加速させない（超えた分は空気抵抗で減るだけ）
+    const cappedNormal = capFieldNormalSpeed(
+      brakedNormal,
+      normalSpeed,
+      dragN,
+      getFieldSpeedCap(player),
+    );
     braking = brakedNormal < predictedNormal;
     if (braking && !body.wasBraking) {
       playSoundSafe(
@@ -1118,8 +1176,8 @@ function contributeAntiGravityMotion(
     }
     body.wasBraking = braking;
 
-    if (hovering || braking) {
-      const targetN = braking ? brakedNormal : hoverTargetN;
+    if (hovering || braking || cappedNormal < predictedNormal) {
+      const targetN = hovering && !braking ? hoverTargetN : cappedNormal;
       out.target({
         axes: { dir: n },
         approach: () => Vector3Utils.scale(n, targetN),
@@ -1178,12 +1236,12 @@ function getWarpRatio(player: Player, body: AntiGravityBody): number {
   return Math.max(0, vN / getWarpSpeedThreshold(player));
 }
 
-/**
- * ワープを一時的に判定しないか: 速い反発の後 graceTicks の間（§6.10）。
- * 反発で保った速さで、刺し直したアンカーへすぐ戻されないようにする。
- */
-function isWarpSuspended(data: AntiGravityFieldEffectData): boolean {
-  return (data.warpHoldTicks ?? 0) > 0;
+/** 重力場が加速させる、重力の向きの速さの上限 (blocks/tick) */
+function getFieldSpeedCap(player: Player): number {
+  return (
+    getWarpSpeedThreshold(player) *
+    antiGravityHookshotConfig.warp.speedCapRatio
+  );
 }
 
 /**
@@ -1360,6 +1418,7 @@ function warpToAnchor(
 ): void {
   const origin = player.location;
   const destination = findWarpDestination(player, body);
+  data.warpTimerTicks = 0;
   playWarpEffect(player, origin);
   try {
     player.teleport(destination, { dimension: player.dimension });
@@ -1377,10 +1436,11 @@ function warpToAnchor(
 }
 
 /**
- * ワープの判定と予告。他のフックショットに接続しておらず、速い反発の直後でもなければ、
- * 重力場の円柱の中でしきい値を超えたら、その重力場のアンカーへワープして重力場を解除し、true（この tick は力を与えない）。
+ * ワープの判定と予告。重力の向きの速さがしきい値以上のまま warp.holdTicks 続いたら（タイマー。下回るとリセット、
+ * 新しい重力場に乗り移ってもリセット）、他のフックショットに接続しておらず、重力場の円柱の中なら、
+ * その重力場のアンカーへワープして重力場を解除し、true（この tick は力を与えない）。
  * 円柱の外と、回収中の重力場の中ではワープしない。
- * 予告の音は速さの目安として、ワープしない場面（円柱の外・接続中・反発の直後）でも速さだけで鳴らす。
+ * 予告の音は、ワープしない場面（円柱の外・接続中）でも、速さとタイマーだけで鳴らす。
  */
 function stepWarp(
   player: Player,
@@ -1389,11 +1449,9 @@ function stepWarp(
 ): boolean {
   const { warp } = antiGravityHookshotConfig;
   const ratio = getWarpRatio(player, body);
-  if (
-    ratio >= 1 &&
-    !isWarpSuspended(data) &&
-    !isConnectedToOtherHook(player)
-  ) {
+  const timer = stepWarpTimer(data.warpTimerTicks ?? 0, ratio);
+  data.warpTimerTicks = timer;
+  if (timer >= warp.holdTicks && !isConnectedToOtherHook(player)) {
     // 円柱の中だけ: その重力場のアンカーへワープして重力場を解除する（無限に落ち続けないように）。
     // 回収中の重力場の中ではワープしない（もうすぐ消えるので）
     if (
@@ -1404,14 +1462,16 @@ function stepWarp(
       return true;
     }
   }
+  const progress = getWarpWarnProgress(
+    ratio,
+    timer,
+    warp.holdTicks,
+    warp.warnRatio,
+  );
   if (
-    ratio >= warp.warnRatio &&
+    progress !== null &&
     system.currentTick % warp.warnSoundIntervalTicks === 0
   ) {
-    const progress = Math.min(
-      1,
-      (ratio - warp.warnRatio) / (1 - warp.warnRatio),
-    );
     playSoundSafe(
       player,
       warp.warnSoundId,
@@ -1467,7 +1527,6 @@ export function tickAntiGravityField(
     hoverLevitation.clear(player);
   }
   if (data.field) data.field.elapsedTicks += 1;
-  if (data.warpHoldTicks) data.warpHoldTicks -= 1;
 
   return !!(data.device || data.field || data.body);
 }
@@ -1491,9 +1550,13 @@ export function getAntiGravityWarpStatus(
   const body = getEffectData(player)?.body;
   if (!body) return null;
   const ratio = getWarpRatio(player, body);
+  const data = getEffectData(player);
   return {
     ratio,
-    warning: ratio >= antiGravityHookshotConfig.warp.warnRatio,
+    // 予告を超えたか、しきい値を超えてタイマーが進んでいる
+    warning:
+      ratio >= antiGravityHookshotConfig.warp.warnRatio ||
+      (data?.warpTimerTicks ?? 0) > 0,
   };
 }
 
@@ -1920,6 +1983,7 @@ export function renderAntiGravityField(
       player,
       wobble ? Vector3Utils.add(device.position, wobble) : device.position,
     );
+    drawDeviceTrailGradient(player, device);
   }
 
   const field = data.field;

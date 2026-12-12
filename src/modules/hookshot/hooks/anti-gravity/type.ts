@@ -25,8 +25,8 @@ export interface AntiGravityFieldConfig {
   heightLimitInset: number;
   /** 右クリックで回収してから重力場が消えるまで (ticks)。この間も重力場は効いている */
   dismissTicks: number;
-  /** 展開からこの時間以内に初めて円柱に入ったら反発する (ticks) */
-  redirectWindowTicks: number;
+  /** 初めて円柱に入ったときの円柱の半径がこれ以下なら反発する (blocks) */
+  redirectMaxRadius: number;
 }
 
 /**
@@ -137,10 +137,16 @@ export interface AntiGravityWarpConfig {
   aeroVestSpeed: number;
   /** v_N がしきい値のこの割合を超えたら、予告の音を鳴らす */
   warnRatio: number;
-  /** 速い反発の後、この tick 数の間はワープを判定しない */
-  graceTicks: number;
-  /** 反発した瞬間の速さがしきい値のこの割合以上なら、graceTicks の間ワープを判定しない */
-  graceRatio: number;
+  /**
+   * v_N がしきい値以上のまま続いた tick 数がこれに達したらワープする。しきい値を下回るとリセットし、
+   * 新しい重力場に初めて入ったときもリセットする
+   */
+  holdTicks: number;
+  /**
+   * 重力場が加速させる v_N の上限（しきい値に対する割合）。超えた分は減速させない（空気抵抗だけ）。
+   * しきい値と同じだと、速度のぶれでタイマーがリセットされかねないので、1 より大きくする
+   */
+  speedCapRatio: number;
   /** ワープ先が埋まっていたら、後ろ（重力の逆向き）→ 前（重力の向き）へこのブロック数まで空きを探す */
   searchBlocks: number;
   /** 予告の音（しきい値に近づくほど高く鳴らす） */
@@ -221,6 +227,11 @@ export interface AntiGravityEffectsConfig {
   /** 今の軌跡のまま展開すると前に展開した向きと同じになるとき、装置の先頭を揺らす大きさ (blocks) と周期 (ticks) */
   deviceWobbleAmplitude: number;
   deviceWobblePeriodTicks: number;
+  /**
+   * 向きに制限がある装置の、先頭の近くの軌跡を描き直す tick 数。描いた部分を毎 tick 描き直し、
+   * 先頭の青紫からいつもの紫へ近づけて、グラデーションにする
+   */
+  deviceGradientTicks: number;
   /** 円柱（影響範囲）の外に出たときの効果音ID */
   fieldExitSoundId: string;
   /** 円柱外の効果音を連続で鳴らさないためのクールダウン (ticks) */
@@ -362,8 +373,8 @@ export interface AntiGravityFieldEffectData {
   device?: AntiGravityDevice;
   field?: AntiGravityActiveField;
   body?: AntiGravityBody;
-  /** ワープを判定しない残りの tick 数（速い反発で設定。§6.10） */
-  warpHoldTicks?: number;
+  /** v_N がワープのしきい値以上のまま続いている tick 数（ワープのタイマー） */
+  warpTimerTicks?: number;
   /** 描画の経過 tick */
   renderTicks: number;
 }
