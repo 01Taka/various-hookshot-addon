@@ -224,14 +224,20 @@ export interface AntiGravityEffectsConfig {
   heightLimitPlaneSize: number;
   /**
    * 境界の近くの詳しい点: 重力場の円柱の側面・効果が切れる高さの面までの距離が boundaryDetailShowDistance 以内のとき、
-   * 胸から境界へ垂直に伸ばした直線のまわり半径 boundaryDetailRadius の範囲（その直線を軸にした円柱と境界の交わる面）に、
-   * boundaryDetailSpacing ごとの格子の点を、boundaryDetailIntervalTicks ごとに描く。範囲の大きさは距離によらないので、
-   * 近づいても点は増えない。パーティクルは専用（寿命は描く間隔と同じ）で、大きさは目からの距離に応じて
+   * 胸から境界へ垂直に伸ばした直線のまわり半径 boundaryDetailRadius（最大。boundaryDetailFullDistance を参照）の範囲
+   * （その直線を軸にした円柱と境界の交わる面）に、
+   * boundaryDetailSpacing ごとの格子の点を、boundaryDetailIntervalTicks ごとに描く。範囲の大きさは
+   * boundaryDetailFullDistance より近ければ変わらないので、それより近づいても点は増えない。パーティクルは専用（寿命は描く間隔と同じ）で、大きさは目からの距離に応じて
    * boundaryDetailSize（近く）から boundaryDetailFarSize（boundaryDetailShowDistance）まで大きくする (blocks)
    */
   boundaryDetailParticleId: string;
   boundaryDetailRadius: number;
   boundaryDetailShowDistance: number;
+  /**
+   * 範囲の半径は、境界までの距離が boundaryDetailShowDistance で 0、boundaryDetailFullDistance で boundaryDetailRadius
+   * になるよう広げる（近づくほど広がる。これより近ければ最大のまま）
+   */
+  boundaryDetailFullDistance: number;
   boundaryDetailSpacing: number;
   /** 境界の点・高さの面の平面を描き直す間隔 (ticks)。anti_gravity_boundary の寿命（max_lifetime）と同じにする */
   boundaryDetailIntervalTicks: number;

@@ -826,3 +826,36 @@ export function getDeviceMotion(
   const along = Math.max(0, Vector3Utils.dot(playerDelta, direction));
   return Vector3Utils.scale(direction, speed + along * followRatio);
 }
+
+/**
+ * 境界の点を描く範囲の半径を、境界までの距離 distance で決めます。
+ * showDistance で 0（見え始め）、fullDistance で maxRadius になるよう、その間は直線で広げる
+ * （近づくほど範囲が広がる。fullDistance より近ければ maxRadius のまま。showDistance より遠ければ 0）。
+ */
+export function getBoundaryPatchRadius(
+  distance: number,
+  showDistance: number,
+  fullDistance: number,
+  maxRadius: number,
+): number {
+  if (distance > showDistance) return 0;
+  const span = showDistance - fullDistance;
+  if (span <= EPSILON) return maxRadius;
+  const t = Math.min(1, Math.max(0, (showDistance - distance) / span));
+  return maxRadius * t;
+}
+
+/** 円柱（軸は axisCenter を通り axisDir の向き・半径 radius）の側面までの、点 center からの距離 */
+export function getCylinderSideDistance(
+  center: Vector3,
+  axisCenter: Vector3,
+  axisDir: Vector3,
+  radius: number,
+): number {
+  const rel = Vector3Utils.subtract(center, axisCenter);
+  const along = Vector3Utils.dot(rel, axisDir);
+  const radial = Vector3Utils.magnitude(
+    Vector3Utils.subtract(rel, Vector3Utils.scale(axisDir, along)),
+  );
+  return Math.abs(radial - radius);
+}

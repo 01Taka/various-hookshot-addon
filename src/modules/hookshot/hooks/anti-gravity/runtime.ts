@@ -70,6 +70,8 @@ import {
   getCylinderPatchPoints,
   getDeviceMotion,
   getBoundaryPointSize,
+  getBoundaryPatchRadius,
+  getCylinderSideDistance,
   getPlanePatchPoints,
   type HeightRange,
   toDominantAxis,
@@ -1748,8 +1750,8 @@ function renderHeightLimitPlanes(player: Player): void {
 
 /**
  * 境界の近くの詳しい点: 重力場の円柱の側面と、効果が切れる高さの面のそれぞれについて、
- * 境界までが boundaryDetailShowDistance 以内なら、胸から境界へ垂直に伸ばした直線のまわり半径 boundaryDetailRadius の
- * 範囲に格子の点を描きます（効果の範囲の外に近づいたとき、どこで切れるか遠くから見えるようにする）。
+ * 境界までが boundaryDetailShowDistance 以内なら、胸から境界へ垂直に伸ばした直線のまわりの範囲に格子の点を描きます。
+ * 範囲の半径は、見え始めで 0、境界まで boundaryDetailFullDistance で boundaryDetailRadius になるよう広げる（効果の範囲の外に近づいたとき、どこで切れるか遠くから見えるようにする）。
  * 範囲の大きさは距離によらないので、近づいても点は増えない。点は目から遠いほど大きくする。
  * 円柱の側面は、広がりきる（radiusGrowTicks）までは描かず、効果が切れる高さの面の外の部分も描かない。
  */
@@ -1759,9 +1761,16 @@ function renderBoundaryDetail(
 ): void {
   const { effects } = antiGravityHookshotConfig;
   const chest = getChestLocation(player);
-  const patch = effects.boundaryDetailRadius;
   const show = effects.boundaryDetailShowDistance;
   const spacing = effects.boundaryDetailSpacing;
+  // 範囲の半径は境界までの距離で決める（近づくほど広がり、boundaryDetailFullDistance で最大）
+  const patchRadiusAt = (distance: number) =>
+    getBoundaryPatchRadius(
+      distance,
+      show,
+      effects.boundaryDetailFullDistance,
+      effects.boundaryDetailRadius,
+    );
   const range = getHeightRange(player.dimension);
   const points: Vector3[] = [];
   // 円柱の側面は、広がりきるまで描かない（広がっている間は境界が動き続けるので）
@@ -1769,12 +1778,18 @@ function renderBoundaryDetail(
     field &&
     field.elapsedTicks >= antiGravityHookshotConfig.field.radiusGrowTicks
   ) {
+    const radius = getCylinderRadius(
+      field.elapsedTicks,
+      antiGravityHookshotConfig.field,
+    );
     const cylinder = getCylinderPatchPoints(
       chest,
       field.center,
       field.gravityDir,
-      getCylinderRadius(field.elapsedTicks, antiGravityHookshotConfig.field),
-      patch,
+      radius,
+      patchRadiusAt(
+        getCylinderSideDistance(chest, field.center, field.gravityDir, radius),
+      ),
       show,
       spacing,
     );
@@ -1783,8 +1798,17 @@ function renderBoundaryDetail(
     }
   }
   if (range) {
-    points.push(...getPlanePatchPoints(chest, range.max - 0.05, patch, show, spacing));
-    points.push(...getPlanePatchPoints(chest, range.min + 0.05, patch, show, spacing));
+    for (const y of [range.max - 0.05, range.min + 0.05]) {
+      points.push(
+        ...getPlanePatchPoints(
+          chest,
+          y,
+          patchRadiusAt(Math.abs(y - chest.y)),
+          show,
+          spacing,
+        ),
+      );
+    }
   }
   if (points.length === 0) return;
   const eye = player.getHeadLocation();

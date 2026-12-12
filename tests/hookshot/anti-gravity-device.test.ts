@@ -4,6 +4,8 @@ import type { Vector3 } from "@minecraft/server";
 import { describe, expect, it } from "vitest";
 import { antiGravityHookshotConfig } from "../../src/modules/hookshot/hooks/anti-gravity/config";
 import {
+  getBoundaryPatchRadius,
+  getCylinderSideDistance,
   getBoundaryPointSize,
   getDeviceMotion,
   getCylinderPatchPoints,
@@ -271,6 +273,37 @@ describe("飛んでいる装置の動き（プレイヤーの動きのうち飛�
       expect(Math.hypot(forward.x, forward.y, forward.z), "進む向きへの移動が丸ごと足されていない").toBeCloseTo(speed + v, 9);
       const sideways = getDeviceMotion(dir, speed, scale(side, v), 1);
       expect(Math.hypot(sideways.x, sideways.y, sideways.z), "真横への移動が足された").toBeCloseTo(speed, 9);
+    }
+  });
+});
+
+describe("境界の点を描く範囲の半径（境界までの距離で広がる）", () => {
+  const SHOW = 16;
+  const FULL = 8;
+  const MAX = 5;
+
+  it("見え始める距離より遠ければ 0、近づくほど広がり、最大に届いた後は変わらない", () => {
+    let last = -Infinity;
+    for (let d = SHOW + 4; d >= 0; d -= 0.25) {
+      const radius = getBoundaryPatchRadius(d, SHOW, FULL, MAX);
+      expect(radius >= 0 && radius <= MAX, `距離 ${d} の半径 ${radius} が 0〜最大の外`).toBe(true);
+      if (d > SHOW) expect(radius, `見え始める距離より遠い ${d} で範囲がある`).toBe(0);
+      if (d <= FULL) expect(radius, `最大になる距離より近い ${d} で最大でない`).toBe(MAX);
+      expect(radius >= last, `距離 ${d} に近づいたのに範囲が狭くなった`).toBe(true);
+      last = radius;
+    }
+  });
+
+  it("円柱の側面までの距離は、側面の上で 0、軸から離れた分だけ増える", () => {
+    const { r, rv } = seededRandom(53);
+    for (let i = 0; i < 300; i++) {
+      const axis = SIX_AXES[i % SIX_AXES.length];
+      const side = SIX_AXES.find((s) => Math.abs(s.x * axis.x + s.y * axis.y + s.z * axis.z) < 0.5)!;
+      const axisCenter = rv(-50, 50);
+      const radius = r(3, 50);
+      const offset = r(0, 60);
+      const point = add(add(axisCenter, scale(axis, r(-100, 100))), scale(side, offset));
+      expect(getCylinderSideDistance(point, axisCenter, axis, radius), `軸から ${offset.toFixed(2)} の点`).toBeCloseTo(Math.abs(offset - radius), 9);
     }
   });
 });
