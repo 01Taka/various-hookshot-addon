@@ -64,6 +64,10 @@ import {
   getDeviceChargeProgress,
   getDeviceStage,
   isFieldAxisOutside,
+  clampCellYToHeightRange,
+  findHeightRangeExit,
+  isWithinHeightRange,
+  type HeightRange,
   toDominantAxis,
   VANILLA_GRAVITY_DIR,
 } from "./math";
@@ -327,12 +331,16 @@ function playDismissSound(player: Player, elapsedTicks: number): void {
   );
 }
 
-/** 奈落の高度より下か */
-function isBelowWorld(dimension: Dimension, location: Vector3): boolean {
+/**
+ * ディメンションの高さの範囲（最低高度〜最高高度）。この外にはパーティクルが出ないので、
+ * 重力場はこの中だけで効かせ、装置はこの面で止める。読めなければ null（制限しない）。
+ */
+function getHeightRange(dimension: Dimension): HeightRange | null {
   try {
-    return location.y < dimension.heightRange.min;
+    const { min, max } = dimension.heightRange;
+    return { min, max };
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -347,9 +355,9 @@ const DEVICE_TELEPORT_DISTANCE = 8;
  * 飛んでいる間はプレイヤーとの相対位置を保つ（プレイヤーが動いた分も一緒に動く）ので、
  * プレイヤーから見ると、直線で speed ずつ離れていく（高速で移動していても見失わない）。
  * ブロックに当たったらそこで止まり、その後はプレイヤーについて行かない（向きは当たる直前のまま）。
- * 奈落より下へ出たら消える（false）。
+ * 最高高度・最低高度の面も天井・床のブロックと同じに扱い、そこで止まる（展開するマスは範囲の中のすぐ内側）。
  */
-function moveDevice(player: Player, device: AntiGravityDevice): boolean {
+function moveDevice(player: Player, device: AntiGravityDevice): void {
   const { device: config } = antiGravityHookshotConfig;
   const playerLocation = player.location;
   const playerDelta = Vector3Utils.subtract(
@@ -357,6 +365,8 @@ function moveDevice(player: Player, device: AntiGravityDevice): boolean {
     device.lastPlayerLocation,
   );
   device.lastPlayerLocation = playerLocation;
+  // 当たった後は向きを変えない（展開の向きは当たる直前の向きで決める）
+  if (device.landedAtTicks !== undefined) return;
   if (device.steering) {
     if (isAntiGravityUseHeld(player)) {
       device.direction = normalizeOr(
@@ -367,8 +377,6 @@ function moveDevice(player: Player, device: AntiGravityDevice): boolean {
       device.steering = false;
     }
   }
-  if (device.landedAtTicks !== undefined) return true;
-
   let from = device.position;
   let motion = Vector3Utils.scale(device.direction, config.speed);
   if (Vector3Utils.magnitude(playerDelta) > DEVICE_TELEPORT_DISTANCE) {
@@ -384,7 +392,27 @@ function moveDevice(player: Player, device: AntiGravityDevice): boolean {
           scanMissed: true,
         })
       : null;
-  const to = hit ? hit.point : Vector3Utils.add(from, motion);
+  const end = Vector3Utils.add(from, motion);
+  const range = getHeightRange(player.dimension);
+  const exit = range ? findHeightRangeExit(from, end, range) : undefined;
+  if (
+    range &&
+    exit !== undefined &&
+    (!hit || exit * distance < hit.distance)
+  ) {
+    const to = Vector3Utils.add(from, Vector3Utils.scale(motion, exit));
+    drawDeviceTrail(player, from, to);
+    device.position = to;
+    device.landedAtTicks = device.elapsedTicks;
+    device.landedBlock = {
+      x: Math.floor(to.x),
+      y: clampCellYToHeightRange(to.y, range),
+      z: Math.floor(to.z),
+    };
+    playSoundSafe(player, antiGravityHookshotConfig.hitSoundId);
+    return;
+  }
+  const to = hit ? hit.point : end;
   drawDeviceTrail(player, from, to);
   device.position = to;
   if (hit) {
@@ -395,14 +423,7 @@ function moveDevice(player: Player, device: AntiGravityDevice): boolean {
       z: Math.floor(hit.hit.block.z),
     };
     playSoundSafe(player, antiGravityHookshotConfig.hitSoundId);
-    return true;
   }
-  if (isBelowWorld(player.dimension, to)) {
-    drawDeviceFizzle(player, to);
-    playSoundSafe(player, antiGravityHookshotConfig.ballistic.missSoundId);
-    return false;
-  }
-  return true;
 }
 
 /** 装置の今のアンカー（当たったブロック、または今いるマス）と、展開したときの重力の向き */
@@ -429,10 +450,7 @@ function stepDevice(player: Player, data: AntiGravityFieldEffectData): void {
   if (!device) return;
   const config = antiGravityHookshotConfig;
   device.elapsedTicks += 1;
-  if (!moveDevice(player, device)) {
-    data.device = undefined;
-    return;
-  }
+  moveDevice(player, device);
   const stage = getDeviceStage(
     device.elapsedTicks,
     device.landedAtTicks,
@@ -464,12 +482,19 @@ function stepDevice(player: Player, data: AntiGravityFieldEffectData): void {
   hookContext?.consumeDurability(player, config.itemTypeId, device.slotIndex);
 }
 
-/** 胸位置が重力場の円柱の中にあるか */
+/**
+ * 胸位置が重力場の円柱の中にあるか。円柱は最高高度・最低高度の面で切る（その外にはパーティクルが出ず、
+ * 範囲が見えないので、重力場も効かせない。上向きの重力場では最高高度が天井になる）。
+ */
 function isPlayerInsideField(
   player: Player,
   field: AntiGravityActiveField,
 ): boolean {
   const config = antiGravityHookshotConfig.field;
+  const range = getHeightRange(player.dimension);
+  if (range && !isWithinHeightRange(getChestLocation(player).y, range)) {
+    return false;
+  }
   return isInsideCylinder(
     getChestLocation(player),
     field.center,

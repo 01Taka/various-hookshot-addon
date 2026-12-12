@@ -4,6 +4,9 @@ import type { Vector3 } from "@minecraft/server";
 import { describe, expect, it } from "vitest";
 import { antiGravityHookshotConfig } from "../../src/modules/hookshot/hooks/anti-gravity/config";
 import {
+  clampCellYToHeightRange,
+  findHeightRangeExit,
+  isWithinHeightRange,
   getDeviceChargeProgress,
   getDeviceStage,
   isFieldAxisOutside,
@@ -110,6 +113,40 @@ describe("円の外の TP の条件（前の重力場の範囲に、新しい重
           );
         }
       }
+    }
+  });
+});
+
+describe("高さの範囲（最低高度〜最高高度）で止める", () => {
+  const { rv, r } = seededRandom(11);
+  const range = { min: -64, max: 320 };
+
+  it("線分が範囲から出る位置は、ちょうど最高高度か最低高度の面の上にあり、その手前は範囲の中", () => {
+    for (let i = 0; i < 2000; i++) {
+      const from = { ...rv(-50, 50), y: r(range.min, range.max - 1e-3) };
+      const to = add(from, rv(-80, 80));
+      const s = findHeightRangeExit(from, to, range);
+      const leaves = to.y >= range.max || to.y < range.min;
+      expect(s !== undefined, `${fmt(from)} → ${fmt(to)}: 範囲から出るかの判定がずれている`).toBe(leaves);
+      if (s === undefined) continue;
+      expect(s >= 0 && s <= 1, `出る位置の割合 ${s} が 0〜1 の外`).toBe(true);
+      const y = from.y + (to.y - from.y) * s;
+      const plane = to.y >= range.max ? range.max : range.min;
+      expect(Math.abs(y - plane), `出る位置の高さ ${y} が面 ${plane} の上にない`).toBeLessThan(1e-6);
+    }
+  });
+
+  it("始点が範囲の外なら、その場（割合 0）で止まる", () => {
+    for (const y of [range.max, range.max + 10, range.min - 0.5]) {
+      expect(findHeightRangeExit({ x: 0, y, z: 0 }, { x: 0, y: y + 5, z: 0 }, range), `高さ ${y} から`).toBe(0);
+    }
+  });
+
+  it("止まったマスは、どの高さからでも範囲の中のマスになる", () => {
+    for (let i = 0; i < 1000; i++) {
+      const y = r(range.min - 100, range.max + 100);
+      const cell = clampCellYToHeightRange(y, range);
+      expect(Number.isInteger(cell) && isWithinHeightRange(cell, range) && isWithinHeightRange(cell + 0.5, range), `高さ ${y.toFixed(2)} のマス ${cell} が範囲の外`).toBe(true);
     }
   });
 });

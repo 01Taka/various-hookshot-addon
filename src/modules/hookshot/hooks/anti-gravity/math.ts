@@ -669,3 +669,38 @@ export function isFieldAxisOutside(
   );
   return lateral > prev.radius;
 }
+
+// ---------------------------------------------------------------------------
+// 高さの範囲（最低高度〜最高高度。この外にはパーティクルが出ないので、重力場もこの中だけにする）
+// ---------------------------------------------------------------------------
+
+/** 高さの範囲（dimension.heightRange。min 以上・max 未満） */
+export interface HeightRange {
+  min: number;
+  max: number;
+}
+
+/** 高さ y が範囲の中か（min 以上・max 未満） */
+export function isWithinHeightRange(y: number, range: HeightRange): boolean {
+  return y >= range.min && y < range.max;
+}
+
+/**
+ * 線分 from → to が高さの範囲から出る位置の割合（0〜1）を返します。出なければ undefined。
+ * from がすでに範囲の外なら 0（その場で止まる）。
+ */
+export function findHeightRangeExit(
+  from: Vector3,
+  to: Vector3,
+  range: HeightRange,
+): number | undefined {
+  if (!isWithinHeightRange(from.y, range)) return 0;
+  if (isWithinHeightRange(to.y, range)) return undefined;
+  const plane = to.y >= range.max ? range.max : range.min;
+  return Math.min(1, Math.max(0, (plane - from.y) / (to.y - from.y)));
+}
+
+/** 高さ y のマスの y 座標を、範囲の中のマス（min 〜 max − 1）に収める */
+export function clampCellYToHeightRange(y: number, range: HeightRange): number {
+  return Math.min(range.max - 1, Math.max(range.min, Math.floor(y)));
+}
