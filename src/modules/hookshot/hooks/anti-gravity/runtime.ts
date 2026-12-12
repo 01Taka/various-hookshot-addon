@@ -70,7 +70,6 @@ import {
   getCylinderPatchPoints,
   getDeviceMotion,
   getBoundaryPointSize,
-  selectPointsToDraw,
   getPlanePatchPoints,
   type HeightRange,
   toDominantAxis,
@@ -1714,31 +1713,6 @@ function renderProbePoints(
 }
 
 /**
- * 高さの面の平面と境界の近くの詳しい点の、パーティクルの寿命 (ticks)。
- * wire_anti_gravity・anti_gravity_boundary の max_lifetime（0.25 秒）と同じ。
- */
-const WORLD_POINT_LIFETIME_TICKS = 5;
-
-/**
- * 高さの面の平面・境界の近くの詳しい点を、プレイヤーごとに、どの点をいつ描いたか（selectPointsToDraw）。
- * 毎 tick 範囲を計算し直し、まだ出ていない点だけを描く（速く動いても 0 tick で出る）。
- */
-const heightPlaneDrawn = new Map<string, Map<string, number>>();
-const boundaryDetailDrawn = new Map<string, Map<string, number>>();
-
-function getDrawnPoints(
-  store: Map<string, Map<string, number>>,
-  player: Player,
-): Map<string, number> {
-  let drawn = store.get(player.id);
-  if (!drawn) {
-    drawn = new Map();
-    store.set(player.id, drawn);
-  }
-  return drawn;
-}
-
-/**
  * 効果が切れる高さの面（getHeightRange の上下の面）に、平面のパーティクルを描きます。
  * プレイヤーの真上・真下の円の中に、ワールドの格子（heightLimitPlaneSpacing の倍数）にそろえた点を置く
  * （プレイヤーが動いてもちらつかない）。面までが遠いときは描かない。
@@ -1764,13 +1738,11 @@ function renderHeightLimitPlanes(player: Player): void {
       }
     }
   }
-  for (const point of selectPointsToDraw(
-    points,
-    getDrawnPoints(heightPlaneDrawn, player),
-    system.currentTick,
-    WORLD_POINT_LIFETIME_TICKS,
-  )) {
-    spawnParticleSafe(player, effects.lineParticleId, point);
+  if (points.length === 0) return;
+  const vars = new MolangVariableMap();
+  vars.setFloat("variable.boundary_size", effects.heightLimitPlaneSize);
+  for (const point of points) {
+    spawnParticleSafe(player, effects.boundaryDetailParticleId, point, vars);
   }
 }
 
@@ -1779,7 +1751,7 @@ function renderHeightLimitPlanes(player: Player): void {
  * 境界までが boundaryDetailShowDistance 以内なら、胸から境界へ垂直に伸ばした直線のまわり半径 boundaryDetailRadius の
  * 範囲に格子の点を描きます（効果の範囲の外に近づいたとき、どこで切れるか遠くから見えるようにする）。
  * 範囲の大きさは距離によらないので、近づいても点は増えない。点は目から遠いほど大きくする。
- * 円柱の側面は、効果が切れる高さの面の外の部分は描かない。
+ * 円柱の側面は、広がりきる（radiusGrowTicks）までは描かず、効果が切れる高さの面の外の部分も描かない。
  */
 function renderBoundaryDetail(
   player: Player,
@@ -1792,7 +1764,11 @@ function renderBoundaryDetail(
   const spacing = effects.boundaryDetailSpacing;
   const range = getHeightRange(player.dimension);
   const points: Vector3[] = [];
-  if (field) {
+  // 円柱の側面は、広がりきるまで描かない（広がっている間は境界が動き続けるので）
+  if (
+    field &&
+    field.elapsedTicks >= antiGravityHookshotConfig.field.radiusGrowTicks
+  ) {
     const cylinder = getCylinderPatchPoints(
       chest,
       field.center,
@@ -1810,15 +1786,9 @@ function renderBoundaryDetail(
     points.push(...getPlanePatchPoints(chest, range.max - 0.05, patch, show, spacing));
     points.push(...getPlanePatchPoints(chest, range.min + 0.05, patch, show, spacing));
   }
-  const toDraw = selectPointsToDraw(
-    points,
-    getDrawnPoints(boundaryDetailDrawn, player),
-    system.currentTick,
-    WORLD_POINT_LIFETIME_TICKS,
-  );
-  if (toDraw.length === 0) return;
+  if (points.length === 0) return;
   const eye = player.getHeadLocation();
-  for (const point of toDraw) {
+  for (const point of points) {
     const vars = new MolangVariableMap();
     vars.setFloat(
       "variable.boundary_size",
@@ -1895,9 +1865,11 @@ export function renderAntiGravityField(
   if (data.body && ticks % effects.indicatorIntervalTicks === 0) {
     renderGravityIndicator(player, data.body);
   }
-  // 毎 tick 範囲を計算し、まだ出ていない点だけを描く（速く動いても遅れない）
-  renderHeightLimitPlanes(player);
-  renderBoundaryDetail(player, data.field);
+  // 速く動いても遅れが目立たないよう、短い間隔で描き直す（パーティクルの寿命もこの間隔にそろえている）
+  if (ticks % effects.boundaryDetailIntervalTicks === 0) {
+    renderHeightLimitPlanes(player);
+    renderBoundaryDetail(player, data.field);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1916,8 +1888,6 @@ export function registerAntiGravityFieldEffect(): void {
     onEnd: (player, data) => {
       pendingSystemInputs.delete(player.id);
       pendingHoverProbeSamples.delete(player.id);
-      heightPlaneDrawn.delete(player.id);
-      boundaryDetailDrawn.delete(player.id);
       hoverLevitation.clear(player);
       if (data.body) resetFallDistance(player);
       releaseVanillaMovementLock(player);

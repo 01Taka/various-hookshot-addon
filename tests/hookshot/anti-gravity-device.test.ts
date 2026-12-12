@@ -4,7 +4,6 @@ import type { Vector3 } from "@minecraft/server";
 import { describe, expect, it } from "vitest";
 import { antiGravityHookshotConfig } from "../../src/modules/hookshot/hooks/anti-gravity/config";
 import {
-  selectPointsToDraw,
   getBoundaryPointSize,
   getDeviceMotion,
   getCylinderPatchPoints,
@@ -273,43 +272,5 @@ describe("飛んでいる装置の動き（プレイヤーの動きのうち飛�
       const sideways = getDeviceMotion(dir, speed, scale(side, v), 1);
       expect(Math.hypot(sideways.x, sideways.y, sideways.z), "真横への移動が足された").toBeCloseTo(speed, 9);
     }
-  });
-});
-
-describe("ワールドに固定した点の描き直し（まだ出ていない点だけ描く）", () => {
-  const { rv } = seededRandom(41);
-  const LIFE = 5;
-  const grid = (n: number, dx: number): Vector3[] =>
-    Array.from({ length: n }, (_, i) => ({ x: i + dx, y: 0, z: 0 }));
-
-  it("初めての点は、その tick にすべて描く（遅れない）", () => {
-    const drawn = new Map<string, number>();
-    const points = Array.from({ length: 50 }, () => rv(-20, 20));
-    expect(selectPointsToDraw(points, drawn, 100, LIFE).length, "初めての点が描かれなかった").toBe(points.length);
-  });
-
-  it("出ている点は描き直さず、寿命がたって消えたらまた描く", () => {
-    const drawn = new Map<string, number>();
-    const points = grid(20, 0);
-    selectPointsToDraw(points, drawn, 0, LIFE);
-    for (let t = 1; t < LIFE; t++) {
-      expect(selectPointsToDraw(points, drawn, t, LIFE), `${t} tick 目に、出ている点を描き直した`).toEqual([]);
-    }
-    expect(selectPointsToDraw(points, drawn, LIFE, LIFE).length, "寿命がたった点を描き直さなかった").toBe(points.length);
-  });
-
-  it("範囲が動いたら、新しく入った点だけをその tick に描く", () => {
-    const drawn = new Map<string, number>();
-    selectPointsToDraw(grid(20, 0), drawn, 0, LIFE);
-    const moved = selectPointsToDraw(grid(20, 3), drawn, 1, LIFE);
-    expect(moved.map((p) => p.x), "新しく入った点だけが描かれていない").toEqual([20, 21, 22]);
-  });
-
-  it("止まっていれば、描く点の数は寿命ごとに描くのと同じ（毎 tick 描き直さない）", () => {
-    const drawn = new Map<string, number>();
-    const points = grid(30, 0);
-    let total = 0;
-    for (let t = 0; t < LIFE * 10; t++) total += selectPointsToDraw(points, drawn, t, LIFE).length;
-    expect(total, "止まっているのに描きすぎている").toBe(points.length * 10);
   });
 });

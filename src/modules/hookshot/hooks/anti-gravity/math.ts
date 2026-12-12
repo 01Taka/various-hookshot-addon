@@ -826,29 +826,3 @@ export function getDeviceMotion(
   const along = Math.max(0, Vector3Utils.dot(playerDelta, direction));
   return Vector3Utils.scale(direction, speed + along * followRatio);
 }
-
-/**
- * ワールドに固定した点のうち、この tick に描くものを選びます（毎 tick 呼ぶ）。
- * まだ出ていない点（初めての点・前に描いてから lifetimeTicks 以上たって消えた点）だけを返し、
- * lastDrawn に描いた tick を記録する。lifetimeTicks 以上前の記録は消す。
- * 毎 tick 範囲を計算し直しても、出ている点は描き直さないので、新しく範囲に入った点は 0 tick で出て、
- * 止まっているときの点の数は lifetimeTicks ごとに描くのと変わらない。
- */
-export function selectPointsToDraw(
-  points: Vector3[],
-  lastDrawn: Map<string, number>,
-  now: number,
-  lifetimeTicks: number,
-): Vector3[] {
-  for (const [key, tick] of lastDrawn) {
-    if (now - tick >= lifetimeTicks) lastDrawn.delete(key);
-  }
-  const selected: Vector3[] = [];
-  for (const point of points) {
-    const key = `${point.x.toFixed(3)},${point.y.toFixed(3)},${point.z.toFixed(3)}`;
-    if (lastDrawn.has(key)) continue;
-    lastDrawn.set(key, now);
-    selected.push(point);
-  }
-  return selected;
-}

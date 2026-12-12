@@ -184,6 +184,8 @@ export const antiGravityHookshotConfig: Omit<
     heightLimitPlaneRadius: 12,
     heightLimitPlaneSpacing: 2,
     heightLimitPlaneShowDistance: 24,
+    // 軸の直線と同じ大きさ
+    heightLimitPlaneSize: 0.16,
     // 境界の近くの詳しい点: 境界まで 16m 以内になったら、自分から境界へ垂直に伸ばした直線のまわり半径 4m に
     // 1m ごと（1 つの面につき約 50 点。近づいても増えない）。
     // 奥が見えるよう軸の直線（0.16）より小さい専用のパーティクルで描き、遠くの点だけ大きくして見えるようにする
@@ -191,6 +193,8 @@ export const antiGravityHookshotConfig: Omit<
     boundaryDetailRadius: 4,
     boundaryDetailShowDistance: 16,
     boundaryDetailSpacing: 1,
+    // 速く動いても遅れが目立たないよう 2 tick ごと（anti_gravity_boundary の寿命 0.1 秒と同じ）
+    boundaryDetailIntervalTicks: 2,
     boundaryDetailSize: 0.06,
     boundaryDetailFarSize: 0.2,
     indicatorDotCount: 6,
