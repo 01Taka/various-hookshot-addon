@@ -17,12 +17,12 @@ export const antiGravityHookshotConfig: Omit<
   id: ANTI_GRAVITY_HOOKSHOT_ID,
   anchorMode: "blockCenter",
   cooldownCategory: "anti_gravity_hookshot",
-  cooldownTicks: 20,
   itemTypeId: ANTI_GRAVITY_ITEM_ID,
   // フックブレースで持ち替え中: 持ち替え中は操作しない。Shift 長押しで解除
   brace: { input: { jump: false, sneak: false }, release: "sneakHold" },
   shotType: "ballistic",
   placementType: "custom",
+  // 装置は直線で飛ぶ（device）。ballistic は発射タイプの型のために残し、軌跡の見た目（trail）だけ使う
   ballistic: {
     speed: 8,
     curvatureRange: 100,
@@ -47,8 +47,15 @@ export const antiGravityHookshotConfig: Omit<
   wireStyle: ANTI_GRAVITY_WIRE_STYLE,
   shotSoundId: "crossbow.shoot",
   hitSoundId: "place.chain",
+  device: {
+    // 飛翔猶予と効果音付き猶予で合わせて 20 tick。当たらなければプレイヤーから約 50 ブロック先で展開する
+    // （飛んでいる間はプレイヤーとの相対位置を保つので、プレイヤーが速く動いても見失わない）
+    speed: 2.5,
+    flightTicks: 12,
+    chargeTicks: 8,
+    steerWhileHeld: true,
+  },
   field: {
-    lagTicks: 6,
     // 円柱が最大の半径まで広がる時間。広がりきっても解除はしない（効果時間はない）
     radiusGrowTicks: 120,
     cylinderRadiusMin: 3,
@@ -56,8 +63,8 @@ export const antiGravityHookshotConfig: Omit<
     // EaseOut（4乗）。最初は約 1.55m/tick で広がり、終わりに向けて 0 に近づく
     cylinderRadiusEasePower: 4,
     redirectWindowTicks: 20,
-    // 今受けている体の重力と同じ向きを狙ったとき、これ以内なら弾かれる（それより外なら別の向きにする）
-    bounceAngleDeg: 10,
+    // 右クリックで回収してから重力場が消えるまで（展開の効果音付き猶予と同じ長さ）
+    dismissTicks: 8,
   },
   body: {
     holdTicks: 10,
@@ -167,7 +174,7 @@ export const antiGravityHookshotConfig: Omit<
     brakeSoundPitch: 0.6,
     cancelSoundId: "mob.shulker.close",
     hoverBottomSoundId: "random.click",
-    bounceSoundId: "item.shield.block",
+    retrieveSoundId: "mob.shulker.close",
     fieldExitSoundId: "beacon.deactivate",
     fieldExitSoundCooldownTicks: 15,
     indicatorDotCount: 6,

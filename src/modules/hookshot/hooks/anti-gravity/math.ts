@@ -605,3 +605,67 @@ export function resolveStepFloorDistance(
   state.stepSwitchTicks = undefined;
   return nearestDist;
 }
+
+// ---------------------------------------------------------------------------
+// 投げた装置のカウントダウン・円の外の TP の条件
+// ---------------------------------------------------------------------------
+
+/** 投げた装置の段階: 飛翔猶予（音なし）→ 効果音付き猶予 → 展開 */
+export type AntiGravityDeviceStage = "flight" | "charge" | "deploy";
+
+/**
+ * 投げてから elapsedTicks たった装置の段階を返します。
+ * 効果音付き猶予は、飛翔猶予（flightTicks）が終わったとき、またはそれより先にブロックに当たったとき（landedAtTicks）に始まる。
+ * 効果音付き猶予に入ってから当たっても、展開は遅れない（全体で flightTicks + chargeTicks を超えない）。
+ */
+export function getDeviceStage(
+  elapsedTicks: number,
+  landedAtTicks: number | undefined,
+  config: { flightTicks: number; chargeTicks: number },
+): AntiGravityDeviceStage {
+  const chargeStart = Math.min(
+    config.flightTicks,
+    landedAtTicks ?? Infinity,
+  );
+  if (elapsedTicks < chargeStart) return "flight";
+  if (elapsedTicks < chargeStart + config.chargeTicks) return "charge";
+  return "deploy";
+}
+
+/** 効果音付き猶予の進み具合（0〜1。チャージ音のピッチに使う）。効果音付き猶予でなければ 0 */
+export function getDeviceChargeProgress(
+  elapsedTicks: number,
+  landedAtTicks: number | undefined,
+  config: { flightTicks: number; chargeTicks: number },
+): number {
+  const chargeStart = Math.min(
+    config.flightTicks,
+    landedAtTicks ?? Infinity,
+  );
+  if (elapsedTicks < chargeStart) return 0;
+  return Math.min(
+    1,
+    (elapsedTicks - chargeStart) / Math.max(config.chargeTicks, 1),
+  );
+}
+
+/**
+ * 新しい重力場の軸（next.center を通り next.gravityDir の向きの直線）が、前の重力場の範囲
+ * （prev の円柱。半径 prev.radius・軸の向きに無限）に入っていないかを返します（円の外の TP の条件）。
+ * 円柱も軸も無限に長いので、軸が平行でなければ必ず入る（false）。平行（同じ向きか逆向き）なら、
+ * 軸どうしの距離が前の半径より大きいときだけ true。
+ */
+export function isFieldAxisOutside(
+  prev: { center: Vector3; gravityDir: Vector3; radius: number },
+  next: { center: Vector3; gravityDir: Vector3 },
+): boolean {
+  if (Math.abs(Vector3Utils.dot(prev.gravityDir, next.gravityDir)) < 0.5) {
+    return false;
+  }
+  const rel = Vector3Utils.subtract(next.center, prev.center);
+  const along = Vector3Utils.dot(rel, prev.gravityDir);
+  const lateral = Vector3Utils.magnitude(
+    Vector3Utils.subtract(rel, Vector3Utils.scale(prev.gravityDir, along)),
+  );
+  return lateral > prev.radius;
+}

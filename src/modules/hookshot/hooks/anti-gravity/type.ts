@@ -3,12 +3,10 @@ import { BaseHookshotDefinition, BaseHookshotState } from "../../types";
 
 export const ANTI_GRAVITY_HOOKSHOT_ID = "anti_gravity";
 
-/** 展開待ち・重力場・体の重力を持つ余韻エフェクトの種類ID */
+/** 飛んでいる装置・重力場・体の重力を持つ余韻エフェクトの種類ID */
 export const ANTI_GRAVITY_FIELD_EFFECT_ID = "antiGravity.field";
 
 export interface AntiGravityFieldConfig {
-  /** 撃ってから重力場が展開するまで (ticks) */
-  lagTicks: number;
   /** 円柱が最大の半径まで広がる時間 (ticks)。広がりきっても解除はしない */
   radiusGrowTicks: number;
   /** 展開した瞬間の円柱の半径 (blocks) */
@@ -20,10 +18,24 @@ export interface AntiGravityFieldConfig {
    * （1 で線形、大きいほど最初に速く広がり、終わりに向けて遅くなる）
    */
   cylinderRadiusEasePower: number;
+  /** 右クリックで回収してから重力場が消えるまで (ticks)。この間も重力場は効いている */
+  dismissTicks: number;
   /** 展開からこの時間以内に初めて円柱に入ったら反発する (ticks) */
   redirectWindowTicks: number;
-  /** 今受けている体の重力の向きからこの角度以内を狙って撃つと、弾かれる (度) */
-  bounceAngleDeg: number;
+}
+
+/**
+ * 投げた装置（直線で飛び、カウントダウンの後に展開する）
+ */
+export interface AntiGravityDeviceConfig {
+  /** 飛ぶ速さ (blocks/tick) */
+  speed: number;
+  /** 飛翔猶予: 投げてから効果音付き猶予に入るまで (ticks)。先にブロックに当たったら、その時点で効果音付き猶予に入る */
+  flightTicks: number;
+  /** 効果音付き猶予: チャージ音を鳴らしてから展開するまで (ticks)。この間も（当たっていなければ）飛び続ける */
+  chargeTicks: number;
+  /** 投げた右クリックを押し続けている間、視点の向きへ飛ぶ向きを変えるか */
+  steerWhileHeld: boolean;
 }
 
 export interface AntiGravityBodyConfig {
@@ -185,8 +197,8 @@ export interface AntiGravityEffectsConfig {
   cancelSoundId: string;
   /** Shift で浮く高さを下げきった瞬間の効果音ID（このまま押し続けると解除する合図） */
   hoverBottomSoundId: string;
-  /** 弾かれたとき（今受けている体の重力と同じ向きを狙った）の効果音ID */
-  bounceSoundId: string;
+  /** 右クリックで回収・取り消ししたときの効果音ID */
+  retrieveSoundId: string;
   /** 円柱（影響範囲）の外に出たときの効果音ID */
   fieldExitSoundId: string;
   /** 円柱外の効果音を連続で鳴らさないためのクールダウン (ticks) */
@@ -207,20 +219,42 @@ export interface AntiGravityEffectsConfig {
   supportHoldTicks: number;
 }
 
-/** アンカーブロックと、撃った瞬間に確定した重力の向き */
+/** アンカーと、展開した瞬間に確定した重力の向き */
 export interface AntiGravityFieldPlacement {
-  /** アンカーブロックの座標（消失検知・輪郭表示用） */
+  /** アンカーのマスの座標（輪郭表示用。ブロックに当たったらそのブロック、空中ならそのマス。空気になっても消えない） */
   blockLocation: Vector3;
-  /** アンカーブロックの中心（円柱の軸の始点） */
+  /** アンカーのマスの中心（円柱の軸の始点） */
   center: Vector3;
   /** 重力の向き N（東西南北上下の6方向の単位ベクトル。アンカーブロックの方を向く） */
   gravityDir: Vector3;
 }
 
-/** 展開待ち */
-export interface AntiGravityPending extends AntiGravityFieldPlacement {
-  /** 撃ってからの経過 tick */
+/** 投げた装置（飛んでいる・当たってカウントダウン中） */
+export interface AntiGravityDevice {
+  /** 今の位置 */
+  position: Vector3;
+  /** 飛ぶ向き（単位ベクトル）。当たったら、当たる直前の向きのまま */
+  direction: Vector3;
+  /** 投げてからの経過 tick */
   elapsedTicks: number;
+  /** ブロックに当たった tick（elapsedTicks の値）。当たっていなければ undefined */
+  landedAtTicks?: number;
+  /** 当たったブロックの座標 */
+  landedBlock?: Vector3;
+  /** 投げた右クリックを押し続けていて、向きを変えられる間 true（一度離したら false のまま） */
+  steering: boolean;
+  /** 投げたときのホットバーの位置（耐久値の消費に使う） */
+  slotIndex: number;
+  /** 前の tick のプレイヤーの位置（飛んでいる間、プレイヤーが動いた分だけ装置も動かす） */
+  lastPlayerLocation: Vector3;
+}
+
+/** 消えた重力場の記録（円の外の TP の条件に使う） */
+export interface AntiGravityFieldRecord {
+  center: Vector3;
+  gravityDir: Vector3;
+  /** 消えたときの円柱の半径 (blocks) */
+  radius: number;
 }
 
 /** 展開した重力場（体の重力を満タンにする円柱） */
@@ -233,6 +267,13 @@ export interface AntiGravityActiveField extends AntiGravityFieldPlacement {
   wasInside?: boolean;
   /** 円柱外効果音のクールダウン残り (ticks) */
   exitSoundCooldownTicks?: number;
+  /** 右クリックで回収してからの経過 tick（回収していなければ undefined）。dismissTicks で消える */
+  dismissElapsedTicks?: number;
+  /**
+   * 円の外の TP の行き先にできるか。展開したとき、前の重力場の範囲（円柱）にこの重力場の軸が入っていなければ true。
+   * 一度 TP したら false
+   */
+  outsideWarp?: boolean;
 }
 
 /** 体の重力（場所によらない。円柱の中では満タンに保たれる） */
@@ -267,9 +308,11 @@ export interface AntiGravityBody {
 
 /** 余韻エフェクト antiGravity.field の data */
 export interface AntiGravityFieldEffectData {
-  pending?: AntiGravityPending;
+  device?: AntiGravityDevice;
   field?: AntiGravityActiveField;
   body?: AntiGravityBody;
+  /** 最後に消えた重力場（回収・ワープ・円柱の外で解除・次の展開での入れ替え） */
+  lastField?: AntiGravityFieldRecord;
   /** ワープを判定しない残りの tick 数（速い反発で設定。§6.10） */
   warpHoldTicks?: number;
   /** 描画の経過 tick */
@@ -292,8 +335,7 @@ export interface AntiGravityHookshotDefinition
   > {
   /** 着弾時の効果音ID */
   hitSoundId: string;
-  /** クールダウン (ticks)。ラグ・効果時間とは独立した固定値 */
-  cooldownTicks: number;
+  device: AntiGravityDeviceConfig;
   field: AntiGravityFieldConfig;
   body: AntiGravityBodyConfig;
   hover: AntiGravityHoverConfig;

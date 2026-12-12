@@ -13,7 +13,6 @@ import {
 } from "@minecraft/server";
 import {
   getMainhandItem,
-  isBlockGone,
   isInputButtonPressed,
   isSneakButtonPressed,
 } from "../../../../lib/addon-utils";
@@ -62,10 +61,17 @@ import {
   type ProbeHit,
   getProbeOrigins,
   isInsideCylinder,
-  isWithinAngle,
-  toDominantAxisExcluding,
+  getDeviceChargeProgress,
+  getDeviceStage,
+  isFieldAxisOutside,
+  toDominantAxis,
   VANILLA_GRAVITY_DIR,
 } from "./math";
+import {
+  isAntiGravityUseHeld,
+  markActedThisPress,
+  wasActedThisPress,
+} from "./device-hold";
 import {
   calculateCustomMovement,
   releaseVanillaMovementLock,
@@ -76,8 +82,10 @@ import {
   ANTI_GRAVITY_HOOKSHOT_ID,
   AntiGravityActiveField,
   AntiGravityBody,
+  AntiGravityDevice,
   AntiGravityFieldEffectData,
   AntiGravityFieldPlacement,
+  AntiGravityFieldRecord,
 } from "./type";
 
 const ZERO: Vector3 = { x: 0, y: 0, z: 0 };
@@ -116,103 +124,188 @@ function getEffectData(player: Player): AntiGravityFieldEffectData | null {
 }
 
 // ---------------------------------------------------------------------------
-// 撃つ
+// 投げる・回収する
 // ---------------------------------------------------------------------------
 
-/**
- * 撃ったときの視線（重力の向きを決める）。着弾までの間、プレイヤーごとに持つ。撃つたびに上書きする
- * （重力の向きは「この向きへ引かれたい」と狙った結果なので、着弾したときの視線ではなく撃ったときの視線で決める）
- */
-const shotViews = new Map<string, Vector3>();
+/** フックショットの共通操作（展開したときの耐久値の消費に使う）。右クリックのたびに受け取る */
+let hookContext: HookshotContext | null = null;
 
 /**
- * 撃つ処理（定義の customShot）。山なりに飛ばし、着弾したら onAntiGravityBallisticLand で重力場を置く。
- * - 今受けている体の重力の向きから bounceAngleDeg 以内を狙った: 撃たずに弾かれる（何も変えない。耐久値も消費しない）
- * - それ以外は撃つ。今の重力場は、着弾するまでそのまま効いている
- * クールダウンは固定の cooldownTicks と飛翔時間の長い方。接続状態は作らない。
+ * 右クリック（定義の customShot）。何が出ているかで動きが変わる:
+ * - 装置が飛んでいる・当たってカウントダウン中: 取り消す（何も展開しない）
+ * - 重力場が展開している（回収中でない）: 回収する。装置はすぐ手元に戻り、重力場は dismissTicks の後に消える
+ *   （その間も効いている。体の重力は残り、いつもどおり弱まる）
+ * - どちらもない（回収中の重力場だけ残っている場合を含む）: 装置を投げる（直線で飛び、カウントダウンの後に展開する。
+ *   今の重力場は展開するまで効いている。回収中の重力場は、新しい重力場が展開したらその場で消える）
+ * 押しっぱなしの続きの右クリックでは何もしない（回収した直後に次を投げないように）。
+ * クールダウンは付けない（回収は即時で、すぐ次を投げられる）。
  */
 export function shootAntiGravity(
   player: Player,
   ctx: HookshotContext,
 ): boolean {
   const config = antiGravityHookshotConfig;
-  ctx.startCooldown(player, ANTI_GRAVITY_HOOKSHOT_ID, config.cooldownTicks);
+  hookContext = ctx;
+  if (wasActedThisPress(player)) return true;
+  markActedThisPress(player);
 
-  const view = player.getViewDirection();
-  const excluded = getEffectData(player)?.body?.gravityDir ?? null;
-  if (excluded && isWithinAngle(view, excluded, config.field.bounceAngleDeg)) {
-    ctx.playSound(player, config.shotSoundId);
-    ctx.playSound(player, config.effects.bounceSoundId);
+  const existing = getEffectData(player);
+  if (existing?.device) {
+    drawDeviceFizzle(player, existing.device.position);
+    existing.device = undefined;
+    ctx.playSound(player, config.effects.retrieveSoundId);
+    return true;
+  }
+  if (existing?.field && existing.field.dismissElapsedTicks === undefined) {
+    existing.field.dismissElapsedTicks = 0;
+    ctx.playSound(player, config.effects.retrieveSoundId);
     return true;
   }
 
-  shotViews.set(player.id, { x: view.x, y: view.y, z: view.z });
-  HookshotSystem.launchBallisticShot(player, config);
-  return true;
-}
-
-/**
- * 山なりに撃った反重力の着弾。撃ったときの視線から、着弾したときに受けている体の重力の向きを除いた6方向で
- * 重力の向きを決め、今の重力場を解除して新しい展開待ちを置く（体の重力はそのまま）。
- * 弾かれる判定は撃った瞬間だけ（着弾したときはしない）。
- * 耐久値は着弾したときに1消費する（外れは消費しない）。
- */
-export function onAntiGravityBallisticLand(
-  player: Player,
-  target: BallisticLandTarget,
-  ctx: HookshotContext,
-): boolean {
-  const config = antiGravityHookshotConfig;
-  const view = shotViews.get(player.id) ?? player.getViewDirection();
-  shotViews.delete(player.id);
-
-  // 今受けている体の重力（円柱から出て弱まっている間も含む）と同じ向きにはしない（§3.3）。
-  // 弾かれる判定は撃った瞬間だけなので、ここでは同じ向きを除いて最も近い向きにする
-  const existing = getEffectData(player);
-  const excluded = existing?.body?.gravityDir ?? null;
-
-  const center: Vector3 = {
-    x: target.anchor.x,
-    y: target.anchor.y,
-    z: target.anchor.z,
-  };
-  const pending = {
-    blockLocation: {
-      x: target.blockPos.x,
-      y: target.blockPos.y,
-      z: target.blockPos.z,
-    },
-    center,
-    gravityDir: toDominantAxisExcluding(view, excluded),
+  const device: AntiGravityDevice = {
+    position: player.getHeadLocation(),
+    direction: normalizeOr(player.getViewDirection(), VANILLA_GRAVITY_DIR),
     elapsedTicks: 0,
+    steering: config.device.steerWhileHeld,
+    slotIndex: player.selectedSlotIndex,
+    lastPlayerLocation: player.location,
   };
-
-  // 今の重力場を、着弾したこの瞬間に解除する。新しい円柱に入るまでは円柱の外なので、ワープしない（§6.10）
   if (existing) {
-    existing.field = undefined;
-    existing.pending = pending;
+    existing.device = device;
   } else {
     HookshotSystem.startAfterEffect<AntiGravityFieldEffectData>(
       player,
       ANTI_GRAVITY_FIELD_EFFECT_ID,
-      { pending, renderTicks: 0 },
+      { device, renderTicks: 0 },
     );
   }
-
-  ctx.playSound(player, config.hitSoundId);
-  ctx.consumeDurability(player, config.itemTypeId, target.slotIndex);
+  ctx.playSound(player, config.shotSoundId);
   return true;
+}
+
+/**
+ * 発射タイプ ballistic の型のために置く（装置は山なりの発射を使わないので呼ばれない）。
+ */
+export function onAntiGravityBallisticLand(
+  _player: Player,
+  _target: BallisticLandTarget,
+  _ctx: HookshotContext,
+): boolean {
+  return false;
+}
+
+function normalizeOr(v: Vector3, fallback: Vector3): Vector3 {
+  const length = Vector3Utils.magnitude(v);
+  return length > EPSILON ? Vector3Utils.scale(v, 1 / length) : fallback;
+}
+
+/** 重力場を消し、円の外の TP の条件に使うため記録する */
+function endField(data: AntiGravityFieldEffectData): void {
+  const field = data.field;
+  if (!field) return;
+  data.lastField = {
+    center: field.center,
+    gravityDir: field.gravityDir,
+    radius: getCylinderRadius(
+      field.elapsedTicks,
+      antiGravityHookshotConfig.field,
+    ),
+  };
+  data.field = undefined;
+}
+
+// ---------------------------------------------------------------------------
+// 装置の見た目（山なり発射と同じ軌跡のパーティクル。手前から描かれて手前から消える）
+// ---------------------------------------------------------------------------
+
+function createTrailVars(size: number, lifetimeSeconds: number): MolangVariableMap {
+  const { color } = antiGravityHookshotConfig.ballistic.trail;
+  const vars = new MolangVariableMap();
+  vars.setFloat("variable.trail_size", size);
+  vars.setFloat("variable.trail_life", lifetimeSeconds);
+  vars.setFloat("variable.color_r", color.r);
+  vars.setFloat("variable.color_g", color.g);
+  vars.setFloat("variable.color_b", color.b);
+  vars.setFloat("variable.color_a", color.a);
+  return vars;
+}
+
+/** 目の近くの点は小さく描く（投げた直後の点が視界をふさがないように） */
+function trailSizeScale(player: Player, location: Vector3): number {
+  const near = antiGravityHookshotConfig.ballistic.trail.nearSize;
+  if (!near) return 1;
+  const distance = Vector3Utils.distance(player.getHeadLocation(), location);
+  const span = Math.max(near.fullSizeDistance - near.nearDistance, EPSILON);
+  const ratio = Math.min(1, Math.max(0, (distance - near.nearDistance) / span));
+  const eased = ratio * ratio * (3 - 2 * ratio);
+  return near.nearScale + (1 - near.nearScale) * eased;
+}
+
+/** 装置が from から to へ進んだ軌跡を描く */
+function drawDeviceTrail(player: Player, from: Vector3, to: Vector3): void {
+  const trail = antiGravityHookshotConfig.ballistic.trail;
+  const length = Vector3Utils.distance(from, to);
+  const count = Math.max(1, Math.ceil(length / trail.pointSpacing));
+  for (let i = 1; i <= count; i++) {
+    const s = i / count;
+    const location = {
+      x: from.x + (to.x - from.x) * s,
+      y: from.y + (to.y - from.y) * s,
+      z: from.z + (to.z - from.z) * s,
+    };
+    spawnParticleSafe(
+      player,
+      trail.particleId,
+      location,
+      createTrailVars(
+        trail.trailSize * trailSizeScale(player, location),
+        trail.trailLifetimeSeconds,
+      ),
+    );
+  }
+}
+
+/** 装置の先頭（毎 tick） */
+function drawDeviceHead(player: Player, location: Vector3): void {
+  const trail = antiGravityHookshotConfig.ballistic.trail;
+  spawnParticleSafe(
+    player,
+    trail.particleId,
+    location,
+    createTrailVars(
+      trail.headSize * trailSizeScale(player, location),
+      trail.headLifetimeSeconds,
+    ),
+  );
+}
+
+/** 装置が消えた位置（取り消し・奈落）に、少し大きめの点を残す */
+function drawDeviceFizzle(player: Player, location: Vector3): void {
+  const trail = antiGravityHookshotConfig.ballistic.trail;
+  spawnParticleSafe(
+    player,
+    trail.particleId,
+    location,
+    createTrailVars(
+      trail.headSize * 1.5 * trailSizeScale(player, location),
+      trail.trailLifetimeSeconds,
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
 // 毎 tick の更新
 // ---------------------------------------------------------------------------
 
-/** ラグ中のチャージ音（ピッチを上げながら鳴らす） */
-function playChargeSound(player: Player, elapsedTicks: number): void {
-  const { field, effects } = antiGravityHookshotConfig;
-  if (elapsedTicks % effects.chargeSoundIntervalTicks !== 0) return;
-  const progress = Math.min(1, elapsedTicks / Math.max(field.lagTicks, 1));
+/** 効果音付き猶予のチャージ音（ピッチを上げながら鳴らす） */
+function playChargeSound(player: Player, device: AntiGravityDevice): void {
+  const { device: deviceConfig, effects } = antiGravityHookshotConfig;
+  if (device.elapsedTicks % effects.chargeSoundIntervalTicks !== 0) return;
+  const progress = getDeviceChargeProgress(
+    device.elapsedTicks,
+    device.landedAtTicks,
+    deviceConfig,
+  );
   playSoundSafe(
     player,
     effects.chargeSoundId,
@@ -221,27 +314,154 @@ function playChargeSound(player: Player, elapsedTicks: number): void {
   );
 }
 
-/** 展開待ちを進め、ラグが終わったら重力場を展開します */
-function stepPending(player: Player, data: AntiGravityFieldEffectData): void {
-  const pending = data.pending;
-  if (!pending) return;
-  if (isBlockGone(player.dimension, pending.blockLocation)) {
-    data.pending = undefined;
+/** 回収してから重力場が消えるまでの音（チャージ音を、展開のときと逆にピッチを下げながら鳴らす） */
+function playDismissSound(player: Player, elapsedTicks: number): void {
+  const { field, effects } = antiGravityHookshotConfig;
+  if (elapsedTicks % effects.chargeSoundIntervalTicks !== 0) return;
+  const progress = Math.min(1, elapsedTicks / Math.max(field.dismissTicks, 1));
+  playSoundSafe(
+    player,
+    effects.chargeSoundId,
+    effects.chargePitchTo +
+      (effects.chargePitchFrom - effects.chargePitchTo) * progress,
+  );
+}
+
+/** 奈落の高度より下か */
+function isBelowWorld(dimension: Dimension, location: Vector3): boolean {
+  try {
+    return location.y < dimension.heightRange.min;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 1 tick にプレイヤーがこれより大きく動いたら、テレポート（ワープなど）とみなし、装置は当たり判定なしで同じだけずらす
+ * （相対位置は保つが、通り道のブロックには当たらない）
+ */
+const DEVICE_TELEPORT_DISTANCE = 8;
+
+/**
+ * 装置を 1 tick 進めます。押し続けている間は視点の向きへ向きを変える。
+ * 飛んでいる間はプレイヤーとの相対位置を保つ（プレイヤーが動いた分も一緒に動く）ので、
+ * プレイヤーから見ると、直線で speed ずつ離れていく（高速で移動していても見失わない）。
+ * ブロックに当たったらそこで止まり、その後はプレイヤーについて行かない（向きは当たる直前のまま）。
+ * 奈落より下へ出たら消える（false）。
+ */
+function moveDevice(player: Player, device: AntiGravityDevice): boolean {
+  const { device: config } = antiGravityHookshotConfig;
+  const playerLocation = player.location;
+  const playerDelta = Vector3Utils.subtract(
+    playerLocation,
+    device.lastPlayerLocation,
+  );
+  device.lastPlayerLocation = playerLocation;
+  if (device.steering) {
+    if (isAntiGravityUseHeld(player)) {
+      device.direction = normalizeOr(
+        player.getViewDirection(),
+        device.direction,
+      );
+    } else {
+      device.steering = false;
+    }
+  }
+  if (device.landedAtTicks !== undefined) return true;
+
+  let from = device.position;
+  let motion = Vector3Utils.scale(device.direction, config.speed);
+  if (Vector3Utils.magnitude(playerDelta) > DEVICE_TELEPORT_DISTANCE) {
+    from = Vector3Utils.add(from, playerDelta);
+  } else {
+    motion = Vector3Utils.add(motion, playerDelta);
+  }
+  const distance = Vector3Utils.magnitude(motion);
+  const hit =
+    distance > EPSILON
+      ? raycastBlock(player.dimension, from, motion, {
+          maxDistance: distance,
+          scanMissed: true,
+        })
+      : null;
+  const to = hit ? hit.point : Vector3Utils.add(from, motion);
+  drawDeviceTrail(player, from, to);
+  device.position = to;
+  if (hit) {
+    device.landedAtTicks = device.elapsedTicks;
+    device.landedBlock = {
+      x: Math.floor(hit.hit.block.x),
+      y: Math.floor(hit.hit.block.y),
+      z: Math.floor(hit.hit.block.z),
+    };
+    playSoundSafe(player, antiGravityHookshotConfig.hitSoundId);
+    return true;
+  }
+  if (isBelowWorld(player.dimension, to)) {
+    drawDeviceFizzle(player, to);
+    playSoundSafe(player, antiGravityHookshotConfig.ballistic.missSoundId);
+    return false;
+  }
+  return true;
+}
+
+/** 装置の今のアンカー（当たったブロック、または今いるマス）と、展開したときの重力の向き */
+function getDevicePlacement(device: AntiGravityDevice): AntiGravityFieldPlacement {
+  const block = device.landedBlock ?? {
+    x: Math.floor(device.position.x),
+    y: Math.floor(device.position.y),
+    z: Math.floor(device.position.z),
+  };
+  return {
+    blockLocation: block,
+    center: { x: block.x + 0.5, y: block.y + 0.5, z: block.z + 0.5 },
+    gravityDir: toDominantAxis(device.direction),
+  };
+}
+
+/**
+ * 装置を進め、カウントダウンが終わったら重力場を展開します（前の重力場と入れ替える）。
+ * 重力の向きは、最後に飛んでいた向きの成分が一番大きい軸（当たったら、当たる直前の向き）。
+ * 同じ向きにも展開できる。耐久値は展開したときに 1 消費する。
+ */
+function stepDevice(player: Player, data: AntiGravityFieldEffectData): void {
+  const device = data.device;
+  if (!device) return;
+  const config = antiGravityHookshotConfig;
+  device.elapsedTicks += 1;
+  if (!moveDevice(player, device)) {
+    data.device = undefined;
     return;
   }
-  pending.elapsedTicks += 1;
-  playChargeSound(player, pending.elapsedTicks);
-  if (pending.elapsedTicks < antiGravityHookshotConfig.field.lagTicks) return;
+  const stage = getDeviceStage(
+    device.elapsedTicks,
+    device.landedAtTicks,
+    config.device,
+  );
+  if (stage === "flight") return;
+  if (stage === "charge") {
+    playChargeSound(player, device);
+    return;
+  }
 
+  const placement = getDevicePlacement(device);
+  const prev: AntiGravityFieldRecord | undefined = data.field
+    ? {
+        center: data.field.center,
+        gravityDir: data.field.gravityDir,
+        radius: getCylinderRadius(data.field.elapsedTicks, config.field),
+      }
+    : data.lastField;
+  endField(data);
   data.field = {
-    blockLocation: pending.blockLocation,
-    center: pending.center,
-    gravityDir: pending.gravityDir,
+    ...placement,
     elapsedTicks: 0,
     entered: false,
+    outsideWarp: !!prev && isFieldAxisOutside(prev, placement),
   };
-  data.pending = undefined;
-  playSoundSafe(player, antiGravityHookshotConfig.effects.switchSoundId);
+  data.device = undefined;
+  playSoundSafe(player, config.effects.switchSoundId);
+  hookContext?.consumeDurability(player, config.itemTypeId, device.slotIndex);
 }
 
 /** 胸位置が重力場の円柱の中にあるか */
@@ -271,10 +491,18 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
     field.exitSoundCooldownTicks -= 1;
   }
 
-  if (isBlockGone(player.dimension, field.blockLocation)) {
-    data.field = undefined;
-    return false;
+  // 回収中: dismissTicks たったら消える（それまでは今までどおり効いている）
+  if (field.dismissElapsedTicks !== undefined) {
+    field.dismissElapsedTicks += 1;
+    playDismissSound(player, field.dismissElapsedTicks);
+    if (field.dismissElapsedTicks >= config.field.dismissTicks) {
+      endField(data);
+      playSoundSafe(player, config.effects.fieldExitSoundId);
+      return false;
+    }
   }
+
+  // アンカーのブロックが空気になっても消えない（空中のアンカーとそろえる）
   if (!isPlayerInsideField(player, field)) {
     if (
       field.wasInside &&
@@ -285,8 +513,7 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
     }
     field.wasInside = false;
     // 広がりきった後に円柱の外にいれば、もう入ることはまずないので解除する（§5.1）
-    if (field.elapsedTicks >= config.field.radiusGrowTicks)
-      data.field = undefined;
+    if (field.elapsedTicks >= config.field.radiusGrowTicks) endField(data);
     return false;
   }
   field.wasInside = true;
@@ -986,14 +1213,65 @@ function warpToAnchor(
     player.clearVelocity();
   } catch {}
   resetFallDistance(player);
-  data.field = undefined;
+  endField(data);
   body.elapsedTicks = 0;
   body.wasBraking = false;
 }
 
 /**
- * ワープの判定と予告。円柱の中で、他のフックショットに接続しておらず、速い反発の直後でもなければ、
- * しきい値を超えたらワープして true（この tick は力を与えない）。
+ * 円の外の TP の行き先（足元）: 重力場の軸の上で、アンカーの面の手前。埋まっていれば軸に沿って前後に空きを探し、
+ * なければアンカーの手前へ強制的に移す。
+ */
+function findOutsideWarpDestination(
+  player: Player,
+  field: AntiGravityActiveField,
+): Vector3 {
+  const base = getWarpFallback(field.center, field.gravityDir);
+  const candidates = getWarpCandidates(
+    base,
+    field.center,
+    field.gravityDir,
+    antiGravityHookshotConfig.warp.searchBlocks,
+  );
+  for (const feet of candidates) {
+    if (isStandingSpaceFree(player.dimension, feet)) return feet;
+  }
+  return base;
+}
+
+/**
+ * 円の外の TP: 体の重力を持ったまま、どの円柱にも入らずに速さがしきい値を超えたとき、
+ * 前の重力場と重ならない（軸が前の範囲に入っていない）重力場の軸の上へテレポートする。
+ * 重力場は解除しない（次の tick に円柱の中にいるので、体の重力はこの重力場の向きになる）。
+ * 速度を 0 にして落下距離を消す。同じ重力場へは一度だけ。
+ */
+function warpToOutsideField(
+  player: Player,
+  body: AntiGravityBody,
+  field: AntiGravityActiveField,
+): void {
+  const origin = player.location;
+  const destination = findOutsideWarpDestination(player, field);
+  playWarpEffect(player, origin);
+  try {
+    player.teleport(destination, { dimension: player.dimension });
+    motionSystem.teleported(player, MOTION_OWNERS.antiGravity);
+    hoverLevitation.clear(player);
+    playWarpEffect(player, destination);
+  } catch {}
+  try {
+    player.clearVelocity();
+  } catch {}
+  resetFallDistance(player);
+  field.outsideWarp = false;
+  body.elapsedTicks = 0;
+  body.wasBraking = false;
+}
+
+/**
+ * ワープの判定と予告。他のフックショットに接続しておらず、速い反発の直後でもなければ、
+ * しきい値を超えたらワープして true（この tick は力を与えない）。円柱の中ならアンカーへワープして重力場を解除し、
+ * 円柱の外なら、前の重力場と重ならない重力場の軸へ TP する（warpToOutsideField）。
  * 予告の音は速さの目安として、ワープしない場面（円柱の外・接続中・反発の直後）でも速さだけで鳴らす。
  */
 function stepWarp(
@@ -1006,11 +1284,18 @@ function stepWarp(
   if (
     ratio >= 1 &&
     !isWarpSuspended(data) &&
-    !isConnectedToOtherHook(player) &&
-    isInsideCurrentField(player, data)
+    !isConnectedToOtherHook(player)
   ) {
-    warpToAnchor(player, data, body);
-    return true;
+    // 円柱の中: アンカーへワープして重力場を解除する（無限に落ち続けないように）
+    if (isInsideCurrentField(player, data)) {
+      warpToAnchor(player, data, body);
+      return true;
+    }
+    // 円柱の外: 前の重力場と重ならない重力場があれば、その軸へ TP する（解除しない）
+    if (data.field?.outsideWarp) {
+      warpToOutsideField(player, body, data.field);
+      return true;
+    }
   }
   if (
     ratio >= warp.warnRatio &&
@@ -1030,7 +1315,7 @@ function stepWarp(
 }
 
 /**
- * 余韻エフェクトの onTick: 展開待ち → 重力場（体の重力を満タンにする）→ ワープの判定 → 体の重力の力 → 時間を進める。
+ * 余韻エフェクトの onTick: 飛んでいる装置 → 重力場（体の重力を満タンにする）→ ワープの判定 → 体の重力の力 → 時間を進める。
  * 何も残っていなければ false を返して終わる。
  */
 export function tickAntiGravityField(
@@ -1038,18 +1323,15 @@ export function tickAntiGravityField(
   data: AntiGravityFieldEffectData,
 ): boolean {
   const config = antiGravityHookshotConfig;
-  stepPending(player, data);
+  stepDevice(player, data);
   const redirect = stepField(player, data);
 
   const body = data.body;
   if (body) {
     const warped = stepWarp(player, data, body);
     if (stepHoverInput(player, body)) {
-      // Shift の長押しで、重力場・展開待ち・体の重力をすべて解除する（§8.2）。飛んでいる反重力も取り消す
-      // （消した後に着弾して重力場が出ないように）。
+      // Shift の長押しで、飛んでいる装置・重力場・体の重力をすべて解除する（§8.2）。
       // false を返すと余韻エフェクトが終わり、onEnd で落下距離を消し、移動の許可を戻す
-      HookshotSystem.cancelBallisticShot(player, ANTI_GRAVITY_HOOKSHOT_ID);
-      shotViews.delete(player.id);
       playSoundSafe(player, config.effects.cancelSoundId);
       return false;
     }
@@ -1085,7 +1367,7 @@ export function tickAntiGravityField(
   if (data.field) data.field.elapsedTicks += 1;
   if (data.warpHoldTicks) data.warpHoldTicks -= 1;
 
-  return !!(data.pending || data.field || data.body);
+  return !!(data.device || data.field || data.body);
 }
 
 /**
@@ -1404,27 +1686,40 @@ export function renderAntiGravityField(
   const ticks = data.renderTicks;
   data.renderTicks += 1;
 
-  const pending = data.pending;
-  if (pending) {
+  // 効果音付き猶予の装置は、展開する位置のマスの輪郭と、今の向きで展開したときの軸を描く
+  // （押し続けて向きを変えると、軸の向きが切り替わるのが見える）
+  const device = data.device;
+  const charging =
+    !!device &&
+    getDeviceStage(device.elapsedTicks, device.landedAtTicks, config.device) ===
+      "charge";
+  if (device) {
+    drawDeviceHead(player, device.position);
+  }
+  if (device && charging) {
+    const placement = getDevicePlacement(device);
     BlockOutlineRenderer.drawBlockOutline(
       player.dimension,
-      pending.blockLocation,
+      placement.blockLocation,
       ANTI_GRAVITY_CHARGE_OUTLINE_STYLE,
     );
     if (ticks % effects.lineIntervalTicks === 0) {
-      renderAxisLine(player, pending);
+      renderAxisLine(player, placement);
     }
   }
 
   const field = data.field;
   if (field) {
+    // 回収中は、展開を待つ装置と同じ薄い枠にする（もうすぐ消える合図）
     BlockOutlineRenderer.drawBlockOutline(
       player.dimension,
       field.blockLocation,
-      ANTI_GRAVITY_FIELD_OUTLINE_STYLE,
+      field.dismissElapsedTicks !== undefined
+        ? ANTI_GRAVITY_CHARGE_OUTLINE_STYLE
+        : ANTI_GRAVITY_FIELD_OUTLINE_STYLE,
     );
-    // 次の展開待ちがある間は、その演出と重ならないよう直線と円を描かない
-    if (!pending) {
+    // 次の装置が効果音付き猶予の間は、その演出と重ならないよう直線と円を描かない
+    if (!charging) {
       if (ticks % effects.lineIntervalTicks === 0) {
         renderAxisLine(player, field);
       }

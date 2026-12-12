@@ -39,7 +39,7 @@ src/modules/hookshot/
 │   ├── ballistic-math.ts   # 山なり発射の軌道（放物線と当たり判定の折れ線）
 │   └── steering-math.ts    # 視線ステアリング・振り子ポンプ・減衰計算
 └── hooks/                  # 個別フックショット実装（プラグイン群）
-    ├── anti-gravity/       # 反重力（刺したブロックから自分の側へ押し出す重力場がラグの後に切り替わる）フックショット
+    ├── anti-gravity/       # 反重力（投げた装置がカウントダウンの後に重力場を展開する）フックショット
     ├── rod/                # 棒（剛体ロッド）フックショット
     ├── rod-tutorial/       # チュートリアル用の棒フックショット（rod と同じ設定・挙動）
     ├── bamboo/             # 竹（しなる弾性ポール）フックショット
@@ -114,9 +114,9 @@ src/modules/hookshot/
 
 ## 山なり発射（装置系）
 
-装置系のフック（magnet・cyclone・anti_gravity）は、視線の先へ即着弾せず、放物線を描いて飛びます（`system/ballistic-shot.ts`・`math/ballistic-math.ts`）。
+装置系のフック（magnet・cyclone）は、視線の先へ即着弾せず、放物線を描いて飛びます（`system/ballistic-shot.ts`・`math/ballistic-math.ts`）。anti_gravity は型の上では `ballistic` のままですが、装置を自前で直線に飛ばします（`hooks/anti-gravity/runtime.ts` の `stepDevice`。`ballistic` の設定は軌跡の見た目 `trail` だけ使う）。
 
-- 定義を `shotType: "ballistic"` にして `ballistic`（`BallisticShotConfig`）を設定すると、コアが撃ちます。撃つ前の確認が要るフック（magnet・anti_gravity）は、`customShot` の中で `HookshotSystem.launchBallisticShot(player, def)` を呼びます。着弾できるブロックに当たると `onBallisticLand` が呼ばれ、そのブロックへつないだのと同じ扱いにします（発射時の値を参照する処理は、ここで着弾時の値に置き換える）。
+- 定義を `shotType: "ballistic"` にして `ballistic`（`BallisticShotConfig`）を設定すると、コアが撃ちます。撃つ前の確認が要るフック（magnet）は、`customShot` の中で `HookshotSystem.launchBallisticShot(player, def)` を呼びます。着弾できるブロックに当たると `onBallisticLand` が呼ばれ、そのブロックへつないだのと同じ扱いにします（発射時の値を参照する処理は、ここで着弾時の値に置き換える）。
 - 最初の `straightDistance` (blocks) は重力を受けずにまっすぐ飛び、その先から放物線になります。
 - 軌道は放物線そのものではなく、放物線の上に頂点を置いた折れ線です（`buildBallisticPolyline`）。辺の長さは、本来の放物線から `pathTolerance` (blocks) より離れない範囲でできるだけ長くし、傾きが急な所ほど長くなります（上限 `maxSegmentLength`。最も高い点には必ず頂点を置く）。当たり判定のレイキャストは辺1本につき1回で、発射時にまとめて行います（magnet の 0.25m なら、平地で水平に撃って3本、45°で12本。折れ線は弧の内側＝下側を通るので、見た目では越えた壁の上の角に当たることがあり、そのずれの上限がこの値）。
 - 飛んでいる間はレイキャストし直さず、着弾する直前に着弾するブロックが残っているかだけを確かめます。壊されていたら、そこから先をたどり直します。飛んでいる間に軌道上へ置かれたブロックには当たりません。
@@ -126,18 +126,18 @@ src/modules/hookshot/
 - 外れ（何にも当たらない・着弾できない・持ち替えた・別のフックを使っていた）は耐久値を消費しません。magnet は他のフックショットと同じく解除時に消費し（`consumeDurabilityOnDetach: true`）、今のノードを解除したらアイテムが壊れるときは次のノードを撃てません（回収だけはできる）。
 - 軌道は通過した順にパーティクル（`various_hookshot_addon:ballistic_trail`）を1回ずつ出して描きます。どの点も同じ寿命で消えるので、手前から描かれ、手前から消えます。予測線は出しません。軌跡は当たり判定の折れ線ではなく本来の放物線に沿って描き、着弾点の手前 1 tick 分だけ折れ線へなめらかに寄せて終わりを着弾点に合わせます（角が見えないように）。撃ったプレイヤーの目に近い点だけ小さく描きます（`trail.nearSize`。遠くの点は見やすい大きさのまま）。
 - 回収は `HookshotSystem.startBallisticReturn(player, def, from)` で、装置が手元へまっすぐ戻る見た目と、戻るまでのクールタイム（`maxReturnTicks` が上限。0 なら即時回収）を始めます。つながりの解除は呼び出し側で行います。
-  - magnet・anti-gravity: 次の装置を撃っても、前の装置はすぐには回収しません（回収のタイミングは下記）。magnet は、着弾できない軌道で再使用したときは撃たずに回収します。
+  - magnet: 次の装置を撃っても、前の装置はすぐには回収しません（回収のタイミングは下記）。magnet は、着弾できない軌道で再使用したときは撃たずに回収します。
   - magnet は、次の装置の飛翔中に Shift も Jump も離したら（none になったら）、その時点で前の装置を回収します。押し続けている間は前の装置が効いたままで、着弾したら必ず入れ替えます。
   - magnet は、効果を実際に受けて起動した後に、その入力（Jump・Shift）を離す（もう片方に変えるのも含む）と即時解除します（戻る見た目・クールタイムなし）。効果範囲の外で押しても起動せず、押した瞬間に効果音で知らせ、色も変えません。飛翔中（何も接続していない間）に Shift を押していたら、着弾後に反発の初回インパルスを与えます（先行入力）。core の `onBallisticFlightTick` で記録します。
   - cyclone は、着弾した瞬間にプレイヤーが底面半径（`captureMaxRadius`）以内なら起動し、外なら外れ（着弾と同時に外れの音を鳴らして消える。耐久値は減らない）にします。
-  - anti_gravity は、接続状態を作らないので、着弾したときに持ち替え・他のフックショットの使用を外れにしません（`ballistic.landRegardlessOfHookState`）。重力の向きは撃ったときの視線で決め、前の重力場は着弾した瞬間に入れ替えます。Shift の長押しで全部消すときは、飛んでいる反重力も取り消します（`HookshotSystem.cancelBallisticShot`）。
+  - anti_gravity は山なり発射を使いません。右クリックで直線に投げ、カウントダウンの後に展開し、もう一度の右クリックで取り消し・回収します（`note/docs/specs/anti-gravity-hookshot-spec-latest.md`）。
   - cyclone: 設置と回収が別の操作です（回収の操作のときだけ呼ぶ）。
 - HUD の距離表示は、照準と着弾点が一致しないため出しません（コアが山なりの発射タイプで出さない）。
 - 回収で手元へ戻す見た目（`returnSpeed`・`maxReturnTicks`）は、回収（`startBallisticReturn`）を使うフック（magnet）だけが設定します。省略すると即時回収です。
 
 ## クールダウン
 
-定義に `cooldownCategory`（アイテムの `minecraft:cooldown` のカテゴリ）を設定すると、クールダウン中はコアが撃たせません。確認はコアの発射（`shot`。`customShot` を含む）と `onToggleWhileActive` の前に行い、`cooldownBlockedSoundId` があれば鳴らします（redstone の中断ペナルティ）。クールダウンの開始は `ctx.startCooldown(player, hookshotId, ticks)` で行います（anti-gravity のラグ、cyclone の受け止めサイクロン、redstone の中断ペナルティ）。フックショット以外からは `addon-utils` の `isItemOnCooldown`・`startItemCooldownSafe` を使います（burst-charge）。
+定義に `cooldownCategory`（アイテムの `minecraft:cooldown` のカテゴリ）を設定すると、クールダウン中はコアが撃たせません。確認はコアの発射（`shot`。`customShot` を含む）と `onToggleWhileActive` の前に行い、`cooldownBlockedSoundId` があれば鳴らします（redstone の中断ペナルティ）。クールダウンの開始は `ctx.startCooldown(player, hookshotId, ticks)` で行います（cyclone の受け止めサイクロン、redstone の中断ペナルティ）。フックショット以外からは `addon-utils` の `isItemOnCooldown`・`startItemCooldownSafe` を使います（burst-charge）。
 
 ## フックブレース（持ち替え中の接続維持）
 
