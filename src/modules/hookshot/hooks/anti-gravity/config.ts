@@ -187,8 +187,9 @@ export const antiGravityHookshotConfig: Omit<
     cancelSoundId: "mob.shulker.close",
     hoverBottomSoundId: "random.click",
     retrieveSoundId: "mob.shulker.close",
-    // 同じ向きに続けて展開できない制限がある装置は、いつもの紫ではなく橙で描く
-    deviceRestrictedColor: { r: 1.0, g: 0.55, b: 0.2, a: 0.9 },
+    // 同じ向きに続けて展開できない制限がある装置は、いつもの紫（色相 約 270°）の色相環で隣にある、
+    // 強い青紫（色相 約 250°・彩度を上げる）で描く（不安定なイメージ）
+    deviceRestrictedColor: { r: 0.35, g: 0.2, b: 1.0, a: 0.9 },
     deployAxisForcedSoundId: "note.bass",
     // 同じ向きに展開しそうな装置の先頭を、半径 0.35 で 8 tick ごとにゆらゆら揺らす
     deviceWobbleAmplitude: 0.35,
