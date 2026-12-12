@@ -16,6 +16,7 @@ import { registerJumpCallback } from "./jump-command";
 import { initLagCommand } from "./lag-command";
 import { initMagSettleCommand } from "./magsettle-command";
 import { initMagStickCommand } from "./magstick-command";
+import { initMotionFitCommand } from "./motionfit-command";
 import { initMotionTestCommand } from "./motiontest/motiontest-command";
 import { registerPhysicsScanCallback } from "./physics-scan-command";
 import { initSpeedMeasure } from "./speed-measure";
@@ -33,6 +34,7 @@ export function initPhysicsDebug(): void {
   // 常時監視・トグル系コマンド
   initJitterCommand();
   initLagCommand();
+  initMotionFitCommand();
   initGravityCommand();
   initHoldCommand();
   initMagStickCommand();

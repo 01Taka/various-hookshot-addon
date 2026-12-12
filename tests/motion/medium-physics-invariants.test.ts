@@ -22,6 +22,9 @@ const BASES: [string, PlayerMedium][] = [
   ...MEDIA.filter(([name]) => name !== "levitation" && name !== "slowFalling"),
   ["water+ladder", { inWater: true, slowFalling: false, surrounding: "ladder" }],
   ["water+ice", { inWater: true, slowFalling: false, floor: "ice" }],
+  // 水中のスニーク・ジャンプ（バニラが縦に ±0.04 を足す。壁の反重力で Shift を押すと沈んだ不具合）
+  ["water+sneak", { inWater: true, slowFalling: false, verticalInput: "down" }],
+  ["water+jump", { inWater: true, slowFalling: false, verticalInput: "up" }],
 ];
 
 function withEffect(base: PlayerMedium, effect: Effect, source: EffectSource): PlayerMedium {

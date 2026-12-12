@@ -17,6 +17,8 @@ const ALLOWED = [
   "core/physics/player-velocity.ts",
   "core/physics/player-physics.ts",
   "dev/",
+  // 計測のコマンドは、効果を誰が付けたかで結果を分けて出す（物理の計算には使わない）
+  "modules/physics-debug/",
 ];
 // effectSource・getSystemEffectLevel（誰が付けたかを調べる関数）と、前の書き方（systemLevitation・systemSlowFalling）
 const PATTERN = /\beffectSource\b|\bgetSystemEffectLevel\b|\bsystemLevitation\b|\bsystemSlowFalling\b/;

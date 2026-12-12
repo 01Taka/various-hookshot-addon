@@ -1,4 +1,5 @@
-import type { Player } from "@minecraft/server";
+import { InputPermissionCategory, type Player } from "@minecraft/server";
+import { isInputButtonPressed } from "../../lib/addon-utils/player/player.utils";
 import { FLOOR_PROBE_DEPTH } from "./correction.constants";
 import type { PlayerFloor, PlayerMedium, PlayerSurrounding } from "./player-physics";
 import { getSystemEffectLevel } from "./temporary-levitation";
@@ -27,6 +28,27 @@ function readFloor(player: Player): PlayerFloor | undefined {
     if (id === "minecraft:ice" || id === "minecraft:packed_ice" || id === "minecraft:frosted_ice") return "ice";
   } catch {}
   return undefined;
+}
+
+/** その入力の許可が入っているか（読めなければ入っているとみなす） */
+function isPermissionEnabled(player: Player, category: InputPermissionCategory): boolean {
+  try {
+    return player.inputPermissions.isPermissionCategoryEnabled(category);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * 水中で、エンジンが縦に足すジャンプ・スニークの入力（PlayerMedium.verticalInput）。
+ * 許可を切っている入力はエンジンに届かないので入れない（反重力の自前の移動はジャンプの許可を切る）。
+ * 両方押しているときは計測していないので、入れない
+ */
+function readWaterVerticalInput(player: Player): PlayerMedium["verticalInput"] {
+  const jump = isInputButtonPressed(player, "Jump") && isPermissionEnabled(player, InputPermissionCategory.Jump);
+  const sneak = isInputButtonPressed(player, "Sneak") && isPermissionEnabled(player, InputPermissionCategory.Sneak);
+  if (jump === sneak) return undefined;
+  return jump ? "up" : "down";
 }
 
 /**
@@ -75,6 +97,10 @@ export function readPlayerMedium(player: Player): PlayerMedium {
   if (surrounding) medium.surrounding = surrounding;
   const floor = readFloor(player);
   if (floor) medium.floor = floor;
+  if (inWater) {
+    const input = readWaterVerticalInput(player);
+    if (input) medium.verticalInput = input;
+  }
   try {
     if (player.isGliding) {
       const rot = player.getRotation();

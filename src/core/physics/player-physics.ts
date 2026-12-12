@@ -73,7 +73,19 @@ export interface PlayerMedium {
   floor?: PlayerFloor;
   /** エリトラ滑空中（pitch / yaw は度数法、player.getRotation() と同じ） */
   gliding?: { pitch: number; yaw: number };
+  /**
+   * 水中で、バニラが縦の速度に足す入力（ジャンプで上・スニークで下。MEASURED_WATER_VERTICAL_INPUT）。
+   * エンジンが実際に受けている入力だけを入れる（ジャンプの許可を切っていれば入れない）。水中以外（溶岩を含む）では使わない
+   */
+  verticalInput?: "up" | "down";
 }
+
+/**
+ * 水中で、ジャンプ・スニークの入力が縦の offset に足す量（上 +0.04・下 −0.04）。
+ * 静水に沈んだ状態で計測（air-movement-input-physics.md の 3-2。視線・WASD によらない）。泳ぎ（isSwimming）・水面・流水は未計測。
+ * 浮遊が付いているときも足されるとみなしている（未計測。motionfit で確かめる）
+ */
+export const MEASURED_WATER_VERTICAL_INPUT = 0.04;
 
 export const MEASURED_PLAYER_VERTICAL = {
   /** 空中: 0.98 × (v − 0.08) */
@@ -253,6 +265,10 @@ export function getPlayerStep(
     efficiency: MEASURED_PLAYER_VERTICAL_IMPULSE_EFFICIENCY,
   };
   if (medium.surrounding === "ladder" && !medium.inWater) vertical.minVelocity = MEASURED_LADDER_MIN_VY;
+  // 水中のジャンプ・スニーク（溶岩では未計測なので足さない）
+  if (medium.verticalInput && medium.inWater && medium.surrounding !== "lava") {
+    vertical.offset += medium.verticalInput === "up" ? MEASURED_WATER_VERTICAL_INPUT : -MEASURED_WATER_VERTICAL_INPUT;
+  }
   let drag: number;
   if (medium.surrounding === "lava") drag = MEASURED_PLAYER_HORIZONTAL.lavaDrag;
   else if (medium.inWater) drag = MEASURED_PLAYER_HORIZONTAL.waterDrag;
