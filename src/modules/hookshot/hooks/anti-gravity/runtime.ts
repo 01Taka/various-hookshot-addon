@@ -243,8 +243,11 @@ function endField(data: AntiGravityFieldEffectData): void {
 // 装置の見た目（山なり発射と同じ軌跡のパーティクル。手前から描かれて手前から消える）
 // ---------------------------------------------------------------------------
 
-function createTrailVars(size: number, lifetimeSeconds: number): MolangVariableMap {
-  const { color } = antiGravityHookshotConfig.ballistic.trail;
+function createTrailVars(
+  size: number,
+  lifetimeSeconds: number,
+  color: { r: number; g: number; b: number; a: number },
+): MolangVariableMap {
   const vars = new MolangVariableMap();
   vars.setFloat("variable.trail_size", size);
   vars.setFloat("variable.trail_life", lifetimeSeconds);
@@ -253,6 +256,22 @@ function createTrailVars(size: number, lifetimeSeconds: number): MolangVariableM
   vars.setFloat("variable.color_b", color.b);
   vars.setFloat("variable.color_a", color.a);
   return vars;
+}
+
+/**
+ * 装置の色: 好きな向きに展開できる（前に展開した向きの記録がない。着地後など）ならいつもの色、
+ * 同じ向きに続けて展開できない制限がある（記録がある）なら effects.deviceRestrictedColor。
+ * 毎 tick 今の状態で決める（飛んでいる間にホバーして記録が消えたら、その先の軌跡はいつもの色になる）。
+ */
+function getDeviceColor(player: Player): {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+} {
+  return previousDeployDirs.has(player.id)
+    ? antiGravityHookshotConfig.effects.deviceRestrictedColor
+    : antiGravityHookshotConfig.ballistic.trail.color;
 }
 
 /** 目の近くの点は小さく描く（投げた直後の点が視界をふさがないように） */
@@ -285,6 +304,7 @@ function drawDeviceTrail(player: Player, from: Vector3, to: Vector3): void {
       createTrailVars(
         trail.trailSize * trailSizeScale(player, location),
         trail.trailLifetimeSeconds,
+        getDeviceColor(player),
       ),
     );
   }
@@ -300,6 +320,7 @@ function drawDeviceHead(player: Player, location: Vector3): void {
     createTrailVars(
       trail.headSize * trailSizeScale(player, location),
       trail.headLifetimeSeconds,
+      getDeviceColor(player),
     ),
   );
 }
@@ -314,6 +335,7 @@ function drawDeviceFizzle(player: Player, location: Vector3): void {
     createTrailVars(
       trail.headSize * 1.5 * trailSizeScale(player, location),
       trail.trailLifetimeSeconds,
+      getDeviceColor(player),
     ),
   );
 }

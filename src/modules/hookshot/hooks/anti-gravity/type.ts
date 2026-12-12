@@ -221,6 +221,11 @@ export interface AntiGravityEffectsConfig {
   hoverBottomSoundId: string;
   /** 右クリックで回収・取り消ししたときの効果音ID */
   retrieveSoundId: string;
+  /**
+   * 同じ向きに続けて展開できない制限がある（前に展開した向きの記録がある）装置の、軌跡と先頭の色。
+   * 制限がない（着地後など、好きな向きに展開できる）装置は ballistic.trail.color
+   */
+  deviceRestrictedColor: { r: number; g: number; b: number; a: number };
   /** 自動操作で、前に展開した向きを避けて別の向きへ強制で曲げたときの効果音 */
   deployAxisForcedSoundId: string;
   /** 今の軌跡のまま展開すると前に展開した向きと同じになるとき、装置の先頭を揺らす大きさ (blocks) と周期 (ticks) */
