@@ -28,11 +28,6 @@ import {
 } from "../../../../core";
 import { MOTION_OWNERS } from "../../../../core/motion-owners";
 import { AeroVestSystem } from "../../../sub-items";
-import {
-  ANTI_GRAVITY_CHARGE_OUTLINE_STYLE,
-  ANTI_GRAVITY_FIELD_OUTLINE_STYLE,
-  BlockOutlineRenderer,
-} from "../../../../core/render";
 import { EPSILON } from "../../constants";
 import { HookshotSystem } from "../../hookshot-system";
 import { playSoundSafe } from "../../system/active-state";
@@ -71,6 +66,8 @@ import {
   getDeviceLaunchVelocity,
   stepDeviceVelocity,
   rotateTowards,
+  getTrajectoryGravityDir,
+  clampYToHeightRange,
   getBoundaryPointSize,
   getBoundaryPatchRadius,
   getCylinderSideDistance,
@@ -178,8 +175,10 @@ export function shootAntiGravity(
     player.getViewDirection(),
     VANILLA_GRAVITY_DIR,
   );
+  const launchPosition = player.getHeadLocation();
   const device: AntiGravityDevice = {
-    position: player.getHeadLocation(),
+    position: launchPosition,
+    path: [launchPosition],
     direction,
     // 投げたときのプレイヤーの速度をのせる（飛んでいる間は、その後のプレイヤーの動きについて行かない）
     velocity: getDeviceLaunchVelocity(
@@ -350,6 +349,12 @@ function playDismissSound(player: Player, elapsedTicks: number): void {
 }
 
 /**
+ * 高さの範囲の面ちょうどに置くと、面の外として扱われる（パーティクルが出ない）ことがあるので、
+ * 面の上に置くもの（平面の点・面で止まった装置の軸）は、この分だけ内側に寄せる (blocks)
+ */
+const HEIGHT_EDGE_MARGIN = 0.05;
+
+/**
  * 重力場が効く高さの範囲: ディメンションの最低高度〜最高高度を、heightLimitInset ブロックずつ内側にしたもの。
  * 最高高度以上・最低高度未満にはパーティクルが出ないので、重力場はこの中だけで効かせ、装置はこの面で止め、
  * この面に平面のパーティクルを描く。読めなければ null（制限しない）。
@@ -414,6 +419,8 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
   const motion = device.velocity;
   if (Vector3Utils.magnitude(playerDelta) > DEVICE_TELEPORT_DISTANCE) {
     from = Vector3Utils.add(from, playerDelta);
+    // 軌跡も同じだけずらす（テレポートで進んだ分を、展開の向きに数えない）
+    device.path = device.path.map((p) => Vector3Utils.add(p, playerDelta));
   }
   const distance = Vector3Utils.magnitude(motion);
   const hit =
@@ -434,6 +441,7 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
     const to = Vector3Utils.add(from, Vector3Utils.scale(motion, exit));
     drawDeviceTrail(player, from, to);
     device.position = to;
+    recordDevicePath(device);
     device.landedAtTicks = device.elapsedTicks;
     device.landedBlock = {
       x: Math.floor(to.x),
@@ -446,6 +454,7 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
   const to = hit ? hit.point : end;
   drawDeviceTrail(player, from, to);
   device.position = to;
+  recordDevicePath(device);
   if (hit) {
     device.landedAtTicks = device.elapsedTicks;
     device.landedBlock = {
@@ -457,23 +466,44 @@ function moveDevice(player: Player, device: AntiGravityDevice): void {
   }
 }
 
-/** 装置の今のアンカー（当たったブロック、または今いるマス）と、展開したときの重力の向き */
-function getDevicePlacement(device: AntiGravityDevice): AntiGravityFieldPlacement {
+/** 装置の位置を軌跡に足し、最後の directionSampleTicks tick 分（位置は 1 つ多く）だけ残す */
+function recordDevicePath(device: AntiGravityDevice): void {
+  device.path.push(device.position);
+  const keep = antiGravityHookshotConfig.device.directionSampleTicks + 1;
+  if (device.path.length > keep) device.path.splice(0, device.path.length - keep);
+}
+
+/**
+ * 装置を展開する位置と向き: 軸は装置の今の位置（当たったら当たった点）を通る（グリッドにそろえない）。
+ * 高さの範囲の端で止まったときは、範囲の内側へ少し寄せる。重力の向きは軌跡の最後の数 tick に進んだ向きに一番平行な軸。
+ * ワープ用のアンカーは、当たったブロック、または今の位置を含むマス（グリッドのまま）。
+ */
+function getDevicePlacement(
+  player: Player,
+  device: AntiGravityDevice,
+): AntiGravityFieldPlacement {
+  const range = getHeightRange(player.dimension);
+  const center = range
+    ? {
+        ...device.position,
+        y: clampYToHeightRange(device.position.y, range, HEIGHT_EDGE_MARGIN),
+      }
+    : device.position;
   const block = device.landedBlock ?? {
-    x: Math.floor(device.position.x),
-    y: Math.floor(device.position.y),
-    z: Math.floor(device.position.z),
+    x: Math.floor(center.x),
+    y: range ? clampCellYToHeightRange(center.y, range) : Math.floor(center.y),
+    z: Math.floor(center.z),
   };
   return {
-    blockLocation: block,
-    center: { x: block.x + 0.5, y: block.y + 0.5, z: block.z + 0.5 },
-    gravityDir: toDominantAxis(device.direction),
+    center,
+    warpAnchorCenter: { x: block.x + 0.5, y: block.y + 0.5, z: block.z + 0.5 },
+    gravityDir: getTrajectoryGravityDir(device.path, device.direction),
   };
 }
 
 /**
  * 装置を進め、カウントダウンが終わったら重力場を展開します（前の重力場と入れ替える）。
- * 重力の向きは、最後に飛んでいた向きの成分が一番大きい軸（当たったら、当たる直前の向き）。
+ * 軸は装置が展開した点を通り、重力の向きは軌跡の最後の数 tick に進んだ向きに一番平行な軸（getDevicePlacement）。
  * 同じ向きにも展開できる。耐久値は展開したときに 1 消費する。
  */
 function stepDevice(player: Player, data: AntiGravityFieldEffectData): void {
@@ -493,7 +523,7 @@ function stepDevice(player: Player, data: AntiGravityFieldEffectData): void {
     return;
   }
 
-  const placement = getDevicePlacement(device);
+  const placement = getDevicePlacement(player, device);
   const prev: AntiGravityFieldRecord | undefined = data.field
     ? {
         center: data.field.center,
@@ -582,7 +612,7 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
       elapsedTicks: 0,
       hoverHeight: config.hover.height,
       wasBraking: data.body?.wasBraking ?? false,
-      anchorCenter: field.center,
+      anchorCenter: field.warpAnchorCenter,
     };
   } else {
     const dirChanged =
@@ -591,7 +621,7 @@ function stepField(player: Player, data: AntiGravityFieldEffectData): boolean {
       data.body.gravityDir.z !== field.gravityDir.z;
     data.body.gravityDir = field.gravityDir;
     data.body.elapsedTicks = 0;
-    data.body.anchorCenter = field.center;
+    data.body.anchorCenter = field.warpAnchorCenter;
     if (dirChanged) {
       data.body.stableFloorCoord = undefined;
       data.body.stepSwitchOrigin = undefined;
@@ -1282,10 +1312,11 @@ function findOutsideWarpDestination(
   player: Player,
   field: AntiGravityActiveField,
 ): Vector3 {
-  const base = getWarpFallback(field.center, field.gravityDir);
+  // ワープはグリッドに沿わせる（軸ではなくワープ用のアンカーのマスで決める。TP 後に埋まらないように）
+  const base = getWarpFallback(field.warpAnchorCenter, field.gravityDir);
   const candidates = getWarpCandidates(
     base,
-    field.center,
+    field.warpAnchorCenter,
     field.gravityDir,
     antiGravityHookshotConfig.warp.searchBlocks,
   );
@@ -1744,7 +1775,7 @@ function renderHeightLimitPlanes(player: Player): void {
   const spacing = effects.heightLimitPlaneSpacing;
   const radius = effects.heightLimitPlaneRadius;
   // 最高高度の面ちょうどの点は、面の外（max 以上）として描かれないことがあるので、少しだけ内側に置く
-  const planes = [range.max - 0.05, range.min + 0.05];
+  const planes = [range.max - HEIGHT_EDGE_MARGIN, range.min + HEIGHT_EDGE_MARGIN];
   for (const y of planes) {
     if (Math.abs(y - chest.y) > effects.heightLimitPlaneShowDistance) continue;
     const fromX = Math.ceil((chest.x - radius) / spacing) * spacing;
@@ -1814,7 +1845,10 @@ function renderBoundaryDetail(
     }
   }
   if (range) {
-    for (const y of [range.max - 0.05, range.min + 0.05]) {
+    for (const y of [
+      range.max - HEIGHT_EDGE_MARGIN,
+      range.min + HEIGHT_EDGE_MARGIN,
+    ]) {
       points.push(
         ...getPlanePatchPoints(
           chest,
@@ -1855,50 +1889,26 @@ export function renderAntiGravityField(
   const ticks = data.renderTicks;
   data.renderTicks += 1;
 
-  // 効果音付き猶予の装置は、展開する位置のマスの輪郭と、今の向きで展開したときの軸を描く
-  // （押し続けて向きを変えると、軸の向きが切り替わるのが見える）
+  // 効果音付き猶予の間も、展開する位置や向きの予告は描かない（展開した瞬間に、軌跡の先から軸が現れる）
   const device = data.device;
-  const charging =
-    !!device &&
-    getDeviceStage(device.elapsedTicks, device.landedAtTicks, config.device) ===
-      "charge";
   if (device) {
     drawDeviceHead(player, device.position);
-  }
-  if (device && charging) {
-    const placement = getDevicePlacement(device);
-    BlockOutlineRenderer.drawBlockOutline(
-      player.dimension,
-      placement.blockLocation,
-      ANTI_GRAVITY_CHARGE_OUTLINE_STYLE,
-    );
-    if (ticks % effects.lineIntervalTicks === 0) {
-      renderAxisLine(player, placement);
-    }
   }
 
   const field = data.field;
   if (field) {
-    // 回収中は、展開を待つ装置と同じ薄い枠にする（もうすぐ消える合図）
-    BlockOutlineRenderer.drawBlockOutline(
-      player.dimension,
-      field.blockLocation,
-      field.dismissElapsedTicks !== undefined
-        ? ANTI_GRAVITY_CHARGE_OUTLINE_STYLE
-        : ANTI_GRAVITY_FIELD_OUTLINE_STYLE,
-    );
-    // 次の装置が効果音付き猶予の間は、その演出と重ならないよう直線と円を描かない
-    if (!charging) {
-      if (ticks % effects.lineIntervalTicks === 0) {
-        renderAxisLine(player, field);
-      }
-      const radius = getCylinderRadius(field.elapsedTicks, config.field);
-      if (ticks % effects.ringIntervalTicks === 0) {
-        renderRings(player, field, radius, field.elapsedTicks);
-      }
-      if (ticks % effects.anchorRingIntervalTicks === 0) {
-        renderAnchorRings(player, field, radius);
-      }
+    // 展開した瞬間は、描く間隔を待たずにすぐ描く
+    const first = !field.rendered;
+    field.rendered = true;
+    if (first || ticks % effects.lineIntervalTicks === 0) {
+      renderAxisLine(player, field);
+    }
+    const radius = getCylinderRadius(field.elapsedTicks, config.field);
+    if (first || ticks % effects.ringIntervalTicks === 0) {
+      renderRings(player, field, radius, field.elapsedTicks);
+    }
+    if (first || ticks % effects.anchorRingIntervalTicks === 0) {
+      renderAnchorRings(player, field, radius);
     }
   }
 

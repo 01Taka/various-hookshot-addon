@@ -44,6 +44,8 @@ export interface AntiGravityDeviceConfig {
    * 飛ぶ向きに沿った速さは減らない
    */
   crossDrag: number;
+  /** 展開する重力の向きを決める、軌跡の最後の tick 数（この間に進んだ向きに一番平行な軸。投げてからの tick がこれより少なければ、あるだけ） */
+  directionSampleTicks: number;
   /** 投げた右クリックを押し続けている間、視点の向きへ飛ぶ向きを変えるか */
   steerWhileHeld: boolean;
   /** 押し続けている間に、飛ぶ向きが 1 tick に曲がる最大の角度 (度)。視点の向きとの差がこれより大きければ、この角度ずつ近づく */
@@ -263,10 +265,13 @@ export interface AntiGravityEffectsConfig {
 
 /** アンカーと、展開した瞬間に確定した重力の向き */
 export interface AntiGravityFieldPlacement {
-  /** アンカーのマスの座標（輪郭表示用。ブロックに当たったらそのブロック、空中ならそのマス。空気になっても消えない） */
-  blockLocation: Vector3;
-  /** アンカーのマスの中心（円柱の軸の始点） */
+  /** 円柱の軸が通る点（装置が展開した位置。ブロックに当たったら当たった点。グリッドにそろえない） */
   center: Vector3;
+  /**
+   * ワープ用のアンカーのマスの中心（ブロックに当たったらそのブロック、空中なら展開した点を含むマス。空気になっても消えない）。
+   * ワープ先の面はこのマスで決める（TP 後に埋まらないよう、ワープはグリッドに沿わせる）
+   */
+  warpAnchorCenter: Vector3;
   /** 重力の向き N（東西南北上下の6方向の単位ベクトル。アンカーブロックの方を向く） */
   gravityDir: Vector3;
 }
@@ -283,8 +288,13 @@ export interface AntiGravityDevice {
   elapsedTicks: number;
   /** ブロックに当たった tick（elapsedTicks の値）。当たっていなければ undefined */
   landedAtTicks?: number;
-  /** 当たったブロックの座標 */
+  /** 当たったブロックの座標（ワープ用のアンカーのマス） */
   landedBlock?: Vector3;
+  /**
+   * 最後の数 tick（device.directionSampleTicks）の位置（古い順。投げた位置を含む）。展開する重力の向きを、
+   * この間に進んだ向きで決める（getTrajectoryGravityDir）。当たった後は増えない
+   */
+  path: Vector3[];
   /** 投げた右クリックを押し続けていて、向きを変えられる間 true（一度離したら false のまま） */
   steering: boolean;
   /** 投げたときのホットバーの位置（耐久値の消費に使う） */
@@ -311,6 +321,8 @@ export interface AntiGravityActiveField extends AntiGravityFieldPlacement {
   wasInside?: boolean;
   /** 円柱外効果音のクールダウン残り (ticks) */
   exitSoundCooldownTicks?: number;
+  /** 一度でも描いたか（展開した瞬間は、描く間隔を待たずに軸と円を描く） */
+  rendered?: boolean;
   /** 右クリックで回収してからの経過 tick（回収していなければ undefined）。dismissTicks で消える */
   dismissElapsedTicks?: number;
   /**
@@ -340,7 +352,7 @@ export interface AntiGravityBody {
   floorDistance?: number;
   /** 床までの距離を測る点（外側 8 点・内側 4 点）ごとの、薄く描く残り tick 数（0 なら床に乗っているので濃く描く） */
   probeFaintTicks?: number[];
-  /** 体の重力を満タンにした重力場のアンカーの中心（ワープ先の面の位置。撃ち直しても変えない） */
+  /** 体の重力を満タンにした重力場のワープ用のアンカーのマスの中心（ワープ先の面の位置。撃ち直しても変えない） */
   anchorCenter: Vector3;
   /** 段差付近でのぶれ防止用に現在採用している床面の軸座標 */
   stableFloorCoord?: number;

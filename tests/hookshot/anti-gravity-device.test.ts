@@ -10,6 +10,8 @@ import {
   getDeviceLaunchVelocity,
   stepDeviceVelocity,
   rotateTowards,
+  getTrajectoryGravityDir,
+  clampYToHeightRange,
   getCylinderPatchPoints,
   getPlanePatchPoints,
   clampCellYToHeightRange,
@@ -368,6 +370,48 @@ describe("飛ぶ向きを視点へ曲げる（1 tick に曲がる角度の上限
       const max = r(0.01, 1);
       const next = rotateTowards(from, scale(from, -1), max);
       expect(angle(from, next), "逆向きの視点で曲がる角度が上限と違う").toBeCloseTo(max, 6);
+    }
+  });
+});
+
+describe("展開する重力の向き（軌跡の最後の数 tick に進んだ向き）と、高さの範囲へ寄せる", () => {
+  const { rv, r } = seededRandom(71);
+
+  it("軌跡の最初から最後へ進んだ向きの、一番大きい成分の軸になる（途中の曲がり方によらない）", () => {
+    for (let i = 0; i < 2000; i++) {
+      const path = Array.from({ length: 1 + Math.floor(r(1, 5)) }, () => rv(-20, 20));
+      const moved = {
+        x: path[path.length - 1].x - path[0].x,
+        y: path[path.length - 1].y - path[0].y,
+        z: path[path.length - 1].z - path[0].z,
+      };
+      const dir = getTrajectoryGravityDir(path, rv(-1, 1));
+      const abs = [Math.abs(moved.x), Math.abs(moved.y), Math.abs(moved.z)];
+      const comp = [dir.x, dir.y, dir.z];
+      const k = comp.findIndex((c) => c !== 0);
+      expect(comp.filter((c) => c !== 0).length, "6 軸のどれかになっていない").toBe(1);
+      expect(abs[k], `進んだ向き ${fmt(moved)} の一番大きい成分の軸でない`).toBe(Math.max(...abs));
+      expect(Math.sign(comp[k]), "進んだ向きと逆の軸になった").toBe(Math.sign([moved.x, moved.y, moved.z][k]));
+    }
+  });
+
+  it("位置が 1 つだけ・ほとんど進んでいなければ、代わりの向き（飛ぶ向き）の軸になる", () => {
+    for (let i = 0; i < 300; i++) {
+      const p = rv(-20, 20);
+      const fallback = rv(-1, 1);
+      expect(getTrajectoryGravityDir([p], fallback), "位置 1 つで代わりの向きを使っていない").toEqual(getTrajectoryGravityDir([rv(0, 0), fallback], fallback));
+      expect(getTrajectoryGravityDir([p, { ...p }], fallback), "進んでいないのに代わりの向きを使っていない").toEqual(getTrajectoryGravityDir([{ x: 0, y: 0, z: 0 }, fallback], fallback));
+    }
+  });
+
+  it("高さは範囲の端から margin 内側に収まり、もともと内側なら変わらない", () => {
+    const range = { min: -64, max: 320 };
+    for (let i = 0; i < 1000; i++) {
+      const y = r(-200, 450);
+      const margin = r(0, 1);
+      const clamped = clampYToHeightRange(y, range, margin);
+      expect(clamped >= range.min + margin - 1e-9 && clamped <= range.max - margin + 1e-9, `高さ ${y.toFixed(2)} が範囲の内側に寄っていない`).toBe(true);
+      if (y >= range.min + margin && y <= range.max - margin) expect(clamped, "内側の高さが変わった").toBe(y);
     }
   });
 });

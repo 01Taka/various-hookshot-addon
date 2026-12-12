@@ -919,3 +919,28 @@ export function rotateTowards(
     Vector3Utils.scale(perp, Math.sin(maxAngleRad)),
   );
 }
+
+/**
+ * 展開する重力の向きを、装置の軌跡の最後の数 tick で決めます: path（tick ごとの位置。古い順）の最初から最後までに
+ * 進んだ向きに、一番平行な 6 軸（toDominantAxis）。ほとんど進んでいなければ（位置が 1 つだけなど）fallback の向きの一番平行な軸。
+ * 爆発した瞬間に動いていた向きへ引き伸ばされて軸になったように見せる。
+ */
+export function getTrajectoryGravityDir(
+  path: Vector3[],
+  fallback: Vector3,
+): Vector3 {
+  if (path.length >= 2) {
+    const moved = Vector3Utils.subtract(path[path.length - 1], path[0]);
+    if (Vector3Utils.magnitude(moved) > EPSILON) return toDominantAxis(moved);
+  }
+  return toDominantAxis(fallback);
+}
+
+/** 高さ y を、高さの範囲の内側（端から margin 内側）に寄せます */
+export function clampYToHeightRange(
+  y: number,
+  range: HeightRange,
+  margin: number,
+): number {
+  return Math.min(range.max - margin, Math.max(range.min + margin, y));
+}

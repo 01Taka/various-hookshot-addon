@@ -55,6 +55,8 @@ export const antiGravityHookshotConfig: Omit<
     crossDrag: 0.2,
     flightTicks: 12,
     chargeTicks: 8,
+    // 軌跡の最後の 3 tick に進んだ向きで、展開する重力の向きを決める
+    directionSampleTicks: 3,
     steerWhileHeld: true,
     // 1 tick に最大 6°（カウントダウンの 20 tick で最大 120°）
     steerMaxDegPerTick: 6,
