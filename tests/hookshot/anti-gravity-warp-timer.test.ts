@@ -1,4 +1,4 @@
-// 反重力フックの、時間で決めるワープ（タイマー）・重力場の加速の上限・軌跡のグラデーション・軸と円を描く範囲・TP の面の影の性質。
+// 反重力フックの、時間で決めるワープ（タイマー）・重力場の加速の上限・軌跡のグラデーション・軸と円を描く範囲の性質。
 // 仕様：note/docs/specs/anti-gravity-hookshot-spec-latest.md（§3 高速ワープ・§2 装置の色）
 import { describe, expect, it } from "vitest";
 import {
@@ -6,10 +6,8 @@ import {
   getTrailGradientColor,
   getWarpWarnBeat,
   getLookaheadAlong,
-  getPlaneShadowCloseness,
   stepWarpTimer,
 } from "../../src/modules/hookshot/hooks/anti-gravity/math";
-import { antiGravityHookshotConfig } from "../../src/modules/hookshot/hooks/anti-gravity/config";
 import { seededRandom } from "../helpers";
 
 describe("ワープのタイマー（しきい値以上の速さが続いた tick 数）", () => {
@@ -169,34 +167,5 @@ describe("軸の直線・流れる円を描く範囲の中心", () => {
         expect(shift, "上限より小さいのに、速さ × tick 数だけずれていない").toBeCloseTo(v * ticks, 9);
       }
     }
-  });
-});
-
-// アンカーの面（TP の面）に落とす自分の影。面の点がまばらで遠近感がつかめないので、同心円をやめて、
-// 自分との関係で距離を示す（2026-12-13）。仕様：note/docs/specs/anti-gravity-hookshot-spec-latest.md の「空間エフェクト」
-describe("TP の面に落とす自分の影の近さ", () => {
-  const { r } = seededRandom(36);
-  const { effects } = antiGravityHookshotConfig;
-
-  it("近さは 0〜1 に収まり、面に近づくほど増え（減らない）、近い距離で 1・遠い距離で 0 になる", () => {
-    for (let i = 0; i < 300; i++) {
-      const near = r(0, 10);
-      const far = near + r(1, 100);
-      let last = -1;
-      for (let d = far + 5; d >= 0; d -= 0.5) {
-        const c = getPlaneShadowCloseness(d, near, far);
-        expect(c >= 0 && c <= 1, `距離 ${d} の近さ ${c} が 0〜1 の外`).toBe(true);
-        expect(c >= last - 1e-12, `距離 ${d} で、近づいたのに近さが減った`).toBe(true);
-        last = c;
-      }
-      expect(getPlaneShadowCloseness(near, near, far), "近い距離で近さが 1 でない").toBeCloseTo(1, 9);
-      expect(getPlaneShadowCloseness(far, near, far), "遠い距離で近さが 0 でない").toBeCloseTo(0, 9);
-    }
-  });
-
-  it("影の円は、近いほど小さくなる（遠い半径 > 近い半径 > 0）", () => {
-    expect(effects.shadowRadiusFar > effects.shadowRadiusNear, "影の円が、近づいても小さくならない").toBe(true);
-    expect(effects.shadowRadiusNear > 0, "近いときの影の円の半径が 0 以下").toBe(true);
-    expect(effects.shadowFarDistance > effects.shadowNearDistance, "遠い距離が近い距離より近い").toBe(true);
   });
 });

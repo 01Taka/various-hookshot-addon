@@ -143,19 +143,6 @@ export function getLookaheadAlong(
   return playerAlong + shift;
 }
 
-/**
- * アンカーの面に落とす自分の影の近さ（0〜1）: 面までの距離 distance が nearDistance 以下で 1、farDistance 以上で 0、
- * その間は直線で変える。影の円の大きさと色に使う（近いほど小さく・明るく）
- */
-export function getPlaneShadowCloseness(
-  distance: number,
-  nearDistance: number,
-  farDistance: number,
-): number {
-  if (farDistance <= nearDistance) return distance <= nearDistance ? 1 : 0;
-  return Math.min(1, Math.max(0, (farDistance - Math.abs(distance)) / (farDistance - nearDistance)));
-}
-
 /** 展開してからの経過 tick t での円柱の半径 R(t) */
 export function getCylinderRadius(
   elapsedTicks: number,
