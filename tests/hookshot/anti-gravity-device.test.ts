@@ -21,7 +21,8 @@ import {
   clampCellYToHeightRange,
   findHeightRangeExit,
   isWithinHeightRange,
-  getDeviceChargeProgress,
+  getDeviceChargeStart,
+  getCountdownNotePitch,
   getDeviceStage,
   toDominantAxis,
   extrapolateTurn,
@@ -82,14 +83,65 @@ describe("投げた装置のカウントダウン", () => {
     }
   });
 
-  it("チャージ音の進み具合は 0〜1 に収まり、効果音付き猶予の間は増えていく", () => {
-    let last = -1;
-    for (let t = config.flightTicks; t < config.flightTicks + config.chargeTicks; t++) {
-      const p = getDeviceChargeProgress(t, undefined, config);
-      expect(p >= 0 && p <= 1, `${t} tick 目の進み具合 ${p} が 0〜1 の外`).toBe(true);
-      expect(p > last, `${t} tick 目に進み具合が増えていない`).toBe(true);
-      last = p;
+});
+
+// 展開・回収の待ち時間の音。等間隔のピッチは音程が半音の途中に落ちて音痴に聞こえ、投げてからの tick の偶奇で鳴らしていたので
+// 奇数の tick に当たると別の高さの音になっていた（2026-12-13 に人が挙げた）。
+// 仕様：note/docs/specs/anti-gravity-hookshot-spec-latest.md の「カウントダウン」、math.ts の getCountdownNotePitch
+describe("展開・回収の待ち時間の音", () => {
+  const device = antiGravityHookshotConfig.device;
+  const effects = antiGravityHookshotConfig.effects;
+  const field = antiGravityHookshotConfig.field;
+  const notes = (semitones: readonly number[], ticks: number) => {
+    const out: { offset: number; pitch: number }[] = [];
+    for (let offset = 0; offset < ticks; offset++) {
+      const pitch = getCountdownNotePitch(offset, effects.chargeSoundIntervalTicks, semitones, effects.chargeBaseSemitone);
+      if (pitch !== null) out.push({ offset, pitch });
     }
+    return out;
+  };
+  /** 投げてから展開までに鳴るチャージ音（効果音付き猶予に入ってからの tick と高さ） */
+  const chargeNotes = (landedAt: number | undefined) => {
+    const out: { offset: number; pitch: number }[] = [];
+    for (let t = 0; t <= device.flightTicks + device.chargeTicks; t++) {
+      const landed = landedAt !== undefined && t >= landedAt ? landedAt : undefined;
+      if (getDeviceStage(t, landed, device) !== "charge") continue;
+      const offset = t - getDeviceChargeStart(landed, device);
+      const pitch = getCountdownNotePitch(offset, effects.chargeSoundIntervalTicks, effects.chargeNoteSemitones, effects.chargeBaseSemitone);
+      if (pitch !== null) out.push({ offset, pitch });
+    }
+    return out;
+  };
+
+  it("音は音階に乗る（ピッチが 2 の (整数 / 12) 乗）。Minecraft の音の高さの範囲（0.5〜2）に収まる", () => {
+    for (const { pitch } of notes(effects.chargeNoteSemitones, 100)) {
+      const semitone = 12 * Math.log2(pitch);
+      expect(Math.abs(semitone - Math.round(semitone)), `ピッチ ${pitch} が半音の途中（${semitone.toFixed(2)} 半音）`).toBeLessThan(1e-9);
+      expect(pitch >= 0.5 && pitch <= 2, `ピッチ ${pitch} が 0.5〜2 の外`).toBe(true);
+    }
+  });
+
+  it("展開の待ち時間に、全部の音が低い順に等間隔で鳴り、展開より前に鳴り終わる", () => {
+    const got = chargeNotes(undefined);
+    expect(got.length, "鳴る音の数が音の並びの数と違う（展開までに鳴り切らない）").toBe(effects.chargeNoteSemitones.length);
+    got.forEach((n, i) => {
+      expect(n.offset, `${i + 1} 音目が等間隔でない`).toBe(i * effects.chargeSoundIntervalTicks);
+      if (i > 0) expect(n.pitch > got[i - 1].pitch, `${i + 1} 音目が前より高くない`).toBe(true);
+    });
+  });
+
+  it("ブロックに当たっても当たらなくても、同じ音が同じ間隔で鳴る（当たった tick によらない）", () => {
+    const base = chargeNotes(undefined);
+    for (let landedAt = 0; landedAt < device.flightTicks + device.chargeTicks; landedAt++) {
+      expect(chargeNotes(landedAt), `${landedAt} tick 目に当たると、当たらないときと違う音になる`).toEqual(base);
+    }
+  });
+
+  it("回収の待ち時間には、同じ音を高い順に鳴らし、重力場が消える前に鳴り終わる", () => {
+    const up = notes(effects.chargeNoteSemitones, field.dismissTicks).map((n) => n.pitch);
+    const down = notes([...effects.chargeNoteSemitones].reverse(), field.dismissTicks).map((n) => n.pitch);
+    expect(down, "回収の音が、展開の音を逆にしたものでない").toEqual([...up].reverse());
+    expect(down.length, "回収の待ち時間に全部の音が鳴り切らない").toBe(effects.chargeNoteSemitones.length);
   });
 });
 

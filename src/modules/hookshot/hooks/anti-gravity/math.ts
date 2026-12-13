@@ -762,21 +762,30 @@ export function getDeviceStage(
   return "deploy";
 }
 
-/** 効果音付き猶予の進み具合（0〜1。チャージ音のピッチに使う）。効果音付き猶予でなければ 0 */
-export function getDeviceChargeProgress(
-  elapsedTicks: number,
+/** 効果音付き猶予に入った tick（elapsedTicks の値）。飛翔猶予のうちに当たったら、当たった tick */
+export function getDeviceChargeStart(
   landedAtTicks: number | undefined,
-  config: { flightTicks: number; chargeTicks: number },
+  config: { flightTicks: number },
 ): number {
-  const chargeStart = Math.min(
-    config.flightTicks,
-    landedAtTicks ?? Infinity,
-  );
-  if (elapsedTicks < chargeStart) return 0;
-  return Math.min(
-    1,
-    (elapsedTicks - chargeStart) / Math.max(config.chargeTicks, 1),
-  );
+  return Math.min(config.flightTicks, landedAtTicks ?? Infinity);
+}
+
+/**
+ * 展開・回収の待ち時間の音: 待ち時間が始まってから offset tick 目（始まった tick が 0）に鳴らす音の高さ（ピッチ）。
+ * 鳴らさない tick は null。intervalTicks ごとに、semitones の音（baseSemitone からの半音の数）を順に 1 つずつ鳴らし、
+ * 使い切ったら鳴らさない。ピッチは 2^(半音 / 12) なので、音階に乗る（等間隔のピッチは音程が半音の途中に落ちて音痴になる）。
+ * 始まってからの tick で決めるので、投げてからの tick の偶奇（当たった tick）で音が変わらない（2026-12-13）。
+ */
+export function getCountdownNotePitch(
+  offset: number,
+  intervalTicks: number,
+  semitones: readonly number[],
+  baseSemitone: number,
+): number | null {
+  if (offset < 0 || intervalTicks <= 0 || offset % intervalTicks !== 0) return null;
+  const i = offset / intervalTicks;
+  if (i >= semitones.length) return null;
+  return 2 ** ((baseSemitone + semitones[i]) / 12);
 }
 
 // ---------------------------------------------------------------------------

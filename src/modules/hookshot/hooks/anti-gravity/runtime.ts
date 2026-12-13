@@ -59,7 +59,8 @@ import {
   type ProbeHit,
   getProbeOrigins,
   isInsideCylinder,
-  getDeviceChargeProgress,
+  getDeviceChargeStart,
+  getCountdownNotePitch,
   getDeviceStage,
   clampCellYToHeightRange,
   findHeightRangeExit,
@@ -380,34 +381,32 @@ function drawDeviceHead(player: Player, location: Vector3): void {
 // 毎 tick の更新
 // ---------------------------------------------------------------------------
 
-/** 効果音付き猶予のチャージ音（ピッチを上げながら鳴らす） */
+/**
+ * 効果音付き猶予のチャージ音（分散和音を低い順に）。効果音付き猶予に入ってからの tick で鳴らすので、
+ * ブロックに当たったかどうか（当たった tick）で音は変わらない
+ */
 function playChargeSound(player: Player, device: AntiGravityDevice): void {
   const { device: deviceConfig, effects } = antiGravityHookshotConfig;
-  if (device.elapsedTicks % effects.chargeSoundIntervalTicks !== 0) return;
-  const progress = getDeviceChargeProgress(
-    device.elapsedTicks,
-    device.landedAtTicks,
-    deviceConfig,
+  const pitch = getCountdownNotePitch(
+    device.elapsedTicks - getDeviceChargeStart(device.landedAtTicks, deviceConfig),
+    effects.chargeSoundIntervalTicks,
+    effects.chargeNoteSemitones,
+    effects.chargeBaseSemitone,
   );
-  playSoundSafe(
-    player,
-    effects.chargeSoundId,
-    effects.chargePitchFrom +
-      (effects.chargePitchTo - effects.chargePitchFrom) * progress,
-  );
+  if (pitch !== null) playSoundSafe(player, effects.chargeSoundId, pitch);
 }
 
-/** 回収してから重力場が消えるまでの音（チャージ音を、展開のときと逆にピッチを下げながら鳴らす） */
+/** 回収してから重力場が消えるまでの音（チャージ音の分散和音を、展開のときと逆に高い順に） */
 function playDismissSound(player: Player, elapsedTicks: number): void {
-  const { field, effects } = antiGravityHookshotConfig;
-  if (elapsedTicks % effects.chargeSoundIntervalTicks !== 0) return;
-  const progress = Math.min(1, elapsedTicks / Math.max(field.dismissTicks, 1));
-  playSoundSafe(
-    player,
-    effects.chargeSoundId,
-    effects.chargePitchTo +
-      (effects.chargePitchFrom - effects.chargePitchTo) * progress,
+  const { effects } = antiGravityHookshotConfig;
+  // elapsedTicks は回収した tick に 1
+  const pitch = getCountdownNotePitch(
+    elapsedTicks - 1,
+    effects.chargeSoundIntervalTicks,
+    [...effects.chargeNoteSemitones].reverse(),
+    effects.chargeBaseSemitone,
   );
+  if (pitch !== null) playSoundSafe(player, effects.chargeSoundId, pitch);
 }
 
 /**

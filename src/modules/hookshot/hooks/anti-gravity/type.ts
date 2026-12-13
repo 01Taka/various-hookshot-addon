@@ -213,11 +213,14 @@ export interface AntiGravityEffectsConfig {
    */
   ringParticleSizeMin: number;
   ringParticleSizeMax: number;
-  /** ラグ中のチャージ音（ピッチを上げながら鳴らす） */
+  /**
+   * 展開・回収の待ち時間の音。待ち時間が始まってから chargeSoundIntervalTicks ごとに、chargeNoteSemitones の音を
+   * 1 つずつ鳴らす（展開は低い順、回収は高い順）。音の高さは chargeBaseSemitone からの半音の数（getCountdownNotePitch）
+   */
   chargeSoundId: string;
   chargeSoundIntervalTicks: number;
-  chargePitchFrom: number;
-  chargePitchTo: number;
+  chargeBaseSemitone: number;
+  chargeNoteSemitones: readonly number[];
   /** 展開した瞬間の効果音ID */
   switchSoundId: string;
   /** 反発の効果音ID */

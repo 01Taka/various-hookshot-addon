@@ -189,8 +189,9 @@ export const antiGravityHookshotConfig: Omit<
     ringParticleSizeMax: 1.0,
     chargeSoundId: "note.pling",
     chargeSoundIntervalTicks: 2,
-    chargePitchFrom: 0.6,
-    chargePitchTo: 1.6,
+    // 長三和音の分散和音（ド・ミ・ソ・上のド）。待ち時間 8 tick に 2 tick ごとで 4 音。ピッチは約 0.79〜1.59
+    chargeBaseSemitone: -4,
+    chargeNoteSemitones: [0, 4, 7, 12],
     switchSoundId: "mob.shulker.shoot",
     redirectSoundId: "mob.shulker.bullet.hit",
     brakeSoundId: "mob.shulker.bullet.hit",
