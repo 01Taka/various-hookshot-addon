@@ -84,6 +84,7 @@ import {
   getBoundaryPointSize,
   getBoundaryPatchRadius,
   getLookaheadAlong,
+  getRotatingCrossOffsets,
   getCylinderSideDistance,
   getPlanePatchPoints,
   type HeightRange,
@@ -1767,26 +1768,36 @@ function renderRings(
 }
 
 /**
- * アンカーに残す同心円: 最大の半径を anchorRingCount 等分した半径（今の円を除く）のうち、
- * 今の半径が超えたものに円を描く。広がるごとに円が増え、最後は今の円と合わせて anchorRingCount 重になる。
+ * アンカーの面（TP の面）に、交差した 2 本の棒（十字）を描きます。棒は中心を通って今の半径の円の両端まで伸び、
+ * 展開してからの tick で面の上を回る（getRotatingCrossOffsets）。粒子の大きさは円と同じく半径で決める
  */
-function renderAnchorRings(
+function renderAnchorCross(
   player: Player,
   placement: AntiGravityFieldPlacement,
   radius: number,
+  elapsedTicks: number,
 ): void {
-  const { effects, field } = antiGravityHookshotConfig;
-  const count = effects.anchorRingCount;
+  if (radius <= 0) return;
+  const { effects } = antiGravityHookshotConfig;
   const axis = Vector3Utils.scale(placement.gravityDir, -1);
-  const basis = getPerpendicularBasis(axis);
+  const [u, v] = getPerpendicularBasis(axis);
   const center = Vector3Utils.add(
     placement.center,
     Vector3Utils.scale(axis, ANCHOR_RING_OFFSET),
   );
-  for (let k = 1; k < count; k++) {
-    const ringRadius = (field.cylinderRadiusMax * k) / count;
-    if (ringRadius > radius) break;
-    drawRing(player, effects.anchorRingParticleId, center, basis, ringRadius);
+  const angle = (elapsedTicks * effects.anchorCrossDegPerTick * Math.PI) / 180;
+  const vars = new MolangVariableMap();
+  vars.setFloat("variable.ring_size", getRingParticleSize(radius));
+  for (const [a, b] of getRotatingCrossOffsets(angle, radius, effects.anchorCrossPointsPerHalf)) {
+    spawnParticleSafe(
+      player,
+      effects.anchorCrossParticleId,
+      Vector3Utils.add(
+        center,
+        Vector3Utils.add(Vector3Utils.scale(u, a), Vector3Utils.scale(v, b)),
+      ),
+      vars,
+    );
   }
 }
 
@@ -2028,8 +2039,8 @@ export function renderAntiGravityField(
     if (first || ticks % effects.ringIntervalTicks === 0) {
       renderRings(player, field, radius, field.elapsedTicks);
     }
-    if (first || ticks % effects.anchorRingIntervalTicks === 0) {
-      renderAnchorRings(player, field, radius);
+    if (first || ticks % effects.anchorCrossIntervalTicks === 0) {
+      renderAnchorCross(player, field, radius, field.elapsedTicks);
     }
   }
 

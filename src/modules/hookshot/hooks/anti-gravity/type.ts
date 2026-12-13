@@ -187,8 +187,8 @@ export interface AntiGravityEffectsConfig {
   ringParticleId: string;
   /** 軸の直線に使うパーティクルID（描画間隔の間残る寿命） */
   lineParticleId: string;
-  /** アンカーに残す同心円に使うパーティクルID（動かないので、描画間隔の間残る寿命） */
-  anchorRingParticleId: string;
+  /** アンカーの面（TP の面）の、回転する十字の棒に使うパーティクルID（描く間隔の間残る寿命） */
+  anchorCrossParticleId: string;
   /** 軸の直線を描く長さ (blocks)。範囲の中心（プレイヤーの位置を進む向きへずらしたもの）から前後に半分ずつ描く */
   lineLength: number;
   /** 流れる円を描く範囲の長さ (blocks)。範囲の中心（プレイヤーの位置を進む向きへずらしたもの）から前後に半分ずつ描く */
@@ -209,11 +209,13 @@ export interface AntiGravityEffectsConfig {
   ringPointCount: number;
   ringIntervalTicks: number;
   /**
-   * アンカーの同心円の数（広がっている今の円を含む）。
-   * 最大の半径を等分した半径を超えるごとに、その半径に円を残す
+   * アンカーの面（TP の面）に描く、交差した 2 本の棒（十字）。中心を通り、今の半径の円の両端まで伸び、
+   * 面の上で anchorCrossDegPerTick 度/tick 回る。1 本の棒の片側に anchorCrossPointsPerHalf 点（getRotatingCrossOffsets）。
+   * anchorCrossIntervalTicks ごとに描く
    */
-  anchorRingCount: number;
-  anchorRingIntervalTicks: number;
+  anchorCrossDegPerTick: number;
+  anchorCrossPointsPerHalf: number;
+  anchorCrossIntervalTicks: number;
   /**
    * 円の粒子の大きさ (blocks)。円の半径が cylinderRadiusMin で Min、cylinderRadiusMax で Max になり、
    * その間は半径に比例して大きくする（遠くからでも見えるように）

@@ -1,4 +1,4 @@
-// 反重力フックの、時間で決めるワープ（タイマー）・重力場の加速の上限・軌跡のグラデーション・軸と円を描く範囲の性質。
+// 反重力フックの、時間で決めるワープ（タイマー）・重力場の加速の上限・軌跡のグラデーション・軸と円を描く範囲・TP の面の十字の性質。
 // 仕様：note/docs/specs/anti-gravity-hookshot-spec-latest.md（§3 高速ワープ・§2 装置の色）
 import { describe, expect, it } from "vitest";
 import {
@@ -6,6 +6,7 @@ import {
   getTrailGradientColor,
   getWarpWarnBeat,
   getLookaheadAlong,
+  getRotatingCrossOffsets,
   stepWarpTimer,
 } from "../../src/modules/hookshot/hooks/anti-gravity/math";
 import { seededRandom } from "../helpers";
@@ -166,6 +167,47 @@ describe("軸の直線・流れる円を描く範囲の中心", () => {
       if (Math.abs(v * ticks) <= half * ratio) {
         expect(shift, "上限より小さいのに、速さ × tick 数だけずれていない").toBeCloseTo(v * ticks, 9);
       }
+    }
+  });
+});
+
+// アンカーの面（TP の面）の、回転する十字の棒。同心円は遠くから遠近感がつかめなかったのでやめた（2026-12-13 に人が挙げた）。
+// 仕様：note/docs/specs/anti-gravity-hookshot-spec-latest.md の「空間エフェクト」、math.ts の getRotatingCrossOffsets
+describe("TP の面の、回転する十字の棒", () => {
+  const { r } = seededRandom(36);
+
+  it("点は中心を通る直交した 2 本の棒の上にあり、半径の円の中に収まり、両端は円の上にある", () => {
+    for (let i = 0; i < 300; i++) {
+      const angle = r(-10, 10);
+      const radius = r(1, 50);
+      const n = Math.floor(r(1, 20));
+      const pts = getRotatingCrossOffsets(angle, radius, n);
+      expect(pts.length, "点の数が 1 + 4 × 片側の点の数でない").toBe(1 + 4 * n);
+      const dirs = [angle, angle + Math.PI / 2].map((a) => [Math.cos(a), Math.sin(a)]);
+      let ends = 0;
+      for (const [x, y] of pts) {
+        const d = Math.hypot(x, y);
+        expect(d <= radius + 1e-9, `点が半径 ${radius.toFixed(2)} の外（${d.toFixed(2)}）`).toBe(true);
+        // どちらかの棒の上（棒の向きと垂直な成分が 0）
+        const off = Math.min(...dirs.map(([c, s]) => Math.abs(-s * x + c * y)));
+        expect(off, "点が 2 本の棒のどちらの上にもない").toBeLessThan(1e-9);
+        if (Math.abs(d - radius) < 1e-9) ends++;
+      }
+      expect(ends, "棒の両端（4 つ）が円の上にない").toBe(4);
+    }
+  });
+
+  it("角度を変えると、形はそのままで回る（中心からの距離の並びが変わらない）", () => {
+    for (let i = 0; i < 200; i++) {
+      const radius = r(1, 50);
+      const n = Math.floor(r(1, 20));
+      const a = r(-10, 10);
+      const b = a + r(0.01, 3);
+      const da = getRotatingCrossOffsets(a, radius, n).map(([x, y]) => Math.hypot(x, y)).sort((p, q) => p - q);
+      const db = getRotatingCrossOffsets(b, radius, n).map(([x, y]) => Math.hypot(x, y)).sort((p, q) => p - q);
+      da.forEach((d, k) => expect(db[k], "回すと点の中心からの距離が変わった").toBeCloseTo(d, 9));
+      const [, first] = getRotatingCrossOffsets(b, radius, n);
+      expect(Math.atan2(first[1], first[0]), "角度のとおりに回っていない").toBeCloseTo(Math.atan2(Math.sin(b), Math.cos(b)), 9);
     }
   });
 });

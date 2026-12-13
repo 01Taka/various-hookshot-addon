@@ -143,6 +143,30 @@ export function getLookaheadAlong(
   return playerAlong + shift;
 }
 
+/**
+ * アンカーの面（TP の面）に描く、交差した 2 本の棒の点（面の上の 2 次元の座標。アンカーの中心が原点）。
+ * 棒は角度 angle（ラジアン）と angle + 90° の向きに、中心を通って半径 radius の両端まで伸びる。
+ * 1 本の棒の片側に pointsPerHalf 点を等間隔に置き（端を含む）、中心の点は 1 つだけ置く
+ */
+export function getRotatingCrossOffsets(
+  angle: number,
+  radius: number,
+  pointsPerHalf: number,
+): [number, number][] {
+  const out: [number, number][] = [[0, 0]];
+  const n = Math.max(0, Math.floor(pointsPerHalf));
+  for (let bar = 0; bar < 2; bar++) {
+    const a = angle + (bar * Math.PI) / 2;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    for (let k = 1; k <= n; k++) {
+      const d = (radius * k) / n;
+      out.push([c * d, s * d], [-c * d, -s * d]);
+    }
+  }
+  return out;
+}
+
 /** 展開してからの経過 tick t での円柱の半径 R(t) */
 export function getCylinderRadius(
   elapsedTicks: number,

@@ -165,8 +165,8 @@ export const antiGravityHookshotConfig: Omit<
     // 軸の直線は動かないので、寿命の長い（5 tick）パーティクルで間隔を空けて描く
     // （円柱は軸の向きに無限に続くので、直線と流れる円はプレイヤーの位置から前後 100m ずつ描く）
     lineParticleId: "various_hookshot_addon:wire_anti_gravity",
-    // アンカーに残す同心円は動かないので、軸の直線と同じく寿命の長い（5 tick）パーティクルで間隔を空けて描く
-    anchorRingParticleId: "various_hookshot_addon:anti_gravity_anchor_ring",
+    // アンカーの面の十字の棒は回るので、流れる円と同じく寿命の短い（2 tick）パーティクルで 2 tick ごとに描く
+    anchorCrossParticleId: "various_hookshot_addon:anti_gravity_anchor_cross",
     // 円は高速に広がるので、寿命の短い（2 tick）パーティクルで頻繁に描く
     ringParticleId: "various_hookshot_addon:anti_gravity_ring",
     // 体の円・床の面の点はプレイヤーと一緒に動くので、専用の寿命 1 tick のパーティクルを毎 tick 描く
@@ -185,9 +185,11 @@ export const antiGravityHookshotConfig: Omit<
     ringFlowSpeed: 1,
     ringPointCount: 30,
     ringIntervalTicks: 2,
-    // アンカーには、10m・20m・30m・40m を超えるごとに円を残し、今の円と合わせて最後は5重円
-    anchorRingCount: 5,
-    anchorRingIntervalTicks: 5,
+    // アンカーの面には、今の半径の円の直径に 2 本の棒を十字に描き、3 度/tick（6 秒で 1 周）で回す。
+    // 1 本の棒の片側に 10 点（2 本で 41 点）
+    anchorCrossDegPerTick: 3,
+    anchorCrossPointsPerHalf: 10,
+    anchorCrossIntervalTicks: 2,
     // 半径 3m で 0.12、50m で 1.0（約1ブロック）
     ringParticleSizeMin: 0.12,
     ringParticleSizeMax: 1.0,
