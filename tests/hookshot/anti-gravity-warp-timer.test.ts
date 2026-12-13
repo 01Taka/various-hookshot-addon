@@ -1,10 +1,11 @@
-// 反重力フックの、時間で決めるワープ（タイマー）・重力場の加速の上限・軌跡のグラデーションの性質。
+// 反重力フックの、時間で決めるワープ（タイマー）・重力場の加速の上限・軌跡のグラデーション・軸と円を描く範囲の性質。
 // 仕様：note/docs/specs/anti-gravity-hookshot-spec-latest.md（§3 高速ワープ・§2 装置の色）
 import { describe, expect, it } from "vitest";
 import {
   capFieldNormalSpeed,
   getTrailGradientColor,
   getWarpWarnBeat,
+  getLookaheadAlong,
   stepWarpTimer,
 } from "../../src/modules/hookshot/hooks/anti-gravity/math";
 import { seededRandom } from "../helpers";
@@ -126,6 +127,44 @@ describe("制限がある装置の軌跡のグラデーション", () => {
         const distance = Math.hypot(c.r - to.r, c.g - to.g, c.b - to.b, c.a - to.a);
         expect(distance <= lastDistance + 1e-12, `${age} tick 目で、いつもの色から遠ざかった`).toBe(true);
         lastDistance = distance;
+      }
+    }
+  });
+});
+
+// 軸の直線・流れる円を描く範囲を、軸に沿った速さに応じて進む向きへずらす（進む先を早く見られるように。2026-12-13）。
+// 仕様：note/docs/specs/anti-gravity-hookshot-spec-latest.md の「空間エフェクト」、math.ts の getLookaheadAlong
+describe("軸の直線・流れる円を描く範囲の中心", () => {
+  const { r } = seededRandom(35);
+
+  it("止まっていればプレイヤーの位置。動いていれば進む向きへずれ、速いほど大きくずれる", () => {
+    for (let i = 0; i < 1000; i++) {
+      const p = r(-500, 500);
+      const half = r(10, 200);
+      const ticks = r(1, 40);
+      const ratio = r(0.1, 0.95);
+      expect(getLookaheadAlong(p, 0, ticks, half, ratio), "止まっているのにずれた").toBe(p);
+      const v1 = r(-4, 4);
+      const v2 = v1 + Math.sign(v1 || 1) * r(0, 2);
+      const s1 = getLookaheadAlong(p, v1, ticks, half, ratio) - p;
+      const s2 = getLookaheadAlong(p, v2, ticks, half, ratio) - p;
+      expect(Math.sign(s1) === Math.sign(v1) || s1 === 0, `速さ ${v1.toFixed(3)} で、進む向きと逆へずれた`).toBe(true);
+      expect(Math.abs(s2) >= Math.abs(s1) - 1e-12, "速いのに、ずれが小さくなった").toBe(true);
+    }
+  });
+
+  it("プレイヤーは描く範囲の中に残り（ずれは範囲の半分の上限の割合まで）、上限までは速さ × tick 数だけずれる", () => {
+    for (let i = 0; i < 1000; i++) {
+      const p = r(-500, 500);
+      const half = r(10, 200);
+      const ticks = r(1, 40);
+      const ratio = r(0.1, 0.95);
+      const v = r(-10, 10);
+      const shift = getLookaheadAlong(p, v, ticks, half, ratio) - p;
+      expect(Math.abs(shift) <= half * ratio + 1e-9, `ずれ ${shift.toFixed(2)} が上限 ${(half * ratio).toFixed(2)} を超えた`).toBe(true);
+      expect(Math.abs(shift) < half, "プレイヤーが描く範囲の外に出た").toBe(true);
+      if (Math.abs(v * ticks) <= half * ratio) {
+        expect(shift, "上限より小さいのに、速さ × tick 数だけずれていない").toBeCloseTo(v * ticks, 9);
       }
     }
   });

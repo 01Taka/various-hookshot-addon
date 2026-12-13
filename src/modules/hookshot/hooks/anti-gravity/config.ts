@@ -174,6 +174,10 @@ export const antiGravityHookshotConfig: Omit<
     lineLength: 200,
     // 流れる円はプレイヤーの位置から前後 100m の範囲に 25m ごと（8 本）。アンカーの円は別に 1 本
     ringLength: 200,
+    // 直線と流れる円の範囲を、軸に沿った速さで 20 tick（1 秒）進む分だけ進む向きへずらす（速さ 2 で 40m 先）。
+    // ずらすのは範囲の半分の 8 割（80m）まで
+    axisLookaheadTicks: 20,
+    axisLookaheadMaxRatio: 0.8,
     lineSpacing: 2,
     lineIntervalTicks: 5,
     ringSpacing: 25,

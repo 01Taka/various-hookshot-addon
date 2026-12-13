@@ -189,10 +189,17 @@ export interface AntiGravityEffectsConfig {
   lineParticleId: string;
   /** アンカーに残す同心円に使うパーティクルID（動かないので、描画間隔の間残る寿命） */
   anchorRingParticleId: string;
-  /** 軸の直線を描く長さ (blocks)。プレイヤーの位置から前後に半分ずつ描く */
+  /** 軸の直線を描く長さ (blocks)。範囲の中心（プレイヤーの位置を進む向きへずらしたもの）から前後に半分ずつ描く */
   lineLength: number;
-  /** 流れる円を描く範囲の長さ (blocks)。プレイヤーの位置から前後に半分ずつ描く */
+  /** 流れる円を描く範囲の長さ (blocks)。範囲の中心（プレイヤーの位置を進む向きへずらしたもの）から前後に半分ずつ描く */
   ringLength: number;
+  /**
+   * 軸の直線・流れる円を描く範囲の中心を、プレイヤーの位置から、軸に沿った速さでこの tick 数進む分だけ進む向きへずらす
+   * （getLookaheadAlong）
+   */
+  axisLookaheadTicks: number;
+  /** ずらす量の上限（範囲の長さの半分に対する割合。1 未満で、プレイヤーは範囲の中に残る） */
+  axisLookaheadMaxRatio: number;
   lineSpacing: number;
   lineIntervalTicks: number;
   ringSpacing: number;

@@ -83,6 +83,7 @@ import {
   clampYToHeightRange,
   getBoundaryPointSize,
   getBoundaryPatchRadius,
+  getLookaheadAlong,
   getCylinderSideDistance,
   getPlanePatchPoints,
   type HeightRange,
@@ -1625,7 +1626,31 @@ function getAxisPoint(
 }
 
 /**
- * 軸の直線を、プレイヤーの位置の前後 lineLength / 2 ずつに描きます。
+ * 軸の直線・流れる円を描く範囲の中心（軸の上の位置）: プレイヤーの位置を、軸に沿った速さに応じて進む向きへずらしたもの
+ * （getLookaheadAlong。進む先を早く見られるように）。half は範囲の長さの半分
+ */
+function getViewCenterAlong(
+  player: Player,
+  placement: AntiGravityFieldPlacement,
+  half: number,
+): number {
+  const { effects } = antiGravityHookshotConfig;
+  let axisSpeed = 0;
+  try {
+    // 軸の上の位置は A = -N の向きに増える
+    axisSpeed = -Vector3Utils.dot(player.getVelocity(), placement.gravityDir);
+  } catch {}
+  return getLookaheadAlong(
+    getPlayerAlongAxis(player, placement),
+    axisSpeed,
+    effects.axisLookaheadTicks,
+    half,
+    effects.axisLookaheadMaxRatio,
+  );
+}
+
+/**
+ * 軸の直線を、範囲の中心（getViewCenterAlong）の前後 lineLength / 2 ずつに描きます。
  * 粒子は軸の上の決まった位置（lineSpacing の倍数）に置くので、プレイヤーが動いてもちらつかない。
  */
 function renderAxisLine(
@@ -1634,8 +1659,8 @@ function renderAxisLine(
 ): void {
   const { effects } = antiGravityHookshotConfig;
   const spacing = effects.lineSpacing;
-  const center = getPlayerAlongAxis(player, placement);
   const half = effects.lineLength / 2;
+  const center = getViewCenterAlong(player, placement, half);
   const from = Math.ceil((center - half) / spacing) * spacing;
   for (let along = from; along <= center + half; along += spacing) {
     spawnParticleSafe(
@@ -1698,8 +1723,8 @@ function drawRing(
 /**
  * 円柱の範囲を示す今の半径の円を描きます。
  * - アンカーの円（撃った面の少し外）は動かない
- * - 流れる円は、プレイヤーの位置の前後 ringLength / 2 ずつの範囲に、ringSpacing の間隔で並び、
- *   重力の向きへ流れる。範囲の端から出た円は、反対の端から入る（等間隔なので途切れない）。
+ * - 流れる円は、範囲の中心（getViewCenterAlong。プレイヤーの位置を進む向きへずらしたもの）の前後 ringLength / 2 ずつの
+ *   範囲に、ringSpacing の間隔で並び、重力の向きへ流れる。範囲の端から出た円は、反対の端から入る（等間隔なので途切れない）。
  *   円の位置は軸の上で決まっているので、プレイヤーが動いても円は一緒に動かない
  */
 function renderRings(
@@ -1728,8 +1753,8 @@ function renderRings(
 
   drawAt(0);
   const spacing = effects.ringSpacing;
-  const center = getPlayerAlongAxis(player, placement);
   const half = effects.ringLength / 2;
+  const center = getViewCenterAlong(player, placement, half);
   // 重力の向き（along が減る向き）へ流れる: 円の位置は along ≡ phase (mod spacing)
   const flow = elapsedTicks * effects.ringFlowSpeed;
   const phase = ((-flow % spacing) + spacing) % spacing;

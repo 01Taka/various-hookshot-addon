@@ -126,6 +126,23 @@ export function getWarpWarnBeat(
   return null;
 }
 
+/**
+ * 軸の直線・流れる円を描く範囲の中心（軸の上の位置）。プレイヤーの位置 playerAlong から、軸に沿った速さ axisSpeed
+ * （軸の上の位置が増える向きが正）で lookaheadTicks tick 進む分だけ、進む向きへずらす（進む先を早く見られるように）。
+ * ずらす量は範囲の半分 half の maxShiftRatio 倍まで（プレイヤーが範囲の中に残るように。1 未満にする）。
+ */
+export function getLookaheadAlong(
+  playerAlong: number,
+  axisSpeed: number,
+  lookaheadTicks: number,
+  half: number,
+  maxShiftRatio: number,
+): number {
+  const max = Math.max(0, half * Math.min(1, maxShiftRatio));
+  const shift = Math.min(max, Math.max(-max, axisSpeed * Math.max(0, lookaheadTicks)));
+  return playerAlong + shift;
+}
+
 /** 展開してからの経過 tick t での円柱の半径 R(t) */
 export function getCylinderRadius(
   elapsedTicks: number,
