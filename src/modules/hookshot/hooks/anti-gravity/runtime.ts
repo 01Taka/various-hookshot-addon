@@ -84,6 +84,7 @@ import {
   getBoundaryPointSize,
   getBoundaryPatchRadius,
   getLookaheadAlong,
+  getPlaneShadowCloseness,
   getCylinderSideDistance,
   getPlanePatchPoints,
   type HeightRange,
@@ -114,7 +115,7 @@ const ZERO: Vector3 = { x: 0, y: 0, z: 0 };
 
 /** 床の面までの距離を測る線を、体の面より少し後ろから出す距離（面に触れていても測れるように） */
 const PROBE_BACKOFF = 0.05;
-/** アンカーの円を、ブロックの中心から軸の向きへずらす距離（撃った面の少し外。ブロックに埋もれないように） */
+/** アンカーの面に描くもの（自分の影）を、ブロックの中心から軸の向きへずらす距離（撃った面の少し外。ブロックに埋もれないように） */
 const ANCHOR_RING_OFFSET = 0.55;
 
 function getChestLocation(player: Player): Vector3 {
@@ -1722,7 +1723,6 @@ function drawRing(
 
 /**
  * 円柱の範囲を示す今の半径の円を描きます。
- * - アンカーの円（撃った面の少し外）は動かない
  * - 流れる円は、範囲の中心（getViewCenterAlong。プレイヤーの位置を進む向きへずらしたもの）の前後 ringLength / 2 ずつの
  *   範囲に、ringSpacing の間隔で並び、重力の向きへ流れる。範囲の端から出た円は、反対の端から入る（等間隔なので途切れない）。
  *   円の位置は軸の上で決まっているので、プレイヤーが動いても円は一緒に動かない
@@ -1738,20 +1738,8 @@ function renderRings(
   const axis = Vector3Utils.scale(placement.gravityDir, -1);
   const basis = getPerpendicularBasis(axis);
   const drawAt = (along: number) =>
-    drawRing(
-      player,
-      effects.ringParticleId,
-      along === 0
-        ? Vector3Utils.add(
-            placement.center,
-            Vector3Utils.scale(axis, ANCHOR_RING_OFFSET),
-          )
-        : getAxisPoint(placement, along),
-      basis,
-      radius,
-    );
+    drawRing(player, effects.ringParticleId, getAxisPoint(placement, along), basis, radius);
 
-  drawAt(0);
   const spacing = effects.ringSpacing;
   const half = effects.ringLength / 2;
   const center = getViewCenterAlong(player, placement, half);
@@ -1760,33 +1748,56 @@ function renderRings(
   const phase = ((-flow % spacing) + spacing) % spacing;
   const from = Math.ceil((center - half - phase) / spacing) * spacing + phase;
   for (let along = from; along < center + half; along += spacing) {
-    // アンカーの円と重なる位置（アンカーのブロックの中）は描かない
+    // アンカーの面（TP の面）の上には描かない（面には自分の影だけを描く）
     if (Math.abs(along) < ANCHOR_RING_OFFSET) continue;
     drawAt(along);
   }
 }
 
 /**
- * アンカーに残す同心円: 最大の半径を anchorRingCount 等分した半径（今の円を除く）のうち、
- * 今の半径が超えたものに円を描く。広がるごとに円が増え、最後は今の円と合わせて anchorRingCount 重になる。
+ * アンカーの面（TP の面）に自分の影を落とします: 胸を軸に沿って面へ写した点（面から自分の側へ少し浮かせる）を中心に、
+ * 面までの距離で大きさと色を変えた円を描く（近いほど小さく・明るく。getPlaneShadowCloseness）。
+ * 面の上に点がまばらだと遠近感がつかめないので、自分との関係で距離を示す。円柱の中にいるときだけ描く
  */
-function renderAnchorRings(
+function renderPlaneShadow(
   player: Player,
   placement: AntiGravityFieldPlacement,
   radius: number,
 ): void {
-  const { effects, field } = antiGravityHookshotConfig;
-  const count = effects.anchorRingCount;
+  const { effects } = antiGravityHookshotConfig;
+  const along = getPlayerAlongAxis(player, placement);
+  const chest = getChestLocation(player);
+  // 胸を面へ写した点（軸からの横のずれはそのまま）
+  const onPlane = Vector3Utils.add(chest, Vector3Utils.scale(placement.gravityDir, along));
+  const offAxis = Vector3Utils.subtract(onPlane, placement.center);
+  if (Vector3Utils.magnitude(offAxis) > radius) return;
   const axis = Vector3Utils.scale(placement.gravityDir, -1);
-  const basis = getPerpendicularBasis(axis);
-  const center = Vector3Utils.add(
-    placement.center,
-    Vector3Utils.scale(axis, ANCHOR_RING_OFFSET),
+  const side = along < 0 ? -1 : 1;
+  const center = Vector3Utils.add(onPlane, Vector3Utils.scale(axis, side * ANCHOR_RING_OFFSET));
+  const closeness = getPlaneShadowCloseness(
+    Math.abs(along) - ANCHOR_RING_OFFSET,
+    effects.shadowNearDistance,
+    effects.shadowFarDistance,
   );
-  for (let k = 1; k < count; k++) {
-    const ringRadius = (field.cylinderRadiusMax * k) / count;
-    if (ringRadius > radius) break;
-    drawRing(player, effects.anchorRingParticleId, center, basis, ringRadius);
+  const ringRadius =
+    effects.shadowRadiusFar + (effects.shadowRadiusNear - effects.shadowRadiusFar) * closeness;
+  const [u, v] = getPerpendicularBasis(axis);
+  const vars = new MolangVariableMap();
+  vars.setFloat("variable.shadow_closeness", closeness);
+  for (let i = 0; i < effects.shadowDotCount; i++) {
+    const angle = (i / effects.shadowDotCount) * Math.PI * 2;
+    spawnParticleSafe(
+      player,
+      effects.shadowParticleId,
+      Vector3Utils.add(
+        center,
+        Vector3Utils.add(
+          Vector3Utils.scale(u, Math.cos(angle) * ringRadius),
+          Vector3Utils.scale(v, Math.sin(angle) * ringRadius),
+        ),
+      ),
+      vars,
+    );
   }
 }
 
@@ -2028,9 +2039,7 @@ export function renderAntiGravityField(
     if (first || ticks % effects.ringIntervalTicks === 0) {
       renderRings(player, field, radius, field.elapsedTicks);
     }
-    if (first || ticks % effects.anchorRingIntervalTicks === 0) {
-      renderAnchorRings(player, field, radius);
-    }
+    renderPlaneShadow(player, field, radius);
   }
 
   if (data.body && ticks % effects.indicatorIntervalTicks === 0) {

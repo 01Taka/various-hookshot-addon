@@ -187,8 +187,6 @@ export interface AntiGravityEffectsConfig {
   ringParticleId: string;
   /** 軸の直線に使うパーティクルID（描画間隔の間残る寿命） */
   lineParticleId: string;
-  /** アンカーに残す同心円に使うパーティクルID（動かないので、描画間隔の間残る寿命） */
-  anchorRingParticleId: string;
   /** 軸の直線を描く長さ (blocks)。範囲の中心（プレイヤーの位置を進む向きへずらしたもの）から前後に半分ずつ描く */
   lineLength: number;
   /** 流れる円を描く範囲の長さ (blocks)。範囲の中心（プレイヤーの位置を進む向きへずらしたもの）から前後に半分ずつ描く */
@@ -209,11 +207,17 @@ export interface AntiGravityEffectsConfig {
   ringPointCount: number;
   ringIntervalTicks: number;
   /**
-   * アンカーの同心円の数（広がっている今の円を含む）。
-   * 最大の半径を等分した半径を超えるごとに、その半径に円を残す
+   * アンカーの面（TP の面）に落とす自分の影: 胸を軸に沿って面へ写した点を中心に、shadowDotCount 点の円を毎 tick 描く。
+   * 面までの距離で近さ（getPlaneShadowCloseness。shadowNearDistance で 1、shadowFarDistance で 0）を決め、
+   * 円の半径を shadowRadiusFar（遠い）から shadowRadiusNear（近い）へ小さくし、色を遠い色から近い色へ変える
+   * （パーティクルの Molang: variable.shadow_closeness）。円柱の中にいるときだけ描く
    */
-  anchorRingCount: number;
-  anchorRingIntervalTicks: number;
+  shadowParticleId: string;
+  shadowDotCount: number;
+  shadowRadiusNear: number;
+  shadowRadiusFar: number;
+  shadowNearDistance: number;
+  shadowFarDistance: number;
   /**
    * 円の粒子の大きさ (blocks)。円の半径が cylinderRadiusMin で Min、cylinderRadiusMax で Max になり、
    * その間は半径に比例して大きくする（遠くからでも見えるように）
